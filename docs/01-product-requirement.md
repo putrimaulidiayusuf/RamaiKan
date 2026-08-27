@@ -2,7 +2,7 @@
 
 ## Project Information
 
-**Project Name:** EventSphere
+**Project Name:** RamaiKan
 
 **Tagline:**
 Enterprise White-Label Event Ticketing Platform
@@ -17,7 +17,7 @@ Planning
 
 # 1. Overview
 
-EventSphere adalah platform Software as a Service (SaaS) berbasis multi-tenant yang memungkinkan organizer membuat, mengelola, dan menjual tiket event secara online dengan identitas brand mereka sendiri (white-label).
+RamaiKan adalah platform Software as a Service (SaaS) berbasis multi-tenant yang memungkinkan organizer membuat, mengelola, dan menjual tiket event secara online dengan identitas brand mereka sendiri (white-label).
 
 Platform ini juga menyediakan sistem validasi tiket berkecepatan tinggi, pengelolaan akses gerbang secara offline-first, dashboard organizer, serta ekosistem pembayaran cashless di area venue.
 
@@ -37,7 +37,7 @@ Banyak penyelenggara event masih menghadapi berbagai permasalahan operasional, a
 
 # 3. Solution
 
-EventSphere menyediakan solusi berupa:
+RamaiKan menyediakan solusi berupa:
 
 - White-label SaaS Platform
 - Online Ticket Booking
@@ -161,8 +161,8 @@ Frontend
 
 Backend
 
-- Go
-- Gin
+- Node.js
+- NestJS
 
 Database
 

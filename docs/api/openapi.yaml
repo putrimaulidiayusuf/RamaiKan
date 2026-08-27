@@ -1,0 +1,3146 @@
+openapi: 3.0.3
+info:
+  title: RamaiKan API — Enterprise White-Label Ticketing, Gate Access & Cashless Ecosystem
+  description: |
+    RamaiKan API Contract for multi-tenant SaaS.
+
+    ### Architecture Features:
+    - **Multi-Tenancy**: Tenant context is derived securely via JWT authorization claims (`tenantId`).
+    - **Concurrency & Seat Locking**: Double bookings are prevented using a Redis Distributed Lock combined with a database `ticket_holds` lease.
+    - **Idempotency**: Critical mutation endpoints enforce processing safety through an `Idempotency-Key` header verified against Redis.
+    - **Security & RBAC**: Access is governed by standard Role-Based Access Control (`VISITOR`, `ORGANIZER`, `GATE_STAFF`, `VENDOR`, `SUPER_ADMIN`).
+    - **Online/Offline Gates**: Validations support dynamic QR codes (TOTP) and bulk offline sync packages with replay protection.
+  version: 1.0.0
+servers:
+  - url: /api/v1
+    description: Local or API Gateway Base Path (v1)
+tags:
+  - name: Authentication
+    description: User registration, login session, JWT token renewal, and profile data.
+  - name: Public Events
+    description: Publicly accessible event directories, schedules, seat maps, and seating availability.
+  - name: Ticketing & Holds
+    description: High-concurrency seat holds, order creation, and ticket retrieval.
+  - name: Payment
+    description: Transactions processing, verification, and payment gateway callback hooks.
+  - name: Wallet & Cashless
+    description: Virtual wallet balances, top-up logs, transaction logs, and refund operations.
+  - name: Gate Operation
+    description: Ticket validation (online & offline), and gate sync logs upload.
+  - name: Vendor Operations
+    description: Food, beverage, or merchandise booth transactions and sales tracking.
+  - name: Organizer Management
+    description: Organizer-exclusive operations for events, venues, gates, vendors, sales, and payouts.
+  - name: Super Admin
+    description: SaaS platform metrics, tenant directory, billing subscriptions, and audit logs.
+
+security:
+  - BearerAuth: []
+
+paths:
+  # ==========================================
+  # AUTHENTICATION SERVICE
+  # ==========================================
+  /auth/register:
+    post:
+      tags:
+        - Authentication
+      summary: Register a new user
+      description: Creates a user account in the system. The default role is `VISITOR` unless created within an organizer context.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - password
+                - name
+              properties:
+                email:
+                  type: string
+                  format: email
+                  description: Unique email address.
+                password:
+                  type: string
+                  format: password
+                  minLength: 8
+                  description: Passwords must be at least 8 characters.
+                name:
+                  type: string
+                  minLength: 2
+                  description: Full name of the user.
+                phone:
+                  type: string
+                  description: Optional contact number.
+      responses:
+        '201':
+          description: Registration successful.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/400ValidationError'
+        '409':
+          description: Email already in use.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - error
+                properties:
+                  success:
+                    type: boolean
+                    example: false
+                  error:
+                    type: object
+                    required:
+                      - code
+                      - message
+                    properties:
+                      code:
+                        type: string
+                        example: DUPLICATE_REQUEST
+                      message:
+                        type: string
+                        example: Email address is already registered.
+                  requestId:
+                    type: string
+                    format: uuid
+                    example: req-789cde
+
+  /auth/login:
+    post:
+      tags:
+        - Authentication
+      summary: User login
+      description: Authenticates user credentials and returns JWT access and refresh tokens.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - email
+                - password
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  format: password
+      responses:
+        '200':
+          description: Authentication successful.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    required:
+                      - accessToken
+                      - refreshToken
+                      - user
+                    properties:
+                      accessToken:
+                        type: string
+                        description: JWT Access token (valid for 1 hour).
+                      refreshToken:
+                        type: string
+                        description: Cryptographically signed refresh token (valid for 7 days).
+                      user:
+                        $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+
+  /auth/refresh:
+    post:
+      tags:
+        - Authentication
+      summary: Refresh JWT token
+      description: Generates a new access token using a valid refresh token.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - refreshToken
+              properties:
+                refreshToken:
+                  type: string
+                  description: The user's active refresh token.
+      responses:
+        '200':
+          description: Token refreshed.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    required:
+                      - accessToken
+                      - refreshToken
+                    properties:
+                      accessToken:
+                        type: string
+                        description: New JWT Access token.
+                      refreshToken:
+                        type: string
+                        description: New refresh token.
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+
+  /auth/logout:
+    post:
+      tags:
+        - Authentication
+      summary: Logout user
+      description: Revokes the user's refresh token in Redis, invalidating their session.
+      responses:
+        '200':
+          description: Logged out successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+
+  /auth/me:
+    get:
+      tags:
+        - Authentication
+      summary: Get current authenticated user details
+      description: Returns the user profile information derived from the bearer token.
+      responses:
+        '200':
+          description: Current user payload.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/User'
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+
+  # ==========================================
+  # PUBLIC EVENTS SERVICE
+  # ==========================================
+  /events:
+    get:
+      tags:
+        - Public Events
+      summary: List events
+      description: Retrieves a paginated list of published events, filterable by title, date, or venue.
+      security: []
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 10
+        - name: search
+          in: query
+          description: Search pattern for event titles or descriptions.
+          required: false
+          schema:
+            type: string
+        - name: venueId
+          in: query
+          description: Filter events by venue location.
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: List of events.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - pagination
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Event'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+
+  /events/{eventId}:
+    get:
+      tags:
+        - Public Events
+      summary: Get event details
+      description: Retrieves full event detail, including associated venue metadata.
+      security: []
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Event detail response.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Event'
+        '404':
+          $ref: '#/components/responses/404NotFound'
+
+  /events/{eventId}/schedules:
+    get:
+      tags:
+        - Public Events
+      summary: Get event schedules
+      description: Lists all dates and session times scheduled for the specific event.
+      security: []
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Scheduled sessions returned.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/EventSchedule'
+        '404':
+          $ref: '#/components/responses/404NotFound'
+
+  /events/{eventId}/seat-map:
+    get:
+      tags:
+        - Public Events
+      summary: Get event seat map layout
+      description: Fetches grid layout configuration and seat dimensions for seating map UI rendering.
+      security: []
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Seat map configuration payload.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/SeatMap'
+        '404':
+          $ref: '#/components/responses/404NotFound'
+
+  /events/{eventId}/seats:
+    get:
+      tags:
+        - Public Events
+      summary: Get event seats status
+      description: Fetches current status (e.g. AVAILABLE, HELD, BOOKED) of all seats within an event schedule.
+      security: []
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: scheduleId
+          in: query
+          required: true
+          description: Filter seats status by schedule ID.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Seating array.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Seat'
+        '404':
+          $ref: '#/components/responses/404NotFound'
+
+  # ==========================================
+  # TICKETING / SEAT LOCKING SERVICE
+  # ==========================================
+  /ticket-holds:
+    post:
+      tags:
+        - Ticketing & Holds
+      summary: Create a ticket hold
+      description: |
+        Reserve a seat temporarily. Enforces high-concurrency checks using **Redis Distributed Locks** and an optimistic MySQL transaction.
+        The hold is auto-expired if the checkout is not completed in 10 minutes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - scheduleId
+              properties:
+                scheduleId:
+                  type: string
+                  format: uuid
+                seatId:
+                  type: string
+                  format: uuid
+                  description: Required for reserved seating events.
+                ticketCategoryId:
+                  type: string
+                  format: uuid
+                  description: Required for standing/general admission events.
+      responses:
+        '201':
+          description: Seat held successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/TicketHold'
+        '400':
+          $ref: '#/components/responses/400ValidationError'
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+        '409':
+          description: The selected seat/category capacity is already held or booked.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - error
+                  - requestId
+                properties:
+                  success:
+                    type: boolean
+                    example: false
+                  error:
+                    type: object
+                    required:
+                      - code
+                      - message
+                    properties:
+                      code:
+                        type: string
+                        example: SEAT_ALREADY_HELD
+                      message:
+                        type: string
+                        example: The selected seat is no longer available.
+                  requestId:
+                    type: string
+                    format: uuid
+                    example: req-123ab4
+
+  /ticket-holds/{holdId}:
+    delete:
+      tags:
+        - Ticketing & Holds
+      summary: Release a ticket hold
+      description: Explicitly releases a temporary hold, making the seat/allocation available to other buyers immediately.
+      parameters:
+        - name: holdId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Hold released.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+        '404':
+          $ref: '#/components/responses/404NotFound'
+
+  /orders:
+    post:
+      tags:
+        - Ticketing & Holds
+      summary: Create an order from active holds
+      description: |
+        Processes payment preparation. Requires an active ticket hold.
+        **Requires Idempotency-Key header** to prevent duplicate charges or orders.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - holdId
+                - paymentMethod
+              properties:
+                holdId:
+                  type: string
+                  format: uuid
+                  description: ID of the valid active ticket hold.
+                paymentMethod:
+                  type: string
+                  enum: [VIRTUAL_ACCOUNT, CREDIT_CARD, QRIS]
+      responses:
+        '201':
+          description: Order created.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/400ValidationError'
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+        '409':
+          description: Hold expired or order already exists for this hold.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - error
+                  - requestId
+                properties:
+                  success:
+                    type: boolean
+                    example: false
+                  error:
+                    type: object
+                    required:
+                      - code
+                      - message
+                    properties:
+                      code:
+                        type: string
+                        example: ORDER_EXPIRED
+                      message:
+                        type: string
+                        example: The ticket hold has expired and cannot be processed.
+                  requestId:
+                    type: string
+                    format: uuid
+                    example: req-abc123
+
+  /orders/{orderId}:
+    get:
+      tags:
+        - Ticketing & Holds
+      summary: Get order details
+      description: Retrieves transaction status, line items, and expiration countdown for payment completion.
+      parameters:
+        - name: orderId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Order details.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Order'
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+        '404':
+          $ref: '#/components/responses/404NotFound'
+
+  /tickets:
+    get:
+      tags:
+        - Ticketing & Holds
+      summary: List user's tickets
+      description: Returns all purchased tickets associated with the authenticated Visitor's account.
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 10
+      responses:
+        '200':
+          description: Ticket array payload.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - pagination
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Ticket'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+
+  /tickets/{ticketId}:
+    get:
+      tags:
+        - Ticketing & Holds
+      summary: Get single ticket details (with secure Dynamic QR Token)
+      description: |
+        Retrieves details of a single ticket. The response includes a secure `dynamicQrToken`
+        which is a short-lived TOTP generated from a secret key to prevent QR ticket copying/tampering.
+      parameters:
+        - name: ticketId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Ticket detail payload.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Ticket'
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+        '404':
+          $ref: '#/components/responses/404NotFound'
+
+  # ==========================================
+  # PAYMENT SERVICE
+  # ==========================================
+  /payments:
+    post:
+      tags:
+        - Payment
+      summary: Initiate payment
+      description: |
+        Triggers checkout payment processing against external gateways (e.g. credit card charge, VA token creation, QRIS string retrieval).
+        **Requires Idempotency-Key header**.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - orderId
+              properties:
+                orderId:
+                  type: string
+                  format: uuid
+      responses:
+        '201':
+          description: Payment transaction successfully initialized.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Payment'
+        '400':
+          $ref: '#/components/responses/400ValidationError'
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+        '409':
+          description: Double processing block.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - error
+                  - requestId
+                properties:
+                  success:
+                    type: boolean
+                    example: false
+                  error:
+                    type: object
+                    required:
+                      - code
+                      - message
+                    properties:
+                      code:
+                        type: string
+                        example: DUPLICATE_REQUEST
+                      message:
+                        type: string
+                        example: Payment is already being processed for this order.
+                  requestId:
+                    type: string
+                    format: uuid
+                    example: req-987qwe
+
+  /payments/{paymentId}:
+    get:
+      tags:
+        - Payment
+      summary: Check payment status
+      description: Pulls payment gateway reference status to confirm settlement.
+      parameters:
+        - name: paymentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Status record payload.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Payment'
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+        '404':
+          $ref: '#/components/responses/404NotFound'
+
+  /payments/callback:
+    post:
+      tags:
+        - Payment
+      summary: Payment Gateway Webhook Callback
+      description: |
+        Receives payment settlement callbacks from external payment gateways.
+        **Security Policy**: Requires validating webhook signature payload to ensure authentication. 
+        Replay protection and duplicate validation are handled through SQL row locks and internal status checks.
+      security: []
+      parameters:
+        - name: X-Payment-Signature
+          in: header
+          required: true
+          schema:
+            type: string
+          description: HMAC signature verified using the merchant secret.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - transactionId
+                - orderId
+                - status
+                - signature
+              properties:
+                transactionId:
+                  type: string
+                  description: Payment gateway transaction ID.
+                orderId:
+                  type: string
+                  format: uuid
+                  description: Internal order reference.
+                status:
+                  type: string
+                  enum: [SETTLED, FAILED, EXPIRED]
+                amount:
+                  type: number
+                  format: double
+                signature:
+                  type: string
+                  description: Secure hashing parameters verified by backend.
+      responses:
+        '200':
+          description: Callback processed successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+        '400':
+          description: Signature parsing error or bad request payload.
+        '409':
+          description: Callback transaction reference was already handled.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - error
+                  - requestId
+                properties:
+                  success:
+                    type: boolean
+                    example: false
+                  error:
+                    type: object
+                    required:
+                      - code
+                      - message
+                    properties:
+                      code:
+                        type: string
+                        example: PAYMENT_ALREADY_PROCESSED
+                      message:
+                        type: string
+                        example: Payment callback has already been processed for this transaction.
+                  requestId:
+                    type: string
+                    format: uuid
+                    example: req-555zzz
+
+  # ==========================================
+  # WALLET / CASHLESS SERVICE
+  # ==========================================
+  /wallet:
+    get:
+      tags:
+        - Wallet & Cashless
+      summary: View wallet balance
+      description: Retrieves the visitor's cashless wallet balance details.
+      responses:
+        '200':
+          description: Cashless wallet payload.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Wallet'
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+
+  /wallet/top-up:
+    post:
+      tags:
+        - Wallet & Cashless
+      summary: Top up wallet balance
+      description: |
+        Adds balance to the wallet via a simulated payment.
+        **Requires Idempotency-Key header** to prevent double-crediting.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - amount
+                - paymentMethod
+              properties:
+                amount:
+                  type: number
+                  format: double
+                  minimum: 10000
+                  description: Minimum top up of 10,000.
+                paymentMethod:
+                  type: string
+                  enum: [CREDIT_CARD, VIRTUAL_ACCOUNT, QRIS]
+      responses:
+        '200':
+          description: Top up request processing initialized.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    required:
+                      - transactionId
+                      - paymentUrl
+                      - amount
+                    properties:
+                      transactionId:
+                        type: string
+                        format: uuid
+                      paymentUrl:
+                        type: string
+                        format: uri
+                      amount:
+                        type: number
+        '400':
+          $ref: '#/components/responses/400ValidationError'
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+
+  /wallet/transactions:
+    get:
+      tags:
+        - Wallet & Cashless
+      summary: View wallet transaction logs
+      description: Pulls transaction logs (debits, credits, refunds) for the visitor's wallet.
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 10
+      responses:
+        '200':
+          description: List of transactions.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - pagination
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/WalletTransaction'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+
+  /wallet/refund:
+    post:
+      tags:
+        - Wallet & Cashless
+      summary: Refund wallet balance
+      description: Submits a payout refund request to withdraw unused wallet balance.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - amount
+                - bankCode
+                - bankAccountNumber
+              properties:
+                amount:
+                  type: number
+                  format: double
+                  minimum: 10000
+                bankCode:
+                  type: string
+                  example: BCA
+                bankAccountNumber:
+                  type: string
+                  example: "1234567890"
+      responses:
+        '200':
+          description: Refund transaction recorded and scheduled.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/WalletTransaction'
+        '400':
+          $ref: '#/components/responses/400ValidationError'
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+        '422':
+          description: Insufficient funds.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - error
+                  - requestId
+                properties:
+                  success:
+                    type: boolean
+                    example: false
+                  error:
+                    type: object
+                    required:
+                      - code
+                      - message
+                    properties:
+                      code:
+                        type: string
+                        example: WALLET_INSUFFICIENT_BALANCE
+                      message:
+                        type: string
+                        example: Insufficient wallet balance to execute this refund.
+                  requestId:
+                    type: string
+                    format: uuid
+                    example: req-refund99
+
+  # ==========================================
+  # GATE SERVICES
+  # ==========================================
+  /gates/validate:
+    post:
+      tags:
+        - Gate Operation
+      summary: Online Gate validation
+      description: |
+        Used by gate scanners with internet connectivity. Validates ticket QR TOTP tokens in real-time.
+        Requires `GATE_STAFF` or `ORGANIZER` authentication context.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - dynamicQrToken
+                - gateId
+                - deviceId
+              properties:
+                dynamicQrToken:
+                  type: string
+                  description: The transient TOTP token scanned from the visitor's screen.
+                gateId:
+                  type: string
+                  format: uuid
+                deviceId:
+                  type: string
+      responses:
+        '200':
+          description: Validation result.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/GateValidation'
+        '400':
+          description: Invalid QR / token format.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - error
+                  - requestId
+                properties:
+                  success:
+                    type: boolean
+                    example: false
+                  error:
+                    type: object
+                    required:
+                      - code
+                      - message
+                    properties:
+                      code:
+                        type: string
+                        example: INVALID_QR_TOKEN
+                      message:
+                        type: string
+                        example: The scanned QR token has expired or is invalid.
+                  requestId:
+                    type: string
+                    format: uuid
+                    example: req-qrfail1
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+        '403':
+          $ref: '#/components/responses/403Forbidden'
+        '409':
+          description: Ticket was already scanned.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - error
+                  - requestId
+                properties:
+                  success:
+                    type: boolean
+                    example: false
+                  error:
+                    type: object
+                    required:
+                      - code
+                      - message
+                    properties:
+                      code:
+                        type: string
+                        example: TICKET_ALREADY_USED
+                      message:
+                        type: string
+                        example: Ticket has already been validated and marked as USED.
+                  requestId:
+                    type: string
+                    format: uuid
+                    example: req-qrfail2
+
+  /gates/sync:
+    post:
+      tags:
+        - Gate Operation
+      summary: Sync offline logs
+      description: |
+        Enables gate devices to upload accumulated offline logs once internet connection is restored.
+        Supports processing checks to prevent duplicate submissions or scans.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - deviceId
+                - syncLogs
+              properties:
+                deviceId:
+                  type: string
+                syncLogs:
+                  type: array
+                  items:
+                    type: object
+                    required:
+                      - logId
+                      - ticketCode
+                      - validatedAt
+                      - status
+                      - gateId
+                    properties:
+                      logId:
+                        type: string
+                        format: uuid
+                        description: Unique log event ID generated on device SQLite.
+                      ticketCode:
+                        type: string
+                      validatedAt:
+                        type: string
+                        format: date-time
+                      status:
+                        type: string
+                        enum: [VALID, ALREADY_USED, EXPIRED, INVALID_TOKEN]
+                      gateId:
+                        type: string
+                        format: uuid
+      responses:
+        '200':
+          description: Synchronization finished. Returns reconciliation results.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    required:
+                      - processedCount
+                      - duplicatesCount
+                      - anomalies
+                    properties:
+                      processedCount:
+                        type: integer
+                      duplicatesCount:
+                        type: integer
+                      anomalies:
+                        type: array
+                        items:
+                          type: object
+                          required:
+                            - ticketCode
+                            - reason
+                          properties:
+                            ticketCode:
+                              type: string
+                            reason:
+                              type: string
+                              example: Double scan detected across Gate A and Gate B.
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+
+  /gates/devices/{deviceId}:
+    get:
+      tags:
+        - Gate Operation
+      summary: Download gate validation database/whitelist
+      description: Fetches ticket validation metadata (e.g. valid hashes, categories) for local storage on offline-first scanners.
+      parameters:
+        - name: deviceId
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: eventId
+          in: query
+          required: true
+          description: Filter ticket codes relative to specific event.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Active ticket hashes database payload.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    required:
+                      - eventId
+                      - syncTimestamp
+                      - whitelist
+                    properties:
+                      eventId:
+                        type: string
+                        format: uuid
+                      syncTimestamp:
+                        type: string
+                        format: date-time
+                      whitelist:
+                        type: array
+                        items:
+                          type: object
+                          required:
+                            - ticketCode
+                            - secureHash
+                            - ticketCategoryId
+                          properties:
+                            ticketCode:
+                              type: string
+                            secureHash:
+                              type: string
+                              description: SHA256 code mapping of TOTP secret key for offline validation.
+                            ticketCategoryId:
+                              type: string
+                              format: uuid
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+        '404':
+          $ref: '#/components/responses/404NotFound'
+
+  # ==========================================
+  # VENDOR OPERATIONS SERVICE
+  # ==========================================
+  /booth-transactions:
+    post:
+      tags:
+        - Vendor Operations
+      summary: Process booth payment
+      description: |
+        Executes a direct transaction debiting the Visitor's wallet. Requires transaction-safe locking.
+        **Requires Idempotency-Key header** to prevent double debiting.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - qrToken
+                - amount
+                - boothId
+              properties:
+                qrToken:
+                  type: string
+                  description: The customer's dynamic wallet QR token.
+                amount:
+                  type: number
+                  format: double
+                  minimum: 100
+                boothId:
+                  type: string
+                  format: uuid
+      responses:
+        '201':
+          description: Transaction settled successfully.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/BoothTransaction'
+        '400':
+          $ref: '#/components/responses/400ValidationError'
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+        '422':
+          description: Insufficient wallet balance.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - error
+                  - requestId
+                properties:
+                  success:
+                    type: boolean
+                    example: false
+                  error:
+                    type: object
+                    required:
+                      - code
+                      - message
+                    properties:
+                      code:
+                        type: string
+                        example: WALLET_INSUFFICIENT_BALANCE
+                      message:
+                        type: string
+                        example: Insufficient wallet balance for this booth purchase.
+                  requestId:
+                    type: string
+                    format: uuid
+                    example: req-vendor1
+
+  /vendors/sales:
+    get:
+      tags:
+        - Vendor Operations
+      summary: View booth sales log
+      description: Returns paginated list of transaction logs associated with the Vendor's booth.
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 10
+      responses:
+        '200':
+          description: Vendor sales logs.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - pagination
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/BoothTransaction'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+
+  /vendors/refunds:
+    post:
+      tags:
+        - Vendor Operations
+      summary: Refund booth transaction
+      description: Initiates a refund of a previous transaction back to the Visitor's wallet.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - transactionId
+                - reason
+              properties:
+                transactionId:
+                  type: string
+                  format: uuid
+                reason:
+                  type: string
+      responses:
+        '200':
+          description: Refund applied.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/BoothTransaction'
+        '400':
+          $ref: '#/components/responses/400ValidationError'
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+        '404':
+          $ref: '#/components/responses/404NotFound'
+
+  # ==========================================
+  # ORGANIZER MANAGEMENT SERVICE
+  # ==========================================
+  /organizer/events:
+    get:
+      tags:
+        - Organizer Management
+      summary: List organizer's events
+      description: Returns a list of events created by the logged-in Organizer.
+      responses:
+        '200':
+          description: Organizer events array.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Event'
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+        '403':
+          $ref: '#/components/responses/403Forbidden'
+
+    post:
+      tags:
+        - Organizer Management
+      summary: Create a new event
+      description: |
+        Configures a new event.
+        **Tenant Rules**: Handled in background via authorization context (`tenantId` derived from JWT).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - title
+                - venueId
+                - status
+              properties:
+                title:
+                  type: string
+                description:
+                  type: string
+                bannerUrl:
+                  type: string
+                  format: uri
+                venueId:
+                  type: string
+                  format: uuid
+                status:
+                  type: string
+                  enum: [DRAFT, PUBLISHED]
+                  default: DRAFT
+      responses:
+        '201':
+          description: Event created.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Event'
+        '400':
+          $ref: '#/components/responses/400ValidationError'
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+        '403':
+          $ref: '#/components/responses/403Forbidden'
+
+  /organizer/events/{eventId}:
+    patch:
+      tags:
+        - Organizer Management
+      summary: Update event details
+      description: Modifies details of an event. Validates tenant ownership before modifying.
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                description:
+                  type: string
+                bannerUrl:
+                  type: string
+                  format: uri
+                status:
+                  type: string
+                  enum: [DRAFT, PUBLISHED, CANCELLED, COMPLETED]
+      responses:
+        '200':
+          description: Event updated.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Event'
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+        '403':
+          $ref: '#/components/responses/403Forbidden'
+        '404':
+          $ref: '#/components/responses/404NotFound'
+
+  /organizer/venues:
+    post:
+      tags:
+        - Organizer Management
+      summary: Create a venue
+      description: Adds a new physical venue location in the organizer's tenant database.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - address
+                - capacity
+              properties:
+                name:
+                  type: string
+                address:
+                  type: string
+                latitude:
+                  type: number
+                  format: double
+                longitude:
+                  type: number
+                  format: double
+                capacity:
+                  type: integer
+      responses:
+        '201':
+          description: Venue profile saved.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Venue'
+        '400':
+          $ref: '#/components/responses/400ValidationError'
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+
+  /organizer/vendors:
+    post:
+      tags:
+        - Organizer Management
+      summary: Create vendor booth profiles
+      description: Registers vendor tenant profile linked with cashless payment features.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - name
+                - ownerEmail
+              properties:
+                name:
+                  type: string
+                ownerEmail:
+                  type: string
+                  format: email
+      responses:
+        '201':
+          description: Vendor registered.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    $ref: '#/components/schemas/Vendor'
+        '400':
+          $ref: '#/components/responses/400ValidationError'
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+
+  /organizer/gates:
+    post:
+      tags:
+        - Organizer Management
+      summary: Register entry gates
+      description: Registers physical gate scanners to prevent unauthorized traffic syncing logs.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - eventId
+                - name
+              properties:
+                eventId:
+                  type: string
+                  format: uuid
+                name:
+                  type: string
+                  description: Identifier label (e.g. Main Gate, VIP West).
+      responses:
+        '201':
+          description: Gate profile configured.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    required:
+                      - id
+                      - eventId
+                      - name
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      eventId:
+                        type: string
+                        format: uuid
+                      name:
+                        type: string
+        '400':
+          $ref: '#/components/responses/400ValidationError'
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+
+  /organizer/events/{eventId}/sales:
+    get:
+      tags:
+        - Organizer Management
+      summary: Get event sales report
+      description: Returns gross transaction sales metrics, items sold, and currency settlement.
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Transaction metrics.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    required:
+                      - totalSales
+                      - ticketsSold
+                      - targetCapacity
+                    properties:
+                      totalSales:
+                        type: number
+                        format: double
+                      ticketsSold:
+                        type: integer
+                      targetCapacity:
+                        type: integer
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+        '403':
+          $ref: '#/components/responses/403Forbidden'
+
+  /organizer/events/{eventId}/attendees:
+    get:
+      tags:
+        - Organizer Management
+      summary: Get event attendees list
+      description: Paginated breakdown list of validation ticket states and details of visitors.
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 20
+      responses:
+        '200':
+          description: Paginated attendee array.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - pagination
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                        - ticketId
+                        - holderName
+                        - status
+                        - validatedAt
+                      properties:
+                        ticketId:
+                          type: string
+                          format: uuid
+                        holderName:
+                          type: string
+                        status:
+                          type: string
+                        validatedAt:
+                          type: string
+                          format: date-time
+                          nullable: true
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+
+  /organizer/events/{eventId}/analytics:
+    get:
+      tags:
+        - Organizer Management
+      summary: Get real-time event analytics dashboard
+      description: Dashboard analytics summarizing sales velocity, check-in flow, and vendor revenues.
+      parameters:
+        - name: eventId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Analytics dashboard metrics payload.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    required:
+                      - ticketsSold
+                      - checkInPercentage
+                      - checkInCount
+                      - vendorGrossRevenue
+                    properties:
+                      ticketsSold:
+                        type: integer
+                      checkInPercentage:
+                        type: number
+                      checkInCount:
+                        type: integer
+                      vendorGrossRevenue:
+                        type: number
+                        format: double
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+
+  /organizer/payouts:
+    post:
+      tags:
+        - Organizer Management
+      summary: Request sales payout settlement
+      description: Triggers withdrawal authorization of settled ticketing balances to organizer bank profiles.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - eventId
+                - amount
+                - destinationBank
+                - destinationAccount
+              properties:
+                eventId:
+                  type: string
+                  format: uuid
+                amount:
+                  type: number
+                  format: double
+                  minimum: 100000
+                destinationBank:
+                  type: string
+                destinationAccount:
+                  type: string
+      responses:
+        '201':
+          description: Payout request queued.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    required:
+                      - payoutId
+                      - status
+                      - amount
+                      - requestedAt
+                    properties:
+                      payoutId:
+                        type: string
+                        format: uuid
+                      status:
+                        type: string
+                        enum: [PENDING, APPROVED, FAILED]
+                      amount:
+                        type: number
+                      requestedAt:
+                        type: string
+                        format: date-time
+        '400':
+          $ref: '#/components/responses/400ValidationError'
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+
+  # ==========================================
+  # SUPER ADMIN SERVICES
+  # ==========================================
+  /admin/tenants:
+    get:
+      tags:
+        - Super Admin
+      summary: List all active tenants
+      description: Returns multi-tenant registry details (Requires `SUPER_ADMIN`).
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 10
+      responses:
+        '200':
+          description: Tenants listing.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - pagination
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Tenant'
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+        '403':
+          $ref: '#/components/responses/403Forbidden'
+
+  /admin/organizers:
+    get:
+      tags:
+        - Super Admin
+      summary: List all organizers
+      description: Returns organizer profiles registered on the platform (Requires `SUPER_ADMIN`).
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 10
+      responses:
+        '200':
+          description: Organizers list.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - pagination
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                        - id
+                        - tenantId
+                        - name
+                        - contactEmail
+                      properties:
+                        id:
+                          type: string
+                          format: uuid
+                        tenantId:
+                          type: string
+                          format: uuid
+                        name:
+                          type: string
+                        contactEmail:
+                          type: string
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+        '403':
+          $ref: '#/components/responses/403Forbidden'
+
+  /admin/subscriptions:
+    get:
+      tags:
+        - Super Admin
+      summary: List tenant SaaS billing subscriptions
+      description: Retrieves status details for active tenant monthly billing subscriptions (Requires `SUPER_ADMIN`).
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 10
+      responses:
+        '200':
+          description: Subscriptions listing.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - pagination
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                        - subscriptionId
+                        - tenantId
+                        - plan
+                        - status
+                        - nextBillingDate
+                      properties:
+                        subscriptionId:
+                          type: string
+                          format: uuid
+                        tenantId:
+                          type: string
+                          format: uuid
+                        plan:
+                          type: string
+                          enum: [BASIC, ENTERPRISE, PRO]
+                        status:
+                          type: string
+                          enum: [ACTIVE, PAST_DUE, CANCELLED]
+                        nextBillingDate:
+                          type: string
+                          format: date
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+        '403':
+          $ref: '#/components/responses/403Forbidden'
+
+  /admin/audit-logs:
+    get:
+      tags:
+        - Super Admin
+      summary: Fetch platform-wide audit logs
+      description: Audit logging tracks sensitive settings mutations or security events (Requires `SUPER_ADMIN`).
+      parameters:
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 20
+        - name: tenantId
+          in: query
+          required: false
+          description: Filter logs by a specific tenant context.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Audit logs list.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - pagination
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                        - logId
+                        - actorId
+                        - action
+                        - metadata
+                        - ipAddress
+                        - createdAt
+                      properties:
+                        logId:
+                          type: string
+                          format: uuid
+                        actorId:
+                          type: string
+                          format: uuid
+                        action:
+                          type: string
+                        metadata:
+                          type: object
+                        ipAddress:
+                          type: string
+                        createdAt:
+                          type: string
+                          format: date-time
+                  pagination:
+                    $ref: '#/components/schemas/Pagination'
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+        '403':
+          $ref: '#/components/responses/403Forbidden'
+
+  /admin/system/health:
+    get:
+      tags:
+        - Super Admin
+      summary: Fetch platform components health check
+      description: Returns readiness indicators for microservices, cache grids, brokers, and database replication (Requires `SUPER_ADMIN`).
+      responses:
+        '200':
+          description: System health payload.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    example: true
+                  data:
+                    type: object
+                    required:
+                      - status
+                      - services
+                    properties:
+                      status:
+                        type: string
+                        example: healthy
+                      services:
+                        type: object
+                        required:
+                          - database
+                          - redis
+                          - rabbitmq
+                        properties:
+                          database:
+                            type: string
+                            example: UP
+                          redis:
+                            type: string
+                            example: UP
+                          rabbitmq:
+                            type: string
+                            example: UP
+        '401':
+          $ref: '#/components/responses/401Unauthorized'
+        '403':
+          $ref: '#/components/responses/403Forbidden'
+
+# ==========================================
+# REUSABLE COMPONENTS
+# ==========================================
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Provide JWT access tokens generated via `/auth/login`.
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        format: uuid
+      description: Unique client-side transaction UUIDv4 to avoid double-processing side effects.
+
+  responses:
+    400ValidationError:
+      description: Bad request syntax or parameter validation failures.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            error:
+              code: VALIDATION_ERROR
+              message: Field 'email' must contain a valid email address.
+            requestId: req-abc111
+
+    401Unauthorized:
+      description: Unauthorized. Missing or expired token validation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            error:
+              code: UNAUTHORIZED
+              message: JWT access token expired.
+            requestId: req-abc222
+
+    403Forbidden:
+      description: Access Denied. Role privileges missing.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            error:
+              code: FORBIDDEN
+              message: You do not have the required role to execute this request.
+            requestId: req-abc333
+
+    404NotFound:
+      description: The requested resource could not be found.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+          example:
+            success: false
+            error:
+              code: RESOURCE_NOT_FOUND
+              message: The selected event does not exist.
+            requestId: req-abc444
+
+  schemas:
+    Tenant:
+      type: object
+      required:
+        - id
+        - name
+        - subdomain
+        - status
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        subdomain:
+          type: string
+        logoUrl:
+          type: string
+          format: uri
+          nullable: true
+        status:
+          type: string
+          enum: [ACTIVE, SUSPENDED, DELETED]
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    User:
+      type: object
+      required:
+        - id
+        - email
+        - name
+        - role
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        name:
+          type: string
+        role:
+          type: string
+          enum: [VISITOR, ORGANIZER, GATE_STAFF, VENDOR, SUPER_ADMIN]
+        phone:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    Venue:
+      type: object
+      required:
+        - id
+        - name
+        - address
+        - capacity
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        address:
+          type: string
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+        capacity:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    Event:
+      type: object
+      required:
+        - id
+        - title
+        - status
+        - venueId
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        title:
+          type: string
+        description:
+          type: string
+          nullable: true
+        bannerUrl:
+          type: string
+          format: uri
+          nullable: true
+        status:
+          type: string
+          enum: [DRAFT, PUBLISHED, CANCELLED, COMPLETED]
+        venueId:
+          type: string
+          format: uuid
+        venue:
+          $ref: '#/components/schemas/Venue'
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    EventSchedule:
+      type: object
+      required:
+        - id
+        - eventId
+        - startTime
+        - endTime
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        eventId:
+          type: string
+          format: uuid
+        startTime:
+          type: string
+          format: date-time
+        endTime:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    SeatMap:
+      type: object
+      required:
+        - id
+        - eventId
+        - rows
+        - cols
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        eventId:
+          type: string
+          format: uuid
+        layoutUrl:
+          type: string
+          format: uri
+          nullable: true
+        rows:
+          type: integer
+        cols:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+
+    Seat:
+      type: object
+      required:
+        - id
+        - seatMapId
+        - row
+        - number
+        - category
+        - status
+        - price
+      properties:
+        id:
+          type: string
+          format: uuid
+        seatMapId:
+          type: string
+          format: uuid
+        row:
+          type: string
+        number:
+          type: integer
+        category:
+          type: string
+        status:
+          type: string
+          enum: [AVAILABLE, HELD, BOOKED, BLOCKED]
+        price:
+          type: number
+          format: double
+
+    TicketCategory:
+      type: object
+      required:
+        - id
+        - eventId
+        - name
+        - price
+        - capacity
+        - available
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        eventId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        price:
+          type: number
+          format: double
+        capacity:
+          type: integer
+        available:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+
+    TicketHold:
+      type: object
+      required:
+        - id
+        - scheduleId
+        - userId
+        - status
+        - expiresAt
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        scheduleId:
+          type: string
+          format: uuid
+        seatId:
+          type: string
+          format: uuid
+          nullable: true
+        ticketCategoryId:
+          type: string
+          format: uuid
+          nullable: true
+        userId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [HELD, RELEASED, CHECKED_OUT]
+        expiresAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+
+    Order:
+      type: object
+      required:
+        - id
+        - userId
+        - status
+        - totalAmount
+        - items
+        - expiresAt
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [PENDING_PAYMENT, PAID, EXPIRED, CANCELLED]
+        totalAmount:
+          type: number
+          format: double
+        expiresAt:
+          type: string
+          format: date-time
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderItem'
+        createdAt:
+          type: string
+          format: date-time
+
+    OrderItem:
+      type: object
+      required:
+        - id
+        - orderId
+        - price
+      properties:
+        id:
+          type: string
+          format: uuid
+        orderId:
+          type: string
+          format: uuid
+        ticketCategoryId:
+          type: string
+          format: uuid
+          nullable: true
+        seatId:
+          type: string
+          format: uuid
+          nullable: true
+        price:
+          type: number
+          format: double
+
+    Ticket:
+      type: object
+      required:
+        - id
+        - orderId
+        - ticketCode
+        - dynamicQrToken
+        - expiresAt
+        - status
+        - holderName
+        - holderEmail
+        - ticketCategoryId
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        orderId:
+          type: string
+          format: uuid
+        ticketCode:
+          type: string
+        dynamicQrToken:
+          type: string
+          description: A rotating, dynamic signature token verifying ticket authenticity in offline/online scanners.
+        expiresAt:
+          type: string
+          format: date-time
+          description: Expiry time of the dynamicQrToken (e.g. valid for 30s).
+        status:
+          type: string
+          enum: [UNUSED, USED, VOID]
+        holderName:
+          type: string
+        holderEmail:
+          type: string
+        seatId:
+          type: string
+          format: uuid
+          nullable: true
+        ticketCategoryId:
+          type: string
+          format: uuid
+        createdAt:
+          type: string
+          format: date-time
+
+    Payment:
+      type: object
+      required:
+        - id
+        - orderId
+        - paymentMethod
+        - amount
+        - status
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        orderId:
+          type: string
+          format: uuid
+        paymentMethod:
+          type: string
+          enum: [VIRTUAL_ACCOUNT, CREDIT_CARD, QRIS]
+        amount:
+          type: number
+          format: double
+        status:
+          type: string
+          enum: [PENDING, SETTLED, FAILED, EXPIRED]
+        transactionId:
+          type: string
+          nullable: true
+        paidAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+
+    Wallet:
+      type: object
+      required:
+        - id
+        - userId
+        - balance
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        balance:
+          type: number
+          format: double
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    WalletTransaction:
+      type: object
+      required:
+        - id
+        - walletId
+        - type
+        - amount
+        - status
+        - referenceId
+        - description
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        walletId:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum: [TOP_UP, PAYMENT, REFUND]
+        amount:
+          type: number
+          format: double
+        status:
+          type: string
+          enum: [PENDING, COMPLETED, FAILED]
+        referenceId:
+          type: string
+          format: uuid
+          description: Links to Order ID or Booth Transaction ID.
+        description:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    GateValidation:
+      type: object
+      required:
+        - ticketCode
+        - isValid
+        - validationTime
+        - gateName
+        - deviceName
+      properties:
+        ticketCode:
+          type: string
+        isValid:
+          type: boolean
+        validationTime:
+          type: string
+          format: date-time
+        gateName:
+          type: string
+        deviceName:
+          type: string
+        errorReason:
+          type: string
+          nullable: true
+          enum: [INVALID_QR_TOKEN, TICKET_ALREADY_USED, TICKET_NOT_FOUND, CATEGORY_MISMATCH]
+
+    Vendor:
+      type: object
+      required:
+        - id
+        - tenantId
+        - name
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        tenantId:
+          type: string
+          format: uuid
+        name:
+          type: string
+        ownerId:
+          type: string
+          format: uuid
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+
+    BoothTransaction:
+      type: object
+      required:
+        - id
+        - boothId
+        - walletId
+        - amount
+        - type
+        - status
+        - createdAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        boothId:
+          type: string
+          format: uuid
+        walletId:
+          type: string
+          format: uuid
+        amount:
+          type: number
+          format: double
+        type:
+          type: string
+          enum: [PURCHASE, REFUND]
+        status:
+          type: string
+          enum: [COMPLETED, CANCELLED]
+        createdAt:
+          type: string
+          format: date-time
+
+    ErrorResponse:
+      type: object
+      required:
+        - success
+        - error
+        - requestId
+      properties:
+        success:
+          type: boolean
+          example: false
+        error:
+          type: object
+          required:
+            - code
+            - message
+          properties:
+            code:
+              type: string
+              enum:
+                - UNAUTHORIZED
+                - FORBIDDEN
+                - RESOURCE_NOT_FOUND
+                - VALIDATION_ERROR
+                - SEAT_ALREADY_HELD
+                - ORDER_EXPIRED
+                - PAYMENT_FAILED
+                - PAYMENT_ALREADY_PROCESSED
+                - TICKET_ALREADY_USED
+                - INVALID_QR_TOKEN
+                - WALLET_INSUFFICIENT_BALANCE
+                - DUPLICATE_REQUEST
+                - TENANT_ACCESS_DENIED
+            message:
+              type: string
+        requestId:
+          type: string
+          format: uuid
+
+    Pagination:
+      type: object
+      required:
+        - page
+        - limit
+        - totalItems
+        - totalPages
+      properties:
+        page:
+          type: integer
+        limit:
+          type: integer
+        totalItems:
+          type: integer
+        totalPages:
+          type: integer

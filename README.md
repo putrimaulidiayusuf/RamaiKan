@@ -1,4 +1,4 @@
-# EventSphere
+# RamaiKan
 
 Enterprise White-Label Event Ticketing SaaS Platform
 
@@ -9,7 +9,7 @@ Enterprise White-Label Event Ticketing SaaS Platform
 ## Tech Stack
 
 - Next.js
-- Go (Gin)
+- Node.js (NestJS)
 - MySQL
 - Redis
 - RabbitMQ
