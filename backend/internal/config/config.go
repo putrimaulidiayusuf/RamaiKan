@@ -1,0 +1,69 @@
+package config
+
+import (
+	"fmt"
+	"os"
+
+	"github.com/joho/godotenv"
+)
+
+// Config holds all application configuration values.
+type Config struct {
+	AppEnv  string
+	AppPort string
+
+	DBHost     string
+	DBPort     string
+	DBUser     string
+	DBPassword string
+	DBName     string
+
+	JWTSecret string
+	JWTExpiry string
+}
+
+// Load reads the .env file and returns a populated Config struct.
+func Load() (*Config, error) {
+	// Load .env file if it exists (ignore error if not found — env vars may be set directly)
+	_ = godotenv.Load()
+
+	cfg := &Config{
+		AppEnv:  getEnv("APP_ENV", "development"),
+		AppPort: getEnv("APP_PORT", "8080"),
+
+		DBHost:     getEnv("DB_HOST", "127.0.0.1"),
+		DBPort:     getEnv("DB_PORT", "3306"),
+		DBUser:     getEnv("DB_USER", "root"),
+		DBPassword: getEnv("DB_PASSWORD", ""),
+		DBName:     getEnv("DB_NAME", "ramai_kan"),
+
+		JWTSecret: getEnv("JWT_SECRET", ""),
+		JWTExpiry: getEnv("JWT_EXPIRY", "3600"),
+	}
+
+	if cfg.DBName == "" {
+		return nil, fmt.Errorf("DB_NAME is required")
+	}
+
+	return cfg, nil
+}
+
+// DSN returns the MariaDB/MySQL Data Source Name for GORM.
+func (c *Config) DSN() string {
+	return fmt.Sprintf(
+		"%s:%s@tcp(%s:%s)/%s?charset=utf8mb4&parseTime=True&loc=Local",
+		c.DBUser,
+		c.DBPassword,
+		c.DBHost,
+		c.DBPort,
+		c.DBName,
+	)
+}
+
+// getEnv reads an environment variable or returns a default value.
+func getEnv(key, fallback string) string {
+	if value, ok := os.LookupEnv(key); ok {
+		return value
+	}
+	return fallback
+}
