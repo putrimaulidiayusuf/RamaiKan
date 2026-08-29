@@ -45,21 +45,19 @@ func (h *AuthHandler) respondError(c *gin.Context, status int, code, message str
 // Helper to format validation errors.
 func (h *AuthHandler) handleValidationError(c *gin.Context, err error) {
 	var ve validator.ValidationErrors
-	if errors.As(err, &ve) {
-		// Custom format for validation messages
-		for _, fe := range ve {
-			msg := fe.Error()
-			switch fe.Tag() {
-			case "required":
-				msg = "Field '" + fe.Field() + "' is required."
-			case "email":
-				msg = "Field '" + fe.Field() + "' must contain a valid email address."
-			case "min":
-				msg = "Field '" + fe.Field() + "' length must be at least " + fe.Param() + " characters."
-			}
-			h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", msg)
-			return
+	if errors.As(err, &ve) && len(ve) > 0 {
+		fe := ve[0]
+		msg := fe.Error()
+		switch fe.Tag() {
+		case "required":
+			msg = "Field '" + fe.Field() + "' is required."
+		case "email":
+			msg = "Field '" + fe.Field() + "' must contain a valid email address."
+		case "min":
+			msg = "Field '" + fe.Field() + "' length must be at least " + fe.Param() + " characters."
 		}
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", msg)
+		return
 	}
 	h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 }

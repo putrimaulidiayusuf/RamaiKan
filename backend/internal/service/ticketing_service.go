@@ -347,7 +347,7 @@ func (s *ticketingService) GetTicket(userID string, ticketID string) (*model.Tic
 	// Seed derived from ticket ID and system JWT secret
 	seed := fmt.Sprintf("%s:%s", ticket.ID, s.cfg.JWTSecret)
 	mac := hmac.New(sha256.New, []byte(seed))
-	mac.Write([]byte(fmt.Sprintf("%s:%d", ticket.TicketCode, timeWindow)))
+	mac.Write(fmt.Appendf(nil, "%s:%d", ticket.TicketCode, timeWindow))
 	token := fmt.Sprintf("%x", mac.Sum(nil))
 
 	ticket.DynamicQRToken = &token
@@ -470,7 +470,8 @@ func (s *ticketingService) ProcessPaymentCallback(req *PaymentCallbackRequest, s
 
 	now := time.Now()
 
-	if req.Status == "SETTLED" {
+	switch req.Status {
+	case "SETTLED":
 		// Update payment
 		payment.Status = model.PaymentStatusSettled
 		payment.TransactionID = &req.TransactionID
@@ -500,17 +501,17 @@ func (s *ticketingService) ProcessPaymentCallback(req *PaymentCallbackRequest, s
 
 		// Save in transaction
 		return s.paymentRepo.UpdatePaymentAndSettleOrder(payment, order, tickets)
-	} else if req.Status == "FAILED" {
+	case "FAILED":
 		payment.Status = model.PaymentStatusFailed
 		order.Status = model.OrderStatusCancelled
 		return s.paymentRepo.UpdatePaymentAndSettleOrder(payment, order, nil)
-	} else if req.Status == "EXPIRED" {
+	case "EXPIRED":
 		payment.Status = model.PaymentStatusExpired
 		order.Status = model.OrderStatusExpired
 		return s.paymentRepo.UpdatePaymentAndSettleOrder(payment, order, nil)
+	default:
+		return fmt.Errorf("unsupported callback status: %s", req.Status)
 	}
-
-	return fmt.Errorf("unsupported callback status: %s", req.Status)
 }
 
 func generateTicketCode() string {

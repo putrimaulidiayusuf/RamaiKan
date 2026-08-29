@@ -129,7 +129,6 @@ func TestAuthService_VerifyToken(t *testing.T) {
 
 	user := &model.User{
 		ID:    "user-uuid-1",
-		Email: "token@example.com",
 		Role:  model.RoleVisitor,
 	}
 
