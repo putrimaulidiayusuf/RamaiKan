@@ -48,11 +48,24 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		eventSvc := service.NewEventService(eventRepo, organizerRepo)
 		eventHandler := handler.NewEventHandler(eventSvc)
 
+		// Venue & Seat Management Setup
+		venueRepo := repository.NewVenueRepository(db)
+		seatMapRepo := repository.NewSeatMapRepository(db)
+		seatRepo := repository.NewSeatRepository(db)
+
+		venueSvc := service.NewVenueService(venueRepo, organizerRepo)
+		seatSvc := service.NewSeatService(seatMapRepo, seatRepo, venueRepo, eventRepo, organizerRepo)
+
+		venueHandler := handler.NewVenueHandler(venueSvc)
+		seatHandler := handler.NewSeatHandler(seatSvc)
+
 		// Public Event Routes (unauthenticated)
 		events := v1.Group("/events")
 		{
 			events.GET("", eventHandler.ListEvents)
 			events.GET("/:id", eventHandler.GetEvent)
+			events.GET("/:id/seat-map", seatHandler.GetEventSeatMap)
+			events.GET("/:id/seats", seatHandler.ListEventSeats)
 		}
 
 		// Organizer Event Routes (authenticated + isolated)
@@ -65,6 +78,28 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			orgEvents.GET("", eventHandler.ListOrganizerEvents)
 			orgEvents.GET("/:id", eventHandler.GetOrganizerEvent)
 			orgEvents.PATCH("/:id", eventHandler.UpdateEvent)
+		}
+
+		// Organizer Management Routes (authenticated + isolated)
+		orgGroup := v1.Group("/organizer")
+		orgGroup.Use(middleware.AuthMiddleware(authSvc))
+		orgGroup.Use(middleware.RequireRoles(model.RoleOrganizer))
+		orgGroup.Use(middleware.TenantIsolationMiddleware())
+		{
+			// Venues
+			orgGroup.POST("/venues", venueHandler.CreateVenue)
+			orgGroup.GET("/venues", venueHandler.ListVenues)
+			orgGroup.GET("/venues/:id", venueHandler.GetVenue)
+			orgGroup.PATCH("/venues/:id", venueHandler.UpdateVenue)
+			orgGroup.DELETE("/venues/:id", venueHandler.DeleteVenue)
+
+			// Seat Maps
+			orgGroup.POST("/seat-maps", seatHandler.CreateSeatMap)
+			orgGroup.GET("/venues/:id/seat-maps", seatHandler.ListSeatMaps)
+
+			// Seats
+			orgGroup.POST("/events/:id/seats", seatHandler.BulkCreateSeats)
+			orgGroup.PATCH("/events/:id/seats/:seatId", seatHandler.UpdateSeatStatus)
 		}
 	}
 
