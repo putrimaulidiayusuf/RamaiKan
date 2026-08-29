@@ -180,6 +180,29 @@ func (m *MockTicketRepository) FindAllByUserID(userID string, page, limit int) (
 	return result, int64(len(result)), nil
 }
 
+func (m *MockTicketRepository) Update(ticket *model.Ticket) error {
+	m.tickets[ticket.ID] = ticket
+	return nil
+}
+
+func (m *MockTicketRepository) FindByToken(token string) (*model.Ticket, error) {
+	for _, t := range m.tickets {
+		if t.DynamicQRToken != nil && *t.DynamicQRToken == token {
+			return t, nil
+		}
+	}
+	return nil, nil
+}
+
+func (m *MockTicketRepository) FindByCode(code string) (*model.Ticket, error) {
+	for _, t := range m.tickets {
+		if t.TicketCode == code {
+			return t, nil
+		}
+	}
+	return nil, nil
+}
+
 type MockPaymentRepository struct {
 	payments map[string]*model.Payment
 	orders   *MockOrderRepository

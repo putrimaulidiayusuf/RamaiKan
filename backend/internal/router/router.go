@@ -76,6 +76,11 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		)
 		ticketingHandler := handler.NewTicketingHandler(ticketingSvc)
 
+		// Gate Access Control — services & handler
+		gateRepo := repository.NewGateRepository(db)
+		gateSvc := service.NewGateService(gateRepo, ticketRepo, userRepo, cfg)
+		gateHandler := handler.NewGateHandler(gateSvc)
+
 		// Public Event Routes (unauthenticated)
 		events := v1.Group("/events")
 		{
@@ -140,6 +145,19 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			// Seats
 			orgGroup.POST("/events/:id/seats", seatHandler.BulkCreateSeats)
 			orgGroup.PATCH("/events/:id/seats/:seatId", seatHandler.UpdateSeatStatus)
+
+			// Gates (organizer creates gates for their events)
+			orgGroup.POST("/gates", gateHandler.RegisterGate)
+		}
+
+		// Gate Staff Routes (JWT + GATE_STAFF or ORGANIZER role)
+		gateGroup := v1.Group("/gates")
+		gateGroup.Use(middleware.AuthMiddleware(authSvc))
+		gateGroup.Use(middleware.RequireRoles(model.RoleGateStaff, model.RoleOrganizer))
+		{
+			gateGroup.POST("/validate", gateHandler.ValidateTicketOnline)
+			gateGroup.GET("/devices/:deviceId", gateHandler.DownloadWhitelist)
+			gateGroup.POST("/sync", gateHandler.SyncOfflineLogs)
 		}
 	}
 

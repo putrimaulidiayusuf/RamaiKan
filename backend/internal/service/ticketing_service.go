@@ -353,6 +353,11 @@ func (s *ticketingService) GetTicket(userID string, ticketID string) (*model.Tic
 	ticket.DynamicQRToken = &token
 	ticket.ExpiresAt = &windowExpiry
 
+	// Persist token to DB so gate scanners can look up tickets by token
+	if err := s.ticketRepo.Update(ticket); err != nil {
+		return nil, err
+	}
+
 	return ticket, nil
 }
 

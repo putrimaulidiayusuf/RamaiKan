@@ -11,6 +11,9 @@ type TicketRepository interface {
 	Create(tickets []model.Ticket) error
 	FindByID(id string, userID string) (*model.Ticket, error)
 	FindAllByUserID(userID string, page, limit int) ([]model.Ticket, int64, error)
+	Update(ticket *model.Ticket) error
+	FindByToken(token string) (*model.Ticket, error)
+	FindByCode(code string) (*model.Ticket, error)
 }
 
 type ticketRepository struct {
@@ -73,4 +76,32 @@ func (r *ticketRepository) FindAllByUserID(userID string, page, limit int) ([]mo
 	}
 
 	return tickets, total, nil
+}
+
+func (r *ticketRepository) Update(ticket *model.Ticket) error {
+	return r.db.Save(ticket).Error
+}
+
+func (r *ticketRepository) FindByToken(token string) (*model.Ticket, error) {
+	var ticket model.Ticket
+	err := r.db.Where("dynamic_qr_token = ?", token).First(&ticket).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &ticket, nil
+}
+
+func (r *ticketRepository) FindByCode(code string) (*model.Ticket, error) {
+	var ticket model.Ticket
+	err := r.db.Where("ticket_code = ?", code).First(&ticket).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &ticket, nil
 }
