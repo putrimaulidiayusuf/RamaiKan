@@ -59,6 +59,24 @@ func (m *MockEventRepository) FindAllByTenant(tenantID string, page, limit int) 
 	return results, int64(len(results)), nil
 }
 
+func (m *MockEventRepository) FindPublicByID(id string) (*model.Event, error) {
+	evt := m.events[id]
+	if evt != nil && evt.Status == model.EventStatusPublished {
+		return evt, nil
+	}
+	return nil, nil
+}
+
+func (m *MockEventRepository) FindAllPublic(page, limit int) ([]model.Event, int64, error) {
+	var results []model.Event
+	for _, e := range m.events {
+		if e.Status == model.EventStatusPublished {
+			results = append(results, *e)
+		}
+	}
+	return results, int64(len(results)), nil
+}
+
 func (m *MockEventRepository) Update(event *model.Event) error {
 	m.events[event.ID] = event
 	return nil
@@ -185,5 +203,53 @@ func TestEventService_TenantIsolation(t *testing.T) {
 	}
 	if evt.ID != eventID {
 		t.Errorf("Expected event ID %s, got %s", eventID, evt.ID)
+	}
+}
+
+func TestEventService_PublicRetrieval(t *testing.T) {
+	eventRepo := NewMockEventRepository()
+	orgRepo := NewMockOrganizerRepository()
+	eventSvc := NewEventService(eventRepo, orgRepo)
+
+	// Add one DRAFT event and one PUBLISHED event
+	draftID := "event-draft"
+	pubID := "event-published"
+
+	eventRepo.events[draftID] = &model.Event{
+		ID:     draftID,
+		Title:  "Draft Event",
+		Status: model.EventStatusDraft,
+	}
+	eventRepo.events[pubID] = &model.Event{
+		ID:     pubID,
+		Title:  "Published Event",
+		Status: model.EventStatusPublished,
+	}
+
+	// Fetch public list - should only return 1 event (the published one)
+	events, total, err := eventSvc.ListPublicEvents(1, 10)
+	if err != nil {
+		t.Fatalf("ListPublicEvents failed: %v", err)
+	}
+	if total != 1 {
+		t.Errorf("Expected total 1 public event, got %d", total)
+	}
+	if len(events) != 1 || events[0].ID != pubID {
+		t.Errorf("Expected only published event to be returned")
+	}
+
+	// Fetch public detail for published event - expect success
+	evt, err := eventSvc.GetPublicEvent(pubID)
+	if err != nil {
+		t.Fatalf("GetPublicEvent failed: %v", err)
+	}
+	if evt.ID != pubID {
+		t.Errorf("Expected event ID %s, got %s", pubID, evt.ID)
+	}
+
+	// Fetch public detail for draft event - expect ErrEventNotFound
+	_, err = eventSvc.GetPublicEvent(draftID)
+	if !errors.Is(err, ErrEventNotFound) {
+		t.Errorf("Expected GetPublicEvent on draft event to return ErrEventNotFound, got %v", err)
 	}
 }

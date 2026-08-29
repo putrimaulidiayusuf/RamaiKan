@@ -12,6 +12,8 @@ type EventRepository interface {
 	Create(event *model.Event) error
 	FindByID(id string, tenantID string) (*model.Event, error)
 	FindAllByTenant(tenantID string, page, limit int) ([]model.Event, int64, error)
+	FindPublicByID(id string) (*model.Event, error)
+	FindAllPublic(page, limit int) ([]model.Event, int64, error)
 	Update(event *model.Event) error
 	CheckVenueExists(venueID string, tenantID string) (bool, error)
 }
@@ -57,6 +59,40 @@ func (r *eventRepository) FindAllByTenant(tenantID string, page, limit int) ([]m
 	}
 
 	// Fetch paginated
+	offset := (page - 1) * limit
+	err := query.Preload("Venue").Limit(limit).Offset(offset).Order("created_at DESC").Find(&events).Error
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return events, total, nil
+}
+
+// FindPublicByID searches for a published event by ID.
+func (r *eventRepository) FindPublicByID(id string) (*model.Event, error) {
+	var event model.Event
+	err := r.db.Preload("Venue").Where("id = ? AND status = ?", id, model.EventStatusPublished).First(&event).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &event, nil
+}
+
+// FindAllPublic retrieves a paginated list of published events.
+func (r *eventRepository) FindAllPublic(page, limit int) ([]model.Event, int64, error) {
+	var events []model.Event
+	var total int64
+
+	// Filter by published status
+	query := r.db.Model(&model.Event{}).Where("status = ?", model.EventStatusPublished)
+
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
 	offset := (page - 1) * limit
 	err := query.Preload("Venue").Limit(limit).Offset(offset).Order("created_at DESC").Find(&events).Error
 	if err != nil {

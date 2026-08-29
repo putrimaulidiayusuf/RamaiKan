@@ -45,7 +45,8 @@ type EventService interface {
 	ListEvents(userID string, page, limit int) ([]model.Event, int64, error)
 	GetEvent(userID string, id string) (*model.Event, error)
 	UpdateEvent(userID string, id string, req *UpdateEventRequest) (*model.Event, error)
-	CancelEvent(userID string, id string) error
+	ListPublicEvents(page, limit int) ([]model.Event, int64, error)
+	GetPublicEvent(id string) (*model.Event, error)
 }
 
 type eventService struct {
@@ -207,25 +208,19 @@ func (s *eventService) UpdateEvent(userID string, id string, req *UpdateEventReq
 	return s.eventRepo.FindByID(id, org.TenantID)
 }
 
-// CancelEvent sets status to CANCELLED.
-func (s *eventService) CancelEvent(userID string, id string) error {
-	org, err := s.resolveOrganizerContext(userID)
-	if err != nil {
-		return err
-	}
+// ListPublicEvents retrieves all published events.
+func (s *eventService) ListPublicEvents(page, limit int) ([]model.Event, int64, error) {
+	return s.eventRepo.FindAllPublic(page, limit)
+}
 
-	event, err := s.eventRepo.FindByID(id, org.TenantID)
+// GetPublicEvent retrieves a published event by ID.
+func (s *eventService) GetPublicEvent(id string) (*model.Event, error) {
+	event, err := s.eventRepo.FindPublicByID(id)
 	if err != nil {
-		return fmt.Errorf("failed to find event: %w", err)
+		return nil, fmt.Errorf("failed to fetch public event: %w", err)
 	}
 	if event == nil {
-		return ErrEventNotFound
+		return nil, ErrEventNotFound
 	}
-
-	event.Status = model.EventStatusCancelled
-	if err := s.eventRepo.Update(event); err != nil {
-		return fmt.Errorf("failed to cancel event: %w", err)
-	}
-
-	return nil
+	return event, nil
 }

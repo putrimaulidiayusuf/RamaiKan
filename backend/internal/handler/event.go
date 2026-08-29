@@ -38,8 +38,69 @@ func (h *EventHandler) respondError(c *gin.Context, status int, code, message st
 	})
 }
 
-// CreateEvent handles creating a new event.
-// POST /api/v1/events or POST /api/v1/organizer/events
+// ListEvents handles fetching a paginated list of published public events.
+// GET /api/v1/events
+func (h *EventHandler) ListEvents(c *gin.Context) {
+	page := 1
+	limit := 10
+
+	if pageStr := c.Query("page"); pageStr != "" {
+		if p, err := strconv.Atoi(pageStr); err == nil && p > 0 {
+			page = p
+		}
+	}
+	if limitStr := c.Query("limit"); limitStr != "" {
+		if l, err := strconv.Atoi(limitStr); err == nil && l > 0 {
+			limit = l
+		}
+	}
+
+	events, total, err := h.eventSvc.ListPublicEvents(page, limit)
+	if err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	totalPages := int(math.Ceil(float64(total) / float64(limit)))
+	if totalPages == 0 {
+		totalPages = 1
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    events,
+		"pagination": gin.H{
+			"total": total,
+			"page":  page,
+			"limit": limit,
+			"pages": totalPages,
+		},
+	})
+}
+
+// GetEvent handles retrieving a specific public event detail.
+// GET /api/v1/events/:id
+func (h *EventHandler) GetEvent(c *gin.Context) {
+	eventID := c.Param("id")
+
+	event, err := h.eventSvc.GetPublicEvent(eventID)
+	if err != nil {
+		if errors.Is(err, service.ErrEventNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", "The requested event was not found.")
+			return
+		}
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    event,
+	})
+}
+
+// CreateEvent handles creating a new event for an organizer.
+// POST /api/v1/organizer/events
 func (h *EventHandler) CreateEvent(c *gin.Context) {
 	userIDVal, _ := c.Get("userId")
 	userID := userIDVal.(string)
@@ -74,13 +135,12 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 	})
 }
 
-// ListEvents handles fetching a paginated list of events.
-// GET /api/v1/events or GET /api/v1/organizer/events
-func (h *EventHandler) ListEvents(c *gin.Context) {
+// ListOrganizerEvents handles fetching a paginated list of events for the logged-in organizer.
+// GET /api/v1/organizer/events
+func (h *EventHandler) ListOrganizerEvents(c *gin.Context) {
 	userIDVal, _ := c.Get("userId")
 	userID := userIDVal.(string)
 
-	// Get pagination params
 	page := 1
 	limit := 10
 
@@ -122,9 +182,9 @@ func (h *EventHandler) ListEvents(c *gin.Context) {
 	})
 }
 
-// GetEvent handles retrieving a specific event detail.
-// GET /api/v1/events/:id or GET /api/v1/organizer/events/:id
-func (h *EventHandler) GetEvent(c *gin.Context) {
+// GetOrganizerEvent handles retrieving a specific organizer event detail.
+// GET /api/v1/organizer/events/:id
+func (h *EventHandler) GetOrganizerEvent(c *gin.Context) {
 	userIDVal, _ := c.Get("userId")
 	userID := userIDVal.(string)
 	eventID := c.Param("id")
@@ -149,8 +209,8 @@ func (h *EventHandler) GetEvent(c *gin.Context) {
 	})
 }
 
-// UpdateEvent handles modifying details of an event.
-// PUT /api/v1/events/:id, PATCH /api/v1/events/:id, or PATCH /api/v1/organizer/events/:id
+// UpdateEvent handles modifying details of an event (partial update).
+// PATCH /api/v1/organizer/events/:id
 func (h *EventHandler) UpdateEvent(c *gin.Context) {
 	userIDVal, _ := c.Get("userId")
 	userID := userIDVal.(string)
@@ -183,31 +243,5 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data":    event,
-	})
-}
-
-// CancelEvent handles marking an event as CANCELLED.
-// DELETE /api/v1/events/:id or DELETE /api/v1/organizer/events/:id
-func (h *EventHandler) CancelEvent(c *gin.Context) {
-	userIDVal, _ := c.Get("userId")
-	userID := userIDVal.(string)
-	eventID := c.Param("id")
-
-	err := h.eventSvc.CancelEvent(userID, eventID)
-	if err != nil {
-		if errors.Is(err, service.ErrNotAnOrganizer) {
-			h.respondError(c, http.StatusForbidden, "FORBIDDEN", "User does not have an organizer profile.")
-			return
-		}
-		if errors.Is(err, service.ErrEventNotFound) {
-			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", "The requested event was not found or is outside your tenant.")
-			return
-		}
-		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
-		return
-	}
-
-	c.JSON(http.StatusOK, gin.H{
-		"success": true,
 	})
 }
