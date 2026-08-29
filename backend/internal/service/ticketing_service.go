@@ -1,0 +1,525 @@
+package service
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/rand"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/config"
+	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/database"
+	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/model"
+	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/repository"
+)
+
+// Ticketing errors
+var (
+	ErrHoldNotFound          = errors.New("ticket hold not found or access denied")
+	ErrHoldExpired           = errors.New("the ticket hold has expired and cannot be processed")
+	ErrSeatAlreadyHeld       = errors.New("the selected seat or ticket category capacity is already held or booked")
+	ErrOrderNotFound         = errors.New("order not found or access denied")
+	ErrTicketNotFound        = errors.New("ticket not found or access denied")
+	ErrDuplicateRequest      = errors.New("a request with this idempotency key is already in progress")
+	ErrPaymentAlreadyPaid    = errors.New("payment is already settled")
+)
+
+type CreateHoldRequest struct {
+	ScheduleID       string  `json:"scheduleId" binding:"required,uuid"`
+	SeatID           *string `json:"seatId,omitempty"`
+	TicketCategoryID *string `json:"ticketCategoryId,omitempty"`
+}
+
+type CreateOrderRequest struct {
+	HoldID        string `json:"holdId" binding:"required,uuid"`
+	PaymentMethod string `json:"paymentMethod" binding:"required,oneof=VIRTUAL_ACCOUNT CREDIT_CARD QRIS"`
+}
+
+type InitiatePaymentRequest struct {
+	OrderID string `json:"orderId" binding:"required,uuid"`
+}
+
+type PaymentCallbackRequest struct {
+	TransactionID string  `json:"transactionId" binding:"required"`
+	OrderID       string  `json:"orderId" binding:"required,uuid"`
+	Status        string  `json:"status" binding:"required,oneof=SETTLED FAILED EXPIRED"`
+	Amount        float64 `json:"amount"`
+	Signature     string  `json:"signature"`
+}
+
+type TicketingService interface {
+	CreateHold(userID string, req *CreateHoldRequest) (*model.TicketHold, error)
+	ReleaseHold(userID string, holdID string) error
+	CreateOrder(userID string, req *CreateOrderRequest, idempotencyKey string) (*model.Order, error)
+	GetOrder(userID string, orderID string) (*model.Order, error)
+	ListTickets(userID string, page, limit int) ([]model.Ticket, int64, error)
+	GetTicket(userID string, ticketID string) (*model.Ticket, error)
+
+	// Payment/Webhook Simulation
+	InitiatePayment(userID string, req *InitiatePaymentRequest, idempotencyKey string) (*model.Payment, error)
+	ProcessPaymentCallback(req *PaymentCallbackRequest, signatureHeader string) error
+}
+
+type ticketingService struct {
+	cache               database.Cache
+	seatRepo            repository.SeatRepository
+	ticketCategoryRepo  repository.TicketCategoryRepository
+	eventScheduleRepo   repository.EventScheduleRepository
+	orderRepo           repository.OrderRepository
+	ticketRepo          repository.TicketRepository
+	paymentRepo         repository.PaymentRepository
+	userRepo            repository.UserRepository
+	cfg                 *config.Config
+}
+
+func NewTicketingService(
+	cache database.Cache,
+	seatRepo repository.SeatRepository,
+	ticketCategoryRepo repository.TicketCategoryRepository,
+	eventScheduleRepo repository.EventScheduleRepository,
+	orderRepo repository.OrderRepository,
+	ticketRepo repository.TicketRepository,
+	paymentRepo repository.PaymentRepository,
+	userRepo repository.UserRepository,
+	cfg *config.Config,
+) TicketingService {
+	return &ticketingService{
+		cache:              cache,
+		seatRepo:           seatRepo,
+		ticketCategoryRepo: ticketCategoryRepo,
+		eventScheduleRepo:  eventScheduleRepo,
+		orderRepo:          orderRepo,
+		ticketRepo:         ticketRepo,
+		paymentRepo:        paymentRepo,
+		userRepo:           userRepo,
+		cfg:                cfg,
+	}
+}
+
+func (s *ticketingService) CreateHold(userID string, req *CreateHoldRequest) (*model.TicketHold, error) {
+	if req.SeatID == nil && req.TicketCategoryID == nil {
+		return nil, errors.New("either seatId or ticketCategoryId is required")
+	}
+
+	// 1. Concurrency Locking key
+	var lockKey string
+	if req.SeatID != nil {
+		lockKey = fmt.Sprintf("lock:seat:%s:%s", req.ScheduleID, *req.SeatID)
+	} else {
+		lockKey = fmt.Sprintf("lock:category:%s:%s", req.ScheduleID, *req.TicketCategoryID)
+	}
+
+	locked, err := s.cache.SetNX(lockKey, "1", 5*time.Second)
+	if err != nil || !locked {
+		return nil, ErrSeatAlreadyHeld
+	}
+	defer s.cache.Del(lockKey)
+
+	// 2. Fetch schedule
+	sched, err := s.eventScheduleRepo.FindByID(req.ScheduleID)
+	if err != nil {
+		return nil, err
+	}
+	if sched == nil {
+		return nil, errors.New("event schedule not found")
+	}
+
+	var ticketCatID string
+	var holdSeatID *string
+
+	if req.SeatID != nil {
+		// Reserved seating: verify seat
+		seat, err := s.seatRepo.FindByID(*req.SeatID, sched.EventID)
+		if err != nil {
+			return nil, err
+		}
+		if seat == nil {
+			return nil, errors.New("seat not found or does not belong to the event venue")
+		}
+		ticketCatID = seat.TicketCategoryID
+		holdSeatID = req.SeatID
+
+		// Check if active hold or booking exists
+		active, err := s.seatRepo.HasActiveHoldOrBooking(req.ScheduleID, *req.SeatID)
+		if err != nil {
+			return nil, err
+		}
+		if active {
+			return nil, ErrSeatAlreadyHeld
+		}
+	} else {
+		// GA standing category: verify category and capacity
+		cat, err := s.ticketCategoryRepo.FindByID(*req.TicketCategoryID)
+		if err != nil {
+			return nil, err
+		}
+		if cat == nil {
+			return nil, errors.New("ticket category not found")
+		}
+		if cat.EventID != sched.EventID {
+			return nil, errors.New("ticket category does not belong to this event")
+		}
+		ticketCatID = *req.TicketCategoryID
+
+		activeHolds, err := s.seatRepo.GetActiveGAHoldsAndBookings(req.ScheduleID, ticketCatID)
+		if err != nil {
+			return nil, err
+		}
+		if activeHolds >= int64(cat.Capacity) {
+			return nil, ErrSeatAlreadyHeld
+		}
+	}
+
+	// 3. Create TicketHold
+	hold := &model.TicketHold{
+		ID:               uuid.NewString(),
+		ScheduleID:       req.ScheduleID,
+		TicketCategoryID: ticketCatID,
+		SeatID:           holdSeatID,
+		UserID:           userID,
+		ExpiresAt:        time.Now().Add(10 * time.Minute),
+		Status:           model.HoldStatusHeld,
+	}
+
+	if err := s.seatRepo.CreateHold(hold); err != nil {
+		return nil, err
+	}
+
+	return hold, nil
+}
+
+func (s *ticketingService) ReleaseHold(userID string, holdID string) error {
+	hold, err := s.seatRepo.FindHoldByID(holdID)
+	if err != nil {
+		return err
+	}
+	if hold == nil || hold.UserID != userID {
+		return ErrHoldNotFound
+	}
+	if hold.Status != model.HoldStatusHeld {
+		return errors.New("only active holds can be explicitly released")
+	}
+
+	hold.Status = model.HoldStatusReleased
+	return s.seatRepo.UpdateHold(hold)
+}
+
+func (s *ticketingService) CreateOrder(userID string, req *CreateOrderRequest, idempotencyKey string) (*model.Order, error) {
+	if idempotencyKey == "" {
+		return nil, errors.New("idempotency-key header is required")
+	}
+
+	// Check Idempotency Cache
+	cacheKey := fmt.Sprintf("idempotency:order:%s:%s", idempotencyKey, userID)
+	val, err := s.cache.Get(cacheKey)
+	if err == nil {
+		if val == "IN_PROGRESS" {
+			return nil, ErrDuplicateRequest
+		}
+		var cachedOrder model.Order
+		if err := json.Unmarshal([]byte(val), &cachedOrder); err == nil {
+			return &cachedOrder, nil
+		}
+	}
+
+	// Set in progress
+	if err := s.cache.Set(cacheKey, "IN_PROGRESS", 24*time.Hour); err != nil {
+		return nil, err
+	}
+
+	// Helper to rollback/clean idempotency key on failure
+	cleanupCache := func() {
+		_ = s.cache.Del(cacheKey)
+	}
+
+	// Fetch hold
+	hold, err := s.seatRepo.FindHoldByID(req.HoldID)
+	if err != nil {
+		cleanupCache()
+		return nil, err
+	}
+	if hold == nil || hold.UserID != userID {
+		cleanupCache()
+		return nil, ErrHoldNotFound
+	}
+	if hold.Status != model.HoldStatusHeld {
+		cleanupCache()
+		return nil, errors.New("hold is not active or has already been checked out")
+	}
+	if time.Now().After(hold.ExpiresAt) {
+		cleanupCache()
+		return nil, ErrHoldExpired
+	}
+
+	// Fetch schedule
+	sched, err := s.eventScheduleRepo.FindByID(hold.ScheduleID)
+	if err != nil {
+		cleanupCache()
+		return nil, err
+	}
+	if sched == nil {
+		cleanupCache()
+		return nil, errors.New("schedule not found")
+	}
+
+	// Fetch category price
+	cat, err := s.ticketCategoryRepo.FindByID(hold.TicketCategoryID)
+	if err != nil {
+		cleanupCache()
+		return nil, err
+	}
+	if cat == nil {
+		cleanupCache()
+		return nil, errors.New("ticket category not found")
+	}
+
+	// Build Order & Item structures
+	orderID := uuid.NewString()
+	order := &model.Order{
+		ID:             orderID,
+		UserID:         userID,
+		EventID:        sched.EventID,
+		Status:         model.OrderStatusPendingPayment,
+		Subtotal:       cat.Price,
+		DiscountAmount: 0.00,
+		TotalAmount:    cat.Price,
+		ExpiresAt:      time.Now().Add(15 * time.Minute),
+	}
+
+	item := model.OrderItem{
+		ID:               uuid.NewString(),
+		OrderID:          orderID,
+		TicketCategoryID: hold.TicketCategoryID,
+		SeatID:           hold.SeatID,
+		Price:            cat.Price,
+		Quantity:         1,
+		Subtotal:         cat.Price,
+	}
+
+	// Change hold status to CheckedOut
+	hold.Status = model.HoldStatusCheckedOut
+
+	// Atomic transaction
+	if err := s.orderRepo.CreateWithHold(order, []model.OrderItem{item}, hold); err != nil {
+		cleanupCache()
+		return nil, err
+	}
+
+	// Cache completed result
+	orderBytes, _ := json.Marshal(order)
+	_ = s.cache.Set(cacheKey, string(orderBytes), 24*time.Hour)
+
+	return order, nil
+}
+
+func (s *ticketingService) GetOrder(userID string, orderID string) (*model.Order, error) {
+	order, err := s.orderRepo.FindByID(orderID, userID)
+	if err != nil {
+		return nil, err
+	}
+	if order == nil {
+		return nil, ErrOrderNotFound
+	}
+	return order, nil
+}
+
+func (s *ticketingService) ListTickets(userID string, page, limit int) ([]model.Ticket, int64, error) {
+	return s.ticketRepo.FindAllByUserID(userID, page, limit)
+}
+
+func (s *ticketingService) GetTicket(userID string, ticketID string) (*model.Ticket, error) {
+	ticket, err := s.ticketRepo.FindByID(ticketID, userID)
+	if err != nil {
+		return nil, err
+	}
+	if ticket == nil {
+		return nil, ErrTicketNotFound
+	}
+
+	// Calculate rotating dynamic TOTP QR token
+	now := time.Now()
+	timeWindow := now.Unix() / 30
+	windowExpiry := time.Unix((timeWindow+1)*30, 0)
+
+	// Seed derived from ticket ID and system JWT secret
+	seed := fmt.Sprintf("%s:%s", ticket.ID, s.cfg.JWTSecret)
+	mac := hmac.New(sha256.New, []byte(seed))
+	mac.Write([]byte(fmt.Sprintf("%s:%d", ticket.TicketCode, timeWindow)))
+	token := fmt.Sprintf("%x", mac.Sum(nil))
+
+	ticket.DynamicQRToken = &token
+	ticket.ExpiresAt = &windowExpiry
+
+	return ticket, nil
+}
+
+// Payment/Webhook Simulation helper functions
+
+func (s *ticketingService) InitiatePayment(userID string, req *InitiatePaymentRequest, idempotencyKey string) (*model.Payment, error) {
+	if idempotencyKey == "" {
+		return nil, errors.New("idempotency-key header is required")
+	}
+
+	// Check Idempotency
+	cacheKey := fmt.Sprintf("idempotency:payment:%s:%s", idempotencyKey, userID)
+	val, err := s.cache.Get(cacheKey)
+	if err == nil {
+		if val == "IN_PROGRESS" {
+			return nil, ErrDuplicateRequest
+		}
+		var cachedPayment model.Payment
+		if err := json.Unmarshal([]byte(val), &cachedPayment); err == nil {
+			return &cachedPayment, nil
+		}
+	}
+
+	// Set in progress
+	if err := s.cache.Set(cacheKey, "IN_PROGRESS", 24*time.Hour); err != nil {
+		return nil, err
+	}
+
+	cleanupCache := func() {
+		_ = s.cache.Del(cacheKey)
+	}
+
+	// Fetch order
+	order, err := s.orderRepo.FindByID(req.OrderID, userID)
+	if err != nil {
+		cleanupCache()
+		return nil, err
+	}
+	if order == nil {
+		cleanupCache()
+		return nil, ErrOrderNotFound
+	}
+	if order.Status != model.OrderStatusPendingPayment {
+		cleanupCache()
+		return nil, errors.New("only pending payment orders can be paid")
+	}
+	if time.Now().After(order.ExpiresAt) {
+		cleanupCache()
+		return nil, errors.New("order has expired")
+	}
+
+	// Create payment entry
+	payID := uuid.NewString()
+	payment := &model.Payment{
+		ID:            payID,
+		OrderID:       req.OrderID,
+		PaymentMethod: model.PaymentMethodVirtualAccount,
+		Amount:        order.TotalAmount,
+		Status:        model.PaymentStatusPending,
+	}
+
+	if err := s.paymentRepo.Create(payment); err != nil {
+		cleanupCache()
+		return nil, err
+	}
+
+	paymentBytes, _ := json.Marshal(payment)
+	_ = s.cache.Set(cacheKey, string(paymentBytes), 24*time.Hour)
+
+	return payment, nil
+}
+
+func (s *ticketingService) ProcessPaymentCallback(req *PaymentCallbackRequest, signatureHeader string) error {
+	// Webhook validation simulation:
+	// Verify signature using shared key (we will calculate hmac-sha256 signature of the body)
+	// payload: transactionId + orderId + status
+	expectedSigSeed := fmt.Sprintf("%s:%s:%s", req.TransactionID, req.OrderID, req.Status)
+	h := hmac.New(sha256.New, []byte(s.cfg.JWTSecret))
+	h.Write([]byte(expectedSigSeed))
+	expectedSig := fmt.Sprintf("%x", h.Sum(nil))
+
+	if signatureHeader != expectedSig {
+		return errors.New("invalid webhook signature")
+	}
+
+	// 1. Fetch payment by Order ID
+	payment, err := s.paymentRepo.FindByOrderID(req.OrderID)
+	if err != nil {
+		return err
+	}
+	if payment == nil {
+		return errors.New("payment not found")
+	}
+	if payment.Status == model.PaymentStatusSettled {
+		return ErrPaymentAlreadyPaid
+	}
+
+	// 2. Fetch order globally (without user_id restriction, since it's a gateway webhook)
+	order, err := s.orderRepo.FindByIDWithoutUser(req.OrderID)
+	if err != nil {
+		return err
+	}
+	if order == nil {
+		return ErrOrderNotFound
+	}
+
+	// 3. Fetch user details to associate ticket holder details
+	user, err := s.userRepo.FindByID(order.UserID)
+	if err != nil {
+		return err
+	}
+	if user == nil {
+		return errors.New("order user not found")
+	}
+
+	now := time.Now()
+
+	if req.Status == "SETTLED" {
+		// Update payment
+		payment.Status = model.PaymentStatusSettled
+		payment.TransactionID = &req.TransactionID
+		payment.PaidAt = &now
+
+		// Update order
+		order.Status = model.OrderStatusPaid
+
+		// Generate tickets
+		var tickets []model.Ticket
+		for _, item := range order.Items {
+			ticket := model.Ticket{
+				ID:               uuid.NewString(),
+				OrderID:          order.ID,
+				OrderItemID:      item.ID,
+				TicketCategoryID: item.TicketCategoryID,
+				SeatID:           item.SeatID,
+				TicketCode:       generateTicketCode(),
+				Status:           model.TicketStatusUnused,
+				HolderName:       user.Name,
+				HolderEmail:      user.Email,
+				CreatedAt:        now,
+				UpdatedAt:        now,
+			}
+			tickets = append(tickets, ticket)
+		}
+
+		// Save in transaction
+		return s.paymentRepo.UpdatePaymentAndSettleOrder(payment, order, tickets)
+	} else if req.Status == "FAILED" {
+		payment.Status = model.PaymentStatusFailed
+		order.Status = model.OrderStatusCancelled
+		return s.paymentRepo.UpdatePaymentAndSettleOrder(payment, order, nil)
+	} else if req.Status == "EXPIRED" {
+		payment.Status = model.PaymentStatusExpired
+		order.Status = model.OrderStatusExpired
+		return s.paymentRepo.UpdatePaymentAndSettleOrder(payment, order, nil)
+	}
+
+	return fmt.Errorf("unsupported callback status: %s", req.Status)
+}
+
+func generateTicketCode() string {
+	const charset = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	// Seed source using current timestamp
+	r := rand.New(rand.NewSource(time.Now().UnixNano()))
+	b := make([]byte, 10)
+	for i := range b {
+		b[i] = charset[r.Intn(len(charset))]
+	}
+	return "TIX-" + string(b)
+}

@@ -1,0 +1,76 @@
+package repository
+
+import (
+	"errors"
+
+	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/model"
+	"gorm.io/gorm"
+)
+
+type TicketRepository interface {
+	Create(tickets []model.Ticket) error
+	FindByID(id string, userID string) (*model.Ticket, error)
+	FindAllByUserID(userID string, page, limit int) ([]model.Ticket, int64, error)
+}
+
+type ticketRepository struct {
+	db *gorm.DB
+}
+
+func NewTicketRepository(db *gorm.DB) TicketRepository {
+	return &ticketRepository{db: db}
+}
+
+func (r *ticketRepository) Create(tickets []model.Ticket) error {
+	if len(tickets) == 0 {
+		return nil
+	}
+	return r.db.Create(&tickets).Error
+}
+
+func (r *ticketRepository) FindByID(id string, userID string) (*model.Ticket, error) {
+	var ticket model.Ticket
+	// Tickets table does not have direct user_id, but orders table does.
+	// So we join orders table to verify user ownership.
+	err := r.db.Table("tickets").
+		Select("tickets.*").
+		Joins("JOIN orders ON orders.id = tickets.order_id").
+		Where("tickets.id = ? AND orders.user_id = ?", id, userID).
+		First(&ticket).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &ticket, nil
+}
+
+func (r *ticketRepository) FindAllByUserID(userID string, page, limit int) ([]model.Ticket, int64, error) {
+	var tickets []model.Ticket
+	var total int64
+
+	// Count first
+	err := r.db.Table("tickets").
+		Joins("JOIN orders ON orders.id = tickets.order_id").
+		Where("orders.user_id = ?", userID).
+		Count(&total).Error
+	if err != nil {
+		return nil, 0, err
+	}
+
+	offset := (page - 1) * limit
+	err = r.db.Table("tickets").
+		Select("tickets.*").
+		Joins("JOIN orders ON orders.id = tickets.order_id").
+		Where("orders.user_id = ?", userID).
+		Order("tickets.created_at DESC").
+		Limit(limit).
+		Offset(offset).
+		Find(&tickets).Error
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return tickets, total, nil
+}

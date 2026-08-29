@@ -90,6 +90,55 @@ func (m *MockSeatRepository) FindActiveHoldsForSchedule(scheduleID string) ([]mo
 	return result, nil
 }
 
+func (m *MockSeatRepository) FindHoldByID(id string) (*model.TicketHold, error) {
+	for i := range m.holds {
+		if m.holds[i].ID == id {
+			return &m.holds[i], nil
+		}
+	}
+	return nil, nil
+}
+
+func (m *MockSeatRepository) CreateHold(hold *model.TicketHold) error {
+	m.holds = append(m.holds, *hold)
+	return nil
+}
+
+func (m *MockSeatRepository) UpdateHold(hold *model.TicketHold) error {
+	for i := range m.holds {
+		if m.holds[i].ID == hold.ID {
+			m.holds[i] = *hold
+			return nil
+		}
+	}
+	return nil
+}
+
+func (m *MockSeatRepository) HasActiveHoldOrBooking(scheduleID string, seatID string) (bool, error) {
+	now := time.Now()
+	for _, h := range m.holds {
+		if h.ScheduleID == scheduleID && h.SeatID != nil && *h.SeatID == seatID {
+			if h.Status == "CHECKED_OUT" || (h.Status == "HELD" && h.ExpiresAt.After(now)) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
+func (m *MockSeatRepository) GetActiveGAHoldsAndBookings(scheduleID string, categoryID string) (int64, error) {
+	var count int64
+	now := time.Now()
+	for _, h := range m.holds {
+		if h.ScheduleID == scheduleID && h.TicketCategoryID == categoryID {
+			if h.Status == "CHECKED_OUT" || (h.Status == "HELD" && h.ExpiresAt.After(now)) {
+				count++
+			}
+		}
+	}
+	return count, nil
+}
+
 func TestSeatService_CreateSeatMap(t *testing.T) {
 	seatMapRepo := NewMockSeatMapRepository()
 	seatRepo := NewMockSeatRepository()

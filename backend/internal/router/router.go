@@ -3,6 +3,7 @@ package router
 import (
 	"github.com/gin-gonic/gin"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/config"
+	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/database"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/handler"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/middleware"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/model"
@@ -14,6 +15,9 @@ import (
 // Setup initializes the Gin router with all routes.
 func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 	r := gin.Default()
+
+	// Initialize cache layer (in-memory; swap with Redis when available)
+	cache := database.NewInMemoryCache()
 
 	// Initialize repository and service layers
 	userRepo := repository.NewUserRepository(db)
@@ -59,6 +63,19 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		venueHandler := handler.NewVenueHandler(venueSvc)
 		seatHandler := handler.NewSeatHandler(seatSvc)
 
+		// Ticketing & Payment Setup
+		ticketCategoryRepo := repository.NewTicketCategoryRepository(db)
+		eventScheduleRepo := repository.NewEventScheduleRepository(db)
+		orderRepo := repository.NewOrderRepository(db)
+		ticketRepo := repository.NewTicketRepository(db)
+		paymentRepo := repository.NewPaymentRepository(db)
+
+		ticketingSvc := service.NewTicketingService(
+			cache, seatRepo, ticketCategoryRepo, eventScheduleRepo,
+			orderRepo, ticketRepo, paymentRepo, userRepo, cfg,
+		)
+		ticketingHandler := handler.NewTicketingHandler(ticketingSvc)
+
 		// Public Event Routes (unauthenticated)
 		events := v1.Group("/events")
 		{
@@ -66,6 +83,29 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			events.GET("/:id", eventHandler.GetEvent)
 			events.GET("/:id/seat-map", seatHandler.GetEventSeatMap)
 			events.GET("/:id/seats", seatHandler.ListEventSeats)
+		}
+
+		// Public Payment Callback (webhook — no JWT)
+		v1.POST("/payments/callback", ticketingHandler.PaymentCallback)
+
+		// Authenticated Visitor Routes (JWT required, any role)
+		authed := v1.Group("")
+		authed.Use(middleware.AuthMiddleware(authSvc))
+		{
+			// Ticket Holds
+			authed.POST("/ticket-holds", ticketingHandler.CreateHold)
+			authed.DELETE("/ticket-holds/:holdId", ticketingHandler.ReleaseHold)
+
+			// Orders
+			authed.POST("/orders", ticketingHandler.CreateOrder)
+			authed.GET("/orders/:orderId", ticketingHandler.GetOrder)
+
+			// Tickets
+			authed.GET("/tickets", ticketingHandler.ListMyTickets)
+			authed.GET("/tickets/:ticketId", ticketingHandler.GetTicket)
+
+			// Payments
+			authed.POST("/payments", ticketingHandler.InitiatePayment)
 		}
 
 		// Organizer Event Routes (authenticated + isolated)
@@ -105,3 +145,4 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 
 	return r
 }
+
