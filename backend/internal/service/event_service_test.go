@@ -1,0 +1,272 @@
+package service
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/model"
+)
+
+
+
+// MockOrganizerRepository implements repository.OrganizerRepository in-memory.
+type MockOrganizerRepository struct {
+	contexts map[string]*model.Organizer
+}
+
+func NewMockOrganizerRepository() *MockOrganizerRepository {
+	return &MockOrganizerRepository{
+		contexts: make(map[string]*model.Organizer),
+	}
+}
+
+func (m *MockOrganizerRepository) FindContextByUserID(userID string) (*model.Organizer, error) {
+	return m.contexts[userID], nil
+}
+
+// MockEventRepository implements repository.EventRepository in-memory.
+type MockEventRepository struct {
+	events map[string]*model.Event
+	venues map[string]*model.Venue
+}
+
+func NewMockEventRepository() *MockEventRepository {
+	return &MockEventRepository{
+		events: make(map[string]*model.Event),
+		venues: make(map[string]*model.Venue),
+	}
+}
+
+func (m *MockEventRepository) Create(event *model.Event) error {
+	m.events[event.ID] = event
+	return nil
+}
+
+func (m *MockEventRepository) FindByID(id string, tenantID string) (*model.Event, error) {
+	evt := m.events[id]
+	if evt != nil && evt.TenantID == tenantID {
+		return evt, nil
+	}
+	return nil, nil
+}
+
+func (m *MockEventRepository) FindAllByTenant(tenantID string, page, limit int) ([]model.Event, int64, error) {
+	var results []model.Event
+	for _, e := range m.events {
+		if e.TenantID == tenantID {
+			results = append(results, *e)
+		}
+	}
+	return results, int64(len(results)), nil
+}
+
+func (m *MockEventRepository) FindPublicByID(id string) (*model.Event, error) {
+	evt := m.events[id]
+	if evt != nil && evt.Status == model.EventStatusPublished {
+		return evt, nil
+	}
+	return nil, nil
+}
+
+func (m *MockEventRepository) FindAllPublic(page, limit int) ([]model.Event, int64, error) {
+	var results []model.Event
+	for _, e := range m.events {
+		if e.Status == model.EventStatusPublished {
+			results = append(results, *e)
+		}
+	}
+	return results, int64(len(results)), nil
+}
+
+func (m *MockEventRepository) Update(event *model.Event) error {
+	m.events[event.ID] = event
+	return nil
+}
+
+func (m *MockEventRepository) CheckVenueExists(venueID string, tenantID string) (bool, error) {
+	venue, ok := m.venues[venueID]
+	if ok && venue.TenantID == tenantID {
+		return true, nil
+	}
+	return false, nil
+}
+
+func (m *MockEventRepository) GetSalesReport(eventID string) (totalSales float64, ticketsSold int, targetCapacity int, err error) {
+	return 1000.0, 5, 100, nil
+}
+
+func (m *MockEventRepository) GetAttendees(eventID string, page, limit int) ([]model.Ticket, int64, error) {
+	return []model.Ticket{}, 0, nil
+}
+
+func (m *MockEventRepository) GetAnalytics(eventID string) (ticketsSold int, checkInCount int, vendorGross float64, err error) {
+	return 5, 2, 250.0, nil
+}
+
+func TestEventService_CreateEvent(t *testing.T) {
+	eventRepo := NewMockEventRepository()
+	orgRepo := NewMockOrganizerRepository()
+	schedRepo := &MockEventScheduleRepository{schedules: make(map[string]*model.EventSchedule)}
+	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo)
+
+	userID := "user-org-1"
+	tenantID := "tenant-xyz-9"
+	orgID := "org-1"
+	venueID := "venue-1"
+
+	// Mock venue exists
+	eventRepo.venues[venueID] = &model.Venue{ID: venueID, TenantID: tenantID}
+
+	// Mock user associated with organizer
+	orgRepo.contexts[userID] = &model.Organizer{
+		ID:       orgID,
+		TenantID: tenantID,
+		UserID:   userID,
+	}
+
+	// 1. Success Creation
+	req := &CreateEventRequest{
+		Title:   "Music Concert 2026",
+		VenueID: venueID,
+		StartAt: time.Now().Add(24 * time.Hour),
+		EndAt:   time.Now().Add(28 * time.Hour),
+	}
+
+	evt, err := eventSvc.CreateEvent(userID, req)
+	if err != nil {
+		t.Fatalf("Expected no error, got %v", err)
+	}
+
+	if evt.Title != req.Title {
+		t.Errorf("Expected title %s, got %s", req.Title, evt.Title)
+	}
+	if evt.TenantID != tenantID || evt.OrganizerID != orgID {
+		t.Error("Expected resolved tenant ID and organizer ID from context")
+	}
+
+	// 2. Failure: Invalid Dates (start after end)
+	invalidDatesReq := &CreateEventRequest{
+		Title:   "Invalid Event",
+		VenueID: venueID,
+		StartAt: time.Now().Add(5 * time.Hour),
+		EndAt:   time.Now().Add(2 * time.Hour),
+	}
+	_, err = eventSvc.CreateEvent(userID, invalidDatesReq)
+	if !errors.Is(err, ErrInvalidDates) {
+		t.Errorf("Expected ErrInvalidDates, got %v", err)
+	}
+
+	// 3. Failure: Venue not found or belongs to another tenant
+	otherVenueID := "venue-other"
+	invalidVenueReq := &CreateEventRequest{
+		Title:   "Invalid Venue Event",
+		VenueID: otherVenueID,
+		StartAt: time.Now().Add(24 * time.Hour),
+		EndAt:   time.Now().Add(28 * time.Hour),
+	}
+	_, err = eventSvc.CreateEvent(userID, invalidVenueReq)
+	if !errors.Is(err, ErrVenueNotFound) {
+		t.Errorf("Expected ErrVenueNotFound, got %v", err)
+	}
+}
+
+func TestEventService_TenantIsolation(t *testing.T) {
+	eventRepo := NewMockEventRepository()
+	orgRepo := NewMockOrganizerRepository()
+	schedRepo := &MockEventScheduleRepository{schedules: make(map[string]*model.EventSchedule)}
+	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo)
+
+	userID := "user-org-1"
+	tenantID := "tenant-xyz-9"
+	orgID := "org-1"
+	eventID := "event-1"
+
+	// Mock organizer context
+	orgRepo.contexts[userID] = &model.Organizer{
+		ID:       orgID,
+		TenantID: tenantID,
+		UserID:   userID,
+	}
+
+	// Add event belonging to other tenant
+	otherEventID := "event-other"
+	eventRepo.events[otherEventID] = &model.Event{
+		ID:          otherEventID,
+		TenantID:    "other-tenant-abc",
+		OrganizerID: "other-org-2",
+		Title:       "Other Tenant Event",
+	}
+
+	// Try fetching other tenant's event - expect EventNotFound
+	_, err := eventSvc.GetEvent(userID, otherEventID)
+	if !errors.Is(err, ErrEventNotFound) {
+		t.Errorf("Expected ErrEventNotFound, got %v", err)
+	}
+
+	// Add event belonging to this tenant
+	eventRepo.events[eventID] = &model.Event{
+		ID:          eventID,
+		TenantID:    tenantID,
+		OrganizerID: orgID,
+		Title:       "My Tenant Event",
+	}
+
+	// Try fetching our own event - expect success
+	evt, err := eventSvc.GetEvent(userID, eventID)
+	if err != nil {
+		t.Fatalf("Expected success, got error: %v", err)
+	}
+	if evt.ID != eventID {
+		t.Errorf("Expected event ID %s, got %s", eventID, evt.ID)
+	}
+}
+
+func TestEventService_PublicRetrieval(t *testing.T) {
+	eventRepo := NewMockEventRepository()
+	orgRepo := NewMockOrganizerRepository()
+	schedRepo := &MockEventScheduleRepository{schedules: make(map[string]*model.EventSchedule)}
+	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo)
+
+	// Add one DRAFT event and one PUBLISHED event
+	draftID := "event-draft"
+	pubID := "event-published"
+
+	eventRepo.events[draftID] = &model.Event{
+		ID:     draftID,
+		Title:  "Draft Event",
+		Status: model.EventStatusDraft,
+	}
+	eventRepo.events[pubID] = &model.Event{
+		ID:     pubID,
+		Title:  "Published Event",
+		Status: model.EventStatusPublished,
+	}
+
+	// Fetch public list - should only return 1 event (the published one)
+	events, total, err := eventSvc.ListPublicEvents(1, 10)
+	if err != nil {
+		t.Fatalf("ListPublicEvents failed: %v", err)
+	}
+	if total != 1 {
+		t.Errorf("Expected total 1 public event, got %d", total)
+	}
+	if len(events) != 1 || events[0].ID != pubID {
+		t.Errorf("Expected only published event to be returned")
+	}
+
+	// Fetch public detail for published event - expect success
+	evt, err := eventSvc.GetPublicEvent(pubID)
+	if err != nil {
+		t.Fatalf("GetPublicEvent failed: %v", err)
+	}
+	if evt.ID != pubID {
+		t.Errorf("Expected event ID %s, got %s", pubID, evt.ID)
+	}
+
+	// Fetch public detail for draft event - expect ErrEventNotFound
+	_, err = eventSvc.GetPublicEvent(draftID)
+	if !errors.Is(err, ErrEventNotFound) {
+		t.Errorf("Expected GetPublicEvent on draft event to return ErrEventNotFound, got %v", err)
+	}
+}

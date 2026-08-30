@@ -1,0 +1,447 @@
+package service
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/config"
+	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/database"
+	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/model"
+)
+
+// Mock repos
+
+type MockTicketingSeatRepository struct {
+	seats []model.Seat
+	holds map[string]*model.TicketHold
+}
+
+func (m *MockTicketingSeatRepository) BulkCreate(seats []model.Seat) error {
+	m.seats = append(m.seats, seats...)
+	return nil
+}
+
+func (m *MockTicketingSeatRepository) FindAllByEvent(eventID string) ([]model.Seat, error) {
+	var result []model.Seat
+	for _, s := range m.seats {
+		if s.EventID == eventID {
+			result = append(result, s)
+		}
+	}
+	return result, nil
+}
+
+func (m *MockTicketingSeatRepository) FindByID(id string, eventID string) (*model.Seat, error) {
+	for i := range m.seats {
+		if m.seats[i].ID == id && m.seats[i].EventID == eventID {
+			return &m.seats[i], nil
+		}
+	}
+	return nil, nil
+}
+
+func (m *MockTicketingSeatRepository) Update(seat *model.Seat) error {
+	for i := range m.seats {
+		if m.seats[i].ID == seat.ID {
+			m.seats[i] = *seat
+			return nil
+		}
+	}
+	return nil
+}
+
+func (m *MockTicketingSeatRepository) FindActiveHoldsForSchedule(scheduleID string) ([]model.TicketHold, error) {
+	var result []model.TicketHold
+	now := time.Now()
+	for _, h := range m.holds {
+		if h.ScheduleID == scheduleID && (h.Status == model.HoldStatusCheckedOut || (h.Status == model.HoldStatusHeld && h.ExpiresAt.After(now))) {
+			result = append(result, *h)
+		}
+	}
+	return result, nil
+}
+
+func (m *MockTicketingSeatRepository) FindHoldByID(id string) (*model.TicketHold, error) {
+	return m.holds[id], nil
+}
+
+func (m *MockTicketingSeatRepository) CreateHold(hold *model.TicketHold) error {
+	m.holds[hold.ID] = hold
+	return nil
+}
+
+func (m *MockTicketingSeatRepository) UpdateHold(hold *model.TicketHold) error {
+	m.holds[hold.ID] = hold
+	return nil
+}
+
+func (m *MockTicketingSeatRepository) HasActiveHoldOrBooking(scheduleID string, seatID string) (bool, error) {
+	now := time.Now()
+	for _, h := range m.holds {
+		if h.ScheduleID == scheduleID && h.SeatID != nil && *h.SeatID == seatID {
+			if h.Status == model.HoldStatusCheckedOut || (h.Status == model.HoldStatusHeld && h.ExpiresAt.After(now)) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
+func (m *MockTicketingSeatRepository) GetActiveGAHoldsAndBookings(scheduleID string, categoryID string) (int64, error) {
+	var count int64
+	now := time.Now()
+	for _, h := range m.holds {
+		if h.ScheduleID == scheduleID && h.TicketCategoryID == categoryID {
+			if h.Status == model.HoldStatusCheckedOut || (h.Status == model.HoldStatusHeld && h.ExpiresAt.After(now)) {
+				count++
+			}
+		}
+	}
+	return count, nil
+}
+
+type MockTicketCategoryRepository struct {
+	categories map[string]*model.TicketCategory
+}
+
+func (m *MockTicketCategoryRepository) FindByID(id string) (*model.TicketCategory, error) {
+	return m.categories[id], nil
+}
+
+type MockEventScheduleRepository struct {
+	schedules map[string]*model.EventSchedule
+}
+
+func (m *MockEventScheduleRepository) FindByID(id string) (*model.EventSchedule, error) {
+	return m.schedules[id], nil
+}
+
+func (m *MockEventScheduleRepository) FindAllByEventID(eventID string) ([]model.EventSchedule, error) {
+	var list []model.EventSchedule
+	for _, s := range m.schedules {
+		if s.EventID == eventID {
+			list = append(list, *s)
+		}
+	}
+	return list, nil
+}
+
+type MockOrderRepository struct {
+	orders map[string]*model.Order
+	holds  *MockTicketingSeatRepository
+}
+
+func (m *MockOrderRepository) CreateWithHold(order *model.Order, items []model.OrderItem, hold *model.TicketHold) error {
+	m.orders[order.ID] = order
+	order.Items = items
+	m.holds.holds[hold.ID] = hold
+	return nil
+}
+
+func (m *MockOrderRepository) FindByID(id string, userID string) (*model.Order, error) {
+	o, exists := m.orders[id]
+	if exists && o.UserID == userID {
+		return o, nil
+	}
+	return nil, nil
+}
+
+func (m *MockOrderRepository) FindByIDWithoutUser(id string) (*model.Order, error) {
+	return m.orders[id], nil
+}
+
+type MockTicketRepository struct {
+	tickets map[string]*model.Ticket
+	orders  *MockOrderRepository
+}
+
+func (m *MockTicketRepository) Create(tickets []model.Ticket) error {
+	for i := range tickets {
+		m.tickets[tickets[i].ID] = &tickets[i]
+	}
+	return nil
+}
+
+func (m *MockTicketRepository) FindByID(id string, userID string) (*model.Ticket, error) {
+	t, exists := m.tickets[id]
+	if !exists {
+		return nil, nil
+	}
+	// Check order ownership
+	ord, err := m.orders.FindByID(t.OrderID, userID)
+	if err != nil || ord == nil {
+		return nil, nil
+	}
+	return t, nil
+}
+
+func (m *MockTicketRepository) FindAllByUserID(userID string, page, limit int) ([]model.Ticket, int64, error) {
+	var result []model.Ticket
+	for _, t := range m.tickets {
+		ord, _ := m.orders.FindByID(t.OrderID, userID)
+		if ord != nil {
+			result = append(result, *t)
+		}
+	}
+	return result, int64(len(result)), nil
+}
+
+func (m *MockTicketRepository) Update(ticket *model.Ticket) error {
+	m.tickets[ticket.ID] = ticket
+	return nil
+}
+
+func (m *MockTicketRepository) FindByToken(token string) (*model.Ticket, error) {
+	for _, t := range m.tickets {
+		if t.DynamicQRToken != nil && *t.DynamicQRToken == token {
+			return t, nil
+		}
+	}
+	return nil, nil
+}
+
+func (m *MockTicketRepository) FindByCode(code string) (*model.Ticket, error) {
+	for _, t := range m.tickets {
+		if t.TicketCode == code {
+			return t, nil
+		}
+	}
+	return nil, nil
+}
+
+type MockPaymentRepository struct {
+	payments map[string]*model.Payment
+	orders   *MockOrderRepository
+	tickets  *MockTicketRepository
+}
+
+func (m *MockPaymentRepository) Create(payment *model.Payment) error {
+	m.payments[payment.ID] = payment
+	return nil
+}
+
+func (m *MockPaymentRepository) FindByID(id string) (*model.Payment, error) {
+	return m.payments[id], nil
+}
+
+func (m *MockPaymentRepository) FindByOrderID(orderID string) (*model.Payment, error) {
+	for _, p := range m.payments {
+		if p.OrderID == orderID {
+			return p, nil
+		}
+	}
+	return nil, nil
+}
+
+func (m *MockPaymentRepository) UpdatePaymentAndSettleOrder(payment *model.Payment, order *model.Order, tickets []model.Ticket) error {
+	m.payments[payment.ID] = payment
+	m.orders.orders[order.ID] = order
+	if len(tickets) > 0 {
+		_ = m.tickets.Create(tickets)
+	}
+	return nil
+}
+
+type MockTicketingUserRepository struct {
+	users map[string]*model.User
+}
+
+func (m *MockTicketingUserRepository) Create(user *model.User) error {
+	m.users[user.ID] = user
+	return nil
+}
+
+func (m *MockTicketingUserRepository) FindByEmail(email string) (*model.User, error) {
+	for _, u := range m.users {
+		if u.Email == email {
+			return u, nil
+		}
+	}
+	return nil, nil
+}
+
+func (m *MockTicketingUserRepository) FindByID(id string) (*model.User, error) {
+	return m.users[id], nil
+}
+
+func (m *MockTicketingUserRepository) Update(user *model.User) error {
+	m.users[user.ID] = user
+	return nil
+}
+
+func TestTicketingService_CreateHold(t *testing.T) {
+	cache := database.NewInMemoryCache()
+	seatRepo := &MockTicketingSeatRepository{holds: make(map[string]*model.TicketHold)}
+	catRepo := &MockTicketCategoryRepository{categories: make(map[string]*model.TicketCategory)}
+	schedRepo := &MockEventScheduleRepository{schedules: make(map[string]*model.EventSchedule)}
+	orderRepo := &MockOrderRepository{orders: make(map[string]*model.Order), holds: seatRepo}
+	ticketRepo := &MockTicketRepository{tickets: make(map[string]*model.Ticket), orders: orderRepo}
+	payRepo := &MockPaymentRepository{payments: make(map[string]*model.Payment), orders: orderRepo, tickets: ticketRepo}
+	userRepo := &MockTicketingUserRepository{users: make(map[string]*model.User)}
+	cfg := &config.Config{JWTSecret: "test-secret"}
+
+	svc := NewTicketingService(cache, seatRepo, catRepo, schedRepo, orderRepo, ticketRepo, payRepo, userRepo, cfg, nil)
+
+	// Setup mock data
+	schedRepo.schedules["sched-1"] = &model.EventSchedule{
+		ID:      "sched-1",
+		EventID: "event-1",
+		Status:  "ACTIVE",
+	}
+
+	catRepo.categories["cat-1"] = &model.TicketCategory{
+		ID:       "cat-1",
+		EventID:  "event-1",
+		Price:    150000,
+		Capacity: 5,
+	}
+
+	// Test case 1: Successful hold
+	hold, err := svc.CreateHold("user-1", &CreateHoldRequest{
+		ScheduleID:       "sched-1",
+		TicketCategoryID: stringPtr("cat-1"),
+	})
+	if err != nil {
+		t.Fatalf("Expected no error, got %v", err)
+	}
+	if hold.TicketCategoryID != "cat-1" {
+		t.Errorf("Expected ticket category cat-1, got %s", hold.TicketCategoryID)
+	}
+
+	// Test case 2: Conflict hold (exceed GA capacity)
+	// We fill the rest of the capacity
+	for i := 0; i < 4; i++ {
+		_, err := svc.CreateHold("user-x", &CreateHoldRequest{
+			ScheduleID:       "sched-1",
+			TicketCategoryID: stringPtr("cat-1"),
+		})
+		if err != nil {
+			t.Fatalf("Expected no error filling capacity, got %v", err)
+		}
+	}
+
+	// The 6th hold should fail
+	_, err = svc.CreateHold("user-y", &CreateHoldRequest{
+		ScheduleID:       "sched-1",
+		TicketCategoryID: stringPtr("cat-1"),
+	})
+	if !errors.Is(err, ErrSeatAlreadyHeld) {
+		t.Errorf("Expected ErrSeatAlreadyHeld, got %v", err)
+	}
+}
+
+func TestTicketingService_CreateOrderAndPayment(t *testing.T) {
+	cache := database.NewInMemoryCache()
+	seatRepo := &MockTicketingSeatRepository{holds: make(map[string]*model.TicketHold)}
+	catRepo := &MockTicketCategoryRepository{categories: make(map[string]*model.TicketCategory)}
+	schedRepo := &MockEventScheduleRepository{schedules: make(map[string]*model.EventSchedule)}
+	orderRepo := &MockOrderRepository{orders: make(map[string]*model.Order), holds: seatRepo}
+	ticketRepo := &MockTicketRepository{tickets: make(map[string]*model.Ticket), orders: orderRepo}
+	payRepo := &MockPaymentRepository{payments: make(map[string]*model.Payment), orders: orderRepo, tickets: ticketRepo}
+	userRepo := &MockTicketingUserRepository{users: make(map[string]*model.User)}
+	cfg := &config.Config{JWTSecret: "test-secret"}
+
+	svc := NewTicketingService(cache, seatRepo, catRepo, schedRepo, orderRepo, ticketRepo, payRepo, userRepo, cfg, nil)
+
+	// Setup mock data
+	schedRepo.schedules["sched-1"] = &model.EventSchedule{
+		ID:      "sched-1",
+		EventID: "event-1",
+		Status:  "ACTIVE",
+	}
+
+	catRepo.categories["cat-1"] = &model.TicketCategory{
+		ID:       "cat-1",
+		EventID:  "event-1",
+		Price:    150000,
+		Capacity: 5,
+	}
+
+	userRepo.users["user-1"] = &model.User{
+		ID:    "user-1",
+		Name:  "Test Visitor",
+		Email: "visitor@example.com",
+	}
+
+	hold, _ := svc.CreateHold("user-1", &CreateHoldRequest{
+		ScheduleID:       "sched-1",
+		TicketCategoryID: stringPtr("cat-1"),
+	})
+
+	// Test order creation
+	order, err := svc.CreateOrder("user-1", &CreateOrderRequest{
+		HoldID:        hold.ID,
+		PaymentMethod: "VIRTUAL_ACCOUNT",
+	}, "idempotency-1")
+	if err != nil {
+		t.Fatalf("Expected order created, got error: %v", err)
+	}
+	if order.TotalAmount != 150000 {
+		t.Errorf("Expected order total 150000, got %f", order.TotalAmount)
+	}
+
+	// Test Idempotency key (must return the exact same order)
+	orderDuplicate, err := svc.CreateOrder("user-1", &CreateOrderRequest{
+		HoldID:        hold.ID,
+		PaymentMethod: "VIRTUAL_ACCOUNT",
+	}, "idempotency-1")
+	if err != nil {
+		t.Fatalf("Expected cached order, got error: %v", err)
+	}
+	if orderDuplicate.ID != order.ID {
+		t.Errorf("Expected identical order ID for duplicate request, got %s vs %s", orderDuplicate.ID, order.ID)
+	}
+
+	// Test Initiate Payment
+	payment, err := svc.InitiatePayment("user-1", &InitiatePaymentRequest{
+		OrderID: order.ID,
+	}, "pay-idem-1")
+	if err != nil {
+		t.Fatalf("Expected payment initiated, got %v", err)
+	}
+	if payment.Amount != 150000 {
+		t.Errorf("Expected payment amount 150000, got %f", payment.Amount)
+	}
+
+	// Test Payment Callback webhook (SETTLED)
+	sigSeed := fmt.Sprintf("gateway-tx-123:%s:SETTLED", order.ID)
+	mac := hmac.New(sha256.New, []byte(cfg.JWTSecret))
+	mac.Write([]byte(sigSeed))
+	signature := fmt.Sprintf("%x", mac.Sum(nil))
+
+	callbackReq := &PaymentCallbackRequest{
+		TransactionID: "gateway-tx-123",
+		OrderID:       order.ID,
+		Status:        "SETTLED",
+		Amount:        150000,
+		Signature:     signature,
+	}
+
+	err = svc.ProcessPaymentCallback(callbackReq, signature)
+	if err != nil {
+		t.Fatalf("Expected payment settled without error, got %v", err)
+	}
+
+	// Verify order status updated to PAID
+	o, _ := orderRepo.FindByID(order.ID, "user-1")
+	if o.Status != model.OrderStatusPaid {
+		t.Errorf("Expected order status PAID, got %s", o.Status)
+	}
+
+	// Verify ticket was generated
+	tickets, _, _ := ticketRepo.FindAllByUserID("user-1", 1, 10)
+	if len(tickets) != 1 {
+		t.Fatalf("Expected 1 generated ticket, got %d", len(tickets))
+	}
+	if tickets[0].TicketCategoryID != "cat-1" {
+		t.Errorf("Expected ticket for cat-1, got %s", tickets[0].TicketCategoryID)
+	}
+}
+
+func stringPtr(s string) *string {
+	return &s
+}

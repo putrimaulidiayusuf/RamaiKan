@@ -40,6 +40,15 @@ func (m *MockUserRepository) FindByID(id string) (*model.User, error) {
 	return m.usersByID[id], nil
 }
 
+func (m *MockUserRepository) Update(user *model.User) error {
+	if _, exists := m.usersByID[user.ID]; !exists {
+		return errors.New("user not found")
+	}
+	m.usersByID[user.ID] = user
+	m.usersByEmail[user.Email] = user
+	return nil
+}
+
 func TestAuthService_Register(t *testing.T) {
 	cfg := &config.Config{JWTSecret: "test-secret"}
 	repo := NewMockUserRepository()
@@ -129,7 +138,6 @@ func TestAuthService_VerifyToken(t *testing.T) {
 
 	user := &model.User{
 		ID:    "user-uuid-1",
-		Email: "token@example.com",
 		Role:  model.RoleVisitor,
 	}
 

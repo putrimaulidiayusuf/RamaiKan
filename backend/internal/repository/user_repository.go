@@ -12,6 +12,7 @@ type UserRepository interface {
 	Create(user *model.User) error
 	FindByEmail(email string) (*model.User, error)
 	FindByID(id string) (*model.User, error)
+	Update(user *model.User) error
 }
 
 type userRepository struct {
@@ -52,4 +53,9 @@ func (r *userRepository) FindByID(id string) (*model.User, error) {
 		return nil, err
 	}
 	return &user, nil
+}
+
+// Update updates an existing user record.
+func (r *userRepository) Update(user *model.User) error {
+	return r.db.Save(user).Error
 }

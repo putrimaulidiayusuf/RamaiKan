@@ -29,7 +29,7 @@ func NewAuthHandler(authSvc service.AuthService, userRepo repository.UserReposit
 func (h *AuthHandler) respondError(c *gin.Context, status int, code, message string) {
 	reqID := c.GetHeader("X-Request-ID")
 	if reqID == "" {
-		reqID = "req-" + uuid.New().String()[:8]
+		reqID = uuid.New().String()
 	}
 
 	c.JSON(status, gin.H{
@@ -45,21 +45,19 @@ func (h *AuthHandler) respondError(c *gin.Context, status int, code, message str
 // Helper to format validation errors.
 func (h *AuthHandler) handleValidationError(c *gin.Context, err error) {
 	var ve validator.ValidationErrors
-	if errors.As(err, &ve) {
-		// Custom format for validation messages
-		for _, fe := range ve {
-			msg := fe.Error()
-			switch fe.Tag() {
-			case "required":
-				msg = "Field '" + fe.Field() + "' is required."
-			case "email":
-				msg = "Field '" + fe.Field() + "' must contain a valid email address."
-			case "min":
-				msg = "Field '" + fe.Field() + "' length must be at least " + fe.Param() + " characters."
-			}
-			h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", msg)
-			return
+	if errors.As(err, &ve) && len(ve) > 0 {
+		fe := ve[0]
+		msg := fe.Error()
+		switch fe.Tag() {
+		case "required":
+			msg = "Field '" + fe.Field() + "' is required."
+		case "email":
+			msg = "Field '" + fe.Field() + "' must contain a valid email address."
+		case "min":
+			msg = "Field '" + fe.Field() + "' length must be at least " + fe.Param() + " characters."
 		}
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", msg)
+		return
 	}
 	h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 }
@@ -91,7 +89,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 
 	c.JSON(http.StatusCreated, gin.H{
 		"success": true,
-		"data":    user,
+		"data":    mapUser(user),
 	})
 }
 
@@ -114,9 +112,14 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 
+	loginDTO := LoginResponseDTO{
+		AccessToken:  resp.AccessToken,
+		RefreshToken: resp.RefreshToken,
+		User:         mapUser(resp.User),
+	}
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"data":    resp,
+		"data":    loginDTO,
 	})
 }
 
@@ -181,6 +184,6 @@ func (h *AuthHandler) Me(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"data":    user,
+		"data":    mapUser(user),
 	})
 }

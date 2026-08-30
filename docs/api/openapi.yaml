@@ -1678,6 +1678,8 @@ paths:
               required:
                 - title
                 - venueId
+                - startAt
+                - endAt
                 - status
               properties:
                 title:
@@ -1690,6 +1692,12 @@ paths:
                 venueId:
                   type: string
                   format: uuid
+                startAt:
+                  type: string
+                  format: date-time
+                endAt:
+                  type: string
+                  format: date-time
                 status:
                   type: string
                   enum: [DRAFT, PUBLISHED]
@@ -1744,6 +1752,12 @@ paths:
                 bannerUrl:
                   type: string
                   format: uri
+                startAt:
+                  type: string
+                  format: date-time
+                endAt:
+                  type: string
+                  format: date-time
                 status:
                   type: string
                   enum: [DRAFT, PUBLISHED, CANCELLED, COMPLETED]
@@ -2621,6 +2635,8 @@ components:
         - title
         - status
         - venueId
+        - startAt
+        - endAt
         - createdAt
         - updatedAt
       properties:
@@ -2644,6 +2660,12 @@ components:
           format: uuid
         venue:
           $ref: '#/components/schemas/Venue'
+        startAt:
+          type: string
+          format: date-time
+        endAt:
+          type: string
+          format: date-time
         createdAt:
           type: string
           format: date-time

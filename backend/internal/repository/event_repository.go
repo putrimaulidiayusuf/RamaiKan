@@ -1,0 +1,210 @@
+package repository
+
+import (
+	"errors"
+
+	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/model"
+	"gorm.io/gorm"
+)
+
+// EventRepository defines the interface for database operations on events.
+type EventRepository interface {
+	Create(event *model.Event) error
+	FindByID(id string, tenantID string) (*model.Event, error)
+	FindAllByTenant(tenantID string, page, limit int) ([]model.Event, int64, error)
+	FindPublicByID(id string) (*model.Event, error)
+	FindAllPublic(page, limit int) ([]model.Event, int64, error)
+	Update(event *model.Event) error
+	CheckVenueExists(venueID string, tenantID string) (bool, error)
+	GetSalesReport(eventID string) (totalSales float64, ticketsSold int, targetCapacity int, err error)
+	GetAttendees(eventID string, page, limit int) ([]model.Ticket, int64, error)
+	GetAnalytics(eventID string) (ticketsSold int, checkInCount int, vendorGross float64, err error)
+}
+
+type eventRepository struct {
+	db *gorm.DB
+}
+
+// NewEventRepository creates a new EventRepository instance.
+func NewEventRepository(db *gorm.DB) EventRepository {
+	return &eventRepository{db: db}
+}
+
+// Create inserts a new event record.
+func (r *eventRepository) Create(event *model.Event) error {
+	return r.db.Create(event).Error
+}
+
+// FindByID searches for an event by ID and tenant ID (with preloaded Venue details).
+func (r *eventRepository) FindByID(id string, tenantID string) (*model.Event, error) {
+	var event model.Event
+	err := r.db.Preload("Venue").Where("id = ? AND tenant_id = ?", id, tenantID).First(&event).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &event, nil
+}
+
+// FindAllByTenant retrieves a paginated list of events for a specific tenant ID.
+func (r *eventRepository) FindAllByTenant(tenantID string, page, limit int) ([]model.Event, int64, error) {
+	var events []model.Event
+	var total int64
+
+	// Base query
+	query := r.db.Model(&model.Event{}).Where("tenant_id = ?", tenantID)
+
+	// Count total
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	// Fetch paginated
+	offset := (page - 1) * limit
+	err := query.Preload("Venue").Limit(limit).Offset(offset).Order("created_at DESC").Find(&events).Error
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return events, total, nil
+}
+
+// FindPublicByID searches for a published event by ID.
+func (r *eventRepository) FindPublicByID(id string) (*model.Event, error) {
+	var event model.Event
+	err := r.db.Preload("Venue").Where("id = ? AND status = ?", id, model.EventStatusPublished).First(&event).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &event, nil
+}
+
+// FindAllPublic retrieves a paginated list of published events.
+func (r *eventRepository) FindAllPublic(page, limit int) ([]model.Event, int64, error) {
+	var events []model.Event
+	var total int64
+
+	// Filter by published status
+	query := r.db.Model(&model.Event{}).Where("status = ?", model.EventStatusPublished)
+
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	offset := (page - 1) * limit
+	err := query.Preload("Venue").Limit(limit).Offset(offset).Order("created_at DESC").Find(&events).Error
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return events, total, nil
+}
+
+// Update saves modification to an event record.
+func (r *eventRepository) Update(event *model.Event) error {
+	return r.db.Save(event).Error
+}
+
+// CheckVenueExists verifies that a venue exists and belongs to the given tenant.
+func (r *eventRepository) CheckVenueExists(venueID string, tenantID string) (bool, error) {
+	var count int64
+	err := r.db.Model(&model.Venue{}).Where("id = ? AND tenant_id = ?", venueID, tenantID).Count(&count).Error
+	if err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+// GetSalesReport calculates the sales report metrics.
+func (r *eventRepository) GetSalesReport(eventID string) (totalSales float64, ticketsSold int, targetCapacity int, err error) {
+	err = r.db.Model(&model.Order{}).
+		Where("event_id = ? AND status = 'PAID'", eventID).
+		Select("COALESCE(SUM(total_amount), 0)").
+		Row().Scan(&totalSales)
+	if err != nil {
+		return
+	}
+
+	var tSold int64
+	err = r.db.Model(&model.Ticket{}).
+		Joins("JOIN ticket_categories ON tickets.ticket_category_id = ticket_categories.id").
+		Where("ticket_categories.event_id = ?", eventID).
+		Count(&tSold).Error
+	if err != nil {
+		return
+	}
+	ticketsSold = int(tSold)
+
+	var tCap int64
+	err = r.db.Model(&model.TicketCategory{}).
+		Where("event_id = ?", eventID).
+		Select("COALESCE(SUM(capacity), 0)").
+		Row().Scan(&tCap)
+	if err != nil {
+		return
+	}
+	targetCapacity = int(tCap)
+
+	return
+}
+
+// GetAttendees retrieves the list of event attendees (tickets).
+func (r *eventRepository) GetAttendees(eventID string, page, limit int) ([]model.Ticket, int64, error) {
+	var tickets []model.Ticket
+	var total int64
+
+	query := r.db.Model(&model.Ticket{}).
+		Joins("JOIN ticket_categories ON tickets.ticket_category_id = ticket_categories.id").
+		Where("ticket_categories.event_id = ?", eventID)
+
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	offset := (page - 1) * limit
+	err := query.Limit(limit).Offset(offset).Order("tickets.created_at DESC").Find(&tickets).Error
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return tickets, total, nil
+}
+
+// GetAnalytics calculates the real-time event analytics.
+func (r *eventRepository) GetAnalytics(eventID string) (ticketsSold int, checkInCount int, vendorGross float64, err error) {
+	var tSold int64
+	err = r.db.Model(&model.Ticket{}).
+		Joins("JOIN ticket_categories ON tickets.ticket_category_id = ticket_categories.id").
+		Where("ticket_categories.event_id = ?", eventID).
+		Count(&tSold).Error
+	if err != nil {
+		return
+	}
+	ticketsSold = int(tSold)
+
+	var cIn int64
+	err = r.db.Model(&model.Ticket{}).
+		Joins("JOIN ticket_categories ON tickets.ticket_category_id = ticket_categories.id").
+		Where("ticket_categories.event_id = ? AND tickets.status = 'USED'", eventID).
+		Count(&cIn).Error
+	if err != nil {
+		return
+	}
+	checkInCount = int(cIn)
+
+	err = r.db.Model(&model.BoothTransaction{}).
+		Joins("JOIN booths ON booth_transactions.booth_id = booths.id").
+		Where("booths.event_id = ? AND booth_transactions.type = 'PURCHASE' AND booth_transactions.status = 'COMPLETED'", eventID).
+		Select("COALESCE(SUM(amount), 0)").
+		Row().Scan(&vendorGross)
+	if err != nil {
+		return
+	}
+
+	return
+}
