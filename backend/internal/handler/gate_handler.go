@@ -22,7 +22,7 @@ func NewGateHandler(gateSvc service.GateService) *GateHandler {
 func (h *GateHandler) respondError(c *gin.Context, status int, code, message string) {
 	reqID := c.GetHeader("X-Request-ID")
 	if reqID == "" {
-		reqID = "req-" + uuid.New().String()[:8]
+		reqID = uuid.New().String()
 	}
 	c.JSON(status, gin.H{
 		"success": false,
@@ -125,7 +125,7 @@ func (h *GateHandler) ValidateTicketOnline(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{
 				"success":   false,
 				"error":     gin.H{"code": "INVALID_QR_TOKEN", "message": err.Error()},
-				"requestId": "req-" + uuid.New().String()[:8],
+				"requestId": uuid.New().String(),
 			})
 			return
 		}
@@ -133,7 +133,7 @@ func (h *GateHandler) ValidateTicketOnline(c *gin.Context) {
 			c.JSON(http.StatusConflict, gin.H{
 				"success":   false,
 				"error":     gin.H{"code": "TICKET_ALREADY_USED", "message": err.Error()},
-				"requestId": "req-" + uuid.New().String()[:8],
+				"requestId": uuid.New().String(),
 			})
 			return
 		}

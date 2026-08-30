@@ -1,0 +1,419 @@
+import { useState } from 'react';
+import { useWallet, useWalletTransactions, useTopUpWallet, useRefundWallet } from '../../hooks/useCashless';
+import { formatCurrency } from '../../utils';
+import { QRCodeSVG } from 'qrcode.react';
+import {
+  Wallet as WalletIcon, ArrowUpRight, ArrowDownLeft, RefreshCw,
+  PlusCircle, AlertCircle, X, ChevronLeft, ChevronRight,
+  QrCode
+} from 'lucide-react';
+import type { WalletTxType } from '../../types';
+
+const txStyle: Record<WalletTxType, { label: string; color: string; sign: string }> = {
+  TOP_UP: { label: 'TOP-UP SALDO', color: 'text-emerald-600 bg-emerald-50 dark:bg-emerald-950/40 dark:text-emerald-400', sign: '+' },
+  PAYMENT: { label: 'PEMBAYARAN BOOTH', color: 'text-indigo-600 bg-indigo-50 dark:bg-indigo-950/40 dark:text-indigo-400', sign: '-' },
+  REFUND: { label: 'REFUND KE BANK', color: 'text-amber-600 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-400', sign: '-' },
+};
+
+const formatDate = (iso?: string) =>
+  iso ? new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-';
+
+export const WalletPage = () => {
+  const [page, setPage] = useState(1);
+  const [showTopUpModal, setShowTopUpModal] = useState(false);
+  const [showRefundModal, setShowRefundModal] = useState(false);
+  const [showQRModal, setShowQRModal] = useState(false);
+
+  // Top-Up state
+  const [topUpAmount, setTopUpAmount] = useState(50000);
+  const [topUpMethod, setTopUpMethod] = useState<'CREDIT_CARD' | 'VIRTUAL_ACCOUNT' | 'QRIS'>('QRIS');
+
+  // Refund state
+  const [refundAmount, setRefundAmount] = useState(20000);
+  const [bankCode, setBankCode] = useState('BCA');
+  const [bankAccount, setBankAccount] = useState('');
+
+  const { data: wallet, isLoading: isWalletLoading, isError: isWalletError, refetch: refetchWallet } = useWallet();
+  const { data: txData, isLoading: isTxLoading } = useWalletTransactions(page, 10);
+
+  const topUpMutation = useTopUpWallet();
+  const refundMutation = useRefundWallet();
+
+  const transactions = txData?.data ?? [];
+  const pagination = txData?.pagination;
+
+  const handleTopUpSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const idempotencyKey = `topup_${wallet?.id || 'w'}_${Date.now()}`;
+    topUpMutation.mutate(
+      {
+        payload: {
+          amount: Number(topUpAmount),
+          paymentMethod: topUpMethod,
+        },
+        idempotencyKey,
+      },
+      {
+        onSuccess: () => {
+          setShowTopUpModal(false);
+          refetchWallet();
+        },
+      }
+    );
+  };
+
+  const handleRefundSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    refundMutation.mutate(
+      {
+        amount: Number(refundAmount),
+        bankCode,
+        bankAccountNumber: bankAccount,
+      },
+      {
+        onSuccess: () => {
+          setShowRefundModal(false);
+          setBankAccount('');
+          refetchWallet();
+        },
+      }
+    );
+  };
+
+  if (isWalletLoading) {
+    return (
+      <div className="space-y-6">
+        <div className="h-44 animate-pulse rounded-3xl bg-slate-200 dark:bg-slate-800" />
+        <div className="h-64 animate-pulse rounded-2xl bg-slate-200 dark:bg-slate-800" />
+      </div>
+    );
+  }
+
+  if (isWalletError || !wallet) {
+    return (
+      <div className="flex min-h-[50vh] flex-col items-center justify-center space-y-4 text-center">
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-red-100 text-red-600 dark:bg-red-950 dark:text-red-400">
+          <AlertCircle className="h-8 w-8" />
+        </div>
+        <h2 className="text-xl font-bold text-slate-900 dark:text-white">Gagal Memuat Wallet</h2>
+        <p className="max-w-md text-sm text-slate-600 dark:text-slate-400">
+          Tidak dapat mengakses data dompet elektronik Anda. Silakan coba lagi.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-8">
+      {/* Header */}
+      <div>
+        <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white sm:text-3xl">Dompet Cashless RamaiKan</h1>
+        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+          Kelola saldo digital, bayar transaksi booth merchant, dan tarik dana secara mudah.
+        </p>
+      </div>
+
+      {/* Balance Banner */}
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-indigo-600 via-purple-600 to-pink-600 p-6 text-white shadow-xl sm:p-8">
+        <div className="absolute right-0 top-0 -mr-12 -mt-12 h-64 w-64 rounded-full bg-white/10 blur-2xl" />
+
+        <div className="relative z-10 flex flex-col justify-between gap-6 sm:flex-row sm:items-center">
+          <div className="space-y-2">
+            <div className="flex items-center space-x-2 text-indigo-100">
+              <WalletIcon className="h-5 w-5" />
+              <span className="text-xs font-bold uppercase tracking-wider">Saldo Aktif</span>
+            </div>
+            <h2 className="text-3xl font-black sm:text-4xl tracking-tight">
+              {formatCurrency(wallet.balance)}
+            </h2>
+            <p className="font-mono text-xs text-white/70">Wallet ID: {wallet.id}</p>
+          </div>
+
+          {/* Action Buttons */}
+          <div className="flex flex-wrap gap-2.5">
+            <button
+              onClick={() => setShowTopUpModal(true)}
+              className="flex items-center space-x-1.5 rounded-xl bg-white px-4 py-2.5 text-xs font-extrabold text-indigo-600 shadow-md transition-all hover:bg-slate-100 active:scale-95"
+            >
+              <PlusCircle className="h-4 w-4" />
+              <span>Top-Up Saldo</span>
+            </button>
+
+            <button
+              onClick={() => setShowQRModal(true)}
+              className="flex items-center space-x-1.5 rounded-xl bg-white/20 px-4 py-2.5 text-xs font-extrabold text-white backdrop-blur-md transition-all hover:bg-white/30 active:scale-95"
+            >
+              <QrCode className="h-4 w-4" />
+              <span>QR Bayar Booth</span>
+            </button>
+
+            <button
+              onClick={() => setShowRefundModal(true)}
+              className="flex items-center space-x-1.5 rounded-xl bg-white/10 px-4 py-2.5 text-xs font-bold text-white backdrop-blur-md transition-all hover:bg-white/20 active:scale-95"
+            >
+              <ArrowDownLeft className="h-4 w-4" />
+              <span>Tarik Saldo</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Transaction History Section */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 space-y-4">
+        <div className="flex items-center justify-between">
+          <h3 className="font-bold text-slate-900 dark:text-white">Riwayat Transaksi Dompet</h3>
+          <button
+            onClick={() => refetchWallet()}
+            className="flex items-center space-x-1 text-xs text-indigo-600 hover:underline dark:text-indigo-400"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            <span>Refresh</span>
+          </button>
+        </div>
+
+        {isTxLoading ? (
+          <div className="space-y-3">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} className="h-16 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800" />
+            ))}
+          </div>
+        ) : transactions.length === 0 ? (
+          <div className="py-12 text-center text-sm text-slate-500">
+            Belum ada riwayat transaksi dompet.
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {transactions.map((tx) => {
+              const meta = txStyle[tx.type] || { label: tx.type, color: 'text-slate-600 bg-slate-100', sign: '' };
+
+              return (
+                <div key={tx.id} className="flex items-center justify-between py-3.5">
+                  <div className="flex items-center space-x-3">
+                    <div className={`flex h-10 w-10 items-center justify-center rounded-xl font-bold ${meta.color}`}>
+                      {tx.type === 'TOP_UP' ? <ArrowDownLeft className="h-5 w-5" /> : <ArrowUpRight className="h-5 w-5" />}
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold text-slate-900 dark:text-white">
+                        {tx.description || meta.label}
+                      </p>
+                      <p className="text-xs text-slate-500">{formatDate(tx.createdAt)}</p>
+                    </div>
+                  </div>
+
+                  <div className="text-right">
+                    <p className={`font-mono text-sm font-bold ${tx.type === 'TOP_UP' ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-900 dark:text-white'}`}>
+                      {meta.sign}{formatCurrency(tx.amount)}
+                    </p>
+                    <span className="text-[10px] font-semibold text-slate-400">{tx.status}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {pagination && pagination.totalPages > 1 && (
+          <div className="flex items-center justify-center space-x-3 pt-4">
+            <button
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              disabled={page <= 1}
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 text-slate-600 disabled:opacity-40 dark:border-slate-700 dark:text-slate-400"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+              {page} / {pagination.totalPages}
+            </span>
+            <button
+              onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
+              disabled={page >= pagination.totalPages}
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 text-slate-600 disabled:opacity-40 dark:border-slate-700 dark:text-slate-400"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Modal: Top-Up Saldo */}
+      {showTopUpModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={handleTopUpSubmit}
+            className="relative w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900 space-y-5"
+          >
+            <button
+              type="button"
+              onClick={() => setShowTopUpModal(false)}
+              className="absolute right-4 top-4 rounded-full p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              <X className="h-5 w-5" />
+            </button>
+
+            <h3 className="text-lg font-bold text-slate-900 dark:text-white">Top-Up Saldo Digital</h3>
+
+            <div className="space-y-3">
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400">Pilih Nominal</label>
+              <div className="grid grid-cols-3 gap-2">
+                {[20000, 50000, 100000, 200000, 500000, 1000000].map((amt) => (
+                  <button
+                    key={amt}
+                    type="button"
+                    onClick={() => setTopUpAmount(amt)}
+                    className={`rounded-xl border py-2 text-xs font-bold transition-all ${
+                      topUpAmount === amt
+                        ? 'border-indigo-600 bg-indigo-50 text-indigo-600 dark:border-indigo-500 dark:bg-indigo-950/40 dark:text-indigo-400'
+                        : 'border-slate-200 text-slate-700 dark:border-slate-800 dark:text-slate-300'
+                    }`}
+                  >
+                    {formatCurrency(amt)}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400">Metode Pembayaran Top-Up</label>
+              <select
+                value={topUpMethod}
+                onChange={(e) => setTopUpMethod(e.target.value as 'CREDIT_CARD' | 'VIRTUAL_ACCOUNT' | 'QRIS')}
+                className="w-full rounded-xl border border-slate-300 bg-white p-3 text-sm font-semibold text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+              >
+                <option value="QRIS">QRIS Instant Payment</option>
+                <option value="VIRTUAL_ACCOUNT">Virtual Account Bank</option>
+                <option value="CREDIT_CARD">Kartu Kredit / Debit</option>
+              </select>
+            </div>
+
+            {topUpMutation.isError && (
+              <div className="rounded-xl bg-red-50 p-3 text-xs text-red-600 dark:bg-red-950/40 dark:text-red-400 flex items-center space-x-2">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>{(topUpMutation.error as Error)?.message || 'Gagal memproses top-up.'}</span>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={topUpMutation.isPending}
+              className="w-full rounded-xl bg-indigo-600 py-3 text-sm font-bold text-white transition-colors hover:bg-indigo-700 disabled:opacity-50"
+            >
+              {topUpMutation.isPending ? 'Memproses Top-Up...' : `Konfirmasi Top-Up ${formatCurrency(topUpAmount)} →`}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Modal: Tarik / Refund Saldo */}
+      {showRefundModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={handleRefundSubmit}
+            className="relative w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900 space-y-4"
+          >
+            <button
+              type="button"
+              onClick={() => setShowRefundModal(false)}
+              className="absolute right-4 top-4 rounded-full p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              <X className="h-5 w-5" />
+            </button>
+
+            <h3 className="text-lg font-bold text-slate-900 dark:text-white">Tarik Saldo Ke Rekening Bank</h3>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400">Nominal Penarikan (Min Rp 10.000)</label>
+              <input
+                type="number"
+                min="10000"
+                value={refundAmount}
+                onChange={(e) => setRefundAmount(Number(e.target.value))}
+                className="w-full rounded-xl border border-slate-300 p-3 text-sm font-bold text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400">Bank Tujuan</label>
+              <select
+                value={bankCode}
+                onChange={(e) => setBankCode(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 p-3 text-sm font-semibold text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+              >
+                <option value="BCA">Bank BCA</option>
+                <option value="MANDIRI">Bank Mandiri</option>
+                <option value="BNI">Bank BNI</option>
+                <option value="BRI">Bank BRI</option>
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400">Nomor Rekening</label>
+              <input
+                type="text"
+                placeholder="Contoh: 1234567890"
+                value={bankAccount}
+                onChange={(e) => setBankAccount(e.target.value)}
+                required
+                className="w-full rounded-xl border border-slate-300 p-3 text-sm font-mono text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+              />
+            </div>
+
+            {refundMutation.isError && (
+              <div className="rounded-xl bg-red-50 p-3 text-xs text-red-600 dark:bg-red-950/40 dark:text-red-400 flex items-center space-x-2">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>{(refundMutation.error as Error)?.message || 'Gagal memproses penarikan saldo.'}</span>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={refundMutation.isPending}
+              className="w-full rounded-xl bg-indigo-600 py-3 text-sm font-bold text-white transition-colors hover:bg-indigo-700 disabled:opacity-50"
+            >
+              {refundMutation.isPending ? 'Memproses Penarikan...' : `Proses Penarikan ${formatCurrency(refundAmount)}`}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Modal: QR Code Payment Token for Booth */}
+      {showQRModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <div className="relative w-full max-w-sm rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-2xl dark:border-slate-800 dark:bg-slate-900 space-y-5">
+            <button
+              type="button"
+              onClick={() => setShowQRModal(false)}
+              className="absolute right-4 top-4 rounded-full p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              <X className="h-5 w-5" />
+            </button>
+
+            <div>
+              <span className="inline-block rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                DYNAMIC CASHLESS QR TOKEN
+              </span>
+              <h3 className="mt-2 text-xl font-extrabold text-slate-900 dark:text-white">QR Pembayaran Booth</h3>
+              <p className="text-xs text-slate-500">Tunjukkan ke kasir booth merchant di arena event</p>
+            </div>
+
+            <div className="flex justify-center rounded-2xl bg-white p-4 shadow-inner ring-1 ring-slate-200">
+              <QRCodeSVG value={wallet.id} size={200} level="H" includeMargin />
+            </div>
+
+            <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300 space-y-1">
+              <div className="flex justify-between">
+                <span>Wallet ID:</span>
+                <span className="font-mono font-bold text-slate-900 dark:text-white">{wallet.id}</span>
+              </div>
+              <div className="flex justify-between">
+                <span>Sisa Saldo:</span>
+                <span className="font-bold text-emerald-600 dark:text-emerald-400">{formatCurrency(wallet.balance)}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default WalletPage;

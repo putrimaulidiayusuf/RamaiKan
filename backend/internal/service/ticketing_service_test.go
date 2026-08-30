@@ -120,6 +120,16 @@ func (m *MockEventScheduleRepository) FindByID(id string) (*model.EventSchedule,
 	return m.schedules[id], nil
 }
 
+func (m *MockEventScheduleRepository) FindAllByEventID(eventID string) ([]model.EventSchedule, error) {
+	var list []model.EventSchedule
+	for _, s := range m.schedules {
+		if s.EventID == eventID {
+			list = append(list, *s)
+		}
+	}
+	return list, nil
+}
+
 type MockOrderRepository struct {
 	orders map[string]*model.Order
 	holds  *MockTicketingSeatRepository

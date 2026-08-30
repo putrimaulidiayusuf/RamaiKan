@@ -1,0 +1,86 @@
+// Ticketing domain types matching backend OpenAPI contracts
+
+export type HoldStatus = 'ACTIVE' | 'RELEASED' | 'CONVERTED' | 'EXPIRED';
+
+export interface TicketHold {
+  id: string;
+  scheduleId: string;
+  seatId?: string | null;
+  ticketCategoryId: string;
+  userId: string;
+  status: HoldStatus;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface CreateHoldPayload {
+  scheduleId: string;
+  seatId?: string;
+  ticketCategoryId?: string;
+}
+
+export interface OrderItem {
+  id: string;
+  orderId: string;
+  ticketCategoryId: string;
+  seatId?: string | null;
+  price: number;
+}
+
+export type OrderStatus = 'PENDING' | 'PAID' | 'EXPIRED' | 'CANCELLED';
+
+export interface Order {
+  id: string;
+  userId: string;
+  status: OrderStatus;
+  totalAmount: number;
+  expiresAt: string;
+  items: OrderItem[];
+  createdAt: string;
+}
+
+export interface CreateOrderPayload {
+  holdId: string;
+}
+
+export type PaymentMethod = 'BANK_TRANSFER' | 'E_WALLET' | 'CREDIT_CARD' | 'CASHLESS_WALLET';
+export type PaymentStatus = 'PENDING' | 'SUCCESS' | 'FAILED' | 'EXPIRED';
+
+export interface Payment {
+  id: string;
+  orderId: string;
+  paymentMethod: PaymentMethod;
+  amount: number;
+  status: PaymentStatus;
+  transactionId?: string | null;
+  paidAt?: string | null;
+  createdAt: string;
+}
+
+export interface InitiatePaymentPayload {
+  orderId: string;
+  paymentMethod: PaymentMethod;
+}
+
+export interface PaymentCallbackPayload {
+  transactionId: string;
+  orderId: string;
+  amount: number;
+  status: 'SETTLED' | 'FAILED';
+}
+
+export type TicketStatus = 'ISSUED' | 'USED' | 'CANCELLED';
+
+export interface Ticket {
+  id: string;
+  orderId: string;
+  ticketCode: string;
+  dynamicQrToken?: string | null;
+  expiresAt?: string | null;
+  status: TicketStatus;
+  holderName: string;
+  holderEmail: string;
+  seatId?: string | null;
+  ticketCategoryId: string;
+  createdAt: string;
+}

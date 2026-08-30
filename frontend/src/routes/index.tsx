@@ -1,0 +1,122 @@
+import { createBrowserRouter } from 'react-router-dom';
+import RootLayout from '../layouts/RootLayout';
+import HomePage from '../pages/visitor/HomePage';
+import EventsPage from '../pages/visitor/EventsPage';
+import EventDetailPage from '../pages/visitor/EventDetailPage';
+import CheckoutPage from '../pages/visitor/CheckoutPage';
+import PaymentSuccessPage from '../pages/visitor/PaymentSuccessPage';
+import TicketsPage from '../pages/visitor/TicketsPage';
+import WalletPage from '../pages/visitor/WalletPage';
+import LoginPage from '../pages/auth/LoginPage';
+import RegisterPage from '../pages/auth/RegisterPage';
+import OrganizerDashboardPage from '../pages/organizer/OrganizerDashboardPage';
+import VendorDashboardPage from '../pages/vendor/VendorDashboardPage';
+import GateDashboardPage from '../pages/gate/GateDashboardPage';
+import AdminDashboardPage from '../pages/admin/AdminDashboardPage';
+import ProtectedRoute from '../components/ProtectedRoute';
+
+export const router = createBrowserRouter([
+  {
+    path: '/',
+    element: <RootLayout />,
+    children: [
+      {
+        index: true,
+        element: <HomePage />,
+      },
+      {
+        path: 'login',
+        element: <LoginPage />,
+      },
+      {
+        path: 'register',
+        element: <RegisterPage />,
+      },
+      {
+        path: 'events',
+        element: <EventsPage />,
+      },
+      {
+        path: 'events/:id',
+        element: <EventDetailPage />,
+      },
+      {
+        path: 'checkout/:holdId',
+        element: (
+          <ProtectedRoute>
+            <CheckoutPage />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'payment/:paymentId',
+        element: (
+          <ProtectedRoute>
+            <PaymentSuccessPage />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'tickets',
+        element: (
+          <ProtectedRoute>
+            <TicketsPage />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'wallet',
+        element: (
+          <ProtectedRoute>
+            <WalletPage />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'organizer',
+        element: (
+          <ProtectedRoute allowedRoles={['ORGANIZER']}>
+            <OrganizerDashboardPage />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'vendor',
+        element: (
+          <ProtectedRoute allowedRoles={['VENDOR', 'ORGANIZER']}>
+            <VendorDashboardPage />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'gate',
+        element: (
+          <ProtectedRoute allowedRoles={['GATE_STAFF', 'ORGANIZER']}>
+            <GateDashboardPage />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'admin',
+        element: (
+          <ProtectedRoute allowedRoles={['SUPER_ADMIN']}>
+            <AdminDashboardPage />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: '*',
+        element: (
+          <div className="py-16 text-center">
+            <h2 className="text-3xl font-extrabold text-slate-900 dark:text-white">404 - Halaman Tidak Ditemukan</h2>
+            <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+              Halaman yang Anda cari tidak tersedia.
+            </p>
+          </div>
+        ),
+      },
+    ],
+  },
+]);
+
+export default router;

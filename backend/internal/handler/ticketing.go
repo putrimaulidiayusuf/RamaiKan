@@ -23,7 +23,7 @@ func NewTicketingHandler(ticketingSvc service.TicketingService) *TicketingHandle
 func (h *TicketingHandler) respondError(c *gin.Context, status int, code, message string) {
 	reqID := c.GetHeader("X-Request-ID")
 	if reqID == "" {
-		reqID = "req-" + uuid.New().String()[:8]
+		reqID = uuid.New().String()
 	}
 
 	c.JSON(status, gin.H{
@@ -60,7 +60,7 @@ func (h *TicketingHandler) CreateHold(c *gin.Context) {
 
 	c.JSON(http.StatusCreated, gin.H{
 		"success": true,
-		"data":    hold,
+		"data":    mapTicketHoldDTO(hold),
 	})
 }
 
@@ -125,7 +125,7 @@ func (h *TicketingHandler) CreateOrder(c *gin.Context) {
 
 	c.JSON(http.StatusCreated, gin.H{
 		"success": true,
-		"data":    order,
+		"data":    mapOrderDTO(order),
 	})
 }
 
@@ -149,7 +149,7 @@ func (h *TicketingHandler) GetOrder(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"data":    order,
+		"data":    mapOrderDTO(order),
 	})
 }
 
@@ -181,7 +181,7 @@ func (h *TicketingHandler) ListMyTickets(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"data":    tickets,
+		"data":    mapTicketDTOs(tickets),
 		"pagination": gin.H{
 			"page":       page,
 			"limit":      limit,
@@ -211,7 +211,7 @@ func (h *TicketingHandler) GetTicket(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"data":    ticket,
+		"data":    mapTicketDTO(ticket),
 	})
 }
 
@@ -249,7 +249,7 @@ func (h *TicketingHandler) InitiatePayment(c *gin.Context) {
 
 	c.JSON(http.StatusCreated, gin.H{
 		"success": true,
-		"data":    payment,
+		"data":    mapPaymentDTO(payment),
 	})
 }
 
@@ -281,5 +281,29 @@ func (h *TicketingHandler) PaymentCallback(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
+	})
+}
+
+// GetPayment retrieves details of a payment by ID.
+// GET /api/v1/payments/:paymentId
+func (h *TicketingHandler) GetPayment(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+
+	paymentID := c.Param("paymentId")
+
+	payment, err := h.ticketingSvc.GetPayment(userID, paymentID)
+	if err != nil {
+		if errors.Is(err, service.ErrPaymentNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to retrieve payment status.")
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    mapPaymentDTO(payment),
 	})
 }

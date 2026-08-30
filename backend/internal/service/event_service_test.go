@@ -8,6 +8,8 @@ import (
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/model"
 )
 
+
+
 // MockOrganizerRepository implements repository.OrganizerRepository in-memory.
 type MockOrganizerRepository struct {
 	contexts map[string]*model.Organizer
@@ -90,10 +92,23 @@ func (m *MockEventRepository) CheckVenueExists(venueID string, tenantID string) 
 	return false, nil
 }
 
+func (m *MockEventRepository) GetSalesReport(eventID string) (totalSales float64, ticketsSold int, targetCapacity int, err error) {
+	return 1000.0, 5, 100, nil
+}
+
+func (m *MockEventRepository) GetAttendees(eventID string, page, limit int) ([]model.Ticket, int64, error) {
+	return []model.Ticket{}, 0, nil
+}
+
+func (m *MockEventRepository) GetAnalytics(eventID string) (ticketsSold int, checkInCount int, vendorGross float64, err error) {
+	return 5, 2, 250.0, nil
+}
+
 func TestEventService_CreateEvent(t *testing.T) {
 	eventRepo := NewMockEventRepository()
 	orgRepo := NewMockOrganizerRepository()
-	eventSvc := NewEventService(eventRepo, orgRepo)
+	schedRepo := &MockEventScheduleRepository{schedules: make(map[string]*model.EventSchedule)}
+	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo)
 
 	userID := "user-org-1"
 	tenantID := "tenant-xyz-9"
@@ -159,7 +174,8 @@ func TestEventService_CreateEvent(t *testing.T) {
 func TestEventService_TenantIsolation(t *testing.T) {
 	eventRepo := NewMockEventRepository()
 	orgRepo := NewMockOrganizerRepository()
-	eventSvc := NewEventService(eventRepo, orgRepo)
+	schedRepo := &MockEventScheduleRepository{schedules: make(map[string]*model.EventSchedule)}
+	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo)
 
 	userID := "user-org-1"
 	tenantID := "tenant-xyz-9"
@@ -209,7 +225,8 @@ func TestEventService_TenantIsolation(t *testing.T) {
 func TestEventService_PublicRetrieval(t *testing.T) {
 	eventRepo := NewMockEventRepository()
 	orgRepo := NewMockOrganizerRepository()
-	eventSvc := NewEventService(eventRepo, orgRepo)
+	schedRepo := &MockEventScheduleRepository{schedules: make(map[string]*model.EventSchedule)}
+	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo)
 
 	// Add one DRAFT event and one PUBLISHED event
 	draftID := "event-draft"

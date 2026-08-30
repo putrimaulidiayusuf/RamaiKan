@@ -1,0 +1,288 @@
+import { useState, useEffect } from 'react';
+import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useCreateOrder, useInitiatePayment } from '../../hooks/useTicketing';
+import { formatCurrency } from '../../utils';
+import {
+  Clock, ShieldCheck, CreditCard, Wallet, Building2, Smartphone,
+  AlertCircle, ArrowLeft, Loader2, CheckCircle2, Ticket
+} from 'lucide-react';
+import type { Order, PaymentMethod } from '../../types';
+
+export const CheckoutPage = () => {
+  const { holdId = '' } = useParams<{ holdId: string }>();
+  const navigate = useNavigate();
+
+  const [order, setOrder] = useState<Order | null>(null);
+  const [selectedMethod, setSelectedMethod] = useState<PaymentMethod>('BANK_TRANSFER');
+  const [timeLeft, setTimeLeft] = useState<number>(600); // 10 minutes default countdown
+
+  const createOrderMutation = useCreateOrder();
+  const initiatePaymentMutation = useInitiatePayment();
+
+  // Countdown timer effect
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setTimeLeft((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const formatCountdown = (seconds: number) => {
+    const m = Math.floor(seconds / 60);
+    const s = seconds % 60;
+    return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+  };
+
+  // Step 1: Create Order from Hold
+  const handleCreateOrder = () => {
+    if (!holdId) return;
+
+    const idempotencyKey = `ord_${holdId}_${Date.now()}`;
+    createOrderMutation.mutate(
+      {
+        payload: { holdId },
+        idempotencyKey,
+      },
+      {
+        onSuccess: (newOrder) => {
+          setOrder(newOrder);
+        },
+      }
+    );
+  };
+
+  // Step 2: Initiate Payment
+  const handleInitiatePayment = () => {
+    if (!order) return;
+
+    const idempotencyKey = `pay_${order.id}_${Date.now()}`;
+    initiatePaymentMutation.mutate(
+      {
+        payload: {
+          orderId: order.id,
+          paymentMethod: selectedMethod,
+        },
+        idempotencyKey,
+      },
+      {
+        onSuccess: (payment) => {
+          navigate(`/payment/${payment.id}`);
+        },
+      }
+    );
+  };
+
+  if (timeLeft <= 0) {
+    return (
+      <div className="flex min-h-[50vh] flex-col items-center justify-center space-y-4 text-center">
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-100 text-amber-600 dark:bg-amber-950 dark:text-amber-400">
+          <Clock className="h-8 w-8" />
+        </div>
+        <h2 className="text-xl font-bold text-slate-900 dark:text-white">Waktu Hold Kursi Habis</h2>
+        <p className="max-w-md text-sm text-slate-600 dark:text-slate-400">
+          Batas waktu penahanan kursi Anda telah berakhir. Kursi telah dikembalikan ke ketersediaan umum.
+        </p>
+        <Link to="/events" className="text-sm font-semibold text-indigo-600 hover:underline dark:text-indigo-400">
+          ← Pilih event & kursi kembali
+        </Link>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-3xl space-y-8">
+      {/* Header & Back */}
+      <div className="flex items-center justify-between">
+        <Link to="/events" className="inline-flex items-center space-x-1.5 text-sm font-medium text-indigo-600 hover:underline dark:text-indigo-400">
+          <ArrowLeft className="h-4 w-4" />
+          <span>Kembali ke Events</span>
+        </Link>
+        <div className="flex items-center space-x-2 rounded-full border border-amber-300 bg-amber-50 px-3.5 py-1 text-xs font-bold text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+          <Clock className="h-3.5 w-3.5" />
+          <span>Sisa Waktu Hold: {formatCountdown(timeLeft)}</span>
+        </div>
+      </div>
+
+      <div>
+        <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white sm:text-3xl">Checkout & Pembayaran</h1>
+        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+          {!order ? 'Konfirmasi pemesanan kursi Anda.' : 'Pilih metode pembayaran untuk menyelesaikan transaksi.'}
+        </p>
+      </div>
+
+      {/* Step 1: Hold Info & Create Order */}
+      {!order ? (
+        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 space-y-6">
+          <div className="flex items-center justify-between border-b border-slate-100 pb-4 dark:border-slate-800">
+            <div className="flex items-center space-x-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-100 text-indigo-600 dark:bg-indigo-950 dark:text-indigo-400">
+                <Ticket className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="font-bold text-slate-900 dark:text-white">ID Reservation Hold</h3>
+                <p className="text-xs font-mono text-slate-500 dark:text-slate-400">{holdId}</p>
+              </div>
+            </div>
+            <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+              ACTIVE HOLD
+            </span>
+          </div>
+
+          <div className="rounded-xl bg-slate-50 p-4 dark:bg-slate-800/50 space-y-3 text-sm">
+            <div className="flex justify-between text-slate-600 dark:text-slate-400">
+              <span>Status Penahanan</span>
+              <span className="font-semibold text-slate-900 dark:text-white">Telah Terkunci (Redis Lock)</span>
+            </div>
+            <div className="flex justify-between text-slate-600 dark:text-slate-400">
+              <span>Biaya Penanganan</span>
+              <span className="font-semibold text-slate-900 dark:text-white">Rp 0 (Termasuk)</span>
+            </div>
+          </div>
+
+          {createOrderMutation.isError && (
+            <div className="rounded-xl bg-red-50 p-3 text-xs text-red-600 dark:bg-red-950/40 dark:text-red-400 flex items-center space-x-2">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>{(createOrderMutation.error as Error)?.message || 'Gagal membuat order. Silakan coba lagi.'}</span>
+            </div>
+          )}
+
+          <button
+            onClick={handleCreateOrder}
+            disabled={createOrderMutation.isPending}
+            className="flex w-full items-center justify-center space-x-2 rounded-xl bg-indigo-600 py-3.5 px-4 text-sm font-semibold text-white transition-colors hover:bg-indigo-700 disabled:opacity-50 dark:bg-indigo-600 dark:hover:bg-indigo-500 shadow-md shadow-indigo-600/20"
+          >
+            {createOrderMutation.isPending ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>Membuat Pesanan (Idempotent Request)...</span>
+              </>
+            ) : (
+              <span>Konfirmasi & Buat Pesanan →</span>
+            )}
+          </button>
+        </div>
+      ) : (
+        /* Step 2: Order Created & Payment Method Selector */
+        <div className="space-y-6">
+          {/* Order Summary Card */}
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-6 dark:border-emerald-900/50 dark:bg-emerald-950/20 space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center space-x-2 text-emerald-700 dark:text-emerald-300">
+                <CheckCircle2 className="h-5 w-5" />
+                <h3 className="font-bold">Pesanan Berhasil Dibuat</h3>
+              </div>
+              <span className="font-mono text-xs font-semibold text-slate-500">Order ID: {order.id.slice(0, 8)}...</span>
+            </div>
+
+            <div className="flex justify-between items-baseline border-t border-emerald-200/60 pt-3 dark:border-emerald-900/40">
+              <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Total Pembayaran</span>
+              <span className="text-2xl font-black text-indigo-600 dark:text-indigo-400">
+                {formatCurrency(order.totalAmount)}
+              </span>
+            </div>
+          </div>
+
+          {/* Payment Methods */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 space-y-4">
+            <h3 className="font-bold text-slate-900 dark:text-white">Pilih Metode Pembayaran</h3>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => setSelectedMethod('BANK_TRANSFER')}
+                className={`flex items-center space-x-3 rounded-xl border p-4 text-left transition-all ${
+                  selectedMethod === 'BANK_TRANSFER'
+                    ? 'border-indigo-600 bg-indigo-50/50 ring-2 ring-indigo-200 dark:border-indigo-500 dark:bg-indigo-950/40'
+                    : 'border-slate-200 bg-slate-50 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-800/50'
+                }`}
+              >
+                <Building2 className="h-6 w-6 text-indigo-600 dark:text-indigo-400" />
+                <div>
+                  <p className="text-sm font-bold text-slate-900 dark:text-white">Transfer Bank (VA)</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">BCA, Mandiri, BNI, BRI</p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSelectedMethod('E_WALLET')}
+                className={`flex items-center space-x-3 rounded-xl border p-4 text-left transition-all ${
+                  selectedMethod === 'E_WALLET'
+                    ? 'border-indigo-600 bg-indigo-50/50 ring-2 ring-indigo-200 dark:border-indigo-500 dark:bg-indigo-950/40'
+                    : 'border-slate-200 bg-slate-50 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-800/50'
+                }`}
+              >
+                <Smartphone className="h-6 w-6 text-purple-600 dark:text-purple-400" />
+                <div>
+                  <p className="text-sm font-bold text-slate-900 dark:text-white">E-Wallet / QRIS</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">GoPay, OVO, Dana, QRIS</p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSelectedMethod('CREDIT_CARD')}
+                className={`flex items-center space-x-3 rounded-xl border p-4 text-left transition-all ${
+                  selectedMethod === 'CREDIT_CARD'
+                    ? 'border-indigo-600 bg-indigo-50/50 ring-2 ring-indigo-200 dark:border-indigo-500 dark:bg-indigo-950/40'
+                    : 'border-slate-200 bg-slate-50 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-800/50'
+                }`}
+              >
+                <CreditCard className="h-6 w-6 text-pink-600 dark:text-pink-400" />
+                <div>
+                  <p className="text-sm font-bold text-slate-900 dark:text-white">Kartu Kredit / Debit</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Visa, MasterCard, JCB</p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSelectedMethod('CASHLESS_WALLET')}
+                className={`flex items-center space-x-3 rounded-xl border p-4 text-left transition-all ${
+                  selectedMethod === 'CASHLESS_WALLET'
+                    ? 'border-indigo-600 bg-indigo-50/50 ring-2 ring-indigo-200 dark:border-indigo-500 dark:bg-indigo-950/40'
+                    : 'border-slate-200 bg-slate-50 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-800/50'
+                }`}
+              >
+                <Wallet className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />
+                <div>
+                  <p className="text-sm font-bold text-slate-900 dark:text-white">Saldo RamaiKan Wallet</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Potong langsung dari dompet</p>
+                </div>
+              </button>
+            </div>
+
+            {initiatePaymentMutation.isError && (
+              <div className="rounded-xl bg-red-50 p-3 text-xs text-red-600 dark:bg-red-950/40 dark:text-red-400 flex items-center space-x-2">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>{(initiatePaymentMutation.error as Error)?.message || 'Gagal menginisiasi pembayaran.'}</span>
+              </div>
+            )}
+
+            <button
+              onClick={handleInitiatePayment}
+              disabled={initiatePaymentMutation.isPending}
+              className="flex w-full items-center justify-center space-x-2 rounded-xl bg-indigo-600 py-3.5 px-4 text-sm font-semibold text-white transition-colors hover:bg-indigo-700 disabled:opacity-50 dark:bg-indigo-600 dark:hover:bg-indigo-500 shadow-md shadow-indigo-600/20"
+            >
+              {initiatePaymentMutation.isPending ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Memproses Pembayaran...</span>
+                </>
+              ) : (
+                <span>Bayar Sekarang ({selectedMethod}) →</span>
+              )}
+            </button>
+
+            <div className="flex items-center justify-center space-x-2 text-xs text-slate-500 pt-2">
+              <ShieldCheck className="h-4 w-4 text-emerald-500" />
+              <span>Pembayaran diproses dengan enkripsi 256-bit aman</span>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+export default CheckoutPage;

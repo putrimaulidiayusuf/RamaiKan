@@ -14,7 +14,7 @@ import (
 func respondWithError(c *gin.Context, status int, code, message string) {
 	reqID := c.GetHeader("X-Request-ID")
 	if reqID == "" {
-		reqID = "req-" + uuid.New().String()[:8]
+		reqID = uuid.New().String()
 	}
 
 	c.AbortWithStatusJSON(status, gin.H{

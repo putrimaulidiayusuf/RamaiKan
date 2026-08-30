@@ -25,6 +25,7 @@ var (
 	ErrTicketNotFound        = errors.New("ticket not found or access denied")
 	ErrDuplicateRequest      = errors.New("a request with this idempotency key is already in progress")
 	ErrPaymentAlreadyPaid    = errors.New("payment is already settled")
+	ErrPaymentNotFound       = errors.New("payment not found or access denied")
 )
 
 type CreateHoldRequest struct {
@@ -60,6 +61,7 @@ type TicketingService interface {
 
 	// Payment/Webhook Simulation
 	InitiatePayment(userID string, req *InitiatePaymentRequest, idempotencyKey string) (*model.Payment, error)
+	GetPayment(userID string, paymentID string) (*model.Payment, error)
 	ProcessPaymentCallback(req *PaymentCallbackRequest, signatureHeader string) error
 }
 
@@ -541,4 +543,25 @@ func generateTicketCode() string {
 		b[i] = charset[r.Intn(len(charset))]
 	}
 	return "TIX-" + string(b)
+}
+
+func (s *ticketingService) GetPayment(userID string, paymentID string) (*model.Payment, error) {
+	payment, err := s.paymentRepo.FindByID(paymentID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to fetch payment: %w", err)
+	}
+	if payment == nil {
+		return nil, ErrPaymentNotFound
+	}
+
+	// Verify order ownership
+	order, err := s.orderRepo.FindByID(payment.OrderID, userID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to verify payment ownership: %w", err)
+	}
+	if order == nil {
+		return nil, ErrPaymentNotFound
+	}
+
+	return payment, nil
 }

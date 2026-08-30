@@ -9,6 +9,7 @@ import (
 
 type EventScheduleRepository interface {
 	FindByID(id string) (*model.EventSchedule, error)
+	FindAllByEventID(eventID string) ([]model.EventSchedule, error)
 }
 
 type eventScheduleRepository struct {
@@ -29,4 +30,13 @@ func (r *eventScheduleRepository) FindByID(id string) (*model.EventSchedule, err
 		return nil, err
 	}
 	return &schedule, nil
+}
+
+func (r *eventScheduleRepository) FindAllByEventID(eventID string) ([]model.EventSchedule, error) {
+	var schedules []model.EventSchedule
+	err := r.db.Where("event_id = ?", eventID).Order("start_time ASC").Find(&schedules).Error
+	if err != nil {
+		return nil, err
+	}
+	return schedules, nil
 }

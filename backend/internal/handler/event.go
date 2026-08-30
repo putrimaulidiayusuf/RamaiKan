@@ -25,7 +25,7 @@ func NewEventHandler(eventSvc service.EventService) *EventHandler {
 func (h *EventHandler) respondError(c *gin.Context, status int, code, message string) {
 	reqID := c.GetHeader("X-Request-ID")
 	if reqID == "" {
-		reqID = "req-" + uuid.New().String()[:8]
+		reqID = uuid.New().String()
 	}
 
 	c.JSON(status, gin.H{
@@ -68,12 +68,12 @@ func (h *EventHandler) ListEvents(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"data":    events,
+		"data":    mapEventDTOs(events),
 		"pagination": gin.H{
-			"total": total,
-			"page":  page,
-			"limit": limit,
-			"pages": totalPages,
+			"totalItems": total,
+			"page":       page,
+			"limit":      limit,
+			"totalPages": totalPages,
 		},
 	})
 }
@@ -95,7 +95,7 @@ func (h *EventHandler) GetEvent(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"data":    event,
+		"data":    mapEventDTO(event),
 	})
 }
 
@@ -131,7 +131,7 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 
 	c.JSON(http.StatusCreated, gin.H{
 		"success": true,
-		"data":    event,
+		"data":    mapEventDTO(event),
 	})
 }
 
@@ -172,12 +172,12 @@ func (h *EventHandler) ListOrganizerEvents(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"data":    events,
+		"data":    mapEventDTOs(events),
 		"pagination": gin.H{
-			"total": total,
-			"page":  page,
-			"limit": limit,
-			"pages": totalPages,
+			"totalItems": total,
+			"page":       page,
+			"limit":      limit,
+			"totalPages": totalPages,
 		},
 	})
 }
@@ -205,7 +205,7 @@ func (h *EventHandler) GetOrganizerEvent(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"data":    event,
+		"data":    mapEventDTO(event),
 	})
 }
 
@@ -242,6 +242,177 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"data":    event,
+		"data":    mapEventDTO(event),
+	})
+}
+
+// GetEventSchedules handles retrieving schedules for a public event.
+// GET /api/v1/events/:id/schedules
+func (h *EventHandler) GetEventSchedules(c *gin.Context) {
+	eventID := c.Param("id")
+
+	schedules, err := h.eventSvc.GetEventSchedules(eventID)
+	if err != nil {
+		if errors.Is(err, service.ErrEventNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", "The requested event was not found.")
+			return
+		}
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    mapEventScheduleDTOs(schedules),
+	})
+}
+
+// GetEventSalesReport retrieves the sales report for an organizer's event.
+// GET /api/v1/organizer/events/:id/sales
+func (h *EventHandler) GetEventSalesReport(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	eventID := c.Param("id")
+
+	totalSales, ticketsSold, targetCapacity, err := h.eventSvc.GetSalesReport(userID, eventID)
+	if err != nil {
+		if errors.Is(err, service.ErrEventNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", "Event not found or access denied.")
+			return
+		}
+		if errors.Is(err, service.ErrNotAnOrganizer) {
+			h.respondError(c, http.StatusForbidden, "FORBIDDEN", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data": gin.H{
+			"totalSales":     totalSales,
+			"ticketsSold":    ticketsSold,
+			"targetCapacity": targetCapacity,
+		},
+	})
+}
+
+// GetEventAttendees retrieves a paginated attendees list for an event.
+// GET /api/v1/organizer/events/:id/attendees
+func (h *EventHandler) GetEventAttendees(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	eventID := c.Param("id")
+
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "20"))
+	if page < 1 {
+		page = 1
+	}
+	if limit < 1 {
+		limit = 20
+	}
+
+	tickets, total, err := h.eventSvc.GetAttendees(userID, eventID, page, limit)
+	if err != nil {
+		if errors.Is(err, service.ErrEventNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", "Event not found or access denied.")
+			return
+		}
+		if errors.Is(err, service.ErrNotAnOrganizer) {
+			h.respondError(c, http.StatusForbidden, "FORBIDDEN", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	totalPages := 0
+	if limit > 0 {
+		totalPages = int(math.Ceil(float64(total) / float64(limit)))
+	}
+	if totalPages == 0 {
+		totalPages = 1
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    mapAttendeeDTOs(tickets),
+		"pagination": gin.H{
+			"page":       page,
+			"limit":      limit,
+			"totalItems": total,
+			"totalPages": totalPages,
+		},
+	})
+}
+
+// GetEventAnalytics retrieves real-time event analytics.
+// GET /api/v1/organizer/events/:id/analytics
+func (h *EventHandler) GetEventAnalytics(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	eventID := c.Param("id")
+
+	ticketsSold, checkInCount, vendorGross, err := h.eventSvc.GetAnalytics(userID, eventID)
+	if err != nil {
+		if errors.Is(err, service.ErrEventNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", "Event not found or access denied.")
+			return
+		}
+		if errors.Is(err, service.ErrNotAnOrganizer) {
+			h.respondError(c, http.StatusForbidden, "FORBIDDEN", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	checkInPercentage := 0.0
+	if ticketsSold > 0 {
+		checkInPercentage = (float64(checkInCount) / float64(ticketsSold)) * 100.0
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data": gin.H{
+			"ticketsSold":        ticketsSold,
+			"checkInPercentage":  checkInPercentage,
+			"checkInCount":       checkInCount,
+			"vendorGrossRevenue": vendorGross,
+		},
+	})
+}
+
+// CreateEventPayout handles a request to withdraw settled event ticketing sales.
+// POST /api/v1/organizer/payouts
+func (h *EventHandler) CreateEventPayout(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+
+	var req service.CreatePayoutRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	payout, err := h.eventSvc.CreatePayout(userID, &req)
+	if err != nil {
+		if errors.Is(err, service.ErrEventNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", "Event not found or access denied.")
+			return
+		}
+		if errors.Is(err, service.ErrNotAnOrganizer) {
+			h.respondError(c, http.StatusForbidden, "FORBIDDEN", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"success": true,
+		"data":    payout,
 	})
 }

@@ -16,6 +16,9 @@ type EventRepository interface {
 	FindAllPublic(page, limit int) ([]model.Event, int64, error)
 	Update(event *model.Event) error
 	CheckVenueExists(venueID string, tenantID string) (bool, error)
+	GetSalesReport(eventID string) (totalSales float64, ticketsSold int, targetCapacity int, err error)
+	GetAttendees(eventID string, page, limit int) ([]model.Ticket, int64, error)
+	GetAnalytics(eventID string) (ticketsSold int, checkInCount int, vendorGross float64, err error)
 }
 
 type eventRepository struct {
@@ -115,4 +118,93 @@ func (r *eventRepository) CheckVenueExists(venueID string, tenantID string) (boo
 		return false, err
 	}
 	return count > 0, nil
+}
+
+// GetSalesReport calculates the sales report metrics.
+func (r *eventRepository) GetSalesReport(eventID string) (totalSales float64, ticketsSold int, targetCapacity int, err error) {
+	err = r.db.Model(&model.Order{}).
+		Where("event_id = ? AND status = 'PAID'", eventID).
+		Select("COALESCE(SUM(total_amount), 0)").
+		Row().Scan(&totalSales)
+	if err != nil {
+		return
+	}
+
+	var tSold int64
+	err = r.db.Model(&model.Ticket{}).
+		Joins("JOIN ticket_categories ON tickets.ticket_category_id = ticket_categories.id").
+		Where("ticket_categories.event_id = ?", eventID).
+		Count(&tSold).Error
+	if err != nil {
+		return
+	}
+	ticketsSold = int(tSold)
+
+	var tCap int64
+	err = r.db.Model(&model.TicketCategory{}).
+		Where("event_id = ?", eventID).
+		Select("COALESCE(SUM(capacity), 0)").
+		Row().Scan(&tCap)
+	if err != nil {
+		return
+	}
+	targetCapacity = int(tCap)
+
+	return
+}
+
+// GetAttendees retrieves the list of event attendees (tickets).
+func (r *eventRepository) GetAttendees(eventID string, page, limit int) ([]model.Ticket, int64, error) {
+	var tickets []model.Ticket
+	var total int64
+
+	query := r.db.Model(&model.Ticket{}).
+		Joins("JOIN ticket_categories ON tickets.ticket_category_id = ticket_categories.id").
+		Where("ticket_categories.event_id = ?", eventID)
+
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	offset := (page - 1) * limit
+	err := query.Limit(limit).Offset(offset).Order("tickets.created_at DESC").Find(&tickets).Error
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return tickets, total, nil
+}
+
+// GetAnalytics calculates the real-time event analytics.
+func (r *eventRepository) GetAnalytics(eventID string) (ticketsSold int, checkInCount int, vendorGross float64, err error) {
+	var tSold int64
+	err = r.db.Model(&model.Ticket{}).
+		Joins("JOIN ticket_categories ON tickets.ticket_category_id = ticket_categories.id").
+		Where("ticket_categories.event_id = ?", eventID).
+		Count(&tSold).Error
+	if err != nil {
+		return
+	}
+	ticketsSold = int(tSold)
+
+	var cIn int64
+	err = r.db.Model(&model.Ticket{}).
+		Joins("JOIN ticket_categories ON tickets.ticket_category_id = ticket_categories.id").
+		Where("ticket_categories.event_id = ? AND tickets.status = 'USED'", eventID).
+		Count(&cIn).Error
+	if err != nil {
+		return
+	}
+	checkInCount = int(cIn)
+
+	err = r.db.Model(&model.BoothTransaction{}).
+		Joins("JOIN booths ON booth_transactions.booth_id = booths.id").
+		Where("booths.event_id = ? AND booth_transactions.type = 'PURCHASE' AND booth_transactions.status = 'COMPLETED'", eventID).
+		Select("COALESCE(SUM(amount), 0)").
+		Row().Scan(&vendorGross)
+	if err != nil {
+		return
+	}
+
+	return
 }

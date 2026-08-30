@@ -18,6 +18,20 @@ var (
 	ErrInvalidStatus  = errors.New("invalid status value")
 )
 
+type CreatePayoutRequest struct {
+	EventID            string  `json:"eventId" binding:"required,uuid"`
+	Amount             float64 `json:"amount" binding:"required,gte=100000"`
+	DestinationBank    string  `json:"destinationBank" binding:"required"`
+	DestinationAccount string  `json:"destinationAccount" binding:"required"`
+}
+
+type PayoutResponse struct {
+	PayoutID    string    `json:"payoutId"`
+	Status      string    `json:"status"`
+	Amount      float64   `json:"amount"`
+	RequestedAt time.Time `json:"requestedAt"`
+}
+
 // CreateEventRequest holds payload for creating an event.
 type CreateEventRequest struct {
 	Title       string    `json:"title" binding:"required"`
@@ -47,18 +61,29 @@ type EventService interface {
 	UpdateEvent(userID string, id string, req *UpdateEventRequest) (*model.Event, error)
 	ListPublicEvents(page, limit int) ([]model.Event, int64, error)
 	GetPublicEvent(id string) (*model.Event, error)
+	GetEventSchedules(eventID string) ([]model.EventSchedule, error)
+	GetSalesReport(userID string, eventID string) (totalSales float64, ticketsSold int, targetCapacity int, err error)
+	GetAttendees(userID string, eventID string, page, limit int) ([]model.Ticket, int64, error)
+	GetAnalytics(userID string, eventID string) (ticketsSold int, checkInCount int, vendorGross float64, err error)
+	CreatePayout(userID string, req *CreatePayoutRequest) (*PayoutResponse, error)
 }
 
 type eventService struct {
-	eventRepo     repository.EventRepository
-	organizerRepo repository.OrganizerRepository
+	eventRepo          repository.EventRepository
+	organizerRepo      repository.OrganizerRepository
+	eventScheduleRepo  repository.EventScheduleRepository
 }
 
 // NewEventService creates a new EventService instance.
-func NewEventService(eventRepo repository.EventRepository, organizerRepo repository.OrganizerRepository) EventService {
+func NewEventService(
+	eventRepo repository.EventRepository,
+	organizerRepo repository.OrganizerRepository,
+	eventScheduleRepo repository.EventScheduleRepository,
+) EventService {
 	return &eventService{
-		eventRepo:     eventRepo,
-		organizerRepo: organizerRepo,
+		eventRepo:         eventRepo,
+		organizerRepo:     organizerRepo,
+		eventScheduleRepo: eventScheduleRepo,
 	}
 }
 
@@ -223,4 +248,71 @@ func (s *eventService) GetPublicEvent(id string) (*model.Event, error) {
 		return nil, ErrEventNotFound
 	}
 	return event, nil
+}
+
+// GetEventSchedules retrieves schedules for a specific event.
+func (s *eventService) GetEventSchedules(eventID string) ([]model.EventSchedule, error) {
+	// Verify event exists first
+	event, err := s.eventRepo.FindPublicByID(eventID)
+	if err != nil {
+		return nil, err
+	}
+	if event == nil {
+		return nil, ErrEventNotFound
+	}
+	return s.eventScheduleRepo.FindAllByEventID(eventID)
+}
+
+// verifyEventOwnership verifies that the user is an organizer and owns the event (tenant isolation).
+func (s *eventService) verifyEventOwnership(userID string, eventID string) error {
+	org, err := s.resolveOrganizerContext(userID)
+	if err != nil {
+		return err
+	}
+	event, err := s.eventRepo.FindByID(eventID, org.TenantID)
+	if err != nil {
+		return err
+	}
+	if event == nil {
+		return ErrEventNotFound
+	}
+	return nil
+}
+
+// GetSalesReport retrieves the sales report for an event.
+func (s *eventService) GetSalesReport(userID string, eventID string) (totalSales float64, ticketsSold int, targetCapacity int, err error) {
+	if err = s.verifyEventOwnership(userID, eventID); err != nil {
+		return
+	}
+	return s.eventRepo.GetSalesReport(eventID)
+}
+
+// GetAttendees retrieves the paginated attendees list for an event.
+func (s *eventService) GetAttendees(userID string, eventID string, page, limit int) ([]model.Ticket, int64, error) {
+	if err := s.verifyEventOwnership(userID, eventID); err != nil {
+		return nil, 0, err
+	}
+	return s.eventRepo.GetAttendees(eventID, page, limit)
+}
+
+// GetAnalytics retrieves the real-time event analytics.
+func (s *eventService) GetAnalytics(userID string, eventID string) (ticketsSold int, checkInCount int, vendorGross float64, err error) {
+	if err = s.verifyEventOwnership(userID, eventID); err != nil {
+		return
+	}
+	return s.eventRepo.GetAnalytics(eventID)
+}
+
+// CreatePayout simulates requesting a sales payout settlement.
+func (s *eventService) CreatePayout(userID string, req *CreatePayoutRequest) (*PayoutResponse, error) {
+	if err := s.verifyEventOwnership(userID, req.EventID); err != nil {
+		return nil, err
+	}
+
+	return &PayoutResponse{
+		PayoutID:    uuid.New().String(),
+		Status:      "PENDING",
+		Amount:      req.Amount,
+		RequestedAt: time.Now(),
+	}, nil
 }

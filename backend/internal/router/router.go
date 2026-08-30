@@ -16,6 +16,9 @@ import (
 func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 	r := gin.Default()
 
+	// Apply CORS middleware globally
+	r.Use(middleware.CORSMiddleware())
+
 	// Initialize cache layer (in-memory; swap with Redis when available)
 	cache := database.NewInMemoryCache()
 
@@ -49,7 +52,8 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		// Event Management Setup
 		eventRepo := repository.NewEventRepository(db)
 		organizerRepo := repository.NewOrganizerRepository(db)
-		eventSvc := service.NewEventService(eventRepo, organizerRepo)
+		eventScheduleRepo := repository.NewEventScheduleRepository(db)
+		eventSvc := service.NewEventService(eventRepo, organizerRepo, eventScheduleRepo)
 		eventHandler := handler.NewEventHandler(eventSvc)
 
 		// Venue & Seat Management Setup
@@ -65,7 +69,6 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 
 		// Ticketing & Payment Setup
 		ticketCategoryRepo := repository.NewTicketCategoryRepository(db)
-		eventScheduleRepo := repository.NewEventScheduleRepository(db)
 		orderRepo := repository.NewOrderRepository(db)
 		ticketRepo := repository.NewTicketRepository(db)
 		paymentRepo := repository.NewPaymentRepository(db)
@@ -88,6 +91,7 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		gateRepo := repository.NewGateRepository(db)
 		gateSvc := service.NewGateService(gateRepo, ticketRepo, userRepo, cfg)
 		gateHandler := handler.NewGateHandler(gateSvc)
+		adminHandler := handler.NewAdminHandler(db)
 
 		// Public Event Routes (unauthenticated)
 		events := v1.Group("/events")
@@ -96,6 +100,7 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			events.GET("/:id", eventHandler.GetEvent)
 			events.GET("/:id/seat-map", seatHandler.GetEventSeatMap)
 			events.GET("/:id/seats", seatHandler.ListEventSeats)
+			events.GET("/:id/schedules", eventHandler.GetEventSchedules)
 		}
 
 		// Public Payment Callback (webhook — no JWT)
@@ -119,6 +124,7 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 
 			// Payments
 			authed.POST("/payments", ticketingHandler.InitiatePayment)
+			authed.GET("/payments/:paymentId", ticketingHandler.GetPayment)
 
 			// Wallet (any authenticated user)
 			authed.GET("/wallet", walletHandler.ViewWalletBalance)
@@ -140,6 +146,9 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			orgEvents.GET("", eventHandler.ListOrganizerEvents)
 			orgEvents.GET("/:id", eventHandler.GetOrganizerEvent)
 			orgEvents.PATCH("/:id", eventHandler.UpdateEvent)
+			orgEvents.GET("/:id/sales", eventHandler.GetEventSalesReport)
+			orgEvents.GET("/:id/attendees", eventHandler.GetEventAttendees)
+			orgEvents.GET("/:id/analytics", eventHandler.GetEventAnalytics)
 		}
 
 		// Organizer Management Routes (authenticated + isolated)
@@ -168,6 +177,9 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 
 			// Vendor Registration (organizer registers vendors)
 			orgGroup.POST("/vendors", vendorHandler.RegisterVendor)
+
+			// Payouts
+			orgGroup.POST("/payouts", eventHandler.CreateEventPayout)
 		}
 
 		// Vendor Routes (JWT + VENDOR role)
@@ -187,6 +199,17 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			gateGroup.POST("/validate", gateHandler.ValidateTicketOnline)
 			gateGroup.GET("/devices/:deviceId", gateHandler.DownloadWhitelist)
 			gateGroup.POST("/sync", gateHandler.SyncOfflineLogs)
+		}
+		// Super Admin Routes
+		adminGroup := v1.Group("/admin")
+		adminGroup.Use(middleware.AuthMiddleware(authSvc))
+		adminGroup.Use(middleware.RequireRoles(model.RoleSuperAdmin))
+		{
+			adminGroup.GET("/tenants", adminHandler.ListTenants)
+			adminGroup.GET("/organizers", adminHandler.ListOrganizers)
+			adminGroup.GET("/subscriptions", adminHandler.ListSubscriptions)
+			adminGroup.GET("/audit-logs", adminHandler.ListAuditLogs)
+			adminGroup.GET("/system/health", adminHandler.SystemHealth)
 		}
 	}
 
