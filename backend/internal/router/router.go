@@ -70,9 +70,17 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		ticketRepo := repository.NewTicketRepository(db)
 		paymentRepo := repository.NewPaymentRepository(db)
 
+		// Cashless / Wallet Setup
+		walletRepo := repository.NewWalletRepository(db)
+		vendorRepo := repository.NewVendorRepository(db)
+		walletSvc := service.NewWalletService(walletRepo)
+		vendorSvc := service.NewVendorService(vendorRepo, walletRepo, userRepo, organizerRepo, cfg)
+		walletHandler := handler.NewWalletHandler(walletSvc, cache)
+		vendorHandler := handler.NewVendorHandler(vendorSvc, cache)
+
 		ticketingSvc := service.NewTicketingService(
 			cache, seatRepo, ticketCategoryRepo, eventScheduleRepo,
-			orderRepo, ticketRepo, paymentRepo, userRepo, cfg,
+			orderRepo, ticketRepo, paymentRepo, userRepo, cfg, walletSvc,
 		)
 		ticketingHandler := handler.NewTicketingHandler(ticketingSvc)
 
@@ -111,6 +119,15 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 
 			// Payments
 			authed.POST("/payments", ticketingHandler.InitiatePayment)
+
+			// Wallet (any authenticated user)
+			authed.GET("/wallet", walletHandler.ViewWalletBalance)
+			authed.POST("/wallet/top-up", walletHandler.TopUpBalance)
+			authed.GET("/wallet/transactions", walletHandler.ListTransactions)
+			authed.POST("/wallet/refund", walletHandler.RefundWalletBalance)
+
+			// Booth Transactions (vendor staff scans visitor QR)
+			authed.POST("/booth-transactions", vendorHandler.ProcessBoothPayment)
 		}
 
 		// Organizer Event Routes (authenticated + isolated)
@@ -148,6 +165,18 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 
 			// Gates (organizer creates gates for their events)
 			orgGroup.POST("/gates", gateHandler.RegisterGate)
+
+			// Vendor Registration (organizer registers vendors)
+			orgGroup.POST("/vendors", vendorHandler.RegisterVendor)
+		}
+
+		// Vendor Routes (JWT + VENDOR role)
+		vendorGroup := v1.Group("/vendors")
+		vendorGroup.Use(middleware.AuthMiddleware(authSvc))
+		vendorGroup.Use(middleware.RequireRoles(model.RoleVendor, model.RoleOrganizer))
+		{
+			vendorGroup.GET("/sales", vendorHandler.ListBoothSales)
+			vendorGroup.POST("/refunds", vendorHandler.RefundBoothTransaction)
 		}
 
 		// Gate Staff Routes (JWT + GATE_STAFF or ORGANIZER role)

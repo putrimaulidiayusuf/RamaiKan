@@ -1,0 +1,371 @@
+package service
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/config"
+	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/model"
+	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/repository"
+)
+
+var (
+	ErrVendorNotFound        = errors.New("vendor not found")
+	ErrBoothNotFound         = errors.New("booth not found")
+	ErrUserNotFound          = errors.New("user not found")
+	ErrInvalidWalletQRToken  = errors.New("invalid dynamic wallet QR token")
+	ErrBoothTxAlreadyRefunded = errors.New("transaction already refunded or cancelled")
+)
+
+type VendorService interface {
+	CreateVendor(organizerUserID string, name string, ownerEmail string) (*model.Vendor, error)
+	ProcessBoothPayment(callerUserID string, boothID string, qrToken string, amount float64) (*model.BoothTransaction, error)
+	ListBoothSales(callerUserID string, page, limit int) ([]model.BoothTransaction, int64, error)
+	RefundBoothTransaction(callerUserID string, txID string, reason string) (*model.BoothTransaction, error)
+}
+
+type vendorService struct {
+	vendorRepo    repository.VendorRepository
+	walletRepo    repository.WalletRepository
+	userRepo      repository.UserRepository
+	organizerRepo repository.OrganizerRepository
+	cfg           *config.Config
+}
+
+func NewVendorService(
+	vendorRepo repository.VendorRepository,
+	walletRepo repository.WalletRepository,
+	userRepo repository.UserRepository,
+	organizerRepo repository.OrganizerRepository,
+	cfg *config.Config,
+) VendorService {
+	return &vendorService{
+		vendorRepo:    vendorRepo,
+		walletRepo:    walletRepo,
+		userRepo:      userRepo,
+		organizerRepo: organizerRepo,
+		cfg:           cfg,
+	}
+}
+
+func (s *vendorService) CreateVendor(organizerUserID string, name string, ownerEmail string) (*model.Vendor, error) {
+	// 1. Fetch organizer profile to get current Tenant ID
+	org, err := s.organizerRepo.FindContextByUserID(organizerUserID)
+	if err != nil {
+		return nil, err
+	}
+	if org == nil {
+		return nil, errors.New("organizer profile not found")
+	}
+
+	// 2. Fetch target user by email
+	owner, err := s.userRepo.FindByEmail(ownerEmail)
+	if err != nil {
+		return nil, err
+	}
+	if owner == nil {
+		return nil, ErrUserNotFound
+	}
+
+	// Set/update owner's role to VENDOR and set their TenantID to match organizer's TenantID
+	owner.Role = model.RoleVendor
+	owner.TenantID = &org.TenantID
+	if err := s.userRepo.Update(owner); err != nil {
+		return nil, err
+	}
+
+	vendor := &model.Vendor{
+		ID:          uuid.NewString(),
+		TenantID:    org.TenantID,
+		OrganizerID: org.ID,
+		OwnerID:     &owner.ID,
+		Name:        name,
+		Type:        model.VendorTypeFood,
+		Status:      model.VendorStatusActive,
+	}
+
+	if err := s.vendorRepo.CreateVendor(vendor); err != nil {
+		return nil, err
+	}
+
+	return vendor, nil
+}
+
+func (s *vendorService) ProcessBoothPayment(callerUserID string, boothID string, qrToken string, amount float64) (*model.BoothTransaction, error) {
+	// 1. Fetch booth
+	booth, err := s.vendorRepo.FindBoothByID(boothID)
+	if err != nil {
+		return nil, err
+	}
+	if booth == nil {
+		return nil, ErrBoothNotFound
+	}
+
+	// 2. Fetch vendor
+	vendor, err := s.vendorRepo.FindVendorByID(booth.VendorID)
+	if err != nil {
+		return nil, err
+	}
+	if vendor == nil || vendor.Status != model.VendorStatusActive {
+		return nil, ErrVendorNotFound
+	}
+
+	// 3. Tenant Isolation: Check caller user
+	caller, err := s.userRepo.FindByID(callerUserID)
+	if err != nil {
+		return nil, err
+	}
+	if caller == nil {
+		return nil, ErrUserNotFound
+	}
+
+	// Non-super-admins must belong to the same tenant as the vendor
+	if caller.Role != model.RoleSuperAdmin {
+		if caller.TenantID == nil || *caller.TenantID != vendor.TenantID {
+			return nil, ErrTenantMismatch
+		}
+	}
+
+	// 4. Validate dynamic QR token and resolve visitor's wallet
+	var walletID string
+	if strings.Contains(qrToken, ":") {
+		parts := strings.Split(qrToken, ":")
+		if len(parts) != 2 {
+			return nil, ErrInvalidWalletQRToken
+		}
+		walletID = parts[0]
+		totpToken := parts[1]
+
+		// Verify TOTP signature (for current and previous window)
+		now := time.Now().Unix()
+		window1 := now / 30
+		window2 := window1 - 1
+
+		sig1 := s.generateWalletTOTP(walletID, window1)
+		sig2 := s.generateWalletTOTP(walletID, window2)
+
+		if totpToken != sig1 && totpToken != sig2 {
+			return nil, ErrInvalidWalletQRToken
+		}
+	} else {
+		// Fallback to raw walletID for simplicity
+		walletID = qrToken
+	}
+
+	// 5. Fetch visitor wallet to check tenant isolation
+	wallet, err := s.walletRepo.FindWalletByID(walletID)
+	if err != nil {
+		return nil, err
+	}
+	if wallet == nil {
+		return nil, repository.ErrWalletNotFound
+	}
+
+	visitorUser, err := s.userRepo.FindByID(wallet.UserID)
+	if err != nil {
+		return nil, err
+	}
+	if visitorUser == nil {
+		return nil, ErrUserNotFound
+	}
+
+	// Tenant isolation: Visitor must belong to same tenant as vendor
+	if visitorUser.TenantID == nil || *visitorUser.TenantID != vendor.TenantID {
+		return nil, ErrTenantMismatch
+	}
+
+	// 6. Perform atomic debit on visitor's wallet balance
+	// Pre-generate booth transaction ID so we can set it as the wallet tx reference
+	boothTxID := uuid.NewString()
+
+	// Deducting balance (amount passed as negative)
+	walletTx, err := s.walletRepo.UpdateWalletBalanceWithTx(
+		wallet.ID,
+		-amount,
+		model.TxTypePayment,
+		model.RefTypeBoothTransaction,
+		boothTxID,
+		fmt.Sprintf("Payment to booth %s", booth.BoothName),
+		model.TxStatusCompleted,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	// 7. Create booth transaction
+	boothTx := &model.BoothTransaction{
+		ID:                  boothTxID,
+		BoothID:             booth.ID,
+		WalletID:            wallet.ID,
+		WalletTransactionID: walletTx.ID,
+		Amount:              amount,
+		Type:                model.BoothTxTypePurchase,
+		Status:              model.BoothTxStatusCompleted,
+	}
+
+	if err := s.vendorRepo.CreateBoothTransaction(boothTx); err != nil {
+		return nil, err
+	}
+
+	return boothTx, nil
+}
+
+func (s *vendorService) ListBoothSales(callerUserID string, page, limit int) ([]model.BoothTransaction, int64, error) {
+	caller, err := s.userRepo.FindByID(callerUserID)
+	if err != nil {
+		return nil, 0, err
+	}
+	if caller == nil {
+		return nil, 0, ErrUserNotFound
+	}
+
+	var boothIDs []string
+
+	switch caller.Role {
+	case model.RoleVendor:
+		vendor, err := s.vendorRepo.FindVendorByOwnerID(callerUserID)
+		if err != nil {
+			return nil, 0, err
+		}
+		if vendor == nil {
+			return nil, 0, ErrVendorNotFound
+		}
+		booths, err := s.vendorRepo.FindBoothsByVendorID(vendor.ID)
+		if err != nil {
+			return nil, 0, err
+		}
+		for _, b := range booths {
+			boothIDs = append(boothIDs, b.ID)
+		}
+	case model.RoleOrganizer:
+		if caller.TenantID == nil {
+			return nil, 0, errors.New("organizer has no tenant")
+		}
+		vendors, err := s.vendorRepo.FindVendorsByTenantID(*caller.TenantID)
+		if err != nil {
+			return nil, 0, err
+		}
+		for _, v := range vendors {
+			booths, err := s.vendorRepo.FindBoothsByVendorID(v.ID)
+			if err != nil {
+				return nil, 0, err
+			}
+			for _, b := range booths {
+				boothIDs = append(boothIDs, b.ID)
+			}
+		}
+	case model.RoleSuperAdmin:
+		// Super admin not scoped — would need a different approach
+		return nil, 0, errors.New("super admin must specify vendor or tenant")
+	default:
+		return nil, 0, errors.New("unauthorized to view booth sales")
+	}
+
+	return s.vendorRepo.ListBoothTransactions(boothIDs, page, limit)
+}
+
+func (s *vendorService) RefundBoothTransaction(callerUserID string, txID string, reason string) (*model.BoothTransaction, error) {
+	// 1. Fetch booth transaction
+	boothTx, err := s.vendorRepo.FindBoothTransactionByID(txID)
+	if err != nil {
+		return nil, err
+	}
+	if boothTx == nil {
+		return nil, errors.New("booth transaction not found")
+	}
+
+	if boothTx.Status != model.BoothTxStatusCompleted {
+		return nil, ErrBoothTxAlreadyRefunded
+	}
+
+	// 2. Fetch booth & vendor
+	booth, err := s.vendorRepo.FindBoothByID(boothTx.BoothID)
+	if err != nil {
+		return nil, err
+	}
+	if booth == nil {
+		return nil, ErrBoothNotFound
+	}
+
+	vendor, err := s.vendorRepo.FindVendorByID(booth.VendorID)
+	if err != nil {
+		return nil, err
+	}
+	if vendor == nil {
+		return nil, ErrVendorNotFound
+	}
+
+	// 3. Tenant Isolation check on caller
+	caller, err := s.userRepo.FindByID(callerUserID)
+	if err != nil {
+		return nil, err
+	}
+	if caller == nil {
+		return nil, ErrUserNotFound
+	}
+
+	if caller.Role != model.RoleSuperAdmin {
+		switch caller.Role {
+		case model.RoleVendor:
+			if vendor.OwnerID == nil || *vendor.OwnerID != caller.ID {
+				return nil, errors.New("unauthorized to refund this vendor's transaction")
+			}
+		case model.RoleOrganizer:
+			// Organizer must be from the same tenant
+			if caller.TenantID == nil || *caller.TenantID != vendor.TenantID {
+				return nil, ErrTenantMismatch
+			}
+		default:
+			return nil, errors.New("unauthorized role to perform refund")
+		}
+	}
+
+	// 4. Atomic credit visitor's wallet back
+	// Adding back balance (amount passed is positive)
+	walletTx, err := s.walletRepo.UpdateWalletBalanceWithTx(
+		boothTx.WalletID,
+		boothTx.Amount,
+		model.TxTypeRefund,
+		model.RefTypeBoothTransaction,
+		boothTx.ID,
+		fmt.Sprintf("Refund for transaction: %s. Reason: %s", txID, reason),
+		model.TxStatusCompleted,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	// 5. Create refund booth transaction
+	refundBoothTx := &model.BoothTransaction{
+		ID:                  uuid.NewString(),
+		BoothID:             booth.ID,
+		WalletID:            boothTx.WalletID,
+		WalletTransactionID: walletTx.ID,
+		Amount:              boothTx.Amount,
+		Type:                model.BoothTxTypeRefund,
+		Status:              model.BoothTxStatusCompleted,
+	}
+
+	if err := s.vendorRepo.CreateBoothTransaction(refundBoothTx); err != nil {
+		return nil, err
+	}
+
+	// 6. Update original booth transaction status to CANCELLED
+	boothTx.Status = model.BoothTxStatusCancelled
+	if err := s.vendorRepo.UpdateBoothTransaction(boothTx); err != nil {
+		return nil, err
+	}
+
+	return refundBoothTx, nil
+}
+
+func (s *vendorService) generateWalletTOTP(walletID string, timeWindow int64) string {
+	h := hmac.New(sha256.New, []byte(s.cfg.JWTSecret))
+	h.Write(fmt.Appendf(nil, "%s:%d", walletID, timeWindow))
+	return fmt.Sprintf("%x", h.Sum(nil))
+}

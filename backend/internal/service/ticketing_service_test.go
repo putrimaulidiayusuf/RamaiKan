@@ -258,6 +258,11 @@ func (m *MockTicketingUserRepository) FindByID(id string) (*model.User, error) {
 	return m.users[id], nil
 }
 
+func (m *MockTicketingUserRepository) Update(user *model.User) error {
+	m.users[user.ID] = user
+	return nil
+}
+
 func TestTicketingService_CreateHold(t *testing.T) {
 	cache := database.NewInMemoryCache()
 	seatRepo := &MockTicketingSeatRepository{holds: make(map[string]*model.TicketHold)}
@@ -269,7 +274,7 @@ func TestTicketingService_CreateHold(t *testing.T) {
 	userRepo := &MockTicketingUserRepository{users: make(map[string]*model.User)}
 	cfg := &config.Config{JWTSecret: "test-secret"}
 
-	svc := NewTicketingService(cache, seatRepo, catRepo, schedRepo, orderRepo, ticketRepo, payRepo, userRepo, cfg)
+	svc := NewTicketingService(cache, seatRepo, catRepo, schedRepo, orderRepo, ticketRepo, payRepo, userRepo, cfg, nil)
 
 	// Setup mock data
 	schedRepo.schedules["sched-1"] = &model.EventSchedule{
@@ -330,7 +335,7 @@ func TestTicketingService_CreateOrderAndPayment(t *testing.T) {
 	userRepo := &MockTicketingUserRepository{users: make(map[string]*model.User)}
 	cfg := &config.Config{JWTSecret: "test-secret"}
 
-	svc := NewTicketingService(cache, seatRepo, catRepo, schedRepo, orderRepo, ticketRepo, payRepo, userRepo, cfg)
+	svc := NewTicketingService(cache, seatRepo, catRepo, schedRepo, orderRepo, ticketRepo, payRepo, userRepo, cfg, nil)
 
 	// Setup mock data
 	schedRepo.schedules["sched-1"] = &model.EventSchedule{

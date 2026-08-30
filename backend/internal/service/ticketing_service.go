@@ -73,6 +73,7 @@ type ticketingService struct {
 	paymentRepo         repository.PaymentRepository
 	userRepo            repository.UserRepository
 	cfg                 *config.Config
+	walletSvc           WalletService
 }
 
 func NewTicketingService(
@@ -85,6 +86,7 @@ func NewTicketingService(
 	paymentRepo repository.PaymentRepository,
 	userRepo repository.UserRepository,
 	cfg *config.Config,
+	walletSvc WalletService,
 ) TicketingService {
 	return &ticketingService{
 		cache:              cache,
@@ -96,6 +98,7 @@ func NewTicketingService(
 		paymentRepo:        paymentRepo,
 		userRepo:           userRepo,
 		cfg:                cfg,
+		walletSvc:          walletSvc,
 	}
 }
 
@@ -449,6 +452,16 @@ func (s *ticketingService) ProcessPaymentCallback(req *PaymentCallbackRequest, s
 		return err
 	}
 	if payment == nil {
+		if s.walletSvc != nil {
+			err = s.walletSvc.SettleTopUp(req.OrderID, req.Amount, req.TransactionID, req.Status)
+			if err != nil {
+				if errors.Is(err, ErrTopUpAlreadySettled) {
+					return ErrPaymentAlreadyPaid
+				}
+				return err
+			}
+			return nil
+		}
 		return errors.New("payment not found")
 	}
 	if payment.Status == model.PaymentStatusSettled {
