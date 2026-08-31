@@ -41,10 +41,11 @@ export interface Order {
 
 export interface CreateOrderPayload {
   holdId: string;
+  paymentMethod?: PaymentMethod;
 }
 
-export type PaymentMethod = 'BANK_TRANSFER' | 'E_WALLET' | 'CREDIT_CARD' | 'CASHLESS_WALLET';
-export type PaymentStatus = 'PENDING' | 'SUCCESS' | 'FAILED' | 'EXPIRED';
+export type PaymentMethod = 'VIRTUAL_ACCOUNT' | 'CREDIT_CARD' | 'QRIS' | 'BANK_TRANSFER' | 'E_WALLET' | 'CASHLESS_WALLET';
+export type PaymentStatus = 'PENDING' | 'SETTLED' | 'SUCCESS' | 'FAILED' | 'EXPIRED';
 
 export interface Payment {
   id: string;
@@ -59,7 +60,7 @@ export interface Payment {
 
 export interface InitiatePaymentPayload {
   orderId: string;
-  paymentMethod: PaymentMethod;
+  paymentMethod?: PaymentMethod;
 }
 
 export interface PaymentCallbackPayload {
@@ -69,7 +70,7 @@ export interface PaymentCallbackPayload {
   status: 'SETTLED' | 'FAILED';
 }
 
-export type TicketStatus = 'ISSUED' | 'USED' | 'CANCELLED';
+export type TicketStatus = 'UNUSED' | 'ISSUED' | 'USED' | 'VOID' | 'CANCELLED' | 'REFUNDED';
 
 export interface Ticket {
   id: string;

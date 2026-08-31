@@ -1,6 +1,6 @@
 import { useParams, Link } from 'react-router-dom';
 import { usePayment, useSimulatePaymentCallback } from '../../hooks/useTicketing';
-import { formatCurrency } from '../../utils';
+import { formatCurrency, generatePaymentSignature } from '../../utils';
 import {
   CheckCircle2, Clock, XCircle, Loader2, Ticket,
   Zap, AlertCircle, ArrowLeft
@@ -11,17 +11,20 @@ export const PaymentSuccessPage = () => {
   const { data: payment, isLoading, isError, error } = usePayment(paymentId);
   const simulatePaymentMutation = useSimulatePaymentCallback();
 
-  const handleSimulatePayment = () => {
+  const handleSimulatePayment = async () => {
     if (!payment) return;
+
+    const txId = payment.transactionId || `tx_${payment.id}`;
+    const signature = await generatePaymentSignature(txId, payment.orderId, 'SETTLED');
 
     simulatePaymentMutation.mutate({
       payload: {
-        transactionId: payment.transactionId || `tx_${payment.id}`,
+        transactionId: txId,
         orderId: payment.orderId,
         amount: payment.amount,
         status: 'SETTLED',
       },
-      signature: 'simulated_payment_signature_v1',
+      signature,
     });
   };
 
@@ -51,9 +54,10 @@ export const PaymentSuccessPage = () => {
     );
   }
 
-  const isSuccess = payment.status === 'SUCCESS';
+  const isSuccess = payment.status === 'SUCCESS' || payment.status === 'SETTLED';
   const isPending = payment.status === 'PENDING';
   const isFailed = payment.status === 'FAILED' || payment.status === 'EXPIRED';
+
 
   return (
     <div className="mx-auto max-w-xl space-y-6 pt-4">
