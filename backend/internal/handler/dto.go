@@ -18,6 +18,8 @@ type UserDTO struct {
 	Name      string    `json:"name"`
 	Role      string    `json:"role"`
 	Phone     *string   `json:"phone"`
+	Provider  string    `json:"provider"`
+	AvatarURL *string   `json:"avatarUrl"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
@@ -29,6 +31,8 @@ func mapUser(u *model.User) UserDTO {
 		Name:      u.Name,
 		Role:      u.Role,
 		Phone:     u.Phone,
+		Provider:  u.Provider,
+		AvatarURL: u.AvatarURL,
 		CreatedAt: u.CreatedAt,
 		UpdatedAt: u.UpdatedAt,
 	}

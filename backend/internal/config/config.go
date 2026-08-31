@@ -20,6 +20,23 @@ type Config struct {
 
 	JWTSecret string
 	JWTExpiry string
+
+	FrontendURL string
+
+	// Google OAuth
+	GoogleClientID     string
+	GoogleClientSecret string
+	GoogleRedirectURL  string
+
+	// Facebook OAuth
+	FacebookClientID     string
+	FacebookClientSecret string
+	FacebookRedirectURL  string
+
+	// TikTok OAuth
+	TikTokClientKey    string
+	TikTokClientSecret string
+	TikTokRedirectURL  string
 }
 
 // Load reads the .env file and returns a populated Config struct.
@@ -39,6 +56,23 @@ func Load() (*Config, error) {
 
 		JWTSecret: getEnv("JWT_SECRET", ""),
 		JWTExpiry: getEnv("JWT_EXPIRY", "3600"),
+
+		FrontendURL: getEnv("FRONTEND_URL", "http://localhost:5173"),
+
+		// Google OAuth
+		GoogleClientID:     getEnv("GOOGLE_CLIENT_ID", ""),
+		GoogleClientSecret: getEnv("GOOGLE_CLIENT_SECRET", ""),
+		GoogleRedirectURL:  getEnv("GOOGLE_REDIRECT_URL", "http://localhost:8080/api/v1/auth/oauth/google/callback"),
+
+		// Facebook OAuth
+		FacebookClientID:     getEnv("FACEBOOK_CLIENT_ID", ""),
+		FacebookClientSecret: getEnv("FACEBOOK_CLIENT_SECRET", ""),
+		FacebookRedirectURL:  getEnv("FACEBOOK_REDIRECT_URL", "http://localhost:8080/api/v1/auth/oauth/facebook/callback"),
+
+		// TikTok OAuth
+		TikTokClientKey:    getEnv("TIKTOK_CLIENT_KEY", ""),
+		TikTokClientSecret: getEnv("TIKTOK_CLIENT_SECRET", ""),
+		TikTokRedirectURL:  getEnv("TIKTOK_REDIRECT_URL", "http://localhost:8080/api/v1/auth/oauth/tiktok/callback"),
 	}
 
 	if cfg.DBName == "" {

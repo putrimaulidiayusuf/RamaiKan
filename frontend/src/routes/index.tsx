@@ -9,6 +9,7 @@ import TicketsPage from '../pages/visitor/TicketsPage';
 import WalletPage from '../pages/visitor/WalletPage';
 import LoginPage from '../pages/auth/LoginPage';
 import RegisterPage from '../pages/auth/RegisterPage';
+import OAuthCallbackPage from '../pages/auth/OAuthCallbackPage';
 import OrganizerDashboardPage from '../pages/organizer/OrganizerDashboardPage';
 import VendorDashboardPage from '../pages/vendor/VendorDashboardPage';
 import GateDashboardPage from '../pages/gate/GateDashboardPage';
@@ -31,6 +32,10 @@ export const router = createBrowserRouter([
       {
         path: 'register',
         element: <RegisterPage />,
+      },
+      {
+        path: 'auth/callback',
+        element: <OAuthCallbackPage />,
       },
       {
         path: 'events',

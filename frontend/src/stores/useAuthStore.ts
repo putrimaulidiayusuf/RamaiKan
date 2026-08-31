@@ -13,6 +13,7 @@ interface AuthState {
   error: string | null;
 
   login: (credentials: LoginRequest) => Promise<void>;
+  loginWithTokens: (accessToken: string, refreshToken: string) => Promise<void>;
   register: (payload: RegisterRequest) => Promise<void>;
   logout: () => Promise<void>;
   initAuth: () => Promise<void>;
@@ -51,6 +52,37 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         message = err.response.data.error.message;
       }
       set({ isLoading: false, error: message });
+      throw err;
+    }
+  },
+
+  loginWithTokens: async (accessToken: string, refreshToken: string) => {
+    set({ isLoading: true, error: null });
+    try {
+      localStorage.setItem('token', accessToken);
+      localStorage.setItem('refreshToken', refreshToken);
+      const user = await authService.getMe();
+      set({
+        user,
+        accessToken,
+        refreshToken,
+        isAuthenticated: true,
+        isInitialized: true,
+        isLoading: false,
+        error: null,
+      });
+    } catch (err) {
+      localStorage.removeItem('token');
+      localStorage.removeItem('refreshToken');
+      set({
+        user: null,
+        accessToken: null,
+        refreshToken: null,
+        isAuthenticated: false,
+        isInitialized: true,
+        isLoading: false,
+        error: 'Gagal memuat profil akun setelah login pihak ketiga.',
+      });
       throw err;
     }
   },

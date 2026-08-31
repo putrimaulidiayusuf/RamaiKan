@@ -48,6 +48,9 @@ CREATE TABLE users (
         'VENDOR',
         'SUPER_ADMIN'
     ) NOT NULL,
+    provider VARCHAR(30) NOT NULL DEFAULT 'LOCAL',
+    provider_id VARCHAR(100) NULL,
+    avatar_url VARCHAR(255) NULL,
     status ENUM(
         'ACTIVE',
         'INACTIVE',

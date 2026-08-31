@@ -36,6 +36,8 @@ export interface User {
   name: string;
   role: UserRole;
   phone?: string;
+  provider?: string;
+  avatarUrl?: string;
   createdAt: string;
   updatedAt: string;
 }
