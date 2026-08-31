@@ -11,20 +11,26 @@ export const OAuthCallbackPage = () => {
   const errorParam = searchParams.get('error');
   const accessToken = searchParams.get('accessToken');
   const refreshToken = searchParams.get('refreshToken');
+  const code = searchParams.get('code');
+  const provider = searchParams.get('provider') || 'google';
+  const stateParam = searchParams.get('state') || '';
+
+  const apiBaseUrl = import.meta.env.VITE_API_URL || 'http://localhost:8080/api/v1';
 
   const [status, setStatus] = useState<'loading' | 'success' | 'error'>(() => {
-    if (errorParam || !accessToken || !refreshToken) return 'error';
+    if (errorParam) return 'error';
+    if (!accessToken && !refreshToken && !code) return 'error';
     return 'loading';
   });
 
   const [errorMessage, setErrorMessage] = useState<string | null>(() => {
     if (errorParam) return decodeURIComponent(errorParam);
-    if (!accessToken || !refreshToken) return 'Token autentikasi tidak ditemukan dalam respon callback.';
+    if (!accessToken && !refreshToken && !code) return 'Token autentikasi tidak ditemukan dalam respon callback.';
     return null;
   });
 
   useEffect(() => {
-    if (errorParam || !accessToken || !refreshToken) {
+    if (errorParam || (!accessToken && !refreshToken && !code)) {
       return;
     }
 
@@ -32,12 +38,40 @@ export const OAuthCallbackPage = () => {
 
     const processAuth = async () => {
       try {
-        await loginWithTokens(accessToken, refreshToken);
+        let finalAccessToken = accessToken;
+        let finalRefreshToken = refreshToken;
+
+        // If code is received instead of tokens, perform exchange with backend
+        if (!finalAccessToken && code) {
+          const res = await fetch(`${apiBaseUrl}/auth/oauth/exchange`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({
+              provider,
+              code,
+              state: stateParam,
+            }),
+          });
+          const exchangeData = await res.json();
+          if (!res.ok || !exchangeData.success) {
+            throw new Error(exchangeData?.error?.message || 'Gagal menukarkan kode otorisasi.');
+          }
+          finalAccessToken = exchangeData.data.accessToken;
+          finalRefreshToken = exchangeData.data.refreshToken;
+        }
+
+        if (!finalAccessToken || !finalRefreshToken) {
+          throw new Error('Respon autentikasi tidak valid.');
+        }
+
+        await loginWithTokens(finalAccessToken, finalRefreshToken);
         if (isMounted) {
           setStatus('success');
           setTimeout(() => {
             navigate('/', { replace: true });
-          }, 1200);
+          }, 1000);
         }
       } catch (err: unknown) {
         if (isMounted) {
@@ -54,7 +88,7 @@ export const OAuthCallbackPage = () => {
     return () => {
       isMounted = false;
     };
-  }, [errorParam, accessToken, refreshToken, loginWithTokens, navigate]);
+  }, [errorParam, accessToken, refreshToken, code, provider, stateParam, apiBaseUrl, loginWithTokens, navigate]);
 
   return (
     <div className="flex min-h-[70vh] items-center justify-center p-4">
