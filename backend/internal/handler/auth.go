@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-playground/validator/v10"
@@ -199,22 +200,46 @@ func (h *AuthHandler) Me(c *gin.Context) {
 // GET /api/v1/auth/oauth/:provider
 func (h *AuthHandler) InitiateOAuth(c *gin.Context) {
 	provider := c.Param("provider")
+	isJSONReq := c.Query("format") == "json" || strings.Contains(c.GetHeader("Accept"), "application/json")
+	frontendURL := h.cfg.FrontendURL
+	if frontendURL == "" {
+		frontendURL = "http://localhost:5173"
+	}
+
 	authURL, state, err := h.oauthSvc.GetAuthURL(provider)
 	if err != nil {
-		if errors.Is(err, service.ErrOAuthNotConfigured) {
-			h.respondError(c, http.StatusServiceUnavailable, "OAUTH_NOT_CONFIGURED", err.Error())
+		if isJSONReq {
+			if errors.Is(err, service.ErrOAuthNotConfigured) {
+				h.respondError(c, http.StatusServiceUnavailable, "OAUTH_NOT_CONFIGURED", err.Error())
+				return
+			}
+			if errors.Is(err, service.ErrOAuthProviderUnsupported) {
+				h.respondError(c, http.StatusBadRequest, "UNSUPPORTED_PROVIDER", "OAuth provider '"+provider+"' is not supported.")
+				return
+			}
+			h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 			return
 		}
-		if errors.Is(err, service.ErrOAuthProviderUnsupported) {
-			h.respondError(c, http.StatusBadRequest, "UNSUPPORTED_PROVIDER", "OAuth provider '"+provider+"' is not supported.")
-			return
-		}
-		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+
+		// Direct browser navigation error -> redirect to frontend callback with error description
+		targetRedirect := fmt.Sprintf("%s/auth/callback?error=%s", frontendURL, url.QueryEscape(err.Error()))
+		c.Redirect(http.StatusTemporaryRedirect, targetRedirect)
 		return
 	}
 
 	// Set state in short-lived HTTP-only cookie for CSRF validation
 	c.SetCookie("oauth_state", state, 600, "/", "", false, true)
+
+	if isJSONReq {
+		c.JSON(http.StatusOK, gin.H{
+			"success": true,
+			"data": gin.H{
+				"authUrl": authURL,
+				"state":   state,
+			},
+		})
+		return
+	}
 
 	// Redirect client to official OAuth authorization endpoint
 	c.Redirect(http.StatusTemporaryRedirect, authURL)

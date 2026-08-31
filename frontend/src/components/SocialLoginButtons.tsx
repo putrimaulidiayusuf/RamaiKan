@@ -10,11 +10,35 @@ export const SocialLoginButtons = ({ disabled = false }: SocialLoginButtonsProps
   const [showConfigGuide, setShowConfigGuide] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
+  const [errorNotice, setErrorNotice] = useState<string | null>(null);
+
   const apiBaseUrl = import.meta.env.VITE_API_URL || 'http://localhost:8080/api/v1';
 
-  const handleOAuthClick = (provider: 'google' | 'facebook' | 'tiktok') => {
+  const handleOAuthClick = async (provider: 'google' | 'facebook' | 'tiktok') => {
     setLoadingProvider(provider);
-    window.location.href = `${apiBaseUrl}/auth/oauth/${provider}`;
+    setErrorNotice(null);
+    try {
+      const res = await fetch(`${apiBaseUrl}/auth/oauth/${provider}?format=json`, {
+        headers: {
+          Accept: 'application/json',
+        },
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        const errorMsg = data?.error?.message || 'Kredensial OAuth belum dikonfigurasi pada backend/.env';
+        setErrorNotice(errorMsg);
+        setShowConfigGuide(true);
+        setLoadingProvider(null);
+        return;
+      }
+
+      if (data.data?.authUrl) {
+        window.location.href = data.data.authUrl;
+      }
+    } catch {
+      setErrorNotice('Gagal menghubungkan ke backend OAuth service.');
+      setLoadingProvider(null);
+    }
   };
 
   const copyToClipboard = (text: string, keyName: string) => {
@@ -121,6 +145,15 @@ export const SocialLoginButtons = ({ disabled = false }: SocialLoginButtonsProps
               ✕
             </button>
           </div>
+
+          {errorNotice && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-800 dark:border-amber-900/40 dark:bg-amber-950/40 dark:text-amber-300">
+              <p className="font-semibold">{errorNotice}</p>
+              <p className="mt-0.5 text-[11px] opacity-90">
+                Silakan masukkan Client ID & Secret resmi di bawah ini ke dalam file <code className="font-mono font-bold">backend/.env</code>, lalu jalankan ulang backend server.
+              </p>
+            </div>
+          )}
 
           <p className="text-[11px] text-slate-600 dark:text-slate-400">
             Agar login sosial terhubung langsung dengan akun asli Google, Facebook, dan TikTok, masukkan kredensial resmi pada file <code className="font-mono font-semibold bg-white px-1 py-0.5 rounded dark:bg-slate-800">backend/.env</code>:
