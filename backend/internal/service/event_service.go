@@ -62,6 +62,7 @@ type EventService interface {
 	ListPublicEvents(page, limit int) ([]model.Event, int64, error)
 	GetPublicEvent(id string) (*model.Event, error)
 	GetEventSchedules(eventID string) ([]model.EventSchedule, error)
+	GetEventCategories(eventID string) ([]model.TicketCategory, error)
 	GetSalesReport(userID string, eventID string) (totalSales float64, ticketsSold int, targetCapacity int, err error)
 	GetAttendees(userID string, eventID string, page, limit int) ([]model.Ticket, int64, error)
 	GetAnalytics(userID string, eventID string) (ticketsSold int, checkInCount int, vendorGross float64, err error)
@@ -72,6 +73,7 @@ type eventService struct {
 	eventRepo          repository.EventRepository
 	organizerRepo      repository.OrganizerRepository
 	eventScheduleRepo  repository.EventScheduleRepository
+	ticketCategoryRepo repository.TicketCategoryRepository
 }
 
 // NewEventService creates a new EventService instance.
@@ -79,11 +81,13 @@ func NewEventService(
 	eventRepo repository.EventRepository,
 	organizerRepo repository.OrganizerRepository,
 	eventScheduleRepo repository.EventScheduleRepository,
+	ticketCategoryRepo repository.TicketCategoryRepository,
 ) EventService {
 	return &eventService{
-		eventRepo:         eventRepo,
-		organizerRepo:     organizerRepo,
-		eventScheduleRepo: eventScheduleRepo,
+		eventRepo:          eventRepo,
+		organizerRepo:      organizerRepo,
+		eventScheduleRepo:  eventScheduleRepo,
+		ticketCategoryRepo: ticketCategoryRepo,
 	}
 }
 
@@ -261,6 +265,18 @@ func (s *eventService) GetEventSchedules(eventID string) ([]model.EventSchedule,
 		return nil, ErrEventNotFound
 	}
 	return s.eventScheduleRepo.FindAllByEventID(eventID)
+}
+
+// GetEventCategories retrieves ticket categories for a specific event.
+func (s *eventService) GetEventCategories(eventID string) ([]model.TicketCategory, error) {
+	event, err := s.eventRepo.FindPublicByID(eventID)
+	if err != nil {
+		return nil, err
+	}
+	if event == nil {
+		return nil, ErrEventNotFound
+	}
+	return s.ticketCategoryRepo.FindByEventID(eventID)
 }
 
 // verifyEventOwnership verifies that the user is an organizer and owns the event (tenant isolation).

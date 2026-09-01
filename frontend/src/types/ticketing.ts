@@ -17,6 +17,7 @@ export interface CreateHoldPayload {
   scheduleId: string;
   seatId?: string;
   ticketCategoryId?: string;
+  quantity?: number;
 }
 
 export interface OrderItem {

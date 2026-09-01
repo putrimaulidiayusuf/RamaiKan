@@ -104,12 +104,53 @@ func (m *MockTicketingSeatRepository) GetActiveGAHoldsAndBookings(scheduleID str
 	return count, nil
 }
 
+func (m *MockTicketingSeatRepository) FindHoldsByIDs(ids []string, userID string) ([]model.TicketHold, error) {
+	var res []model.TicketHold
+	for _, id := range ids {
+		if h, ok := m.holds[id]; ok && h.UserID == userID {
+			res = append(res, *h)
+		}
+	}
+	return res, nil
+}
+
+func (m *MockTicketingSeatRepository) UpdateHolds(holds []model.TicketHold) error {
+	for i := range holds {
+		m.holds[holds[i].ID] = &holds[i]
+	}
+	return nil
+}
+
+func (m *MockTicketingSeatRepository) FindAvailableSeatsByCategory(scheduleID string, categoryID string, limit int) ([]model.Seat, error) {
+	return []model.Seat{}, nil
+}
+
+func (m *MockTicketingSeatRepository) FindSiblingHolds(scheduleID, categoryID, userID string, expiresAt time.Time) ([]model.TicketHold, error) {
+	var res []model.TicketHold
+	for _, h := range m.holds {
+		if h.ScheduleID == scheduleID && h.TicketCategoryID == categoryID && h.UserID == userID && h.Status == model.HoldStatusHeld {
+			res = append(res, *h)
+		}
+	}
+	return res, nil
+}
+
 type MockTicketCategoryRepository struct {
 	categories map[string]*model.TicketCategory
 }
 
 func (m *MockTicketCategoryRepository) FindByID(id string) (*model.TicketCategory, error) {
 	return m.categories[id], nil
+}
+
+func (m *MockTicketCategoryRepository) FindByEventID(eventID string) ([]model.TicketCategory, error) {
+	var res []model.TicketCategory
+	for _, c := range m.categories {
+		if c.EventID == eventID {
+			res = append(res, *c)
+		}
+	}
+	return res, nil
 }
 
 type MockEventScheduleRepository struct {
@@ -136,9 +177,16 @@ type MockOrderRepository struct {
 }
 
 func (m *MockOrderRepository) CreateWithHold(order *model.Order, items []model.OrderItem, hold *model.TicketHold) error {
+	return m.CreateWithHolds(order, items, []model.TicketHold{*hold})
+}
+
+func (m *MockOrderRepository) CreateWithHolds(order *model.Order, items []model.OrderItem, holds []model.TicketHold) error {
 	m.orders[order.ID] = order
 	order.Items = items
-	m.holds.holds[hold.ID] = hold
+	for i := range holds {
+		holds[i].Status = model.HoldStatusCheckedOut
+		m.holds.holds[holds[i].ID] = &holds[i]
+	}
 	return nil
 }
 
@@ -300,6 +348,10 @@ func TestTicketingService_CreateHold(t *testing.T) {
 		Capacity: 5,
 	}
 
+	userRepo.users["user-1"] = &model.User{ID: "user-1", Role: model.RoleVisitor}
+	userRepo.users["user-x"] = &model.User{ID: "user-x", Role: model.RoleVisitor}
+	userRepo.users["user-y"] = &model.User{ID: "user-y", Role: model.RoleVisitor}
+
 	// Test case 1: Successful hold
 	hold, err := svc.CreateHold("user-1", &CreateHoldRequest{
 		ScheduleID:       "sched-1",
@@ -365,6 +417,7 @@ func TestTicketingService_CreateOrderAndPayment(t *testing.T) {
 		ID:    "user-1",
 		Name:  "Test Visitor",
 		Email: "visitor@example.com",
+		Role:  model.RoleVisitor,
 	}
 
 	hold, _ := svc.CreateHold("user-1", &CreateHoldRequest{

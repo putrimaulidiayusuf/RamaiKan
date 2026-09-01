@@ -59,7 +59,8 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		eventRepo := repository.NewEventRepository(db)
 		organizerRepo := repository.NewOrganizerRepository(db)
 		eventScheduleRepo := repository.NewEventScheduleRepository(db)
-		eventSvc := service.NewEventService(eventRepo, organizerRepo, eventScheduleRepo)
+		ticketCategoryRepo := repository.NewTicketCategoryRepository(db)
+		eventSvc := service.NewEventService(eventRepo, organizerRepo, eventScheduleRepo, ticketCategoryRepo)
 		eventHandler := handler.NewEventHandler(eventSvc)
 
 		// Venue & Seat Management Setup
@@ -74,7 +75,6 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		seatHandler := handler.NewSeatHandler(seatSvc)
 
 		// Ticketing & Payment Setup
-		ticketCategoryRepo := repository.NewTicketCategoryRepository(db)
 		orderRepo := repository.NewOrderRepository(db)
 		ticketRepo := repository.NewTicketRepository(db)
 		paymentRepo := repository.NewPaymentRepository(db)
@@ -107,6 +107,7 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			events.GET("/:id/seat-map", seatHandler.GetEventSeatMap)
 			events.GET("/:id/seats", seatHandler.ListEventSeats)
 			events.GET("/:id/schedules", eventHandler.GetEventSchedules)
+			events.GET("/:id/categories", eventHandler.GetEventCategories)
 		}
 
 		// Public Payment Callback (webhook — no JWT)

@@ -9,6 +9,7 @@ import (
 
 type OrderRepository interface {
 	CreateWithHold(order *model.Order, items []model.OrderItem, hold *model.TicketHold) error
+	CreateWithHolds(order *model.Order, items []model.OrderItem, holds []model.TicketHold) error
 	FindByID(id string, userID string) (*model.Order, error)
 	FindByIDWithoutUser(id string) (*model.Order, error)
 }
@@ -22,10 +23,17 @@ func NewOrderRepository(db *gorm.DB) OrderRepository {
 }
 
 func (r *orderRepository) CreateWithHold(order *model.Order, items []model.OrderItem, hold *model.TicketHold) error {
+	return r.CreateWithHolds(order, items, []model.TicketHold{*hold})
+}
+
+func (r *orderRepository) CreateWithHolds(order *model.Order, items []model.OrderItem, holds []model.TicketHold) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
-		// Update hold status to checked out
-		if err := tx.Save(hold).Error; err != nil {
-			return err
+		// Update hold statuses to checked out
+		for i := range holds {
+			holds[i].Status = model.HoldStatusCheckedOut
+			if err := tx.Save(&holds[i]).Error; err != nil {
+				return err
+			}
 		}
 		// Create the order
 		if err := tx.Create(order).Error; err != nil {

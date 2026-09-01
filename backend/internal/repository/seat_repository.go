@@ -16,10 +16,14 @@ type SeatRepository interface {
 	Update(seat *model.Seat) error
 	FindActiveHoldsForSchedule(scheduleID string) ([]model.TicketHold, error)
 	FindHoldByID(id string) (*model.TicketHold, error)
+	FindHoldsByIDs(ids []string, userID string) ([]model.TicketHold, error)
 	CreateHold(hold *model.TicketHold) error
 	UpdateHold(hold *model.TicketHold) error
+	UpdateHolds(holds []model.TicketHold) error
 	HasActiveHoldOrBooking(scheduleID string, seatID string) (bool, error)
 	GetActiveGAHoldsAndBookings(scheduleID string, categoryID string) (int64, error)
+	FindAvailableSeatsByCategory(scheduleID string, categoryID string, limit int) ([]model.Seat, error)
+	FindSiblingHolds(scheduleID, categoryID, userID string, expiresAt time.Time) ([]model.TicketHold, error)
 }
 
 type seatRepository struct {
@@ -117,3 +121,41 @@ func (r *seatRepository) GetActiveGAHoldsAndBookings(scheduleID string, category
 	).Count(&count).Error
 	return count, err
 }
+
+func (r *seatRepository) FindHoldsByIDs(ids []string, userID string) ([]model.TicketHold, error) {
+	var holds []model.TicketHold
+	err := r.db.Where("id IN ? AND user_id = ?", ids, userID).Find(&holds).Error
+	return holds, err
+}
+
+func (r *seatRepository) UpdateHolds(holds []model.TicketHold) error {
+	return r.db.Save(&holds).Error
+}
+
+func (r *seatRepository) FindAvailableSeatsByCategory(scheduleID string, categoryID string, limit int) ([]model.Seat, error) {
+	var seats []model.Seat
+	now := time.Now()
+	subQuery := r.db.Model(&model.TicketHold{}).Select("seat_id").Where(
+		"schedule_id = ? AND (status = ? OR (status = ? AND expires_at > ?)) AND seat_id IS NOT NULL",
+		scheduleID, model.HoldStatusCheckedOut, model.HoldStatusHeld, now,
+	)
+
+	err := r.db.Preload("TicketCategory").Where(
+		"ticket_category_id = ? AND status = 'AVAILABLE' AND id NOT IN (?)",
+		categoryID, subQuery,
+	).Order("row_label ASC, seat_number ASC").Limit(limit).Find(&seats).Error
+
+	return seats, err
+}
+
+func (r *seatRepository) FindSiblingHolds(scheduleID, categoryID, userID string, expiresAt time.Time) ([]model.TicketHold, error) {
+	var holds []model.TicketHold
+	minExp := expiresAt.Add(-5 * time.Second)
+	maxExp := expiresAt.Add(5 * time.Second)
+	err := r.db.Where(
+		"schedule_id = ? AND ticket_category_id = ? AND user_id = ? AND status = ? AND expires_at BETWEEN ? AND ?",
+		scheduleID, categoryID, userID, model.HoldStatusHeld, minExp, maxExp,
+	).Find(&holds).Error
+	return holds, err
+}
+

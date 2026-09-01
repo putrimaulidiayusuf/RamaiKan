@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"strings"
 	"time"
 
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/model"
@@ -375,3 +376,63 @@ func mapAttendeeDTOs(tickets []model.Ticket) []AttendeeDTO {
 	}
 	return res
 }
+
+// TicketCategoryDTO matches OpenAPI TicketCategory schema with rich UI details
+type TicketCategoryDTO struct {
+	ID          string    `json:"id"`
+	EventID     string    `json:"eventId"`
+	Name        string    `json:"name"`
+	Description *string   `json:"description"`
+	Section     string    `json:"section"`
+	Posture     string    `json:"posture"` // "DUDUK" or "BERDIRI"
+	Color       string    `json:"color"`   // "amber", "pink", "purple", "blue", "yellow", "green"
+	Perks       string    `json:"perks"`
+	Price       float64   `json:"price"`
+	Capacity    int       `json:"capacity"`
+	Available   int       `json:"available"`
+	SaleStartAt time.Time `json:"saleStartAt"`
+	SaleEndAt   time.Time `json:"saleEndAt"`
+}
+
+func mapTicketCategoryDTO(tc *model.TicketCategory) TicketCategoryDTO {
+	section := "Main Area"
+	posture := "DUDUK"
+	color := "blue"
+	perks := ""
+	if tc.Description != nil {
+		parts := strings.Split(*tc.Description, "|")
+		if len(parts) >= 4 {
+			section = parts[0]
+			posture = parts[1]
+			color = parts[2]
+			perks = parts[3]
+		} else {
+			perks = *tc.Description
+		}
+	}
+
+	return TicketCategoryDTO{
+		ID:          tc.ID,
+		EventID:     tc.EventID,
+		Name:        tc.Name,
+		Description: tc.Description,
+		Section:     section,
+		Posture:     posture,
+		Color:       color,
+		Perks:       perks,
+		Price:       tc.Price,
+		Capacity:    tc.Capacity,
+		Available:   tc.Available,
+		SaleStartAt: tc.SaleStartAt,
+		SaleEndAt:   tc.SaleEndAt,
+	}
+}
+
+func mapTicketCategoryDTOs(categories []model.TicketCategory) []TicketCategoryDTO {
+	res := make([]TicketCategoryDTO, len(categories))
+	for i := range categories {
+		res[i] = mapTicketCategoryDTO(&categories[i])
+	}
+	return res
+}
+

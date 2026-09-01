@@ -6,6 +6,7 @@ import type {
   EventSchedule,
   SeatMap,
   Seat,
+  TicketCategory,
 } from '../types';
 
 export interface ListEventsParams {
@@ -26,6 +27,11 @@ export const eventService = {
 
   getEventSchedules: async (eventId: string) => {
     const response = await apiClient.get<ApiResponse<EventSchedule[]>>(`/events/${eventId}/schedules`);
+    return response.data.data;
+  },
+
+  getEventCategories: async (eventId: string) => {
+    const response = await apiClient.get<ApiResponse<TicketCategory[]>>(`/events/${eventId}/categories`);
     return response.data.data;
   },
 

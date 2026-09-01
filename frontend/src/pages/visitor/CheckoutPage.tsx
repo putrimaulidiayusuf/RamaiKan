@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useCreateOrder, useInitiatePayment } from '../../hooks/useTicketing';
+import { useAuthStore } from '../../stores/useAuthStore';
 import { formatCurrency } from '../../utils';
 import {
   Clock, ShieldCheck, CreditCard, Building2, Smartphone,
@@ -11,6 +12,8 @@ import type { Order, PaymentMethod } from '../../types';
 export const CheckoutPage = () => {
   const { holdId = '' } = useParams<{ holdId: string }>();
   const navigate = useNavigate();
+  const user = useAuthStore((state) => state.user);
+  const isNonVisitor = !!(user && user.role !== 'VISITOR');
 
   const [order, setOrder] = useState<Order | null>(null);
   const [selectedMethod, setSelectedMethod] = useState<PaymentMethod>('VIRTUAL_ACCOUNT');
@@ -139,6 +142,12 @@ export const CheckoutPage = () => {
             </div>
           </div>
 
+          {isNonVisitor && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300">
+              ⚠️ Pembelian tiket hanya diperuntukkan bagi akun <strong>Pengunjung (VISITOR)</strong>. Anda saat ini login sebagai <strong>{user?.role}</strong>.
+            </div>
+          )}
+
           {createOrderMutation.isError && (
             <div className="rounded-xl bg-red-50 p-3 text-xs text-red-600 dark:bg-red-950/40 dark:text-red-400 flex items-center space-x-2">
               <AlertCircle className="h-4 w-4 shrink-0" />
@@ -148,7 +157,7 @@ export const CheckoutPage = () => {
 
           <button
             onClick={handleCreateOrder}
-            disabled={createOrderMutation.isPending}
+            disabled={createOrderMutation.isPending || isNonVisitor}
             className="flex w-full items-center justify-center space-x-2 rounded-xl bg-indigo-600 py-3.5 px-4 text-sm font-semibold text-white transition-colors hover:bg-indigo-700 disabled:opacity-50 dark:bg-indigo-600 dark:hover:bg-indigo-500 shadow-md shadow-indigo-600/20"
           >
             {createOrderMutation.isPending ? (
@@ -156,6 +165,8 @@ export const CheckoutPage = () => {
                 <Loader2 className="h-4 w-4 animate-spin" />
                 <span>Membuat Pesanan (Idempotent Request)...</span>
               </>
+            ) : isNonVisitor ? (
+              <span>Hanya untuk Akun Visitor</span>
             ) : (
               <span>Konfirmasi & Buat Pesanan →</span>
             )}
@@ -172,6 +183,13 @@ export const CheckoutPage = () => {
                 <h3 className="font-bold">Pesanan Berhasil Dibuat</h3>
               </div>
               <span className="font-mono text-xs font-semibold text-slate-500">Order ID: {order.id.slice(0, 8)}...</span>
+            </div>
+
+            <div className="flex justify-between items-center text-sm text-slate-700 dark:text-slate-300">
+              <span>Jumlah Tiket Dipesan</span>
+              <span className="font-bold text-slate-900 dark:text-white">
+                {order.items?.length || 1} Tiket
+              </span>
             </div>
 
             <div className="flex justify-between items-baseline border-t border-emerald-200/60 pt-3 dark:border-emerald-900/40">

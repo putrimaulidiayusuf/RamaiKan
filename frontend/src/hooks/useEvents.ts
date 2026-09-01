@@ -29,9 +29,16 @@ export const useEventSeatMap = (eventId: string) =>
     enabled: !!eventId,
   });
 
+export const useEventCategories = (eventId: string) =>
+  useQuery({
+    queryKey: ['event-categories', eventId],
+    queryFn: () => eventService.getEventCategories(eventId),
+    enabled: !!eventId,
+  });
+
 export const useEventSeats = (eventId: string, scheduleId?: string) =>
   useQuery({
     queryKey: ['event-seats', eventId, scheduleId],
     queryFn: () => eventService.getEventSeats(eventId, scheduleId),
-    enabled: !!eventId,
+    enabled: !!eventId && !!scheduleId,
   });

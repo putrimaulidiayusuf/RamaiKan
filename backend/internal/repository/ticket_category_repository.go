@@ -9,6 +9,7 @@ import (
 
 type TicketCategoryRepository interface {
 	FindByID(id string) (*model.TicketCategory, error)
+	FindByEventID(eventID string) ([]model.TicketCategory, error)
 }
 
 type ticketCategoryRepository struct {
@@ -30,3 +31,10 @@ func (r *ticketCategoryRepository) FindByID(id string) (*model.TicketCategory, e
 	}
 	return &category, nil
 }
+
+func (r *ticketCategoryRepository) FindByEventID(eventID string) ([]model.TicketCategory, error) {
+	var categories []model.TicketCategory
+	err := r.db.Where("event_id = ?", eventID).Order("price DESC").Find(&categories).Error
+	return categories, err
+}
+

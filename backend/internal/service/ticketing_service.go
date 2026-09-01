@@ -32,6 +32,7 @@ type CreateHoldRequest struct {
 	ScheduleID       string  `json:"scheduleId" binding:"required,uuid"`
 	SeatID           *string `json:"seatId,omitempty"`
 	TicketCategoryID *string `json:"ticketCategoryId,omitempty"`
+	Quantity         int     `json:"quantity,omitempty"`
 }
 
 type CreateOrderRequest struct {
@@ -105,25 +106,28 @@ func NewTicketingService(
 }
 
 func (s *ticketingService) CreateHold(userID string, req *CreateHoldRequest) (*model.TicketHold, error) {
+	// 0. Verify user role: only VISITOR can purchase tickets
+	user, err := s.userRepo.FindByID(userID)
+	if err != nil {
+		return nil, err
+	}
+	if user == nil || user.Role != model.RoleVisitor {
+		return nil, errors.New("ticket purchase is exclusively reserved for visitors")
+	}
+
 	if req.SeatID == nil && req.TicketCategoryID == nil {
 		return nil, errors.New("either seatId or ticketCategoryId is required")
 	}
 
-	// 1. Concurrency Locking key
-	var lockKey string
-	if req.SeatID != nil {
-		lockKey = fmt.Sprintf("lock:seat:%s:%s", req.ScheduleID, *req.SeatID)
-	} else {
-		lockKey = fmt.Sprintf("lock:category:%s:%s", req.ScheduleID, *req.TicketCategoryID)
+	qty := req.Quantity
+	if qty <= 0 {
+		qty = 1
+	}
+	if qty > 6 {
+		return nil, errors.New("maximal purchase is 6 tickets")
 	}
 
-	locked, err := s.cache.SetNX(lockKey, "1", 5*time.Second)
-	if err != nil || !locked {
-		return nil, ErrSeatAlreadyHeld
-	}
-	defer s.cache.Del(lockKey)
-
-	// 2. Fetch schedule
+	// Fetch schedule
 	sched, err := s.eventScheduleRepo.FindByID(req.ScheduleID)
 	if err != nil {
 		return nil, err
@@ -132,11 +136,17 @@ func (s *ticketingService) CreateHold(userID string, req *CreateHoldRequest) (*m
 		return nil, errors.New("event schedule not found")
 	}
 
-	var ticketCatID string
-	var holdSeatID *string
+	expiresAt := time.Now().Add(10 * time.Minute)
 
 	if req.SeatID != nil {
-		// Reserved seating: verify seat
+		// Specific seat hold (manual single seat)
+		lockKey := fmt.Sprintf("lock:seat:%s:%s", req.ScheduleID, *req.SeatID)
+		locked, err := s.cache.SetNX(lockKey, "1", 5*time.Second)
+		if err != nil || !locked {
+			return nil, ErrSeatAlreadyHeld
+		}
+		defer s.cache.Del(lockKey)
+
 		seat, err := s.seatRepo.FindByID(*req.SeatID, sched.EventID)
 		if err != nil {
 			return nil, err
@@ -144,10 +154,7 @@ func (s *ticketingService) CreateHold(userID string, req *CreateHoldRequest) (*m
 		if seat == nil {
 			return nil, errors.New("seat not found or does not belong to the event venue")
 		}
-		ticketCatID = seat.TicketCategoryID
-		holdSeatID = req.SeatID
 
-		// Check if active hold or booking exists
 		active, err := s.seatRepo.HasActiveHoldOrBooking(req.ScheduleID, *req.SeatID)
 		if err != nil {
 			return nil, err
@@ -155,45 +162,108 @@ func (s *ticketingService) CreateHold(userID string, req *CreateHoldRequest) (*m
 		if active {
 			return nil, ErrSeatAlreadyHeld
 		}
-	} else {
-		// GA standing category: verify category and capacity
-		cat, err := s.ticketCategoryRepo.FindByID(*req.TicketCategoryID)
-		if err != nil {
+
+		hold := &model.TicketHold{
+			ID:               uuid.NewString(),
+			ScheduleID:       req.ScheduleID,
+			TicketCategoryID: seat.TicketCategoryID,
+			SeatID:           req.SeatID,
+			UserID:           userID,
+			ExpiresAt:        expiresAt,
+			Status:           model.HoldStatusHeld,
+		}
+		if err := s.seatRepo.CreateHold(hold); err != nil {
 			return nil, err
 		}
-		if cat == nil {
-			return nil, errors.New("ticket category not found")
-		}
-		if cat.EventID != sched.EventID {
-			return nil, errors.New("ticket category does not belong to this event")
-		}
-		ticketCatID = *req.TicketCategoryID
-
-		activeHolds, err := s.seatRepo.GetActiveGAHoldsAndBookings(req.ScheduleID, ticketCatID)
-		if err != nil {
-			return nil, err
-		}
-		if activeHolds >= int64(cat.Capacity) {
-			return nil, ErrSeatAlreadyHeld
-		}
+		return hold, nil
 	}
 
-	// 3. Create TicketHold
-	hold := &model.TicketHold{
-		ID:               uuid.NewString(),
-		ScheduleID:       req.ScheduleID,
-		TicketCategoryID: ticketCatID,
-		SeatID:           holdSeatID,
-		UserID:           userID,
-		ExpiresAt:        time.Now().Add(10 * time.Minute),
-		Status:           model.HoldStatusHeld,
+	// Category-based automated assignment
+	cat, err := s.ticketCategoryRepo.FindByID(*req.TicketCategoryID)
+	if err != nil {
+		return nil, err
+	}
+	if cat == nil {
+		return nil, errors.New("ticket category not found")
+	}
+	if cat.EventID != sched.EventID {
+		return nil, errors.New("ticket category does not belong to this event")
 	}
 
-	if err := s.seatRepo.CreateHold(hold); err != nil {
+	// Check if this category has numbered seats available in this venue/schedule
+	availableSeats, err := s.seatRepo.FindAvailableSeatsByCategory(req.ScheduleID, *req.TicketCategoryID, qty)
+	if err != nil {
 		return nil, err
 	}
 
-	return hold, nil
+	if len(availableSeats) > 0 {
+		// Seated category: system auto-assigns seats
+		if len(availableSeats) < qty {
+			return nil, ErrSeatAlreadyHeld
+		}
+
+		var createdHolds []*model.TicketHold
+		for i := 0; i < qty; i++ {
+			seat := availableSeats[i]
+			lockKey := fmt.Sprintf("lock:seat:%s:%s", req.ScheduleID, seat.ID)
+			locked, err := s.cache.SetNX(lockKey, "1", 5*time.Second)
+			if err != nil || !locked {
+				return nil, ErrSeatAlreadyHeld
+			}
+			defer s.cache.Del(lockKey)
+
+			seatIDCopy := seat.ID
+			h := &model.TicketHold{
+				ID:               uuid.NewString(),
+				ScheduleID:       req.ScheduleID,
+				TicketCategoryID: *req.TicketCategoryID,
+				SeatID:           &seatIDCopy,
+				UserID:           userID,
+				ExpiresAt:        expiresAt,
+				Status:           model.HoldStatusHeld,
+			}
+			if err := s.seatRepo.CreateHold(h); err != nil {
+				return nil, err
+			}
+			createdHolds = append(createdHolds, h)
+		}
+		return createdHolds[0], nil
+	}
+
+	// Standing / GA category: check capacity and create standing holds
+	lockKey := fmt.Sprintf("lock:category:%s:%s", req.ScheduleID, *req.TicketCategoryID)
+	locked, err := s.cache.SetNX(lockKey, "1", 5*time.Second)
+	if err != nil || !locked {
+		return nil, ErrSeatAlreadyHeld
+	}
+	defer s.cache.Del(lockKey)
+
+	activeHolds, err := s.seatRepo.GetActiveGAHoldsAndBookings(req.ScheduleID, *req.TicketCategoryID)
+	if err != nil {
+		return nil, err
+	}
+	if activeHolds+int64(qty) > int64(cat.Capacity) {
+		return nil, ErrSeatAlreadyHeld
+	}
+
+	var createdHolds []*model.TicketHold
+	for i := 0; i < qty; i++ {
+		h := &model.TicketHold{
+			ID:               uuid.NewString(),
+			ScheduleID:       req.ScheduleID,
+			TicketCategoryID: *req.TicketCategoryID,
+			SeatID:           nil,
+			UserID:           userID,
+			ExpiresAt:        expiresAt,
+			Status:           model.HoldStatusHeld,
+		}
+		if err := s.seatRepo.CreateHold(h); err != nil {
+			return nil, err
+		}
+		createdHolds = append(createdHolds, h)
+	}
+
+	return createdHolds[0], nil
 }
 
 func (s *ticketingService) ReleaseHold(userID string, holdID string) error {
@@ -209,12 +279,31 @@ func (s *ticketingService) ReleaseHold(userID string, holdID string) error {
 	}
 
 	hold.Status = model.HoldStatusReleased
-	return s.seatRepo.UpdateHold(hold)
+	_ = s.seatRepo.UpdateHold(hold)
+
+	// Also release any sibling holds created in the same batch
+	siblings, err := s.seatRepo.FindSiblingHolds(hold.ScheduleID, hold.TicketCategoryID, userID, hold.ExpiresAt)
+	if err == nil && len(siblings) > 0 {
+		for i := range siblings {
+			siblings[i].Status = model.HoldStatusReleased
+			_ = s.seatRepo.UpdateHold(&siblings[i])
+		}
+	}
+	return nil
 }
 
 func (s *ticketingService) CreateOrder(userID string, req *CreateOrderRequest, idempotencyKey string) (*model.Order, error) {
 	if idempotencyKey == "" {
 		return nil, errors.New("idempotency-key header is required")
+	}
+
+	// 0. Verify user role: only VISITOR can create orders
+	user, err := s.userRepo.FindByID(userID)
+	if err != nil {
+		return nil, err
+	}
+	if user == nil || user.Role != model.RoleVisitor {
+		return nil, errors.New("ticket purchase is exclusively reserved for visitors")
 	}
 
 	// Check Idempotency Cache
@@ -235,32 +324,42 @@ func (s *ticketingService) CreateOrder(userID string, req *CreateOrderRequest, i
 		return nil, err
 	}
 
-	// Helper to rollback/clean idempotency key on failure
 	cleanupCache := func() {
 		_ = s.cache.Del(cacheKey)
 	}
 
-	// Fetch hold
-	hold, err := s.seatRepo.FindHoldByID(req.HoldID)
+	// Fetch primary hold
+	primaryHold, err := s.seatRepo.FindHoldByID(req.HoldID)
 	if err != nil {
 		cleanupCache()
 		return nil, err
 	}
-	if hold == nil || hold.UserID != userID {
+	if primaryHold == nil || primaryHold.UserID != userID {
 		cleanupCache()
 		return nil, ErrHoldNotFound
 	}
-	if hold.Status != model.HoldStatusHeld {
+	if primaryHold.Status != model.HoldStatusHeld {
 		cleanupCache()
 		return nil, errors.New("hold is not active or has already been checked out")
 	}
-	if time.Now().After(hold.ExpiresAt) {
+	if time.Now().After(primaryHold.ExpiresAt) {
 		cleanupCache()
 		return nil, ErrHoldExpired
 	}
 
+	// Find all companion sibling holds created in the same batch
+	allHolds := []model.TicketHold{*primaryHold}
+	siblings, err := s.seatRepo.FindSiblingHolds(primaryHold.ScheduleID, primaryHold.TicketCategoryID, userID, primaryHold.ExpiresAt)
+	if err == nil && len(siblings) > 0 {
+		for _, sib := range siblings {
+			if sib.ID != primaryHold.ID {
+				allHolds = append(allHolds, sib)
+			}
+		}
+	}
+
 	// Fetch schedule
-	sched, err := s.eventScheduleRepo.FindByID(hold.ScheduleID)
+	sched, err := s.eventScheduleRepo.FindByID(primaryHold.ScheduleID)
 	if err != nil {
 		cleanupCache()
 		return nil, err
@@ -271,7 +370,7 @@ func (s *ticketingService) CreateOrder(userID string, req *CreateOrderRequest, i
 	}
 
 	// Fetch category price
-	cat, err := s.ticketCategoryRepo.FindByID(hold.TicketCategoryID)
+	cat, err := s.ticketCategoryRepo.FindByID(primaryHold.TicketCategoryID)
 	if err != nil {
 		cleanupCache()
 		return nil, err
@@ -281,6 +380,9 @@ func (s *ticketingService) CreateOrder(userID string, req *CreateOrderRequest, i
 		return nil, errors.New("ticket category not found")
 	}
 
+	totalQty := len(allHolds)
+	totalAmount := cat.Price * float64(totalQty)
+
 	// Build Order & Item structures
 	orderID := uuid.NewString()
 	order := &model.Order{
@@ -288,30 +390,32 @@ func (s *ticketingService) CreateOrder(userID string, req *CreateOrderRequest, i
 		UserID:         userID,
 		EventID:        sched.EventID,
 		Status:         model.OrderStatusPendingPayment,
-		Subtotal:       cat.Price,
+		Subtotal:       totalAmount,
 		DiscountAmount: 0.00,
-		TotalAmount:    cat.Price,
+		TotalAmount:    totalAmount,
 		ExpiresAt:      time.Now().Add(15 * time.Minute),
 	}
 
-	item := model.OrderItem{
-		ID:               uuid.NewString(),
-		OrderID:          orderID,
-		TicketCategoryID: hold.TicketCategoryID,
-		SeatID:           hold.SeatID,
-		Price:            cat.Price,
-		Quantity:         1,
-		Subtotal:         cat.Price,
+	items := make([]model.OrderItem, totalQty)
+	for i, h := range allHolds {
+		items[i] = model.OrderItem{
+			ID:               uuid.NewString(),
+			OrderID:          orderID,
+			TicketCategoryID: h.TicketCategoryID,
+			SeatID:           h.SeatID,
+			Price:            cat.Price,
+			Quantity:         1,
+			Subtotal:         cat.Price,
+		}
 	}
 
-	// Change hold status to CheckedOut
-	hold.Status = model.HoldStatusCheckedOut
-
-	// Atomic transaction
-	if err := s.orderRepo.CreateWithHold(order, []model.OrderItem{item}, hold); err != nil {
+	// Atomic transaction: mark all holds checked out and create order + items
+	if err := s.orderRepo.CreateWithHolds(order, items, allHolds); err != nil {
 		cleanupCache()
 		return nil, err
 	}
+
+	order.Items = items
 
 	// Cache completed result
 	orderBytes, _ := json.Marshal(order)
