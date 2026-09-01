@@ -1,9 +1,12 @@
 import { Link, Outlet, useNavigate } from 'react-router-dom';
 import useAuthStore from '../stores/useAuthStore';
-import { LogOut, User as UserIcon, Shield, Store, Ticket, Building2, Wallet } from 'lucide-react';
+import useThemeStore from '../stores/useThemeStore';
+import FloatingNavbar from '../components/FloatingNavbar';
+import { LogOut, User as UserIcon, Sun, Moon, Sparkles } from 'lucide-react';
 
 export const RootLayout = () => {
   const { isAuthenticated, user, logout } = useAuthStore();
+  const { theme, toggleTheme } = useThemeStore();
   const navigate = useNavigate();
 
   const handleLogout = async () => {
@@ -14,117 +17,74 @@ export const RootLayout = () => {
   const getRoleBadge = (role?: string) => {
     switch (role) {
       case 'SUPER_ADMIN':
-        return 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300';
+        return 'bg-red-100 text-red-700 dark:bg-red-950/80 dark:text-red-300 border border-red-200 dark:border-red-800';
       case 'ORGANIZER':
-        return 'bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300';
+        return 'bg-purple-100 text-purple-700 dark:bg-purple-950/80 dark:text-purple-300 border border-purple-200 dark:border-purple-800';
       case 'VENDOR':
-        return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300';
+        return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800';
       case 'GATE_STAFF':
-        return 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300';
+        return 'bg-blue-100 text-blue-700 dark:bg-blue-950/80 dark:text-blue-300 border border-blue-200 dark:border-blue-800';
       default:
-        return 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300';
+        return 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950/80 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800';
     }
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50 dark:bg-slate-950">
-      {/* Header Navbar */}
-      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/80 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/80">
+    <div className="relative min-h-screen flex flex-col bg-slate-50 text-slate-900 transition-colors duration-300 dark:bg-slate-950 dark:text-slate-100">
+      {/* Background Ambient Lembayung Glow */}
+      <div className="lembayung-aura top-0 left-1/4 h-96 w-96 -translate-x-1/2 opacity-30" />
+      <div className="lembayung-aura top-1/3 right-10 h-80 w-80 opacity-20" />
+      <div className="lembayung-aura bottom-20 left-10 h-80 w-80 opacity-25" />
+
+      {/* Top Header Navbar */}
+      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/70 backdrop-blur-xl transition-colors duration-300 dark:border-slate-800/80 dark:bg-slate-900/70 shadow-sm">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-          {/* Logo */}
-          <Link to="/" className="flex items-center space-x-2">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-indigo-600 to-purple-600 font-bold text-white shadow-md">
-              R
-            </span>
-            <span className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-              Ramai<span className="text-indigo-600 dark:text-indigo-400">Kan</span>
+          {/* Brand Logo with Rainbow Gradient Accent */}
+          <Link to="/" className="group flex items-center space-x-2.5">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-tr from-pink-500 via-purple-600 to-indigo-600 font-black text-white shadow-md shadow-purple-500/20 transition-transform group-hover:scale-105">
+              <Sparkles className="h-5 w-5 animate-pulse" />
+            </div>
+            <span className="text-xl font-black tracking-tight text-slate-900 dark:text-white">
+              Ramai<span className="rainbow-text">Kan</span>
             </span>
           </Link>
 
-          {/* Navigation Links */}
-          <nav className="flex items-center space-x-1 sm:space-x-4">
-            <Link
-              to="/events"
-              className="flex items-center space-x-1.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+          {/* Right Header Controls */}
+          <div className="flex items-center space-x-2 sm:space-x-3">
+            {/* Header Theme Switcher */}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title={theme === 'dark' ? 'Mode Terang' : 'Mode Gelap'}
+              aria-label="Toggle Theme"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-sm transition hover:bg-slate-100 hover:text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"
             >
-              <Ticket className="h-4 w-4 text-indigo-500" />
-              <span>Events</span>
-            </Link>
+              {theme === 'dark' ? (
+                <Moon className="h-4 w-4 text-indigo-400" />
+              ) : (
+                <Sun className="h-4 w-4 text-amber-500" />
+              )}
+            </button>
 
-            {isAuthenticated && (
-              <>
-                <Link
-                  to="/tickets"
-                  className="flex items-center space-x-1.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-                >
-                  <Ticket className="h-4 w-4 text-emerald-500" />
-                  <span>Tiket Saya</span>
-                </Link>
-                <Link
-                  to="/wallet"
-                  className="flex items-center space-x-1.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-                >
-                  <Wallet className="h-4 w-4 text-purple-500" />
-                  <span>Dompet</span>
-                </Link>
-              </>
-            )}
-
-            {user?.role === 'ORGANIZER' && (
-              <Link
-                to="/organizer"
-                className="flex items-center space-x-1.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-              >
-                <Building2 className="h-4 w-4 text-purple-500" />
-                <span>Organizer</span>
-              </Link>
-            )}
-
-            {user?.role === 'VENDOR' && (
-              <Link
-                to="/vendor"
-                className="flex items-center space-x-1.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-              >
-                <Store className="h-4 w-4 text-emerald-500" />
-                <span>Vendor</span>
-              </Link>
-            )}
-
-            {user?.role === 'GATE_STAFF' && (
-              <Link
-                to="/gate"
-                className="flex items-center space-x-1.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-              >
-                <Shield className="h-4 w-4 text-blue-500" />
-                <span>Gate Staff</span>
-              </Link>
-            )}
-
-            {user?.role === 'SUPER_ADMIN' && (
-              <Link
-                to="/admin"
-                className="flex items-center space-x-1.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-              >
-                <Shield className="h-4 w-4 text-red-500" />
-                <span>Super Admin</span>
-              </Link>
-            )}
-
-            <div className="ml-2 hidden h-5 w-px bg-slate-200 sm:block dark:bg-slate-800" />
-
-            {/* Auth Actions */}
+            {/* Auth State in Header */}
             {isAuthenticated && user ? (
-              <div className="flex items-center space-x-3 pl-2">
-                <div className="hidden flex-col items-end sm:flex">
-                  <span className="text-sm font-semibold text-slate-900 dark:text-white">{user.name}</span>
-                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${getRoleBadge(user.role)}`}>
+              <div className="flex items-center space-x-3 pl-1">
+                {/* User Mini Profile */}
+                <div className="hidden flex-col items-end sm:flex text-right">
+                  <span className="text-sm font-bold text-slate-900 dark:text-white leading-tight">
+                    {user.name}
+                  </span>
+                  <span className={`mt-0.5 rounded-full px-2 py-0.2 text-[9px] font-black uppercase tracking-wider ${getRoleBadge(user.role)}`}>
                     {user.role}
                   </span>
                 </div>
+
+                {/* Logout Button */}
                 <button
                   onClick={handleLogout}
                   title="Keluar Akun"
-                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-red-50 hover:text-red-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                  aria-label="Logout"
+                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-sm transition-colors hover:bg-red-50 hover:border-red-300 hover:text-red-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-red-950/40 dark:hover:border-red-900 dark:hover:text-red-400"
                 >
                   <LogOut className="h-4 w-4" />
                 </button>
@@ -133,40 +93,43 @@ export const RootLayout = () => {
               <div className="flex items-center space-x-2">
                 <Link
                   to="/login"
-                  className="flex items-center space-x-1.5 rounded-xl border border-slate-300 px-3.5 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                  className="flex items-center space-x-1.5 rounded-xl border border-slate-200 bg-white/80 px-3.5 py-1.5 text-xs sm:text-sm font-bold text-slate-700 shadow-sm hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900/80 dark:text-slate-200 dark:hover:bg-slate-800"
                 >
-                  <UserIcon className="h-4 w-4" />
+                  <UserIcon className="h-4 w-4 text-indigo-500" />
                   <span>Masuk</span>
                 </Link>
                 <Link
                   to="/register"
-                  className="hidden rounded-xl bg-indigo-600 px-3.5 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 sm:inline-block"
+                  className="hidden sm:inline-flex rounded-xl bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 px-4 py-1.5 text-xs sm:text-sm font-bold text-white shadow-md shadow-indigo-500/20 hover:opacity-95 transition"
                 >
                   Daftar
                 </Link>
               </div>
             )}
-          </nav>
+          </div>
         </div>
       </header>
 
-      {/* Main Content Area */}
-      <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6 lg:p-8">
+      {/* Main Content Area (with safe bottom padding for floating dock) */}
+      <main className="relative z-10 mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-8 pb-32">
         <Outlet />
       </main>
 
+      {/* Floating Bottom Navigation Dock */}
+      <FloatingNavbar />
+
       {/* Footer */}
-      <footer className="border-t border-slate-200 bg-white py-6 dark:border-slate-800 dark:bg-slate-900">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between px-4 text-sm text-slate-500 sm:flex-row sm:px-6 dark:text-slate-400">
+      <footer className="relative z-10 border-t border-slate-200/80 bg-white/60 py-6 backdrop-blur-md dark:border-slate-800/80 dark:bg-slate-900/60 pb-28 sm:pb-24">
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between px-4 text-xs text-slate-500 sm:flex-row sm:px-6 dark:text-slate-400">
           <p>© 2026 RamaiKan SaaS Platform. All rights reserved.</p>
-          <div className="mt-4 flex space-x-6 sm:mt-0">
-            <Link to="/terms" className="transition-colors hover:text-indigo-600 dark:hover:text-indigo-400 hover:underline">
+          <div className="mt-3 flex space-x-6 sm:mt-0">
+            <Link to="/terms" className="transition hover:text-indigo-600 dark:hover:text-indigo-400 hover:underline">
               Terms of Service
             </Link>
-            <Link to="/privacy" className="transition-colors hover:text-indigo-600 dark:hover:text-indigo-400 hover:underline">
+            <Link to="/privacy" className="transition hover:text-indigo-600 dark:hover:text-indigo-400 hover:underline">
               Privacy Policy
             </Link>
-            <a href="mailto:support@ramaikan.com" className="transition-colors hover:text-indigo-600 dark:hover:text-indigo-400 hover:underline">
+            <a href="mailto:support@ramaikan.com" className="transition hover:text-indigo-600 dark:hover:text-indigo-400 hover:underline">
               Support
             </a>
           </div>

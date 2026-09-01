@@ -82,6 +82,8 @@ export const useMyTickets = (page = 1, limit = 10) => {
   });
 };
 
+export const useTickets = useMyTickets;
+
 export const useTicket = (ticketId: string) => {
   return useQuery({
     queryKey: ['ticket', ticketId],
