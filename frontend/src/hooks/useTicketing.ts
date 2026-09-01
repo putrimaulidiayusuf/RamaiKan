@@ -67,8 +67,8 @@ export const useSimulatePaymentCallback = () => {
   return useMutation({
     mutationFn: ({ payload, signature }: { payload: PaymentCallbackPayload; signature: string }) =>
       ticketingService.simulatePaymentCallback(payload, signature),
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['payment', variables.payload.orderId] });
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['payment'] });
       queryClient.invalidateQueries({ queryKey: ['order'] });
       queryClient.invalidateQueries({ queryKey: ['tickets'] });
     },

@@ -1,13 +1,18 @@
 import { useState } from 'react';
-import { useMyTickets } from '../../hooks/useTicketing';
+import { useMyTickets, useTicket } from '../../hooks/useTicketing';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   Ticket as TicketIcon, Calendar, CheckCircle2, Clock,
-  XCircle, QrCode, X, Search, AlertCircle, ChevronLeft, ChevronRight
+  XCircle, QrCode, X, Search, AlertCircle, ChevronLeft, ChevronRight, Loader2
 } from 'lucide-react';
 import type { Ticket, TicketStatus } from '../../types';
 
 const statusBadge: Record<TicketStatus, { label: string; style: string; icon: typeof CheckCircle2 }> = {
+  UNUSED: {
+    label: 'AKTIF / TERBIT',
+    style: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
+    icon: CheckCircle2,
+  },
   ISSUED: {
     label: 'AKTIF / TERBIT',
     style: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300',
@@ -18,10 +23,20 @@ const statusBadge: Record<TicketStatus, { label: string; style: string; icon: ty
     style: 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
     icon: Clock,
   },
+  VOID: {
+    label: 'VOID / KADALUARSA',
+    style: 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300',
+    icon: XCircle,
+  },
   CANCELLED: {
     label: 'BATAL',
     style: 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300',
     icon: XCircle,
+  },
+  REFUNDED: {
+    label: 'DIREFUND',
+    style: 'bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300',
+    icon: Clock,
   },
 };
 
@@ -34,9 +49,12 @@ export const TicketsPage = () => {
   const [search, setSearch] = useState('');
 
   const { data, isLoading, isError, error } = useMyTickets(page, 10);
+  const { data: detailedTicket, isLoading: isDetailLoading } = useTicket(selectedTicket?.id || '');
 
   const tickets = data?.data ?? [];
   const pagination = data?.pagination;
+  const activeTicket = detailedTicket || selectedTicket;
+
 
   const filteredTickets = tickets.filter(
     (t) =>
@@ -181,7 +199,7 @@ export const TicketsPage = () => {
       )}
 
       {/* QR Code Modal Dialog */}
-      {selectedTicket && (
+      {selectedTicket && activeTicket && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
           <div className="relative w-full max-w-sm overflow-hidden rounded-3xl border border-slate-200 bg-white p-6 text-center shadow-2xl dark:border-slate-800 dark:bg-slate-900 space-y-5 animate-in fade-in zoom-in-95 duration-150">
             <button
@@ -196,28 +214,32 @@ export const TicketsPage = () => {
                 DYNAMIC GATE QR TICKET
               </span>
               <h3 className="mt-2 text-xl font-extrabold text-slate-900 dark:text-white">
-                {selectedTicket.holderName}
+                {activeTicket.holderName}
               </h3>
-              <p className="font-mono text-xs text-slate-500">{selectedTicket.ticketCode}</p>
+              <p className="font-mono text-xs text-slate-500">{activeTicket.ticketCode}</p>
             </div>
 
             {/* QR Code Render */}
-            <div className="flex justify-center rounded-2xl bg-white p-4 shadow-inner ring-1 ring-slate-200">
-              <QRCodeSVG
-                value={selectedTicket.dynamicQrToken || selectedTicket.ticketCode}
-                size={200}
-                level="H"
-                includeMargin
-              />
+            <div className="flex justify-center rounded-2xl bg-white p-4 shadow-inner ring-1 ring-slate-200 min-h-[232px] items-center">
+              {isDetailLoading && !activeTicket.dynamicQrToken ? (
+                <Loader2 className="h-10 w-10 animate-spin text-indigo-600" />
+              ) : (
+                <QRCodeSVG
+                  value={activeTicket.dynamicQrToken || activeTicket.ticketCode}
+                  size={200}
+                  level="H"
+                  includeMargin
+                />
+              )}
             </div>
 
             <div className="space-y-1 text-xs text-slate-500 dark:text-slate-400">
               <div className="flex items-center justify-center space-x-1">
                 <Calendar className="h-3.5 w-3.5 text-indigo-500" />
-                <span>Terbit: {formatDate(selectedTicket.createdAt)}</span>
+                <span>Terbit: {formatDate(activeTicket.createdAt)}</span>
               </div>
               <p className="text-[11px] text-slate-400">
-                Tunjukkan QR code ini kepada Gate Staff saat memasuki lokasi acara.
+                Tunjukkan QR code dinamis ini kepada Gate Staff saat memasuki lokasi acara.
               </p>
             </div>
           </div>

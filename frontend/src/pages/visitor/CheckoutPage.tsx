@@ -3,7 +3,7 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useCreateOrder, useInitiatePayment } from '../../hooks/useTicketing';
 import { formatCurrency } from '../../utils';
 import {
-  Clock, ShieldCheck, CreditCard, Wallet, Building2, Smartphone,
+  Clock, ShieldCheck, CreditCard, Building2, Smartphone,
   AlertCircle, ArrowLeft, Loader2, CheckCircle2, Ticket
 } from 'lucide-react';
 import type { Order, PaymentMethod } from '../../types';
@@ -13,7 +13,7 @@ export const CheckoutPage = () => {
   const navigate = useNavigate();
 
   const [order, setOrder] = useState<Order | null>(null);
-  const [selectedMethod, setSelectedMethod] = useState<PaymentMethod>('BANK_TRANSFER');
+  const [selectedMethod, setSelectedMethod] = useState<PaymentMethod>('VIRTUAL_ACCOUNT');
   const [timeLeft, setTimeLeft] = useState<number>(600); // 10 minutes default countdown
 
   const createOrderMutation = useCreateOrder();
@@ -40,7 +40,7 @@ export const CheckoutPage = () => {
     const idempotencyKey = `ord_${holdId}_${Date.now()}`;
     createOrderMutation.mutate(
       {
-        payload: { holdId },
+        payload: { holdId, paymentMethod: selectedMethod },
         idempotencyKey,
       },
       {
@@ -189,33 +189,33 @@ export const CheckoutPage = () => {
             <div className="grid gap-3 sm:grid-cols-2">
               <button
                 type="button"
-                onClick={() => setSelectedMethod('BANK_TRANSFER')}
+                onClick={() => setSelectedMethod('VIRTUAL_ACCOUNT')}
                 className={`flex items-center space-x-3 rounded-xl border p-4 text-left transition-all ${
-                  selectedMethod === 'BANK_TRANSFER'
+                  selectedMethod === 'VIRTUAL_ACCOUNT'
                     ? 'border-indigo-600 bg-indigo-50/50 ring-2 ring-indigo-200 dark:border-indigo-500 dark:bg-indigo-950/40'
                     : 'border-slate-200 bg-slate-50 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-800/50'
                 }`}
               >
                 <Building2 className="h-6 w-6 text-indigo-600 dark:text-indigo-400" />
                 <div>
-                  <p className="text-sm font-bold text-slate-900 dark:text-white">Transfer Bank (VA)</p>
+                  <p className="text-sm font-bold text-slate-900 dark:text-white">Virtual Account (VA)</p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">BCA, Mandiri, BNI, BRI</p>
                 </div>
               </button>
 
               <button
                 type="button"
-                onClick={() => setSelectedMethod('E_WALLET')}
+                onClick={() => setSelectedMethod('QRIS')}
                 className={`flex items-center space-x-3 rounded-xl border p-4 text-left transition-all ${
-                  selectedMethod === 'E_WALLET'
+                  selectedMethod === 'QRIS'
                     ? 'border-indigo-600 bg-indigo-50/50 ring-2 ring-indigo-200 dark:border-indigo-500 dark:bg-indigo-950/40'
                     : 'border-slate-200 bg-slate-50 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-800/50'
                 }`}
               >
                 <Smartphone className="h-6 w-6 text-purple-600 dark:text-purple-400" />
                 <div>
-                  <p className="text-sm font-bold text-slate-900 dark:text-white">E-Wallet / QRIS</p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">GoPay, OVO, Dana, QRIS</p>
+                  <p className="text-sm font-bold text-slate-900 dark:text-white">QRIS Instant</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">GoPay, OVO, Dana, ShopeePay</p>
                 </div>
               </button>
 
@@ -232,22 +232,6 @@ export const CheckoutPage = () => {
                 <div>
                   <p className="text-sm font-bold text-slate-900 dark:text-white">Kartu Kredit / Debit</p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">Visa, MasterCard, JCB</p>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setSelectedMethod('CASHLESS_WALLET')}
-                className={`flex items-center space-x-3 rounded-xl border p-4 text-left transition-all ${
-                  selectedMethod === 'CASHLESS_WALLET'
-                    ? 'border-indigo-600 bg-indigo-50/50 ring-2 ring-indigo-200 dark:border-indigo-500 dark:bg-indigo-950/40'
-                    : 'border-slate-200 bg-slate-50 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-800/50'
-                }`}
-              >
-                <Wallet className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />
-                <div>
-                  <p className="text-sm font-bold text-slate-900 dark:text-white">Saldo RamaiKan Wallet</p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Potong langsung dari dompet</p>
                 </div>
               </button>
             </div>
