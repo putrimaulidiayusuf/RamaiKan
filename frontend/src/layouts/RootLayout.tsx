@@ -30,14 +30,27 @@ export const RootLayout = () => {
   };
 
   return (
-    <div className="relative min-h-screen flex flex-col bg-slate-50 text-slate-900 transition-colors duration-300 dark:bg-slate-950 dark:text-slate-100">
-      {/* Background Ambient Lembayung Glow */}
-      <div className="lembayung-aura top-0 left-1/4 h-96 w-96 -translate-x-1/2 opacity-30" />
-      <div className="lembayung-aura top-1/3 right-10 h-80 w-80 opacity-20" />
-      <div className="lembayung-aura bottom-20 left-10 h-80 w-80 opacity-25" />
+    <div className="relative min-h-screen flex flex-col bg-slate-50 text-slate-900 transition-colors duration-300 dark:bg-slate-950 dark:text-slate-100 overflow-x-hidden">
+      {/* Interactive Dynamic Animated Rainbow Lembayung Aurora Blobs */}
+      <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
+        {/* Blob 1: Magenta / Pink / Purple */}
+        <div className="absolute -top-24 -left-24 h-[480px] w-[480px] rounded-full bg-gradient-to-tr from-pink-500/25 via-purple-600/25 to-indigo-600/20 blur-3xl animate-blob-1 dark:from-pink-600/30 dark:via-purple-700/30 dark:to-indigo-800/25" />
+        
+        {/* Blob 2: Cyan / Emerald / Sky Blue */}
+        <div className="absolute top-1/4 -right-28 h-[520px] w-[520px] rounded-full bg-gradient-to-br from-cyan-400/20 via-sky-500/20 to-emerald-400/15 blur-3xl animate-blob-2 dark:from-cyan-600/25 dark:via-blue-600/25 dark:to-teal-500/20" />
+        
+        {/* Blob 3: Amber / Rose / Coral */}
+        <div className="absolute bottom-20 left-1/3 h-[450px] w-[450px] rounded-full bg-gradient-to-r from-amber-400/20 via-rose-500/20 to-pink-500/20 blur-3xl animate-blob-3 dark:from-amber-600/20 dark:via-rose-700/25 dark:to-purple-800/20" />
+        
+        {/* Blob 4: Violet / Indigo / Fuchsia */}
+        <div className="absolute -bottom-24 right-1/4 h-[500px] w-[500px] rounded-full bg-gradient-to-tl from-indigo-500/25 via-violet-600/25 to-fuchsia-500/20 blur-3xl animate-blob-4 dark:from-indigo-600/30 dark:via-violet-800/30 dark:to-fuchsia-700/25" />
+
+        {/* Ambient Subtle Grid Overlay for Tech-Fest Aesthetic */}
+        <div className="absolute inset-0 bg-[linear-gradient(to_right,#8080800a_1px,transparent_1px),linear-gradient(to_bottom,#8080800a_1px,transparent_1px)] bg-[size:32px_32px] dark:bg-[linear-gradient(to_right,#ffffff05_1px,transparent_1px),linear-gradient(to_bottom,#ffffff05_1px,transparent_1px)]" />
+      </div>
 
       {/* Top Header Navbar */}
-      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/70 backdrop-blur-xl transition-colors duration-300 dark:border-slate-800/80 dark:bg-slate-900/70 shadow-sm">
+      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/70 backdrop-blur-xl transition-colors duration-300 dark:border-slate-800/80 dark:bg-slate-900/70 shadow-sm relative">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
           {/* Brand Logo with Rainbow Gradient Accent */}
           <Link to="/" className="group flex items-center space-x-2.5">

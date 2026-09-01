@@ -155,3 +155,47 @@
     rgba(45, 212, 191, 0.2) 100%
   );
 }
+
+/* Interactive Dynamic Floating Aurora Keyframes */
+@keyframes float-blob-1 {
+  0% { transform: translate(0px, 0px) scale(1) rotate(0deg); }
+  33% { transform: translate(70px, -90px) scale(1.18) rotate(120deg); }
+  66% { transform: translate(-60px, 50px) scale(0.9) rotate(240deg); }
+  100% { transform: translate(0px, 0px) scale(1) rotate(360deg); }
+}
+
+@keyframes float-blob-2 {
+  0% { transform: translate(0px, 0px) scale(1.1) rotate(0deg); }
+  33% { transform: translate(-80px, 70px) scale(0.85) rotate(-120deg); }
+  66% { transform: translate(60px, -60px) scale(1.22) rotate(-240deg); }
+  100% { transform: translate(0px, 0px) scale(1.1) rotate(-360deg); }
+}
+
+@keyframes float-blob-3 {
+  0% { transform: translate(0px, 0px) scale(0.95) rotate(0deg); }
+  50% { transform: translate(90px, 60px) scale(1.2) rotate(180deg); }
+  100% { transform: translate(0px, 0px) scale(0.95) rotate(360deg); }
+}
+
+@keyframes float-blob-4 {
+  0% { transform: translate(0px, 0px) scale(1.05) rotate(0deg); }
+  50% { transform: translate(-70px, -80px) scale(0.88) rotate(-180deg); }
+  100% { transform: translate(0px, 0px) scale(1.05) rotate(-360deg); }
+}
+
+.animate-blob-1 {
+  animation: float-blob-1 18s ease-in-out infinite;
+}
+
+.animate-blob-2 {
+  animation: float-blob-2 24s ease-in-out infinite;
+}
+
+.animate-blob-3 {
+  animation: float-blob-3 20s ease-in-out infinite;
+}
+
+.animate-blob-4 {
+  animation: float-blob-4 26s ease-in-out infinite;
+}
+

@@ -3,6 +3,7 @@ import RootLayout from '../layouts/RootLayout';
 import HomePage from '../pages/visitor/HomePage';
 import EventsPage from '../pages/visitor/EventsPage';
 import EventDetailPage from '../pages/visitor/EventDetailPage';
+import EventBuyTicketPage from '../pages/visitor/EventBuyTicketPage';
 import CheckoutPage from '../pages/visitor/CheckoutPage';
 import PaymentSuccessPage from '../pages/visitor/PaymentSuccessPage';
 import TicketsPage from '../pages/visitor/TicketsPage';
@@ -55,6 +56,10 @@ export const router = createBrowserRouter([
       {
         path: 'events/:id',
         element: <EventDetailPage />,
+      },
+      {
+        path: 'events/:id/buy',
+        element: <EventBuyTicketPage />,
       },
       {
         path: 'organizers/:id',
