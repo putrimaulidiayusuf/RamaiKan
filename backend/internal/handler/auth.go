@@ -2,11 +2,15 @@ package handler
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"net/url"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/go-playground/validator/v10"
 	"github.com/google/uuid"
+	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/config"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/repository"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/service"
 )
@@ -14,14 +18,18 @@ import (
 // AuthHandler handles authentication-related HTTP endpoints.
 type AuthHandler struct {
 	authSvc  service.AuthService
+	oauthSvc service.OAuthService
 	userRepo repository.UserRepository
+	cfg      *config.Config
 }
 
 // NewAuthHandler creates a new AuthHandler.
-func NewAuthHandler(authSvc service.AuthService, userRepo repository.UserRepository) *AuthHandler {
+func NewAuthHandler(authSvc service.AuthService, oauthSvc service.OAuthService, userRepo repository.UserRepository, cfg *config.Config) *AuthHandler {
 	return &AuthHandler{
 		authSvc:  authSvc,
+		oauthSvc: oauthSvc,
 		userRepo: userRepo,
+		cfg:      cfg,
 	}
 }
 
@@ -187,3 +195,135 @@ func (h *AuthHandler) Me(c *gin.Context) {
 		"data":    mapUser(user),
 	})
 }
+
+// InitiateOAuth redirects the client to the provider's OAuth consent screen.
+// GET /api/v1/auth/oauth/:provider
+func (h *AuthHandler) InitiateOAuth(c *gin.Context) {
+	provider := c.Param("provider")
+	isJSONReq := c.Query("format") == "json" || strings.Contains(c.GetHeader("Accept"), "application/json")
+	frontendURL := h.cfg.FrontendURL
+	if frontendURL == "" {
+		frontendURL = "http://localhost:5173"
+	}
+
+	authURL, state, err := h.oauthSvc.GetAuthURL(provider)
+	if err != nil {
+		if isJSONReq {
+			if errors.Is(err, service.ErrOAuthNotConfigured) {
+				h.respondError(c, http.StatusServiceUnavailable, "OAUTH_NOT_CONFIGURED", err.Error())
+				return
+			}
+			if errors.Is(err, service.ErrOAuthProviderUnsupported) {
+				h.respondError(c, http.StatusBadRequest, "UNSUPPORTED_PROVIDER", "OAuth provider '"+provider+"' is not supported.")
+				return
+			}
+			h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+			return
+		}
+
+		// Direct browser navigation error -> redirect to frontend callback with error description
+		targetRedirect := fmt.Sprintf("%s/auth/callback?error=%s", frontendURL, url.QueryEscape(err.Error()))
+		c.Redirect(http.StatusTemporaryRedirect, targetRedirect)
+		return
+	}
+
+	// Set state in short-lived HTTP-only cookie for CSRF validation
+	c.SetCookie("oauth_state", state, 600, "/", "", false, true)
+
+	if isJSONReq {
+		c.JSON(http.StatusOK, gin.H{
+			"success": true,
+			"data": gin.H{
+				"authUrl": authURL,
+				"state":   state,
+			},
+		})
+		return
+	}
+
+	// Redirect client to official OAuth authorization endpoint
+	c.Redirect(http.StatusTemporaryRedirect, authURL)
+}
+
+// OAuthCallback handles the redirect callback from the OAuth provider.
+// GET /api/v1/auth/oauth/:provider/callback
+func (h *AuthHandler) OAuthCallback(c *gin.Context) {
+	provider := c.Param("provider")
+	frontendURL := h.cfg.FrontendURL
+	if frontendURL == "" {
+		frontendURL = "http://localhost:5173"
+	}
+
+	// Check if provider returned an error (e.g. user cancelled login)
+	providerErr := c.Query("error")
+	if providerErr != "" {
+		errDesc := c.DefaultQuery("error_description", providerErr)
+		targetRedirect := fmt.Sprintf("%s/auth/callback?error=%s", frontendURL, url.QueryEscape(errDesc))
+		c.Redirect(http.StatusTemporaryRedirect, targetRedirect)
+		return
+	}
+
+	code := c.Query("code")
+	if code == "" {
+		targetRedirect := fmt.Sprintf("%s/auth/callback?error=%s", frontendURL, url.QueryEscape("missing authorization code"))
+		c.Redirect(http.StatusTemporaryRedirect, targetRedirect)
+		return
+	}
+
+	state := c.Query("state")
+	cookieState, _ := c.Cookie("oauth_state")
+	if cookieState != "" && state != "" && cookieState != state {
+		targetRedirect := fmt.Sprintf("%s/auth/callback?error=%s", frontendURL, url.QueryEscape("invalid CSRF state token"))
+		c.Redirect(http.StatusTemporaryRedirect, targetRedirect)
+		return
+	}
+
+	resp, err := h.oauthSvc.HandleCallback(provider, code, state)
+	if err != nil {
+		targetRedirect := fmt.Sprintf("%s/auth/callback?error=%s", frontendURL, url.QueryEscape(err.Error()))
+		c.Redirect(http.StatusTemporaryRedirect, targetRedirect)
+		return
+	}
+
+	// Redirect to frontend callback page with tokens
+	targetRedirect := fmt.Sprintf(
+		"%s/auth/callback?accessToken=%s&refreshToken=%s",
+		frontendURL,
+		url.QueryEscape(resp.AccessToken),
+		url.QueryEscape(resp.RefreshToken),
+	)
+	c.Redirect(http.StatusTemporaryRedirect, targetRedirect)
+}
+
+type OAuthExchangeRequest struct {
+	Provider string `json:"provider" binding:"required"`
+	Code     string `json:"code" binding:"required"`
+	State    string `json:"state"`
+}
+
+// OAuthExchange handles direct code exchange for SPA / popup flows.
+// POST /api/v1/auth/oauth/exchange
+func (h *AuthHandler) OAuthExchange(c *gin.Context) {
+	var req OAuthExchangeRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.handleValidationError(c, err)
+		return
+	}
+
+	resp, err := h.oauthSvc.HandleCallback(req.Provider, req.Code, req.State)
+	if err != nil {
+		h.respondError(c, http.StatusBadRequest, "OAUTH_ERROR", err.Error())
+		return
+	}
+
+	loginDTO := LoginResponseDTO{
+		AccessToken:  resp.AccessToken,
+		RefreshToken: resp.RefreshToken,
+		User:         mapUser(resp.User),
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    loginDTO,
+	})
+}
+

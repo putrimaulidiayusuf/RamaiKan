@@ -67,6 +67,7 @@ type AuthService interface {
 	Login(req *LoginRequest) (*LoginResponse, error)
 	Refresh(req *RefreshRequest) (*RefreshResponse, error)
 	VerifyToken(tokenStr string) (*Claims, error)
+	GenerateToken(user *model.User, duration time.Duration) (string, error)
 }
 
 type authService struct {
@@ -138,12 +139,12 @@ func (s *authService) Login(req *LoginRequest) (*LoginResponse, error) {
 	}
 
 	// Issue tokens
-	accessToken, err := s.generateToken(user, time.Hour)
+	accessToken, err := s.GenerateToken(user, time.Hour)
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate access token: %w", err)
 	}
 
-	refreshToken, err := s.generateToken(user, 7*24*time.Hour)
+	refreshToken, err := s.GenerateToken(user, 7*24*time.Hour)
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate refresh token: %w", err)
 	}
@@ -175,12 +176,12 @@ func (s *authService) Refresh(req *RefreshRequest) (*RefreshResponse, error) {
 	}
 
 	// Re-issue tokens
-	accessToken, err := s.generateToken(user, time.Hour)
+	accessToken, err := s.GenerateToken(user, time.Hour)
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate access token: %w", err)
 	}
 
-	refreshToken, err := s.generateToken(user, 7*24*time.Hour)
+	refreshToken, err := s.GenerateToken(user, 7*24*time.Hour)
 	if err != nil {
 		return nil, fmt.Errorf("failed to generate refresh token: %w", err)
 	}
@@ -215,8 +216,8 @@ func (s *authService) VerifyToken(tokenStr string) (*Claims, error) {
 	return claims, nil
 }
 
-// generateToken creates a signed JWT token.
-func (s *authService) generateToken(user *model.User, duration time.Duration) (string, error) {
+// GenerateToken creates a signed JWT token.
+func (s *authService) GenerateToken(user *model.User, duration time.Duration) (string, error) {
 	now := time.Now()
 	claims := Claims{
 		UserID:   user.ID,

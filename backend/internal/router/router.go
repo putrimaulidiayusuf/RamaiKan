@@ -25,6 +25,7 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 	// Initialize repository and service layers
 	userRepo := repository.NewUserRepository(db)
 	authSvc := service.NewAuthService(userRepo, cfg)
+	oauthSvc := service.NewOAuthService(userRepo, cfg, authSvc)
 
 	// Health check
 	healthHandler := handler.NewHealthHandler(db)
@@ -34,12 +35,17 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 	v1 := r.Group("/api/v1")
 	{
 		// Authentication group
-		authHandler := handler.NewAuthHandler(authSvc, userRepo)
+		authHandler := handler.NewAuthHandler(authSvc, oauthSvc, userRepo, cfg)
 		auth := v1.Group("/auth")
 		{
 			auth.POST("/register", authHandler.Register)
 			auth.POST("/login", authHandler.Login)
 			auth.POST("/refresh", authHandler.Refresh)
+
+			// Real OAuth 2.0 routes (Google, Facebook, TikTok)
+			auth.GET("/oauth/:provider", authHandler.InitiateOAuth)
+			auth.GET("/oauth/:provider/callback", authHandler.OAuthCallback)
+			auth.POST("/oauth/exchange", authHandler.OAuthExchange)
 
 			// Protected routes
 			auth.Use(middleware.AuthMiddleware(authSvc))
