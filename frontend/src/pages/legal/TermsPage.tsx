@@ -109,10 +109,10 @@ export const TermsPage = () => {
           </p>
           <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
             <p className="font-semibold text-slate-900 dark:text-white mb-1">
-              Login dengan Pihak Ketiga (OAuth Google, Facebook, TikTok)
+              Login dengan Pihak Ketiga (OAuth Google)
             </p>
             <p>
-              RamaiKan menyediakan opsi autentikasi masuk cepat melalui penyedia pihak ketiga seperti Google, Facebook, dan TikTok. Dengan memilih opsi masuk ini, Anda memberikan otorisasi kepada RamaiKan untuk menerima informasi profil dasar (seperti nama, email, dan identitas publik) sesuai izin yang Anda setujui di penyedia terkait.
+              RamaiKan menyediakan opsi autentikasi masuk cepat melalui penyedia pihak ketiga seperti Google. Dengan memilih opsi masuk ini, Anda memberikan otorisasi kepada RamaiKan untuk menerima informasi profil dasar (seperti nama, email, dan identitas publik) sesuai izin yang Anda setujui di akun Google Anda.
             </p>
           </div>
           <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">

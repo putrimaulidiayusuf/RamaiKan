@@ -91,10 +91,10 @@ export const PrivacyPage = () => {
             <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/40">
               <h3 className="flex items-center space-x-2 text-sm font-bold text-slate-900 dark:text-white">
                 <Lock className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                <span>Data Login Pihak Ketiga (OAuth)</span>
+                <span>Data Login Pihak Ketiga (Google OAuth)</span>
               </h3>
               <p className="mt-2 text-xs leading-relaxed text-slate-600 dark:text-slate-400">
-                Ketika Anda masuk menggunakan <strong>TikTok, Google, atau Facebook</strong>, kami menerima ID unik publik, nama tampilan, dan alamat email yang Anda izinkan pada penyedia tersebut. Kami <strong>tidak</strong> pernah memiliki akses terhadap kata sandi akun pihak ketiga Anda.
+                Ketika Anda masuk menggunakan <strong>Google</strong>, kami menerima ID unik publik, nama tampilan, dan alamat email yang Anda izinkan. Kami <strong>tidak</strong> pernah memiliki akses terhadap kata sandi akun Google Anda.
               </p>
             </div>
 
@@ -191,7 +191,7 @@ export const PrivacyPage = () => {
 
         <hr className="border-slate-200 dark:border-slate-800" />
 
-        {/* Section 6 - TikTok Developer & User Data Deletion Request */}
+        {/* Section 6 - User Data Deletion Request */}
         <section className="space-y-4 rounded-2xl border border-indigo-100 bg-indigo-50/40 p-5 dark:border-indigo-900/40 dark:bg-indigo-950/20">
           <div className="flex items-center space-x-2 text-indigo-900 dark:text-indigo-300">
             <Trash2 className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
@@ -200,12 +200,12 @@ export const PrivacyPage = () => {
             </h2>
           </div>
           <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
-            Sesuai regulasi privasi dan ketentuan platform pihak ketiga (termasuk TikTok Developer Terms), Anda memiliki hak penuh untuk:
+            Sesuai regulasi privasi dan hak kepemilikan data pribadi, Anda memiliki hak penuh untuk:
           </p>
           <ul className="list-inside list-disc space-y-1 text-sm text-slate-600 dark:text-slate-300">
             <li>Meminta akses ke data pribadi yang kami simpan tentang Anda.</li>
             <li>Memperbarui atau mengoreksi data profil yang tidak akurat.</li>
-            <li>Mencabut otorisasi akses login pihak ketiga kapan saja melalui pengaturan aplikasi TikTok/Google/Facebook Anda.</li>
+            <li>Mencabut otorisasi akses login pihak ketiga kapan saja melalui pengaturan izin akun Google Anda.</li>
             <li>Meminta penghapusan permanen akun beserta seluruh data pribadi terkait (<em className="italic">Data Deletion Request</em>).</li>
           </ul>
 
@@ -220,7 +220,7 @@ export const PrivacyPage = () => {
               2. Sertakan informasi email akun terdaftar Anda. Tim kami akan melakukan verifikasi kepemilikan dan menghapus data Anda secara permanen dalam waktu maksimal 7 (tujuh) hari kerja.
             </p>
             <p>
-              3. Untuk pengguna yang masuk via TikTok, Anda juga dapat mencabut izin RamaiKan langsung melalui menu <strong>Pengaturan &gt; Keamanan &gt; Kelola Izin Aplikasi</strong> pada aplikasi TikTok Anda.
+              3. Untuk pengguna yang masuk via Google, Anda juga dapat mencabut izin aplikasi pihak ketiga kapan saja melalui menu <strong>Akun Google &gt; Keamanan &gt; Kelola Akses Pihak Ketiga</strong>.
             </p>
           </div>
         </section>

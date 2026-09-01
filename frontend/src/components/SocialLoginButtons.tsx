@@ -14,7 +14,7 @@ export const SocialLoginButtons = ({ disabled = false }: SocialLoginButtonsProps
 
   const apiBaseUrl = import.meta.env.VITE_API_URL || 'http://localhost:8080/api/v1';
 
-  const handleOAuthClick = async (provider: 'google' | 'facebook' | 'tiktok') => {
+  const handleOAuthClick = async (provider: 'google' = 'google') => {
     setLoadingProvider(provider);
     setErrorNotice(null);
     try {
@@ -25,7 +25,7 @@ export const SocialLoginButtons = ({ disabled = false }: SocialLoginButtonsProps
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
-        const errorMsg = data?.error?.message || 'Kredensial OAuth belum dikonfigurasi pada backend/.env';
+        const errorMsg = data?.error?.message || 'Kredensial OAuth Google belum dikonfigurasi pada backend/.env';
         setErrorNotice(errorMsg);
         setShowConfigGuide(true);
         setLoadingProvider(null);
@@ -81,43 +81,6 @@ export const SocialLoginButtons = ({ disabled = false }: SocialLoginButtonsProps
         <span>{loadingProvider === 'google' ? 'Menghubungkan Google...' : 'Lanjutkan dengan Google'}</span>
       </button>
 
-      {/* Grid for Facebook and TikTok Buttons */}
-      <div className="grid grid-cols-2 gap-3">
-        {/* Facebook Button */}
-        <button
-          type="button"
-          onClick={() => handleOAuthClick('facebook')}
-          disabled={disabled || !!loadingProvider}
-          className="flex items-center justify-center space-x-2 rounded-xl bg-[#1877F2] py-2.5 px-3 text-xs font-bold text-white shadow-xs transition-all hover:bg-[#166fe5] focus:outline-none focus:ring-2 focus:ring-[#1877F2]/50 disabled:opacity-60"
-        >
-          {loadingProvider === 'facebook' ? (
-            <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-          ) : (
-            <svg className="h-4 w-4 shrink-0 fill-current" viewBox="0 0 24 24">
-              <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
-            </svg>
-          )}
-          <span className="truncate">Facebook</span>
-        </button>
-
-        {/* TikTok Button */}
-        <button
-          type="button"
-          onClick={() => handleOAuthClick('tiktok')}
-          disabled={disabled || !!loadingProvider}
-          className="flex items-center justify-center space-x-2 rounded-xl bg-black py-2.5 px-3 text-xs font-bold text-white shadow-xs transition-all hover:bg-slate-900 border border-slate-800 focus:outline-none focus:ring-2 focus:ring-slate-400 disabled:opacity-60"
-        >
-          {loadingProvider === 'tiktok' ? (
-            <div className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-          ) : (
-            <svg className="h-4 w-4 shrink-0 fill-current text-white" viewBox="0 0 24 24">
-              <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64c.298-.002.595.042.88.13V9.4a6.33 6.33 0 0 0-1-.08A6.34 6.34 0 0 0 3 15.66a6.34 6.34 0 0 0 10.86 4.43 6.27 6.27 0 0 0 1.95-4.52V8.92a8.28 8.28 0 0 0 4.84 1.54V7.05a4.86 4.86 0 0 1-1.06-.36z" />
-            </svg>
-          )}
-          <span className="truncate">TikTok</span>
-        </button>
-      </div>
-
       {/* Developer OAuth Config Helper Link */}
       <div className="text-center pt-1">
         <button
@@ -126,7 +89,7 @@ export const SocialLoginButtons = ({ disabled = false }: SocialLoginButtonsProps
           className="inline-flex items-center space-x-1 text-[11px] font-medium text-slate-400 hover:text-indigo-600 transition-colors dark:text-slate-500 dark:hover:text-indigo-400"
         >
           <HelpCircle className="h-3 w-3" />
-          <span>Panduan Pengaturan Kredensial OAuth Developer</span>
+          <span>Panduan Pengaturan Kredensial Google OAuth Developer</span>
         </button>
       </div>
 
@@ -136,7 +99,7 @@ export const SocialLoginButtons = ({ disabled = false }: SocialLoginButtonsProps
           <div className="flex items-center justify-between font-bold text-indigo-900 dark:text-indigo-300">
             <span className="flex items-center space-x-1.5">
               <Key className="h-3.5 w-3.5" />
-              <span>Konfigurasi OAuth Provider (`.env`)</span>
+              <span>Konfigurasi Google OAuth (`.env`)</span>
             </span>
             <button
               onClick={() => setShowConfigGuide(false)}
@@ -150,13 +113,13 @@ export const SocialLoginButtons = ({ disabled = false }: SocialLoginButtonsProps
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-800 dark:border-amber-900/40 dark:bg-amber-950/40 dark:text-amber-300">
               <p className="font-semibold">{errorNotice}</p>
               <p className="mt-0.5 text-[11px] opacity-90">
-                Silakan masukkan Client ID & Secret resmi di bawah ini ke dalam file <code className="font-mono font-bold">backend/.env</code>, lalu jalankan ulang backend server.
+                Silakan masukkan Client ID & Secret Google resmi di bawah ini ke dalam file <code className="font-mono font-bold">backend/.env</code>, lalu jalankan ulang backend server.
               </p>
             </div>
           )}
 
           <p className="text-[11px] text-slate-600 dark:text-slate-400">
-            Agar login sosial terhubung langsung dengan akun asli Google, Facebook, dan TikTok, masukkan kredensial resmi pada file <code className="font-mono font-semibold bg-white px-1 py-0.5 rounded dark:bg-slate-800">backend/.env</code>:
+            Agar login sosial Google terhubung langsung dengan akun Google resmi, masukkan kredensial pada file <code className="font-mono font-semibold bg-white px-1 py-0.5 rounded dark:bg-slate-800">backend/.env</code>:
           </p>
 
           <div className="space-y-2 font-mono text-[11px]">
@@ -171,34 +134,6 @@ export const SocialLoginButtons = ({ disabled = false }: SocialLoginButtonsProps
                 className="shrink-0 text-slate-500 hover:text-indigo-600"
               >
                 {copiedKey === 'google' ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <ExternalLink className="h-3.5 w-3.5" />}
-              </button>
-            </div>
-
-            {/* Facebook */}
-            <div className="flex items-center justify-between rounded-lg bg-white p-2 border border-slate-200 dark:bg-slate-900 dark:border-slate-800">
-              <div className="truncate pr-2">
-                <span className="text-indigo-600 dark:text-indigo-400">FACEBOOK_CLIENT_ID</span>=...
-              </div>
-              <button
-                type="button"
-                onClick={() => copyToClipboard('FACEBOOK_CLIENT_ID=\nFACEBOOK_CLIENT_SECRET=\nFACEBOOK_REDIRECT_URL=http://localhost:8080/api/v1/auth/oauth/facebook/callback', 'facebook')}
-                className="shrink-0 text-slate-500 hover:text-indigo-600"
-              >
-                {copiedKey === 'facebook' ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <ExternalLink className="h-3.5 w-3.5" />}
-              </button>
-            </div>
-
-            {/* TikTok */}
-            <div className="flex items-center justify-between rounded-lg bg-white p-2 border border-slate-200 dark:bg-slate-900 dark:border-slate-800">
-              <div className="truncate pr-2">
-                <span className="text-indigo-600 dark:text-indigo-400">TIKTOK_CLIENT_KEY</span>=...
-              </div>
-              <button
-                type="button"
-                onClick={() => copyToClipboard('TIKTOK_CLIENT_KEY=\nTIKTOK_CLIENT_SECRET=\nTIKTOK_REDIRECT_URL=http://localhost:8080/api/v1/auth/oauth/tiktok/callback', 'tiktok')}
-                className="shrink-0 text-slate-500 hover:text-indigo-600"
-              >
-                {copiedKey === 'tiktok' ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <ExternalLink className="h-3.5 w-3.5" />}
               </button>
             </div>
           </div>
