@@ -36,8 +36,23 @@ func (r *ticketRepository) FindByID(id string, userID string) (*model.Ticket, er
 	// Tickets table does not have direct user_id, but orders table does.
 	// So we join orders table to verify user ownership.
 	err := r.db.Table("tickets").
-		Select("tickets.*").
+		Select(`
+			tickets.*,
+			tc.name as category_name,
+			tc.description as category_desc,
+			s.row_label as seat_row,
+			s.seat_number as seat_number,
+			e.title as event_title,
+			e.banner_url as event_banner_url,
+			v.name as venue_name,
+			v.address as venue_address,
+			e.start_at as event_start_at
+		`).
 		Joins("JOIN orders ON orders.id = tickets.order_id").
+		Joins("LEFT JOIN ticket_categories tc ON tc.id = tickets.ticket_category_id").
+		Joins("LEFT JOIN seats s ON s.id = tickets.seat_id").
+		Joins("LEFT JOIN events e ON e.id = tc.event_id").
+		Joins("LEFT JOIN venues v ON v.id = e.venue_id").
 		Where("tickets.id = ? AND orders.user_id = ?", id, userID).
 		First(&ticket).Error
 	if err != nil {
@@ -64,8 +79,23 @@ func (r *ticketRepository) FindAllByUserID(userID string, page, limit int) ([]mo
 
 	offset := (page - 1) * limit
 	err = r.db.Table("tickets").
-		Select("tickets.*").
+		Select(`
+			tickets.*,
+			tc.name as category_name,
+			tc.description as category_desc,
+			s.row_label as seat_row,
+			s.seat_number as seat_number,
+			e.title as event_title,
+			e.banner_url as event_banner_url,
+			v.name as venue_name,
+			v.address as venue_address,
+			e.start_at as event_start_at
+		`).
 		Joins("JOIN orders ON orders.id = tickets.order_id").
+		Joins("LEFT JOIN ticket_categories tc ON tc.id = tickets.ticket_category_id").
+		Joins("LEFT JOIN seats s ON s.id = tickets.seat_id").
+		Joins("LEFT JOIN events e ON e.id = tc.event_id").
+		Joins("LEFT JOIN venues v ON v.id = e.venue_id").
 		Where("orders.user_id = ?", userID).
 		Order("tickets.created_at DESC").
 		Limit(limit).

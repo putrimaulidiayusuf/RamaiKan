@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"fmt"
 	"strings"
 	"time"
 
@@ -273,9 +274,40 @@ type TicketDTO struct {
 	SeatID           *string    `json:"seatId"`
 	TicketCategoryID string     `json:"ticketCategoryId"`
 	CreatedAt        time.Time  `json:"createdAt"`
+	// Rich Metadata
+	EventTitle      string     `json:"eventTitle,omitempty"`
+	EventBannerURL  *string    `json:"eventBannerUrl,omitempty"`
+	VenueName       string     `json:"venueName,omitempty"`
+	VenueAddress    string     `json:"venueAddress,omitempty"`
+	EventStartAt    *time.Time `json:"eventStartAt,omitempty"`
+	CategoryName    string     `json:"categoryName,omitempty"`
+	CategoryColor   string     `json:"categoryColor,omitempty"`
+	CategoryPosture string     `json:"categoryPosture,omitempty"`
+	SeatLabel       string     `json:"seatLabel,omitempty"`
 }
 
 func mapTicketDTO(t *model.Ticket) TicketDTO {
+	categoryName := t.CategoryName
+	categoryColor := "blue"
+	categoryPosture := "DUDUK"
+
+	if t.CategoryDesc != "" {
+		parts := strings.Split(t.CategoryDesc, "|")
+		if len(parts) >= 2 && parts[1] != "" {
+			categoryPosture = strings.ToUpper(strings.TrimSpace(parts[1]))
+		}
+		if len(parts) >= 3 && parts[2] != "" {
+			categoryColor = strings.ToLower(strings.TrimSpace(parts[2]))
+		}
+	}
+
+	seatLabel := "Festival Standing"
+	if t.SeatRow != nil && t.SeatNumber != nil {
+		seatLabel = fmt.Sprintf("Row %s - Seat %d", *t.SeatRow, *t.SeatNumber)
+	} else if categoryPosture == "BERDIRI" {
+		seatLabel = "Free Standing (Festival Pit)"
+	}
+
 	return TicketDTO{
 		ID:               t.ID,
 		OrderID:          t.OrderID,
@@ -288,6 +320,15 @@ func mapTicketDTO(t *model.Ticket) TicketDTO {
 		SeatID:           t.SeatID,
 		TicketCategoryID: t.TicketCategoryID,
 		CreatedAt:        t.CreatedAt,
+		EventTitle:       t.EventTitle,
+		EventBannerURL:   t.EventBannerURL,
+		VenueName:        t.VenueName,
+		VenueAddress:     t.VenueAddress,
+		EventStartAt:     t.EventStartAt,
+		CategoryName:     categoryName,
+		CategoryColor:    categoryColor,
+		CategoryPosture:  categoryPosture,
+		SeatLabel:        seatLabel,
 	}
 }
 
