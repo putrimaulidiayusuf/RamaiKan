@@ -212,6 +212,19 @@ export const RegisterPage = () => {
                 </div>
               )}
             </button>
+
+            {/* Terms and Privacy Notice */}
+            <p className="text-center text-xs text-slate-500 dark:text-slate-400">
+              Dengan mendaftar, Anda menyetujui{' '}
+              <Link to="/terms" className="font-semibold text-indigo-600 hover:underline dark:text-indigo-400">
+                Ketentuan Layanan
+              </Link>{' '}
+              dan{' '}
+              <Link to="/privacy" className="font-semibold text-indigo-600 hover:underline dark:text-indigo-400">
+                Kebijakan Privasi
+              </Link>{' '}
+              RamaiKan.
+            </p>
           </form>
         </div>
 

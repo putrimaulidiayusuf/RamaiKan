@@ -160,9 +160,15 @@ export const RootLayout = () => {
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between px-4 text-sm text-slate-500 sm:flex-row sm:px-6 dark:text-slate-400">
           <p>© 2026 RamaiKan SaaS Platform. All rights reserved.</p>
           <div className="mt-4 flex space-x-6 sm:mt-0">
-            <span className="hover:underline cursor-pointer">Terms of Service</span>
-            <span className="hover:underline cursor-pointer">Privacy Policy</span>
-            <span className="hover:underline cursor-pointer">Support</span>
+            <Link to="/terms" className="transition-colors hover:text-indigo-600 dark:hover:text-indigo-400 hover:underline">
+              Terms of Service
+            </Link>
+            <Link to="/privacy" className="transition-colors hover:text-indigo-600 dark:hover:text-indigo-400 hover:underline">
+              Privacy Policy
+            </Link>
+            <a href="mailto:support@ramaikan.com" className="transition-colors hover:text-indigo-600 dark:hover:text-indigo-400 hover:underline">
+              Support
+            </a>
           </div>
         </div>
       </footer>

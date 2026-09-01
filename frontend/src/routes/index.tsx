@@ -14,6 +14,8 @@ import OrganizerDashboardPage from '../pages/organizer/OrganizerDashboardPage';
 import VendorDashboardPage from '../pages/vendor/VendorDashboardPage';
 import GateDashboardPage from '../pages/gate/GateDashboardPage';
 import AdminDashboardPage from '../pages/admin/AdminDashboardPage';
+import TermsPage from '../pages/legal/TermsPage';
+import PrivacyPage from '../pages/legal/PrivacyPage';
 import ProtectedRoute from '../components/ProtectedRoute';
 
 export const router = createBrowserRouter([
@@ -24,6 +26,14 @@ export const router = createBrowserRouter([
       {
         index: true,
         element: <HomePage />,
+      },
+      {
+        path: 'terms',
+        element: <TermsPage />,
+      },
+      {
+        path: 'privacy',
+        element: <PrivacyPage />,
       },
       {
         path: 'login',
