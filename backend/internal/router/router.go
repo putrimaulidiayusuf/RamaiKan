@@ -99,6 +99,11 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		gateHandler := handler.NewGateHandler(gateSvc)
 		adminHandler := handler.NewAdminHandler(db)
 
+		// Organizer Rating & Profiles Setup
+		organizerRatingRepo := repository.NewOrganizerRatingRepository(db)
+		organizerRatingSvc := service.NewOrganizerRatingService(organizerRatingRepo, eventRepo, organizerRepo)
+		organizerRatingHandler := handler.NewOrganizerRatingHandler(organizerRatingSvc)
+
 		// Public Event Routes (unauthenticated)
 		events := v1.Group("/events")
 		{
@@ -110,6 +115,13 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			events.GET("/:id/categories", eventHandler.GetEventCategories)
 		}
 
+		// Public Organizer Routes (unauthenticated)
+		organizers := v1.Group("/organizers")
+		{
+			organizers.GET("", organizerRatingHandler.ListOrganizers)
+			organizers.GET("/:id", organizerRatingHandler.GetOrganizerProfile)
+		}
+
 		// Public Payment Callback (webhook — no JWT)
 		v1.POST("/payments/callback", ticketingHandler.PaymentCallback)
 
@@ -117,6 +129,10 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		authed := v1.Group("")
 		authed.Use(middleware.AuthMiddleware(authSvc))
 		{
+			// Organizer Ratings (Visitor submits rating)
+			authed.POST("/organizers/:id/ratings", organizerRatingHandler.SubmitRating)
+			authed.GET("/organizers/:id/rating-eligibility", organizerRatingHandler.CheckRatingEligibility)
+
 			// Ticket Holds
 			authed.POST("/ticket-holds", ticketingHandler.CreateHold)
 			authed.DELETE("/ticket-holds/:holdId", ticketingHandler.ReleaseHold)
@@ -187,6 +203,9 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 
 			// Payouts
 			orgGroup.POST("/payouts", eventHandler.CreateEventPayout)
+
+			// Pinned Reviews
+			orgGroup.PATCH("/ratings/:ratingId/pin", organizerRatingHandler.TogglePinReview)
 		}
 
 		// Vendor Routes (JWT + VENDOR role)

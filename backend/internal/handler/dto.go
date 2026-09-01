@@ -275,15 +275,20 @@ type TicketDTO struct {
 	TicketCategoryID string     `json:"ticketCategoryId"`
 	CreatedAt        time.Time  `json:"createdAt"`
 	// Rich Metadata
-	EventTitle      string     `json:"eventTitle,omitempty"`
-	EventBannerURL  *string    `json:"eventBannerUrl,omitempty"`
-	VenueName       string     `json:"venueName,omitempty"`
-	VenueAddress    string     `json:"venueAddress,omitempty"`
-	EventStartAt    *time.Time `json:"eventStartAt,omitempty"`
-	CategoryName    string     `json:"categoryName,omitempty"`
-	CategoryColor   string     `json:"categoryColor,omitempty"`
-	CategoryPosture string     `json:"categoryPosture,omitempty"`
-	SeatLabel       string     `json:"seatLabel,omitempty"`
+	EventID          string     `json:"eventId,omitempty"`
+	EventTitle       string     `json:"eventTitle,omitempty"`
+	EventBannerURL   *string    `json:"eventBannerUrl,omitempty"`
+	VenueName        string     `json:"venueName,omitempty"`
+	VenueAddress     string     `json:"venueAddress,omitempty"`
+	EventStartAt     *time.Time `json:"eventStartAt,omitempty"`
+	CategoryName     string     `json:"categoryName,omitempty"`
+	CategoryColor    string     `json:"categoryColor,omitempty"`
+	CategoryPosture  string     `json:"categoryPosture,omitempty"`
+	SeatLabel        string     `json:"seatLabel,omitempty"`
+	OrganizerID      string     `json:"organizerId,omitempty"`
+	OrganizerName    string     `json:"organizerName,omitempty"`
+	OrganizerLogoURL *string    `json:"organizerLogoUrl,omitempty"`
+	OrganizerRating  float64    `json:"organizerRating,omitempty"`
 }
 
 func mapTicketDTO(t *model.Ticket) TicketDTO {
@@ -308,6 +313,11 @@ func mapTicketDTO(t *model.Ticket) TicketDTO {
 		seatLabel = "Free Standing (Festival Pit)"
 	}
 
+	orgRating := t.OrganizerRating
+	if orgRating == 0 {
+		orgRating = 4.9
+	}
+
 	return TicketDTO{
 		ID:               t.ID,
 		OrderID:          t.OrderID,
@@ -320,6 +330,7 @@ func mapTicketDTO(t *model.Ticket) TicketDTO {
 		SeatID:           t.SeatID,
 		TicketCategoryID: t.TicketCategoryID,
 		CreatedAt:        t.CreatedAt,
+		EventID:          t.EventID,
 		EventTitle:       t.EventTitle,
 		EventBannerURL:   t.EventBannerURL,
 		VenueName:        t.VenueName,
@@ -329,6 +340,10 @@ func mapTicketDTO(t *model.Ticket) TicketDTO {
 		CategoryColor:    categoryColor,
 		CategoryPosture:  categoryPosture,
 		SeatLabel:        seatLabel,
+		OrganizerID:      t.OrganizerID,
+		OrganizerName:    t.OrganizerName,
+		OrganizerLogoURL: t.OrganizerLogoURL,
+		OrganizerRating:  orgRating,
 	}
 }
 

@@ -16,6 +16,7 @@ import GateDashboardPage from '../pages/gate/GateDashboardPage';
 import AdminDashboardPage from '../pages/admin/AdminDashboardPage';
 import TermsPage from '../pages/legal/TermsPage';
 import PrivacyPage from '../pages/legal/PrivacyPage';
+import OrganizerProfilePage from '../pages/visitor/OrganizerProfilePage';
 import ProtectedRoute from '../components/ProtectedRoute';
 
 export const router = createBrowserRouter([
@@ -54,6 +55,10 @@ export const router = createBrowserRouter([
       {
         path: 'events/:id',
         element: <EventDetailPage />,
+      },
+      {
+        path: 'organizers/:id',
+        element: <OrganizerProfilePage />,
       },
       {
         path: 'checkout/:holdId',

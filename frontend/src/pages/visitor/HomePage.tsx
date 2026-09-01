@@ -3,12 +3,13 @@ import useAuthStore from '../../stores/useAuthStore';
 import { useWallet } from '../../hooks/useCashless';
 import { useTickets } from '../../hooks/useTicketing';
 import { useEvents } from '../../hooks/useEvents';
+import { useOrganizers } from '../../hooks/useOrganizers';
 import { formatCurrency } from '../../utils';
 import {
   Ticket, Wallet, ArrowRight, ShieldCheck,
   Compass, PlusCircle, ArrowUpRight,
   Phone, Mail, Calendar, MapPin,
-  Building2, Store, Shield
+  Building2, Store, Shield, Star
 } from 'lucide-react';
 import type { Ticket as TicketType } from '../../types';
 
@@ -25,12 +26,14 @@ export const HomePage = () => {
   const { data: wallet } = useWallet();
   const { data: ticketData } = useTickets(1, 10);
   const { data: eventData } = useEvents({ limit: 4 });
+  const { data: organizerData } = useOrganizers(1, 6);
 
   const activeTickets = (ticketData?.data || []).filter(
     (t: TicketType) => t.status === 'UNUSED' || t.status === 'ISSUED'
   );
 
   const events = eventData?.data || [];
+  const organizers = organizerData?.data || [];
 
   return (
     <div className="space-y-10">
@@ -312,6 +315,93 @@ export const HomePage = () => {
           </div>
         </section>
       )}
+
+      {/* Browse Penyelenggara Acara Resmi (Organizer Directory Showcase) */}
+      <section className="space-y-6">
+        <div className="flex items-center justify-between">
+          <div>
+            <h2 className="text-2xl font-black text-slate-900 dark:text-white tracking-tight flex items-center space-x-2">
+              <Building2 className="h-6 w-6 text-purple-600 dark:text-purple-400" />
+              <span>🎪 Penyelenggara & Promotor Resmi</span>
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Jelajahi akun promotor terpercaya, reputasi rating ulasan pengunjung, dan daftar konser mereka.
+            </p>
+          </div>
+        </div>
+
+        {organizers.length === 0 ? (
+          <div className="glass-card rounded-3xl p-8 text-center space-y-2">
+            <Building2 className="mx-auto h-8 w-8 text-slate-400" />
+            <p className="text-sm font-bold text-slate-700 dark:text-slate-300">Belum Ada Penyelenggara</p>
+          </div>
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {organizers.map(({ organizer, averageRating, totalRatings, totalEvents }) => (
+              <Link
+                key={organizer.id}
+                to={`/organizers/${organizer.id}`}
+                className="glass-card rounded-3xl p-5 flex flex-col justify-between space-y-4 group transition-all duration-300 hover:scale-[1.02] border border-slate-200/60 dark:border-slate-800/80"
+              >
+                <div className="space-y-3">
+                  {/* Top: Logo & Verified Badge */}
+                  <div className="flex items-center space-x-3.5">
+                    <div className="relative flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-tr from-purple-600 via-indigo-600 to-pink-600 text-xl font-black text-white shadow-md overflow-hidden shrink-0">
+                      {organizer.logoUrl ? (
+                        <img src={organizer.logoUrl} alt={organizer.companyName} className="h-full w-full object-cover" />
+                      ) : (
+                        <span>{organizer.companyName.charAt(0)}</span>
+                      )}
+                      <span className="absolute -bottom-0.5 -right-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500 text-white ring-1 ring-white">
+                        <ShieldCheck className="h-2.5 w-2.5" />
+                      </span>
+                    </div>
+
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex items-center space-x-1.5">
+                        <span className="rounded-full bg-purple-100 px-2 py-0.5 text-[9px] font-black uppercase text-purple-700 dark:bg-purple-950 dark:text-purple-300">
+                          PROMOTOR
+                        </span>
+                        <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                          ✓ Terverifikasi
+                        </span>
+                      </div>
+                      <h3 className="text-sm font-black text-slate-900 dark:text-white truncate group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+                        {organizer.companyName}
+                      </h3>
+                    </div>
+                  </div>
+
+                  {/* Bio */}
+                  {organizer.description && (
+                    <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2">
+                      {organizer.description}
+                    </p>
+                  )}
+                </div>
+
+                {/* Bottom: Rating & Event Count */}
+                <div className="pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between">
+                  <div className="flex items-center space-x-1.5 bg-amber-50 dark:bg-amber-950/60 px-2.5 py-1 rounded-xl border border-amber-200/60 dark:border-amber-900/60">
+                    <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                    <span className="text-xs font-black text-slate-900 dark:text-white">
+                      {averageRating > 0 ? averageRating.toFixed(1) : '5.0'}
+                    </span>
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                      ({totalRatings} ulasan)
+                    </span>
+                  </div>
+
+                  <span className="flex items-center space-x-1 text-xs font-bold text-indigo-600 dark:text-indigo-400 group-hover:translate-x-1 transition-transform">
+                    <span>{totalEvents} Event</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </span>
+                </div>
+              </Link>
+            ))}
+          </div>
+        )}
+      </section>
 
       {/* Featured Events Showcase Grid */}
       <section className="space-y-6">

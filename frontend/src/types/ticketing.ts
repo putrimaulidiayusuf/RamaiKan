@@ -86,6 +86,7 @@ export interface Ticket {
   ticketCategoryId: string;
   createdAt: string;
   // Enriched metadata
+  eventId?: string;
   eventTitle?: string;
   eventBannerUrl?: string | null;
   venueName?: string;
@@ -95,4 +96,8 @@ export interface Ticket {
   categoryColor?: string;
   categoryPosture?: string;
   seatLabel?: string;
+  organizerId?: string;
+  organizerName?: string;
+  organizerLogoUrl?: string | null;
+  organizerRating?: number;
 }

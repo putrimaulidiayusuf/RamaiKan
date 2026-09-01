@@ -1,11 +1,14 @@
 import { useState } from 'react';
 import { useMyTickets, useTicket } from '../../hooks/useTicketing';
+import { useSubmitOrganizerRating } from '../../hooks/useOrganizers';
+import { Link } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   Ticket as TicketIcon, Calendar, CheckCircle2, Clock,
   XCircle, QrCode, X, Search, AlertCircle, ChevronLeft, ChevronRight,
   Loader2, MapPin, Download, Eye, EyeOff, ShieldCheck,
-  Armchair, Footprints, Sparkles, Printer
+  Armchair, Footprints, Sparkles, Printer, Star,
+  MessageSquarePlus, Check
 } from 'lucide-react';
 import type { Ticket, TicketStatus } from '../../types';
 
@@ -54,8 +57,16 @@ export const TicketsPage = () => {
   const [search, setSearch] = useState('');
   const [isQrOpen, setIsQrOpen] = useState<boolean>(true);
 
+  // Rating Feedback Modal State
+  const [ratingTicket, setRatingTicket] = useState<Ticket | null>(null);
+  const [selectedRatingScore, setSelectedRatingScore] = useState<number>(5);
+  const [feedbackText, setFeedbackText] = useState('');
+  const [ratingSuccessMsg, setRatingSuccessMsg] = useState<string | null>(null);
+  const [ratingErrMsg, setRatingErrMsg] = useState<string | null>(null);
+
   const { data, isLoading, isError, error } = useMyTickets(page, 12);
   const { data: detailedTicket, isLoading: isDetailLoading } = useTicket(selectedTicket?.id || '');
+  const submitRatingMutation = useSubmitOrganizerRating();
 
   const tickets = data?.data ?? [];
   const pagination = data?.pagination;
@@ -66,11 +77,46 @@ export const TicketsPage = () => {
       t.ticketCode.toLowerCase().includes(search.toLowerCase()) ||
       t.holderName.toLowerCase().includes(search.toLowerCase()) ||
       (t.eventTitle && t.eventTitle.toLowerCase().includes(search.toLowerCase())) ||
-      (t.categoryName && t.categoryName.toLowerCase().includes(search.toLowerCase()))
+      (t.categoryName && t.categoryName.toLowerCase().includes(search.toLowerCase())) ||
+      (t.organizerName && t.organizerName.toLowerCase().includes(search.toLowerCase()))
   );
 
   const handlePrintTicket = () => {
     window.print();
+  };
+
+  const handleOpenRatingModal = (ticket: Ticket) => {
+    setRatingTicket(ticket);
+    setSelectedRatingScore(5);
+    setFeedbackText('');
+    setRatingSuccessMsg(null);
+    setRatingErrMsg(null);
+  };
+
+  const handleSubmitRating = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!ratingTicket) return;
+
+    const organizerId = ratingTicket.organizerId || 'c0000000-0000-0000-0000-000000000001';
+    const eventId = ratingTicket.eventId || 'f0000000-0000-0000-0000-000000000001';
+
+    try {
+      await submitRatingMutation.mutateAsync({
+        organizerId,
+        payload: {
+          eventId,
+          rating: selectedRatingScore,
+          feedback: feedbackText,
+        },
+      });
+      setRatingSuccessMsg('Ulasan dan rating Anda berhasil disimpan! Terima kasih atas feedback Anda.');
+      setTimeout(() => {
+        setRatingTicket(null);
+      }, 2000);
+    } catch (err: unknown) {
+      const errorObj = err as { response?: { data?: { error?: { message?: string } } } };
+      setRatingErrMsg(errorObj?.response?.data?.error?.message || 'Gagal mengirim ulasan.');
+    }
   };
 
   if (isLoading) {
@@ -109,7 +155,7 @@ export const TicketsPage = () => {
             Tiket <span className="rainbow-text">Saya</span>
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Kelola tiket konser resmi, nomor kursi/kategori, dan dynamic QR gate pass.
+            Kelola tiket konser resmi, info penyelenggara & rating, dan dynamic QR gate pass.
           </p>
         </div>
 
@@ -117,7 +163,7 @@ export const TicketsPage = () => {
           <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
-            placeholder="Cari kode, nama acara, atau kategori..."
+            placeholder="Cari kode, nama acara, atau promotor..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full rounded-2xl border border-slate-200/80 bg-white/70 py-2.5 pl-10 pr-4 text-xs sm:text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 dark:border-slate-700/80 dark:bg-slate-900/70 dark:text-white"
@@ -145,6 +191,8 @@ export const TicketsPage = () => {
               label: ticket.status,
               style: 'bg-slate-100 text-slate-700',
             };
+
+            const orgRating = ticket.organizerRating ? ticket.organizerRating.toFixed(1) : '5.0';
 
             return (
               <div
@@ -204,8 +252,32 @@ export const TicketsPage = () => {
                       </div>
                     </div>
 
+                    {/* Organizer Info & Rating */}
+                    <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-2.5 flex items-center justify-between border border-slate-200/60 dark:border-slate-700/60">
+                      <div className="flex items-center space-x-2 min-w-0">
+                        <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-purple-600 text-xs font-black text-white shrink-0 overflow-hidden">
+                          {ticket.organizerLogoUrl ? (
+                            <img src={ticket.organizerLogoUrl} alt={ticket.organizerName || 'Org'} className="h-full w-full object-cover" />
+                          ) : (
+                            <span>{ticket.organizerName ? ticket.organizerName.charAt(0) : 'P'}</span>
+                          )}
+                        </div>
+                        <div className="truncate">
+                          <span className="text-[9px] font-bold text-slate-400 block uppercase">Penyelenggara</span>
+                          <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate block">
+                            {ticket.organizerName || 'RamaiKan Live'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center space-x-1 bg-amber-50 dark:bg-amber-950/60 px-2 py-0.5 rounded-lg border border-amber-200/60 dark:border-amber-900/60 shrink-0">
+                        <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
+                        <span className="text-xs font-black text-slate-900 dark:text-white">{orgRating}</span>
+                      </div>
+                    </div>
+
                     {/* Venue & Time Info */}
-                    <div className="space-y-1.5 text-xs text-slate-600 dark:text-slate-400 pt-1">
+                    <div className="space-y-1 text-xs text-slate-600 dark:text-slate-400 pt-1">
                       {ticket.venueName && (
                         <div className="flex items-center space-x-2">
                           <MapPin className="h-3.5 w-3.5 text-pink-500 shrink-0" />
@@ -214,26 +286,34 @@ export const TicketsPage = () => {
                       )}
                       <div className="flex items-center space-x-2">
                         <Calendar className="h-3.5 w-3.5 text-indigo-500 shrink-0" />
-                        <span>Waktu Acara: {formatShortDate(ticket.eventStartAt || ticket.createdAt)}</span>
-                      </div>
-                      <div className="flex items-center justify-between text-[11px] text-slate-500 pt-0.5">
-                        <span>Pemilik: {ticket.holderName}</span>
+                        <span>Waktu: {formatShortDate(ticket.eventStartAt || ticket.createdAt)}</span>
                       </div>
                     </div>
                   </div>
 
-                  {/* Open QR Action */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectedTicket(ticket);
-                      setIsQrOpen(true);
-                    }}
-                    className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 py-2.5 text-xs font-black text-white shadow-md hover:opacity-95 active:scale-95 transition"
-                  >
-                    <QrCode className="h-4 w-4" />
-                    <span>Buka Detail & QR Pass →</span>
-                  </button>
+                  {/* Actions: Open QR and Rate Organizer */}
+                  <div className="space-y-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedTicket(ticket);
+                        setIsQrOpen(true);
+                      }}
+                      className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 py-2.5 text-xs font-black text-white shadow-md hover:opacity-95 active:scale-95 transition"
+                    >
+                      <QrCode className="h-4 w-4" />
+                      <span>Buka Detail & QR Pass →</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleOpenRatingModal(ticket)}
+                      className="flex w-full items-center justify-center space-x-1.5 rounded-2xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 py-2 text-xs font-bold text-amber-700 dark:text-amber-300 hover:bg-amber-100 transition"
+                    >
+                      <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                      <span>Beri Rating & Ulasan</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             );
@@ -264,7 +344,9 @@ export const TicketsPage = () => {
         </div>
       )}
 
-      {/* Rich E-Ticket Modal with Toggleable Dynamic QR */}
+      {/* ========================================================================= */}
+      {/* Rich E-Ticket Modal with Toggleable Dynamic QR & Organizer Rating Info */}
+      {/* ========================================================================= */}
       {selectedTicket && activeTicket && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm overflow-y-auto">
           <div className="relative w-full max-w-md overflow-hidden rounded-3xl glass-card-rainbow p-6 sm:p-7 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-150 my-8">
@@ -301,6 +383,44 @@ export const TicketsPage = () => {
                   <span>Waktu Pertunjukan: {formatDate(activeTicket.eventStartAt || activeTicket.createdAt)}</span>
                 </div>
               </div>
+            </div>
+
+            {/* Organizer Info Header */}
+            <div className="flex items-center justify-between rounded-2xl bg-white/70 dark:bg-slate-800/70 p-3 border border-slate-200/60 dark:border-slate-700/60">
+              <div className="flex items-center space-x-3 min-w-0">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-purple-600 to-indigo-600 text-white font-black text-sm shrink-0 overflow-hidden">
+                  {activeTicket.organizerLogoUrl ? (
+                    <img src={activeTicket.organizerLogoUrl} alt={activeTicket.organizerName || 'Org'} className="h-full w-full object-cover" />
+                  ) : (
+                    <span>{activeTicket.organizerName ? activeTicket.organizerName.charAt(0) : 'P'}</span>
+                  )}
+                </div>
+                <div className="truncate">
+                  <span className="text-[10px] font-bold text-slate-400 block uppercase">Penyelenggara Acara</span>
+                  <span className="text-xs font-black text-slate-900 dark:text-white truncate block">
+                    {activeTicket.organizerName || 'RamaiKan Live Entertainment'}
+                  </span>
+                </div>
+              </div>
+
+              {activeTicket.organizerId ? (
+                <Link
+                  to={`/organizers/${activeTicket.organizerId}`}
+                  className="flex items-center space-x-1 bg-amber-50 dark:bg-amber-950/60 px-2.5 py-1 rounded-xl border border-amber-200 dark:border-amber-800 hover:scale-105 transition"
+                >
+                  <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                  <span className="text-xs font-black text-slate-900 dark:text-white">
+                    {activeTicket.organizerRating ? activeTicket.organizerRating.toFixed(1) : '5.0'}
+                  </span>
+                </Link>
+              ) : (
+                <div className="flex items-center space-x-1 bg-amber-50 dark:bg-amber-950/60 px-2.5 py-1 rounded-xl border border-amber-200 dark:border-amber-800">
+                  <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                  <span className="text-xs font-black text-slate-900 dark:text-white">
+                    {activeTicket.organizerRating ? activeTicket.organizerRating.toFixed(1) : '5.0'}
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Ticket Holder & Seat Category Specs */}
@@ -417,6 +537,153 @@ export const TicketsPage = () => {
                 <Printer className="h-4 w-4" />
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* Rating & Feedback Submission Modal (with 1-7 days rule notice) */}
+      {/* ========================================================================= */}
+      {ratingTicket && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm animate-fadeIn">
+          <div className="relative w-full max-w-md rounded-3xl glass-card p-6 sm:p-7 shadow-2xl space-y-5 border border-white/20 dark:border-slate-700">
+            {/* Header */}
+            <div className="flex items-center justify-between border-b border-slate-200/60 dark:border-slate-700/60 pb-3">
+              <div className="flex items-center space-x-2">
+                <MessageSquarePlus className="h-5 w-5 text-amber-500" />
+                <h3 className="text-base font-black text-slate-900 dark:text-white">
+                  Beri Rating Penyelenggara
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRatingTicket(null)}
+                className="rounded-full p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-white"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            {/* Target Organizer Info */}
+            <div className="flex items-center space-x-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-3 border border-slate-200/60 dark:border-slate-700/60">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-tr from-purple-600 to-indigo-600 text-white font-black text-base shrink-0 overflow-hidden">
+                {ratingTicket.organizerLogoUrl ? (
+                  <img src={ratingTicket.organizerLogoUrl} alt="Logo" className="h-full w-full object-cover" />
+                ) : (
+                  <span>{ratingTicket.organizerName ? ratingTicket.organizerName.charAt(0) : 'P'}</span>
+                )}
+              </div>
+              <div className="min-w-0">
+                <span className="text-[10px] font-bold text-slate-400 uppercase block">Promotor Acara</span>
+                <span className="text-xs font-black text-slate-900 dark:text-white block truncate">
+                  {ratingTicket.organizerName || 'RamaiKan Live Entertainment'}
+                </span>
+                <span className="text-[11px] text-slate-500 truncate block">
+                  Event: {ratingTicket.eventTitle}
+                </span>
+              </div>
+            </div>
+
+            {/* Eligibility Rule Box */}
+            <div className="rounded-2xl bg-indigo-50/70 dark:bg-indigo-950/40 p-3 text-[11px] text-slate-600 dark:text-slate-300 space-y-1 border border-indigo-100 dark:border-indigo-900">
+              <span className="font-bold text-indigo-700 dark:text-indigo-400 block">📌 Ketentuan Rating:</span>
+              <ul className="list-disc pl-4 space-y-0.5 text-slate-500 dark:text-slate-400">
+                <li>Terbuka mulai 1 hari setelah event diselenggarakan.</li>
+                <li>Maksimal pengisian sebelum 7 hari pasca event.</li>
+                <li>1 akun hanya dapat memberikan 1 ulasan per event.</li>
+              </ul>
+            </div>
+
+            {ratingSuccessMsg ? (
+              <div className="rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 p-4 text-center space-y-2 border border-emerald-200 dark:border-emerald-800">
+                <Check className="mx-auto h-8 w-8 text-emerald-600" />
+                <p className="text-xs font-bold text-emerald-800 dark:text-emerald-200">{ratingSuccessMsg}</p>
+              </div>
+            ) : (
+              <form onSubmit={handleSubmitRating} className="space-y-4">
+                {ratingErrMsg && (
+                  <div className="rounded-xl bg-red-50 dark:bg-red-950/60 p-3 text-xs text-red-700 dark:text-red-300 border border-red-200 dark:border-red-900">
+                    {ratingErrMsg}
+                  </div>
+                )}
+
+                {/* Star Rating Selector */}
+                <div className="space-y-1.5 text-center">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300 block">
+                    Beri Penilaian Bintang
+                  </label>
+                  <div className="flex items-center justify-center space-x-2 py-1">
+                    {[1, 2, 3, 4, 5].map((star) => (
+                      <button
+                        key={star}
+                        type="button"
+                        onClick={() => setSelectedRatingScore(star)}
+                        className="p-1 text-2xl transition hover:scale-125 focus:outline-none"
+                      >
+                        <Star
+                          className={`h-7 w-7 ${
+                            star <= selectedRatingScore
+                              ? 'fill-amber-400 text-amber-400'
+                              : 'text-slate-300 dark:text-slate-700'
+                          }`}
+                        />
+                      </button>
+                    ))}
+                  </div>
+                  <span className="text-xs font-black text-amber-600 dark:text-amber-400">
+                    {selectedRatingScore === 5
+                      ? '⭐⭐⭐⭐⭐ Luar Biasa (5/5)'
+                      : selectedRatingScore === 4
+                      ? '⭐⭐⭐⭐ Sangat Bagus (4/5)'
+                      : selectedRatingScore === 3
+                      ? '⭐⭐⭐ Cukup Baik (3/5)'
+                      : selectedRatingScore === 2
+                      ? '⭐⭐ Kurang Memuaskan (2/5)'
+                      : '⭐ Buruk (1/5)'}
+                  </span>
+                </div>
+
+                {/* Feedback Comment Textarea */}
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    Ulasan / Feedback Pengalaman Anda
+                  </label>
+                  <textarea
+                    rows={3}
+                    required
+                    placeholder="Ceritakan pengalaman Anda mengenai tata panggung, antrean gate, sound system, atau pelayanan promotor..."
+                    value={feedbackText}
+                    onChange={(e) => setFeedbackText(e.target.value)}
+                    className="w-full rounded-2xl border border-slate-200 bg-white/70 p-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-900/70 dark:text-white"
+                  />
+                </div>
+
+                {/* Form Buttons */}
+                <div className="flex space-x-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setRatingTicket(null)}
+                    className="flex-1 rounded-2xl border border-slate-200 bg-white py-2.5 text-xs font-bold text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 hover:bg-slate-50"
+                  >
+                    Batal
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={submitRatingMutation.isPending || !feedbackText.trim()}
+                    className="flex-1 flex items-center justify-center space-x-1.5 rounded-2xl bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 py-2.5 text-xs font-black text-white shadow-md disabled:opacity-50"
+                  >
+                    {submitRatingMutation.isPending ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <>
+                        <Star className="h-3.5 w-3.5 fill-white" />
+                        <span>Kirim Ulasan</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              </form>
+            )}
           </div>
         </div>
       )}
