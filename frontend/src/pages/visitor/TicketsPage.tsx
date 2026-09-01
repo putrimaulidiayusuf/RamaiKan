@@ -123,9 +123,9 @@ export const TicketsPage = () => {
     return (
       <div className="space-y-6">
         <div className="h-8 w-48 animate-pulse rounded-lg bg-slate-200 dark:bg-slate-800" />
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 gap-3 sm:gap-6">
           {Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className="h-64 animate-pulse rounded-3xl bg-slate-200 dark:bg-slate-800" />
+            <div key={i} className="h-64 sm:h-72 animate-pulse rounded-2xl sm:rounded-3xl bg-slate-200 dark:bg-slate-800" />
           ))}
         </div>
       </div>
@@ -147,18 +147,19 @@ export const TicketsPage = () => {
   }
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6 sm:space-y-8">
       {/* Header & Search Bar */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-slate-900 dark:text-white">
+          <h1 className="text-2xl sm:text-4xl font-black tracking-tight text-slate-900 dark:text-white">
             Tiket <span className="rainbow-text">Saya</span>
           </h1>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+          <p className="mt-1 text-xs sm:text-sm text-slate-600 dark:text-slate-400">
             Kelola tiket konser resmi, info penyelenggara & rating, dan dynamic QR gate pass.
           </p>
         </div>
 
+        {/* Search Bar */}
         <div className="relative w-full sm:w-80">
           <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
@@ -166,7 +167,7 @@ export const TicketsPage = () => {
             placeholder="Cari kode, nama acara, atau promotor..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full rounded-2xl border border-slate-200/80 bg-white/70 py-2.5 pl-10 pr-4 text-xs sm:text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 dark:border-slate-700/80 dark:bg-slate-900/70 dark:text-white"
+            className="w-full rounded-2xl border border-slate-200 bg-white/80 py-2.5 pl-10 pr-4 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-800 dark:bg-slate-900/80 dark:text-white dark:placeholder:text-slate-500 shadow-sm"
           />
         </div>
       </div>
@@ -183,8 +184,8 @@ export const TicketsPage = () => {
           </p>
         </div>
       ) : (
-        /* Ticket Grid */
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        /* Ticket Grid: 2 cards per row on mobile (grid-cols-2), 3 on desktop */
+        <div className="grid grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-3 gap-3 sm:gap-6">
           {filteredTickets.map((ticket) => {
             const BadgeIcon = statusBadge[ticket.status as TicketStatus]?.icon || CheckCircle2;
             const badge = statusBadge[ticket.status as TicketStatus] || {
@@ -197,10 +198,10 @@ export const TicketsPage = () => {
             return (
               <div
                 key={ticket.id}
-                className="glass-card rounded-3xl overflow-hidden flex flex-col justify-between group transition-all duration-300 hover:scale-[1.02] relative"
+                className="glass-card rounded-2xl sm:rounded-3xl overflow-hidden flex flex-col justify-between group transition-all duration-300 hover:scale-[1.01] sm:hover:scale-[1.02] relative border border-slate-200/80 dark:border-slate-800"
               >
                 {/* Top Banner & Category */}
-                <div className="relative h-28 bg-gradient-to-r from-indigo-900 via-purple-900 to-pink-900 p-4 flex flex-col justify-between text-white overflow-hidden">
+                <div className="relative h-20 sm:h-28 bg-gradient-to-r from-indigo-900 via-purple-900 to-pink-900 p-2.5 sm:p-4 flex flex-col justify-between text-white overflow-hidden shrink-0">
                   {ticket.eventBannerUrl && (
                     <img
                       src={ticket.eventBannerUrl}
@@ -208,110 +209,110 @@ export const TicketsPage = () => {
                       className="absolute inset-0 h-full w-full object-cover opacity-40 group-hover:scale-105 transition-transform"
                     />
                   )}
-                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-black/30 to-transparent" />
+                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-black/30 to-transparent" />
 
-                  <div className="relative z-10 flex items-center justify-between">
-                    <span className={`inline-flex items-center space-x-1.5 rounded-full px-2.5 py-0.5 text-[10px] font-black ${badge.style}`}>
-                      <BadgeIcon className="h-3 w-3" />
-                      <span>{badge.label}</span>
+                  <div className="relative z-10 flex items-center justify-between gap-1">
+                    <span className={`inline-flex items-center space-x-1 rounded-full px-1.5 sm:px-2.5 py-0.5 text-[8px] sm:text-[10px] font-black truncate ${badge.style}`}>
+                      <BadgeIcon className="h-2.5 w-2.5 sm:h-3 sm:w-3 shrink-0" />
+                      <span className="truncate">{badge.label}</span>
                     </span>
-                    <span className="rounded-full bg-white/20 backdrop-blur-md px-2.5 py-0.5 text-[10px] font-black text-white">
+                    <span className="rounded-full bg-white/20 backdrop-blur-md px-1.5 sm:px-2.5 py-0.5 text-[8px] sm:text-[10px] font-black text-white shrink-0">
                       {ticket.categoryName || 'GENERAL'}
                     </span>
                   </div>
 
                   <div className="relative z-10">
-                    <h3 className="font-black text-sm sm:text-base line-clamp-1 text-white">
+                    <h3 className="font-black text-xs sm:text-base line-clamp-1 text-white">
                       {ticket.eventTitle || 'RamaiKan Music Festival'}
                     </h3>
                   </div>
                 </div>
 
                 {/* Body Details */}
-                <div className="p-5 space-y-3.5 flex-1 flex flex-col justify-between">
-                  <div className="space-y-2">
+                <div className="p-2.5 sm:p-5 space-y-2 sm:space-y-3.5 flex-1 flex flex-col justify-between">
+                  <div className="space-y-1.5 sm:space-y-2">
                     {/* Ticket Code & Seat */}
-                    <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-2.5">
-                      <div>
-                        <span className="text-[10px] font-bold text-slate-400 block uppercase">Kode Tiket</span>
-                        <span className="font-mono text-sm font-black text-indigo-600 dark:text-indigo-400">
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between border-b border-slate-100 dark:border-slate-800 pb-1.5 sm:pb-2.5 gap-1">
+                      <div className="min-w-0">
+                        <span className="text-[8px] sm:text-[10px] font-bold text-slate-400 block uppercase">Kode Tiket</span>
+                        <span className="font-mono text-xs sm:text-sm font-black text-indigo-600 dark:text-indigo-400 truncate block">
                           {ticket.ticketCode}
                         </span>
                       </div>
 
-                      <div className="text-right">
-                        <span className="text-[10px] font-bold text-slate-400 block uppercase">Penempatan Kursi</span>
-                        <span className="flex items-center space-x-1 text-xs font-black text-slate-900 dark:text-white justify-end">
+                      <div className="sm:text-right min-w-0">
+                        <span className="text-[8px] sm:text-[10px] font-bold text-slate-400 block uppercase">Kursi / Zona</span>
+                        <span className="flex items-center space-x-1 text-[10px] sm:text-xs font-black text-slate-900 dark:text-white sm:justify-end truncate">
                           {ticket.categoryPosture === 'DUDUK' ? (
-                            <Armchair className="h-3.5 w-3.5 text-purple-500" />
+                            <Armchair className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-purple-500 shrink-0" />
                           ) : (
-                            <Footprints className="h-3.5 w-3.5 text-pink-500" />
+                            <Footprints className="h-3 w-3 sm:h-3.5 sm:w-3.5 text-pink-500 shrink-0" />
                           )}
-                          <span>{ticket.seatLabel || 'Festival Standing'}</span>
+                          <span className="truncate">{ticket.seatLabel || 'Festival Standing'}</span>
                         </span>
                       </div>
                     </div>
 
                     {/* Organizer Info & Rating */}
-                    <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-2.5 flex items-center justify-between border border-slate-200/60 dark:border-slate-700/60">
-                      <div className="flex items-center space-x-2 min-w-0">
-                        <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-purple-600 text-xs font-black text-white shrink-0 overflow-hidden">
+                    <div className="rounded-xl sm:rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-1.5 sm:p-2.5 flex items-center justify-between border border-slate-200/60 dark:border-slate-700/60 gap-1">
+                      <div className="flex items-center space-x-1.5 sm:space-x-2 min-w-0">
+                        <div className="flex h-5 w-5 sm:h-7 sm:w-7 items-center justify-center rounded-lg sm:rounded-xl bg-purple-600 text-[9px] sm:text-xs font-black text-white shrink-0 overflow-hidden">
                           {ticket.organizerLogoUrl ? (
                             <img src={ticket.organizerLogoUrl} alt={ticket.organizerName || 'Org'} className="h-full w-full object-cover" />
                           ) : (
                             <span>{ticket.organizerName ? ticket.organizerName.charAt(0) : 'P'}</span>
                           )}
                         </div>
-                        <div className="truncate">
-                          <span className="text-[9px] font-bold text-slate-400 block uppercase">Penyelenggara</span>
-                          <span className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate block">
+                        <div className="truncate min-w-0">
+                          <span className="text-[7px] sm:text-[9px] font-bold text-slate-400 block uppercase leading-none">Promotor</span>
+                          <span className="text-[10px] sm:text-xs font-bold text-slate-800 dark:text-slate-200 truncate block mt-0.5">
                             {ticket.organizerName || 'RamaiKan Live'}
                           </span>
                         </div>
                       </div>
 
-                      <div className="flex items-center space-x-1 bg-amber-50 dark:bg-amber-950/60 px-2 py-0.5 rounded-lg border border-amber-200/60 dark:border-amber-900/60 shrink-0">
-                        <Star className="h-3 w-3 fill-amber-400 text-amber-400" />
-                        <span className="text-xs font-black text-slate-900 dark:text-white">{orgRating}</span>
+                      <div className="flex items-center space-x-0.5 sm:space-x-1 bg-amber-50 dark:bg-amber-950/60 px-1.5 sm:px-2 py-0.5 rounded-md sm:rounded-lg border border-amber-200/60 dark:border-amber-900/60 shrink-0">
+                        <Star className="h-2.5 w-2.5 sm:h-3 sm:w-3 fill-amber-400 text-amber-400" />
+                        <span className="text-[10px] sm:text-xs font-black text-slate-900 dark:text-white">{orgRating}</span>
                       </div>
                     </div>
 
                     {/* Venue & Time Info */}
-                    <div className="space-y-1 text-xs text-slate-600 dark:text-slate-400 pt-1">
+                    <div className="space-y-0.5 sm:space-y-1 text-[9px] sm:text-xs text-slate-600 dark:text-slate-400 pt-0.5 sm:pt-1">
                       {ticket.venueName && (
-                        <div className="flex items-center space-x-2">
-                          <MapPin className="h-3.5 w-3.5 text-pink-500 shrink-0" />
-                          <span className="truncate">{ticket.venueName} · {ticket.venueAddress}</span>
+                        <div className="flex items-center space-x-1 sm:space-x-2 truncate">
+                          <MapPin className="h-2.5 w-2.5 sm:h-3.5 sm:w-3.5 text-pink-500 shrink-0" />
+                          <span className="truncate">{ticket.venueName}</span>
                         </div>
                       )}
-                      <div className="flex items-center space-x-2">
-                        <Calendar className="h-3.5 w-3.5 text-indigo-500 shrink-0" />
-                        <span>Waktu: {formatShortDate(ticket.eventStartAt || ticket.createdAt)}</span>
+                      <div className="flex items-center space-x-1 sm:space-x-2">
+                        <Calendar className="h-2.5 w-2.5 sm:h-3.5 sm:w-3.5 text-indigo-500 shrink-0" />
+                        <span className="truncate">{formatShortDate(ticket.eventStartAt || ticket.createdAt)}</span>
                       </div>
                     </div>
                   </div>
 
                   {/* Actions: Open QR and Rate Organizer */}
-                  <div className="space-y-2 pt-1">
+                  <div className="space-y-1.5 sm:space-y-2 pt-1">
                     <button
                       type="button"
                       onClick={() => {
                         setSelectedTicket(ticket);
                         setIsQrOpen(true);
                       }}
-                      className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 py-2.5 text-xs font-black text-white shadow-md hover:opacity-95 active:scale-95 transition"
+                      className="flex w-full items-center justify-center space-x-1 sm:space-x-2 rounded-xl sm:rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 py-1.5 sm:py-2.5 text-[10px] sm:text-xs font-black text-white shadow-md hover:opacity-95 active:scale-95 transition"
                     >
-                      <QrCode className="h-4 w-4" />
-                      <span>Buka Detail & QR Pass →</span>
+                      <QrCode className="h-3 w-3 sm:h-4 sm:w-4 shrink-0" />
+                      <span className="truncate">Detail & QR Pass</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => handleOpenRatingModal(ticket)}
-                      className="flex w-full items-center justify-center space-x-1.5 rounded-2xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 py-2 text-xs font-bold text-amber-700 dark:text-amber-300 hover:bg-amber-100 transition"
+                      className="flex w-full items-center justify-center space-x-1 rounded-xl sm:rounded-2xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 py-1.5 sm:py-2 text-[9px] sm:text-xs font-bold text-amber-700 dark:text-amber-300 hover:bg-amber-100 transition"
                     >
-                      <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-                      <span>Beri Rating & Ulasan</span>
+                      <Star className="h-2.5 w-2.5 sm:h-3.5 sm:w-3.5 fill-amber-400 text-amber-400 shrink-0" />
+                      <span className="truncate">Beri Rating</span>
                     </button>
                   </div>
                 </div>
