@@ -24,27 +24,28 @@ export const FloatingNavbar = () => {
     return location.pathname.startsWith(path);
   };
 
+  // Nav Items featuring diverse shades of Popcorn Red and Popcorn Cream/Beige
   const navItems = [
     {
       label: 'Beranda',
       shortLabel: 'Beranda',
       path: '/',
       icon: Home,
-      activeBg: 'bg-indigo-500/15 text-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-300',
+      activeBg: 'bg-red-500/15 text-red-600 dark:bg-red-500/25 dark:text-red-300',
     },
     {
       label: 'Events',
       shortLabel: 'Event',
       path: '/events',
       icon: Compass,
-      activeBg: 'bg-pink-500/15 text-pink-600 dark:bg-pink-500/20 dark:text-pink-300',
+      activeBg: 'bg-amber-500/15 text-amber-700 dark:bg-amber-500/25 dark:text-amber-300',
     },
     {
       label: 'Tiket Saya',
       shortLabel: 'Tiket',
       path: isAuthenticated ? '/tickets' : '/login',
       icon: Ticket,
-      activeBg: 'bg-purple-500/15 text-purple-600 dark:bg-purple-500/20 dark:text-purple-300',
+      activeBg: 'bg-rose-500/15 text-rose-600 dark:bg-rose-500/25 dark:text-rose-300',
       badge: isAuthenticated && activeTicketsCount > 0 ? activeTicketsCount : undefined,
     },
     {
@@ -52,7 +53,7 @@ export const FloatingNavbar = () => {
       shortLabel: 'Dompet',
       path: isAuthenticated ? '/wallet' : '/login',
       icon: Wallet,
-      activeBg: 'bg-cyan-500/15 text-cyan-600 dark:bg-cyan-500/20 dark:text-cyan-300',
+      activeBg: 'bg-yellow-500/15 text-yellow-800 dark:bg-yellow-500/25 dark:text-yellow-300',
     },
   ];
 
@@ -63,7 +64,7 @@ export const FloatingNavbar = () => {
       shortLabel: 'Org',
       path: '/organizer',
       icon: Building2,
-      activeBg: 'bg-amber-500/15 text-amber-600 dark:bg-amber-500/20 dark:text-amber-300',
+      activeBg: 'bg-orange-500/15 text-orange-700 dark:bg-orange-500/25 dark:text-orange-300',
     });
   } else if (user?.role === 'VENDOR') {
     navItems.push({
@@ -71,7 +72,7 @@ export const FloatingNavbar = () => {
       shortLabel: 'POS',
       path: '/vendor',
       icon: Store,
-      activeBg: 'bg-emerald-500/15 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-300',
+      activeBg: 'bg-amber-600/15 text-amber-800 dark:bg-amber-600/25 dark:text-amber-300',
     });
   } else if (user?.role === 'GATE_STAFF' || user?.role === 'SUPER_ADMIN') {
     navItems.push({
@@ -79,7 +80,7 @@ export const FloatingNavbar = () => {
       shortLabel: user.role === 'GATE_STAFF' ? 'Gate' : 'Admin',
       path: user.role === 'GATE_STAFF' ? '/gate' : '/admin',
       icon: Shield,
-      activeBg: 'bg-red-500/15 text-red-600 dark:bg-red-500/20 dark:text-red-300',
+      activeBg: 'bg-red-600/15 text-red-700 dark:bg-red-600/25 dark:text-red-300',
     });
   }
 
@@ -99,14 +100,14 @@ export const FloatingNavbar = () => {
               to={item.path}
               className={`relative flex items-center space-x-1 sm:space-x-1.5 rounded-full px-2 sm:px-3.5 py-1.5 sm:py-2 text-[11px] sm:text-sm font-bold transition-all duration-300 ${
                 active
-                  ? `${item.activeBg} shadow-sm ring-1 ring-white/30 dark:ring-white/10 scale-[1.02] sm:scale-105`
-                  : 'text-slate-600 hover:bg-black/5 hover:text-slate-900 dark:text-slate-300 dark:hover:bg-white/10 dark:hover:text-white'
+                  ? `${item.activeBg} shadow-xs ring-1 ring-red-500/20 dark:ring-red-400/20 scale-[1.02] sm:scale-105`
+                  : 'text-[#6a4833] hover:bg-red-500/10 hover:text-red-600 dark:text-[#decbaa] dark:hover:bg-white/10 dark:hover:text-[#fff8eb]'
               }`}
             >
               <div className="relative flex items-center justify-center shrink-0">
                 <Icon className={`h-4 w-4 sm:h-4.5 sm:w-4.5 transition-transform duration-300 ${active ? 'scale-110' : ''}`} />
                 {item.badge !== undefined && (
-                  <span className="absolute -top-1.5 -right-2 flex h-4 w-4 items-center justify-center rounded-full bg-gradient-to-r from-pink-500 to-rose-600 text-[9px] font-black text-white shadow-md animate-pulse">
+                  <span className="absolute -top-1.5 -right-2 flex h-4 w-4 items-center justify-center rounded-full bg-gradient-to-r from-red-600 to-amber-500 text-[9px] font-black text-white shadow-md animate-pulse">
                     {item.badge}
                   </span>
                 )}
@@ -116,16 +117,16 @@ export const FloatingNavbar = () => {
                 <span className="hidden sm:inline">{item.label}</span>
               </span>
 
-              {/* Active rainbow glow underline dot */}
+              {/* Active Popcorn Box Red-to-Cream glow underline dot */}
               {active && (
-                <span className="absolute -bottom-0.5 sm:-bottom-1 left-1/2 h-0.5 sm:h-1 w-4 sm:w-5 -translate-x-1/2 rounded-full bg-gradient-to-r from-pink-500 via-purple-500 to-indigo-500 shadow-sm" />
+                <span className="absolute -bottom-0.5 sm:-bottom-1 left-1/2 h-0.5 sm:h-1 w-4 sm:w-5 -translate-x-1/2 rounded-full bg-gradient-to-r from-red-600 via-rose-500 to-amber-400 shadow-xs" />
               )}
             </Link>
           );
         })}
 
-        {/* Vertical Divider */}
-        <div className="mx-0.5 sm:mx-1 h-5 sm:h-6 w-px bg-slate-300/60 dark:bg-slate-700/60 shrink-0" />
+        {/* Vertical Divider in warm beige */}
+        <div className="mx-0.5 sm:mx-1 h-5 sm:h-6 w-px bg-[#ebdcc4] dark:bg-[#45141b] shrink-0" />
 
         {/* Theme Toggle Button (Light / Dark Mode Switcher) */}
         <button
@@ -133,10 +134,10 @@ export const FloatingNavbar = () => {
           onClick={toggleTheme}
           title={theme === 'dark' ? 'Ganti ke Mode Terang (Light)' : 'Ganti ke Mode Gelap (Dark)'}
           aria-label="Toggle Theme"
-          className="group relative flex h-8 w-8 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-gradient-to-tr from-amber-400/10 via-purple-500/10 to-pink-500/10 text-slate-700 transition-all hover:bg-black/5 hover:scale-110 active:scale-95 dark:text-amber-300 dark:hover:bg-white/10 shrink-0"
+          className="group relative flex h-8 w-8 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-gradient-to-tr from-amber-400/20 via-yellow-500/15 to-red-500/15 text-[#5a3825] transition-all hover:bg-black/5 hover:scale-110 active:scale-95 dark:text-[#fef08a] dark:hover:bg-white/10 shrink-0"
         >
           {theme === 'dark' ? (
-            <Moon className="h-3.5 w-3.5 sm:h-4.5 sm:w-4.5 transition-transform duration-500 group-hover:-rotate-12 text-indigo-400" />
+            <Moon className="h-3.5 w-3.5 sm:h-4.5 sm:w-4.5 transition-transform duration-500 group-hover:-rotate-12 text-amber-300" />
           ) : (
             <Sun className="h-3.5 w-3.5 sm:h-4.5 sm:w-4.5 transition-transform duration-500 group-hover:rotate-45 text-amber-500" />
           )}

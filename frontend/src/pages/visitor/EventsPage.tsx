@@ -5,7 +5,7 @@ import {
   Calendar, MapPin, Clock, ChevronLeft, ChevronRight,
   AlertCircle, Search, Filter, Sparkles, ArrowRight,
   Music, UtensilsCrossed, BookOpen, Palette, Trophy,
-  X
+  X, LayoutGrid
 } from 'lucide-react';
 
 const CATEGORIES = [
@@ -27,6 +27,18 @@ export const EventsPage = () => {
   const [page, setPage] = useState(1);
   const limit = 18;
   const { data, isLoading, isError, error } = useEvents({ page, limit });
+
+  // Grid Multiplier State (1x = max 3 cols, 2x = max 6 cols)
+  const [gridMultiplier, setGridMultiplier] = useState<1 | 2>(() => {
+    const saved = localStorage.getItem('ramai_events_grid_multiplier');
+    return saved === '2' ? 2 : 1;
+  });
+
+  const handleSetGridMultiplier = (multiplier: 1 | 2) => {
+    setGridMultiplier(multiplier);
+    localStorage.setItem('ramai_events_grid_multiplier', String(multiplier));
+  };
+  const is2x = gridMultiplier === 2;
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('ALL');
@@ -139,16 +151,16 @@ export const EventsPage = () => {
     return (
       <div className="space-y-6">
         <div>
-          <div className="h-9 w-56 animate-pulse rounded-lg bg-slate-200 dark:bg-slate-800" />
-          <div className="mt-2 h-5 w-80 animate-pulse rounded-lg bg-slate-100 dark:bg-slate-800/60" />
+          <div className="h-9 w-56 animate-pulse rounded-lg bg-[#ede0ca] dark:bg-[#2d1218]" />
+          <div className="mt-2 h-5 w-80 animate-pulse rounded-lg bg-[#f5eedc] dark:bg-[#200c10]" />
         </div>
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        <div className={is2x ? "grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 sm:gap-4" : "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6"}>
           {Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className="overflow-hidden rounded-3xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
-              <div className="h-44 animate-pulse bg-slate-200 dark:bg-slate-800" />
-              <div className="space-y-3 p-5">
-                <div className="h-5 w-3/4 animate-pulse rounded-md bg-slate-200 dark:bg-slate-800" />
-                <div className="h-4 w-1/2 animate-pulse rounded-md bg-slate-100 dark:bg-slate-800/60" />
+            <div key={i} className={`overflow-hidden rounded-2xl ${is2x ? 'sm:rounded-2xl' : 'sm:rounded-3xl'} border border-[#ebdcc4] bg-[#fffdf8] dark:border-[#381015] dark:bg-[#1a0a0d]`}>
+              <div className={`${is2x ? 'h-28 sm:h-32' : 'h-44'} animate-pulse bg-[#ede0ca] dark:bg-[#2d1218]`} />
+              <div className={`space-y-2 ${is2x ? 'p-2.5 sm:p-3' : 'p-5 space-y-3'}`}>
+                <div className="h-4 w-3/4 animate-pulse rounded-md bg-[#ede0ca] dark:bg-[#2d1218]" />
+                <div className="h-3 w-1/2 animate-pulse rounded-md bg-[#f5eedc] dark:bg-[#200c10]" />
               </div>
             </div>
           ))}
@@ -164,8 +176,8 @@ export const EventsPage = () => {
         <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-red-100 text-red-600 dark:bg-red-950 dark:text-red-400">
           <AlertCircle className="h-8 w-8" />
         </div>
-        <h2 className="text-xl font-bold text-slate-900 dark:text-white">Gagal Memuat Event</h2>
-        <p className="max-w-md text-sm text-slate-600 dark:text-slate-400">
+        <h2 className="text-xl font-bold text-[#2c1710] dark:text-[#fff8eb]">Gagal Memuat Event</h2>
+        <p className="max-w-md text-sm text-[#7a5c48] dark:text-[#decbaa]">
           {(error as Error)?.message || 'Terjadi kesalahan saat memuat daftar event. Silakan coba lagi nanti.'}
         </p>
       </div>
@@ -176,27 +188,27 @@ export const EventsPage = () => {
     <div className="space-y-8">
       {/* Header Banner */}
       <div className="space-y-2">
-        <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-slate-900 dark:text-white">
+        <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-[#2c1710] dark:text-[#fff8eb]">
           Jelajahi <span className="rainbow-text">Event & Konser</span>
         </h1>
-        <p className="text-sm text-slate-600 dark:text-slate-400">
+        <p className="text-sm text-[#7a5c48] dark:text-[#decbaa]">
           Temukan festival musik, konser band, turnamen, kuliner, dan workshop seru di seluruh Indonesia.
         </p>
       </div>
 
       {/* Search & Filter Bar Container */}
-      <div className="glass-card rounded-3xl p-5 space-y-5">
+      <div className="glass-card rounded-3xl p-5 space-y-5 border border-[#ebdcc4]/80 dark:border-[#381015]/80">
         {/* Top Search & Filter Controls */}
         <div className="grid gap-3 md:grid-cols-12">
           {/* Main Search Input */}
           <div className="relative md:col-span-6">
-            <Search className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-slate-400" />
+            <Search className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[#a88d7b]" />
             <input
               type="text"
               placeholder="Cari berdasarkan judul event, nama venue, alamat, atau tanggal..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full rounded-2xl border border-slate-200/80 bg-white/70 pl-11 pr-4 py-3 text-sm font-medium text-slate-900 placeholder:text-slate-400 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700/80 dark:bg-slate-900/70 dark:text-white dark:placeholder:text-slate-500"
+              className="w-full rounded-2xl border border-[#ebdcc4]/90 bg-[#fffdfa]/80 pl-11 pr-4 py-3 text-sm font-medium text-[#2c1710] placeholder:text-[#a88d7b] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 dark:border-[#45141b]/90 dark:bg-[#200c10]/80 dark:text-white dark:placeholder:text-[#8c715e]"
             />
           </div>
 
@@ -205,10 +217,10 @@ export const EventsPage = () => {
             <button
               type="button"
               onClick={() => setIsCalendarOpen(true)}
-              className="flex w-full items-center justify-between rounded-2xl border border-slate-200/80 bg-white/70 px-4 py-3 text-xs sm:text-sm font-medium text-slate-900 dark:border-slate-700/80 dark:bg-slate-900/70 dark:text-white hover:border-indigo-500 transition"
+              className="flex w-full items-center justify-between rounded-2xl border border-[#ebdcc4]/90 bg-[#fffdfa]/80 px-4 py-3 text-xs sm:text-sm font-medium text-[#2c1710] dark:border-[#45141b]/90 dark:bg-[#200c10]/80 dark:text-white hover:border-red-500 transition"
             >
               <div className="flex items-center space-x-2 truncate">
-                <Calendar className="h-4 w-4 text-indigo-500 shrink-0" />
+                <Calendar className="h-4 w-4 text-red-500 shrink-0" />
                 <span className="truncate">
                   {selectedDateFilter === 'ALL'
                     ? 'Semua Waktu Acara'
@@ -221,7 +233,7 @@ export const EventsPage = () => {
                     : 'Pilih Tanggal'}
                 </span>
               </div>
-              <span className="rounded-md bg-indigo-50 dark:bg-indigo-950 px-1.5 py-0.5 text-[10px] font-bold text-indigo-600 dark:text-indigo-400 shrink-0">
+              <span className="rounded-md bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300 shrink-0">
                 Kalender 📅
               </span>
             </button>
@@ -230,11 +242,11 @@ export const EventsPage = () => {
           {/* Sort Filter */}
           <div className="md:col-span-3">
             <div className="relative">
-              <Filter className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+              <Filter className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#a88d7b]" />
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                className="w-full appearance-none rounded-2xl border border-slate-200/80 bg-white/70 pl-10 pr-8 py-3 text-xs sm:text-sm font-medium text-slate-900 dark:border-slate-700/80 dark:bg-slate-900/70 dark:text-white"
+                className="w-full appearance-none rounded-2xl border border-[#ebdcc4]/90 bg-[#fffdfa]/80 pl-10 pr-8 py-3 text-xs sm:text-sm font-medium text-[#2c1710] dark:border-[#45141b]/90 dark:bg-[#200c10]/80 dark:text-white"
               >
                 <option value="SOONEST">Urutkan: Tanggal Terdekat</option>
                 <option value="NEWEST">Urutkan: Terbaru</option>
@@ -244,7 +256,7 @@ export const EventsPage = () => {
           </div>
         </div>
 
-        {/* Category Pills Navigation */}
+        {/* Category Pills Navigation with Diverse Popcorn Tones */}
         <div className="flex items-center space-x-2 overflow-x-auto pb-1 pt-1 no-scrollbar">
           {CATEGORIES.map((cat) => {
             const Icon = cat.icon;
@@ -257,8 +269,8 @@ export const EventsPage = () => {
                 onClick={() => setSelectedCategory(cat.id)}
                 className={`flex shrink-0 items-center space-x-1.5 rounded-2xl px-4 py-2 text-xs font-bold transition-all ${
                   isSelected
-                    ? 'bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 text-white shadow-md shadow-purple-500/20 scale-105'
-                    : 'border border-slate-200 bg-white/60 text-slate-600 hover:bg-slate-100 hover:text-slate-900 dark:border-slate-700 dark:bg-slate-800/60 dark:text-slate-300 dark:hover:bg-slate-700'
+                    ? 'bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 text-white shadow-md shadow-red-500/25 scale-105'
+                    : 'border border-[#ebdcc4] bg-[#fffdf8]/80 text-[#5a3825] hover:bg-[#f7edd9] hover:text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10]/80 dark:text-[#decbaa] dark:hover:bg-[#2d1218]'
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
@@ -269,32 +281,49 @@ export const EventsPage = () => {
         </div>
       </div>
 
-      {/* Filter Stats */}
-      <div className="flex items-center justify-between text-xs font-bold text-slate-500 dark:text-slate-400 px-1">
-        <span>Menampilkan {filteredEvents.length} event pilihan</span>
-        {(searchQuery || selectedCategory !== 'ALL' || selectedDateFilter !== 'ALL') && (
-          <button
-            onClick={() => {
-              setSearchQuery('');
-              setSelectedCategory('ALL');
-              setSelectedDateFilter('ALL');
-              setSelectedSpecificDate(null);
-            }}
-            className="text-pink-600 hover:underline dark:text-pink-400"
-          >
-            Reset Semua Filter
-          </button>
-        )}
+      {/* Filter Stats & Grid Multiplier Controls */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs font-bold text-[#7a5c48] dark:text-[#decbaa] px-1">
+        <div className="flex items-center space-x-3">
+          <span>Menampilkan {filteredEvents.length} event pilihan</span>
+          {(searchQuery || selectedCategory !== 'ALL' || selectedDateFilter !== 'ALL') && (
+            <button
+              onClick={() => {
+                setSearchQuery('');
+                setSelectedCategory('ALL');
+                setSelectedDateFilter('ALL');
+                setSelectedSpecificDate(null);
+              }}
+              className="text-red-600 hover:underline dark:text-amber-400"
+            >
+              Reset Semua Filter
+            </button>
+          )}
+        </div>
+
+        {/* Single Grid Toggle Button: Kotak 4 Aja, Tanpa Tulisan, Biasa=Putih, x2=Merah Gradasi */}
+        <button
+          type="button"
+          onClick={() => handleSetGridMultiplier(gridMultiplier === 1 ? 2 : 1)}
+          className={`flex h-10 w-10 sm:h-[42px] sm:w-[42px] items-center justify-center rounded-2xl border transition-all duration-300 active:scale-95 shrink-0 self-end sm:self-auto ${
+            gridMultiplier === 2
+              ? 'bg-gradient-to-r from-red-600 to-amber-500 text-white border-red-500/40 shadow-md shadow-red-500/25'
+              : 'bg-white text-[#5a3825] border-[#ebdcc4] shadow-xs hover:border-red-400 hover:text-red-600 dark:bg-[#200c10] dark:text-[#decbaa] dark:border-[#45141b] dark:hover:border-red-500/60'
+          }`}
+          aria-label={gridMultiplier === 2 ? 'Grid 2x' : 'Grid 1x'}
+          title={gridMultiplier === 2 ? 'Grid 2x Aktif (Klik untuk beralih ke biasa)' : 'Grid Biasa Aktif (Klik untuk beralih ke 2x)'}
+        >
+          <LayoutGrid className="h-5 w-5" />
+        </button>
       </div>
 
       {/* Events Grid */}
       {filteredEvents.length === 0 ? (
         <div className="glass-card rounded-3xl p-12 text-center space-y-4">
-          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950 dark:text-indigo-400 text-3xl">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-400 text-3xl">
             🎪
           </div>
-          <h3 className="text-lg font-bold text-slate-900 dark:text-white">Tidak Ada Event yang Sesuai</h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto">
+          <h3 className="text-lg font-bold text-[#2c1710] dark:text-[#fff8eb]">Tidak Ada Event yang Sesuai</h3>
+          <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] max-w-sm mx-auto">
             Coba ubah kata kunci pencarian, kategori, atau reset filter tanggal untuk melihat event lainnya.
           </p>
           <button
@@ -304,20 +333,21 @@ export const EventsPage = () => {
               setSelectedDateFilter('ALL');
               setSelectedSpecificDate(null);
             }}
-            className="rounded-2xl bg-indigo-600 px-6 py-2.5 text-xs font-bold text-white shadow hover:bg-indigo-700"
+            className="rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 px-6 py-2.5 text-xs font-bold text-white shadow hover:opacity-95"
           >
             Tampilkan Semua Acara
           </button>
         </div>
       ) : (
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        /* Event Grid: 1x (1-2-3 cols) OR 2x (2-4-6 cols) */
+        <div className={is2x ? "grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 sm:gap-4" : "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6"}>
           {filteredEvents.map((event) => (
             <div
               key={event.id}
-              className="glass-card rounded-3xl overflow-hidden flex flex-col group transition-all duration-300 hover:scale-[1.02] border border-slate-200/60 dark:border-slate-800"
+              className={`glass-card rounded-2xl ${is2x ? 'sm:rounded-2xl' : 'sm:rounded-3xl'} overflow-hidden flex flex-col group transition-all duration-300 hover:scale-[1.02] border border-[#ebdcc4]/80 dark:border-[#381015]/80`}
             >
               {/* Event Banner */}
-              <div className="relative h-48 bg-gradient-to-tr from-indigo-900 via-purple-900 to-pink-900 overflow-hidden">
+              <div className={`relative ${is2x ? 'h-28 sm:h-32' : 'h-48'} bg-gradient-to-tr from-red-950 via-rose-900 to-amber-950 overflow-hidden`}>
                 {event.bannerUrl ? (
                   <img
                     src={event.bannerUrl}
@@ -325,76 +355,84 @@ export const EventsPage = () => {
                     className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                   />
                 ) : (
-                  <div className="flex h-full items-center justify-center text-5xl opacity-40">
+                  <div className={`flex h-full items-center justify-center ${is2x ? 'text-3xl' : 'text-5xl'} opacity-40`}>
                     🎪
                   </div>
                 )}
                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
 
                 {/* Status & Badge */}
-                <div className="absolute top-3 left-3 flex items-center space-x-1.5">
-                  <span className="rounded-full bg-indigo-600/90 backdrop-blur-md px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-white">
-                    Konser Musik & Festival
+                <div className="absolute top-2.5 left-2.5 flex items-center space-x-1">
+                  <span className={`rounded-full bg-red-600/90 backdrop-blur-md ${is2x ? 'px-1.5 py-0.5 text-[8px]' : 'px-2.5 py-1 text-[10px]'} font-black uppercase tracking-wider text-white shadow-xs truncate`}>
+                    {is2x ? 'Festival' : 'Konser Musik & Festival'}
                   </span>
                 </div>
 
-                <div className="absolute top-3 right-3">
-                  <span className="rounded-full bg-black/40 backdrop-blur-md px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-white border border-white/20">
+                <div className="absolute top-2.5 right-2.5">
+                  <span className={`rounded-full bg-black/45 backdrop-blur-md ${is2x ? 'px-1.5 py-0.5 text-[8px]' : 'px-2.5 py-1 text-[10px]'} font-black uppercase tracking-wider text-white border border-white/20 truncate`}>
                     {event.status}
                   </span>
                 </div>
 
-                <div className="absolute bottom-3 left-3 right-3 text-white">
-                  <h2 className="text-xl font-black line-clamp-1 group-hover:text-pink-300 transition-colors">
+                <div className="absolute bottom-2.5 left-2.5 right-2.5 text-white">
+                  <h2 className={`${is2x ? 'text-xs sm:text-sm' : 'text-xl'} font-black line-clamp-1 group-hover:text-amber-300 transition-colors`}>
                     {event.title}
                   </h2>
                 </div>
               </div>
 
               {/* Event Details Body */}
-              <div className="p-5 flex-1 flex flex-col justify-between space-y-4">
-                <div className="space-y-2.5 text-xs text-slate-600 dark:text-slate-400">
-                  <div className="flex items-center space-x-2">
-                    <Calendar className="h-4 w-4 text-indigo-500 shrink-0" />
-                    <span className="font-bold text-slate-800 dark:text-slate-200">
+              <div className={`${is2x ? 'p-2.5 sm:p-3 space-y-2' : 'p-5 space-y-4'} flex-1 flex flex-col justify-between`}>
+                <div className={`${is2x ? 'space-y-1 text-[10px] sm:text-[11px]' : 'space-y-2.5 text-xs'} text-[#7a5c48] dark:text-[#decbaa]`}>
+                  <div className="flex items-center space-x-1.5">
+                    <Calendar className={`${is2x ? 'h-3 w-3' : 'h-4 w-4'} text-red-500 shrink-0`} />
+                    <span className="font-bold text-[#2c1710] dark:text-[#fff8eb] truncate">
                       {formatDate(event.startAt)}
                     </span>
                   </div>
 
-                  <div className="flex items-center space-x-2">
-                    <Clock className="h-4 w-4 text-purple-500 shrink-0" />
-                    <span>{formatTime(event.startAt)} – {formatTime(event.endAt)} WIB</span>
+                  <div className="flex items-center space-x-1.5">
+                    <Clock className={`${is2x ? 'h-3 w-3' : 'h-4 w-4'} text-amber-600 shrink-0`} />
+                    <span className="truncate">{formatTime(event.startAt)} – {formatTime(event.endAt)} WIB</span>
                   </div>
 
                   {event.venue && (
-                    <div className="flex items-center space-x-2">
-                      <MapPin className="h-4 w-4 text-pink-500 shrink-0" />
-                      <span className="line-clamp-1">{event.venue.name} · {event.venue.address}</span>
+                    <div className="flex items-center space-x-1.5">
+                      <MapPin className={`${is2x ? 'h-3 w-3' : 'h-4 w-4'} text-rose-500 shrink-0`} />
+                      <span className="line-clamp-1">{event.venue.name}</span>
                     </div>
                   )}
 
-                  {event.description && (
-                    <p className="text-[11px] text-slate-500 line-clamp-2 pt-1 border-t border-slate-100 dark:border-slate-800">
+                  {!is2x && event.description && (
+                    <p className="text-[11px] text-[#8c715e] dark:text-[#a88d7b] line-clamp-2 pt-1 border-t border-[#f0e4cf] dark:border-[#381015]/80">
                       {event.description}
                     </p>
                   )}
                 </div>
 
                 {/* Card Footer Actions */}
-                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                  <div>
-                    <span className="text-[10px] font-bold text-slate-400 block">Kategori Tiket</span>
-                    <span className="text-xs font-black text-indigo-600 dark:text-indigo-400">
-                      VIP Skybox & Seated / Standing
+                <div className="pt-2 sm:pt-3 border-t border-[#f0e4cf] dark:border-[#381015]/80 flex items-center justify-between gap-1">
+                  {!is2x ? (
+                    <div>
+                      <span className="text-[10px] font-bold text-[#a88d7b] block">Kategori Tiket</span>
+                      <span className="text-xs font-black text-red-600 dark:text-amber-400 truncate block">
+                        VIP Skybox & Seated / Standing
+                      </span>
+                    </div>
+                  ) : (
+                    <span className="text-[9px] font-black text-red-600 dark:text-amber-400 truncate">
+                      Tiket Resmi
                     </span>
-                  </div>
+                  )}
 
                   <Link
                     to={`/events/${event.id}`}
-                    className="flex items-center space-x-1.5 rounded-2xl bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 px-4 py-2 text-xs font-black text-white shadow-md shadow-purple-500/20 hover:opacity-95 active:scale-95 transition"
+                    className={`flex items-center space-x-1 rounded-xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 ${
+                      is2x ? 'px-2 py-1 text-[10px]' : 'px-4 py-2 text-xs'
+                    } font-black text-white shadow-md shadow-red-500/20 hover:opacity-95 active:scale-95 transition shrink-0`}
                   >
-                    <span>Detail</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
+                    <span>{is2x ? 'Beli' : 'Detail'}</span>
+                    <ArrowRight className={`${is2x ? 'h-2.5 w-2.5' : 'h-3.5 w-3.5'}`} />
                   </Link>
                 </div>
               </div>
@@ -409,17 +447,17 @@ export const EventsPage = () => {
           <button
             onClick={() => setPage((p) => Math.max(1, p - 1))}
             disabled={page <= 1}
-            className="flex h-10 w-10 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 disabled:opacity-30 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+            className="flex h-10 w-10 items-center justify-center rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] transition hover:bg-[#f7edd9] disabled:opacity-30 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa]"
           >
             <ChevronLeft className="h-4 w-4" />
           </button>
-          <span className="text-xs font-bold text-slate-600 dark:text-slate-400 px-3">
+          <span className="text-xs font-bold text-[#7a5c48] dark:text-[#decbaa] px-3">
             Halaman {page} dari {pagination.totalPages}
           </span>
           <button
             onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
             disabled={page >= pagination.totalPages}
-            className="flex h-10 w-10 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 disabled:opacity-30 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+            className="flex h-10 w-10 items-center justify-center rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] transition hover:bg-[#f7edd9] disabled:opacity-30 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa]"
           >
             <ChevronRight className="h-4 w-4" />
           </button>
@@ -431,19 +469,19 @@ export const EventsPage = () => {
       {/* ========================================================================= */}
       {isCalendarOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-md animate-fadeIn">
-          <div className="relative w-full max-w-md rounded-3xl glass-card p-6 shadow-2xl space-y-5 border border-white/20 dark:border-slate-700">
+          <div className="relative w-full max-w-md rounded-3xl glass-card p-6 shadow-2xl space-y-5 border border-[#ebdcc4] dark:border-[#45141b]">
             {/* Modal Header */}
-            <div className="flex items-center justify-between border-b border-slate-200/60 dark:border-slate-700/60 pb-3">
+            <div className="flex items-center justify-between border-b border-[#f0e4cf] dark:border-[#381015]/80 pb-3">
               <div className="flex items-center space-x-2">
-                <Calendar className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
-                <h3 className="text-base font-black text-slate-900 dark:text-white">
+                <Calendar className="h-5 w-5 text-red-600 dark:text-amber-400" />
+                <h3 className="text-base font-black text-[#2c1710] dark:text-[#fff8eb]">
                   Pilih Tanggal Acara
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setIsCalendarOpen(false)}
-                className="rounded-full p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-white"
+                className="rounded-full p-1 text-[#a88d7b] hover:bg-[#f7edd9] hover:text-[#2c1710] dark:hover:bg-[#2d1218] dark:hover:text-white"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -460,8 +498,8 @@ export const EventsPage = () => {
                 }}
                 className={`rounded-xl py-2 text-xs font-bold transition ${
                   selectedDateFilter === 'ALL'
-                    ? 'bg-indigo-600 text-white'
-                    : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                    ? 'bg-gradient-to-r from-red-600 to-amber-500 text-white shadow-xs'
+                    : 'bg-[#f7edd9] text-[#5a3825] dark:bg-[#200c10] dark:text-[#decbaa]'
                 }`}
               >
                 Semua Tanggal
@@ -475,8 +513,8 @@ export const EventsPage = () => {
                 }}
                 className={`rounded-xl py-2 text-xs font-bold transition ${
                   selectedDateFilter === 'WEEKEND'
-                    ? 'bg-indigo-600 text-white'
-                    : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                    ? 'bg-gradient-to-r from-red-600 to-amber-500 text-white shadow-xs'
+                    : 'bg-[#f7edd9] text-[#5a3825] dark:bg-[#200c10] dark:text-[#decbaa]'
                 }`}
               >
                 Akhir Pekan
@@ -490,8 +528,8 @@ export const EventsPage = () => {
                 }}
                 className={`rounded-xl py-2 text-xs font-bold transition ${
                   selectedDateFilter === 'MONTH'
-                    ? 'bg-indigo-600 text-white'
-                    : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                    ? 'bg-gradient-to-r from-red-600 to-amber-500 text-white shadow-xs'
+                    : 'bg-[#f7edd9] text-[#5a3825] dark:bg-[#200c10] dark:text-[#decbaa]'
                 }`}
               >
                 Bulan Ini
@@ -500,21 +538,21 @@ export const EventsPage = () => {
 
             {/* Month & Year Navigation */}
             <div className="flex items-center justify-between px-2">
-              <span className="text-sm font-black capitalize text-slate-900 dark:text-white">
+              <span className="text-sm font-black capitalize text-[#2c1710] dark:text-[#fff8eb]">
                 {monthName}
               </span>
               <div className="flex items-center space-x-1">
                 <button
                   type="button"
                   onClick={handlePrevMonth}
-                  className="rounded-xl p-1.5 text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+                  className="rounded-xl p-1.5 text-[#5a3825] hover:bg-[#f7edd9] dark:text-[#decbaa] dark:hover:bg-[#2d1218]"
                 >
                   <ChevronLeft className="h-4 w-4" />
                 </button>
                 <button
                   type="button"
                   onClick={handleNextMonth}
-                  className="rounded-xl p-1.5 text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800"
+                  className="rounded-xl p-1.5 text-[#5a3825] hover:bg-[#f7edd9] dark:text-[#decbaa] dark:hover:bg-[#2d1218]"
                 >
                   <ChevronRight className="h-4 w-4" />
                 </button>
@@ -522,7 +560,7 @@ export const EventsPage = () => {
             </div>
 
             {/* Calendar Day Header */}
-            <div className="grid grid-cols-7 text-center text-[11px] font-black text-slate-400 dark:text-slate-500 uppercase">
+            <div className="grid grid-cols-7 text-center text-[11px] font-black text-[#a88d7b] dark:text-[#8c715e] uppercase">
               <span>Min</span>
               <span>Sen</span>
               <span>Sel</span>
@@ -553,15 +591,15 @@ export const EventsPage = () => {
                     onClick={() => handleSelectCalendarDay(dayNum)}
                     className={`relative flex h-9 flex-col items-center justify-center rounded-xl text-xs font-bold transition ${
                       isSelected
-                        ? 'bg-gradient-to-tr from-indigo-600 to-pink-600 text-white shadow-md shadow-purple-500/30 font-black scale-105'
+                        ? 'bg-gradient-to-tr from-red-600 to-amber-500 text-white shadow-md shadow-red-500/30 font-black scale-105'
                         : hasEvent
-                        ? 'bg-purple-100 text-purple-900 dark:bg-purple-950/80 dark:text-purple-300 font-black ring-1 ring-purple-400/50'
-                        : 'text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'
+                        ? 'bg-red-100 text-red-900 dark:bg-red-950/80 dark:text-red-300 font-black ring-1 ring-red-400/50'
+                        : 'text-[#422006] hover:bg-[#f7edd9] dark:text-[#decbaa] dark:hover:bg-[#2d1218]'
                     }`}
                   >
                     <span>{dayNum}</span>
                     {hasEvent && !isSelected && (
-                      <span className="absolute bottom-1 h-1.5 w-1.5 rounded-full bg-pink-500" />
+                      <span className="absolute bottom-1 h-1.5 w-1.5 rounded-full bg-red-500" />
                     )}
                   </button>
                 );
@@ -569,15 +607,15 @@ export const EventsPage = () => {
             </div>
 
             {/* Calendar Footer Info */}
-            <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-500">
+            <div className="flex items-center justify-between pt-2 border-t border-[#f0e4cf] dark:border-[#381015]/80 text-[11px] text-[#7a5c48]">
               <div className="flex items-center space-x-1.5">
-                <span className="h-2 w-2 rounded-full bg-pink-500" />
+                <span className="h-2 w-2 rounded-full bg-red-500" />
                 <span>Ada Konser / Acara</span>
               </div>
               <button
                 type="button"
                 onClick={handleResetDate}
-                className="font-bold text-indigo-600 hover:underline dark:text-indigo-400"
+                className="font-bold text-red-600 hover:underline dark:text-amber-400"
               >
                 Reset Tanggal
               </button>

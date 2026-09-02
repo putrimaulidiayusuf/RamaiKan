@@ -52,13 +52,13 @@ export const LoginPage = () => {
       <div className="w-full max-w-md space-y-6">
         {/* Header */}
         <div className="text-center">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-tr from-indigo-600 to-purple-600 text-2xl font-black text-white shadow-lg">
-            R
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-tr from-red-600 via-rose-600 to-amber-400 text-2xl font-black text-white shadow-lg shadow-red-500/25">
+            🍿
           </div>
-          <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
+          <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-[#2c1710] dark:text-[#fff8eb]">
             Masuk ke RamaiKan
           </h1>
-          <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+          <p className="mt-2 text-sm text-[#7a5c48] dark:text-[#decbaa]">
             Akses pemesanan tiket, dompet cashless, dan portal manajemen event.
           </p>
         </div>
@@ -72,14 +72,14 @@ export const LoginPage = () => {
         )}
 
         {/* Form Card */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-8 shadow-sm dark:border-slate-800 dark:bg-slate-900 space-y-6">
+        <div className="glass-card rounded-3xl p-8 shadow-sm space-y-6 border border-[#ebdcc4] dark:border-[#45141b]">
           {/* Social OAuth Buttons */}
           <SocialLoginButtons disabled={isLoading} />
 
           {/* Divider */}
           <div className="relative flex items-center justify-center">
-            <div className="w-full border-t border-slate-200 dark:border-slate-800" />
-            <span className="absolute bg-white px-3 text-xs font-semibold uppercase text-slate-400 dark:bg-slate-900 dark:text-slate-500">
+            <div className="w-full border-t border-[#ebdcc4] dark:border-[#45141b]" />
+            <span className="absolute bg-[#fffdf8] px-3 text-xs font-semibold uppercase text-[#a88d7b] dark:bg-[#1a0a0d] dark:text-[#8c715e]">
               Atau masuk email
             </span>
           </div>
@@ -87,11 +87,11 @@ export const LoginPage = () => {
           <form onSubmit={handleSubmit(onSubmit)} className="space-y-5">
             {/* Email Field */}
             <div>
-              <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300">
+              <label className="block text-sm font-semibold text-[#2c1710] dark:text-[#decbaa]">
                 Alamat Email
               </label>
               <div className="relative mt-1.5">
-                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
+                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-[#a88d7b]">
                   <Mail className="h-5 w-5" />
                 </div>
                 <input
@@ -99,10 +99,10 @@ export const LoginPage = () => {
                   {...register('email')}
                   placeholder="user@example.com"
                   disabled={isLoading}
-                  className={`w-full rounded-xl border py-2.5 pl-10 pr-4 text-sm transition-colors focus:outline-none focus:ring-2 disabled:bg-slate-50 dark:disabled:bg-slate-800 ${
+                  className={`w-full rounded-xl border py-2.5 pl-10 pr-4 text-sm transition-colors focus:outline-none focus:ring-2 disabled:bg-[#f7edd9] dark:disabled:bg-[#200c10] ${
                     errors.email
-                      ? 'border-red-300 focus:border-red-500 focus:ring-red-200 dark:border-red-800'
-                      : 'border-slate-300 focus:border-indigo-500 focus:ring-indigo-200 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:ring-indigo-900'
+                      ? 'border-red-400 focus:border-red-500 focus:ring-red-200 dark:border-red-800'
+                      : 'border-[#ebdcc4] bg-[#fffdfa]/80 text-[#2c1710] focus:border-red-500 focus:ring-red-500/20 dark:border-[#45141b] dark:bg-[#200c10]/80 dark:text-white dark:focus:ring-red-900/40'
                   }`}
                 />
               </div>
@@ -114,12 +114,12 @@ export const LoginPage = () => {
             {/* Password Field */}
             <div>
               <div className="flex items-center justify-between">
-                <label className="block text-sm font-semibold text-slate-700 dark:text-slate-300">
+                <label className="block text-sm font-semibold text-[#2c1710] dark:text-[#decbaa]">
                   Password
                 </label>
               </div>
               <div className="relative mt-1.5">
-                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-slate-400">
+                <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3 text-[#a88d7b]">
                   <Lock className="h-5 w-5" />
                 </div>
                 <input
@@ -127,16 +127,16 @@ export const LoginPage = () => {
                   {...register('password')}
                   placeholder="••••••••"
                   disabled={isLoading}
-                  className={`w-full rounded-xl border py-2.5 pl-10 pr-10 text-sm transition-colors focus:outline-none focus:ring-2 disabled:bg-slate-50 dark:disabled:bg-slate-800 ${
+                  className={`w-full rounded-xl border py-2.5 pl-10 pr-10 text-sm transition-colors focus:outline-none focus:ring-2 disabled:bg-[#f7edd9] dark:disabled:bg-[#200c10] ${
                     errors.password
-                      ? 'border-red-300 focus:border-red-500 focus:ring-red-200 dark:border-red-800'
-                      : 'border-slate-300 focus:border-indigo-500 focus:ring-indigo-200 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:ring-indigo-900'
+                      ? 'border-red-400 focus:border-red-500 focus:ring-red-200 dark:border-red-800'
+                      : 'border-[#ebdcc4] bg-[#fffdfa]/80 text-[#2c1710] focus:border-red-500 focus:ring-red-500/20 dark:border-[#45141b] dark:bg-[#200c10]/80 dark:text-white dark:focus:ring-red-900/40'
                   }`}
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                  className="absolute inset-y-0 right-0 flex items-center pr-3 text-[#a88d7b] hover:text-[#2c1710] dark:hover:text-[#fff8eb]"
                 >
                   {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
                 </button>
@@ -150,7 +150,7 @@ export const LoginPage = () => {
             <button
               type="submit"
               disabled={isLoading}
-              className="group relative flex w-full justify-center items-center rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white shadow-md transition-all hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 disabled:opacity-60 dark:focus:ring-offset-slate-900"
+              className="group relative flex w-full justify-center items-center rounded-xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 px-4 py-3 text-sm font-bold text-white shadow-md shadow-red-500/25 transition-all hover:opacity-95 focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-2 disabled:opacity-60 dark:focus:ring-offset-[#140709]"
             >
               {isLoading ? (
                 <div className="flex items-center space-x-2">
@@ -168,9 +168,9 @@ export const LoginPage = () => {
         </div>
 
         {/* Footer Link */}
-        <p className="text-center text-sm text-slate-600 dark:text-slate-400">
+        <p className="text-center text-sm text-[#7a5c48] dark:text-[#decbaa]">
           Belum memiliki akun?{' '}
-          <Link to="/register" className="font-semibold text-indigo-600 hover:underline dark:text-indigo-400">
+          <Link to="/register" className="font-bold text-red-600 hover:underline dark:text-amber-400">
             Daftar sekarang
           </Link>
         </p>

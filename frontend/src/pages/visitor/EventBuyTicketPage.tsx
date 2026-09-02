@@ -6,9 +6,8 @@ import { useAuthStore } from '../../stores/useAuthStore';
 import { formatCurrency } from '../../utils';
 import {
   Clock, MapPin, ArrowLeft, AlertCircle,
-  ChevronLeft, ChevronRight,
-  Sparkles, Crown, Armchair, Footprints,
-  ShieldCheck, Check, Lock, Loader2
+  Sparkles, Armchair, Footprints,
+  ShieldCheck, Check, Lock, Loader2, LayoutGrid
 } from 'lucide-react';
 import type { CategoryColor } from '../../types';
 
@@ -92,7 +91,9 @@ export const EventBuyTicketPage = () => {
   const { data: schedules } = useEventSchedules(id);
   const { data: categories, isLoading: isCategoriesLoading } = useEventCategories(id);
 
-  const [activeCategoryIndex, setActiveCategoryIndex] = useState<number>(0);
+  const [gridMultiplier, setGridMultiplier] = useState<1 | 2>(1);
+  const is2x = gridMultiplier === 2;
+
   const [selectedQuantities, setSelectedQuantities] = useState<Record<string, number>>({});
   const [showAntiBotModal, setShowAntiBotModal] = useState<boolean>(false);
   const [botSliderValue, setBotSliderValue] = useState<number>(0);
@@ -115,7 +116,7 @@ export const EventBuyTicketPage = () => {
     }, 0);
   }, [catList, selectedQuantities]);
 
-  const activeCategory = catList[activeCategoryIndex] || null;
+
 
   const handleUpdateQty = (catId: string, delta: number) => {
     setSelectedQuantities((prev) => {
@@ -139,14 +140,6 @@ export const EventBuyTicketPage = () => {
 
       return { ...prev, [catId]: newQty };
     });
-  };
-
-  const handlePrevSlide = () => {
-    setActiveCategoryIndex((prev) => (prev > 0 ? prev - 1 : catList.length - 1));
-  };
-
-  const handleNextSlide = () => {
-    setActiveCategoryIndex((prev) => (prev < catList.length - 1 ? prev + 1 : 0));
   };
 
   const handleProceedClick = () => {
@@ -212,16 +205,13 @@ export const EventBuyTicketPage = () => {
         <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-red-100 text-red-600 dark:bg-red-950 dark:text-red-400">
           <AlertCircle className="h-8 w-8" />
         </div>
-        <h2 className="text-xl font-bold text-slate-900 dark:text-white">Event Tidak Ditemukan</h2>
-        <Link to="/events" className="rounded-xl bg-indigo-600 px-5 py-2 text-sm font-bold text-white">
+        <h2 className="text-xl font-bold text-[#2c1710] dark:text-[#fff8eb]">Event Tidak Ditemukan</h2>
+        <Link to="/events" className="rounded-xl bg-gradient-to-r from-red-600 to-amber-500 px-5 py-2 text-sm font-bold text-white shadow-md">
           Kembali ke Jelajah Acara
         </Link>
       </div>
     );
   }
-
-  const theme = activeCategory ? colorThemes[activeCategory.color || 'blue'] : colorThemes.blue;
-  const isStanding = activeCategory?.posture === 'BERDIRI';
 
   return (
     <div className="space-y-8">
@@ -229,35 +219,35 @@ export const EventBuyTicketPage = () => {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <Link
           to={`/events/${id}`}
-          className="inline-flex items-center space-x-2 text-sm font-bold text-slate-600 transition hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-400"
+          className="inline-flex items-center space-x-2 text-sm font-bold text-[#5a3825] transition hover:text-red-600 dark:text-[#decbaa] dark:hover:text-amber-400"
         >
           <ArrowLeft className="h-4 w-4" />
           <span>Kembali ke Detail Acara</span>
         </Link>
 
-        <div className="flex items-center space-x-2 text-xs font-bold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950 px-3 py-1.5 rounded-full border border-indigo-200 dark:border-indigo-800">
-          <ShieldCheck className="h-4 w-4" />
+        <div className="flex items-center space-x-2 text-xs font-bold text-red-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/40 px-3 py-1.5 rounded-full border border-amber-200 dark:border-amber-800">
+          <ShieldCheck className="h-4 w-4 text-amber-500" />
           <span>Sistem Alokasi Kursi Otomatis RamaiKan</span>
         </div>
       </div>
 
       {/* Event Header Summary Bar */}
-      <div className="glass-card-rainbow rounded-3xl p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div className="glass-card-rainbow rounded-3xl p-6 sm:p-7 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 border border-[#ebdcc4] dark:border-[#45141b]">
         <div className="space-y-1">
-          <span className="text-[10px] font-black uppercase tracking-wider text-pink-600 dark:text-pink-400">
+          <span className="text-[10px] font-black uppercase tracking-wider text-red-600 dark:text-amber-400">
             TAHAP PEMESANAN TIKET RESMI
           </span>
-          <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
+          <h1 className="text-xl sm:text-2xl font-black text-[#2c1710] dark:text-[#fff8eb] tracking-tight">
             {event.title}
           </h1>
-          <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 dark:text-slate-300 pt-0.5">
+          <div className="flex flex-wrap items-center gap-3 text-xs text-[#7a5c48] dark:text-[#decbaa] pt-0.5">
             <span className="flex items-center space-x-1">
-              <Clock className="h-3.5 w-3.5 text-indigo-500" />
+              <Clock className="h-3.5 w-3.5 text-red-500" />
               <span>{fmtDate(event.startAt)} · {fmtTime(event.startAt)} WIB</span>
             </span>
             {event.venue && (
               <span className="flex items-center space-x-1">
-                <MapPin className="h-3.5 w-3.5 text-pink-500" />
+                <MapPin className="h-3.5 w-3.5 text-rose-500" />
                 <span>{event.venue.name} · {event.venue.address}</span>
               </span>
             )}
@@ -265,11 +255,11 @@ export const EventBuyTicketPage = () => {
         </div>
 
         {/* Quota Counter Badge */}
-        <div className="flex items-center space-x-3 bg-white/80 dark:bg-slate-800/80 px-4 py-2.5 rounded-2xl border border-slate-200/80 dark:border-slate-700/80 shadow-sm shrink-0">
+        <div className="flex items-center space-x-3 bg-[#fffdf8]/90 dark:bg-[#200c10]/90 px-4 py-2.5 rounded-2xl border border-[#ebdcc4] dark:border-[#45141b] shadow-xs shrink-0">
           <div className="text-right">
-            <span className="text-[10px] font-bold text-slate-400 block uppercase">Total Tiket Dipilih</span>
-            <span className={`text-base font-black ${totalSelectedTickets === 6 ? 'text-amber-600 dark:text-amber-400' : 'text-slate-900 dark:text-white'}`}>
-              {totalSelectedTickets} <span className="text-xs text-slate-400">/ 6 Tiket (Maksimal)</span>
+            <span className="text-[10px] font-bold text-[#a88d7b] block uppercase">Total Tiket Dipilih</span>
+            <span className={`text-base font-black ${totalSelectedTickets === 6 ? 'text-red-600 dark:text-amber-400' : 'text-[#2c1710] dark:text-[#fff8eb]'}`}>
+              {totalSelectedTickets} <span className="text-xs text-[#a88d7b]">/ 6 Tiket (Maksimal)</span>
             </span>
           </div>
         </div>
@@ -277,159 +267,108 @@ export const EventBuyTicketPage = () => {
 
       {/* Main Interactive Category Slider & Checkout Drawer */}
       <div className="grid gap-8 lg:grid-cols-12 items-start">
-        {/* Left Column: Category Slider Card */}
+        {/* Left Column: Category Selection (Direct Grid Layout) */}
         <div className="lg:col-span-7 space-y-6">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-3">
             <div>
-              <h2 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white flex items-center space-x-2">
-                <Sparkles className="h-5 w-5 text-pink-500" />
+              <h2 className="text-lg sm:text-xl font-black text-[#2c1710] dark:text-[#fff8eb] flex items-center space-x-2">
+                <Sparkles className="h-5 w-5 text-amber-500" />
                 <span>Pilih Kategori & Jumlah Tiket</span>
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Geser kategori di bawah untuk melihat pilihan zona kursi atau festival standing.
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                Pilih kategori di bawah untuk zona kursi bernomor atau festival standing.
               </p>
             </div>
 
-            {/* Slider Navigation Arrows */}
-            <div className="flex items-center space-x-1.5">
-              <button
-                type="button"
-                onClick={handlePrevSlide}
-                className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 transition"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <span className="text-xs font-black text-slate-500 px-1">
-                {activeCategoryIndex + 1} / {catList.length}
-              </span>
-              <button
-                type="button"
-                onClick={handleNextSlide}
-                className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 transition"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-            </div>
+            {/* Single Grid Toggle Button: Kotak 4 Aja, Tanpa Tulisan, Biasa=Putih, x2=Merah Gradasi */}
+            <button
+              type="button"
+              onClick={() => setGridMultiplier(gridMultiplier === 1 ? 2 : 1)}
+              className={`flex h-10 w-10 sm:h-[42px] sm:w-[42px] items-center justify-center rounded-2xl border transition-all duration-300 active:scale-95 shrink-0 ${
+                gridMultiplier === 2
+                  ? 'bg-gradient-to-r from-red-600 to-amber-500 text-white border-red-500/40 shadow-md shadow-red-500/25'
+                  : 'bg-white text-[#5a3825] border-[#ebdcc4] shadow-xs hover:border-red-400 hover:text-red-600 dark:bg-[#200c10] dark:text-[#decbaa] dark:border-[#45141b] dark:hover:border-red-500/60'
+              }`}
+              aria-label={gridMultiplier === 2 ? 'Grid 2x' : 'Grid 1x'}
+              title={gridMultiplier === 2 ? 'Grid 2x Aktif (Klik untuk beralih ke biasa)' : 'Grid Biasa Aktif (Klik untuk beralih ke 2x)'}
+            >
+              <LayoutGrid className="h-5 w-5" />
+            </button>
           </div>
 
-          {/* Active Category Slide Card */}
-          {activeCategory && (
-            <div
-              className={`relative overflow-hidden rounded-3xl border-2 ${theme.border} bg-gradient-to-br ${theme.bg} p-6 sm:p-8 backdrop-blur-xl shadow-xl ${theme.glow} transition-all duration-300 space-y-6`}
-            >
-              {/* Header Badges */}
-              <div className="flex items-center justify-between">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className={`rounded-full px-3 py-1 text-xs font-black uppercase tracking-wider ${theme.badge}`}>
-                    {activeCategory.name}
-                  </span>
-                  <span className={`flex items-center space-x-1 rounded-full px-3 py-1 text-xs font-bold ${theme.pill}`}>
-                    {isStanding ? (
-                      <>
-                        <Footprints className="h-3.5 w-3.5" />
-                        <span>Free Standing (Festival Pit)</span>
-                      </>
-                    ) : (
-                      <>
-                        <Armchair className="h-3.5 w-3.5" />
-                        <span>Bernomor (Duduk Kursi)</span>
-                      </>
+          {/* Categories Grid Render */}
+          <div className={is2x ? "grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3" : "grid grid-cols-1 sm:grid-cols-2 gap-4"}>
+            {catList.map((cat) => {
+              const cTheme = colorThemes[cat.color || 'blue'] || colorThemes.blue;
+              const cStanding = cat.posture === 'BERDIRI';
+              const qty = selectedQuantities[cat.id] || 0;
+
+              return (
+                <div
+                  key={cat.id}
+                  className={`relative rounded-3xl border-2 ${cTheme.border} bg-gradient-to-br ${cTheme.bg} ${is2x ? 'p-3.5 space-y-2.5' : 'p-5 space-y-4'} backdrop-blur-xl shadow-md transition-all flex flex-col justify-between`}
+                >
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className={`rounded-full ${is2x ? 'px-2 py-0.5 text-[9px]' : 'px-3 py-1 text-xs'} font-black uppercase tracking-wider ${cTheme.badge} truncate`}>
+                        {cat.name}
+                      </span>
+                      <span className={`flex items-center space-x-1 rounded-full ${is2x ? 'px-1.5 py-0.5 text-[8px]' : 'px-2.5 py-0.5 text-[10px]'} font-bold ${cTheme.pill} shrink-0`}>
+                        {cStanding ? (
+                          <>
+                            <Footprints className="h-3 w-3 shrink-0" />
+                            <span>Standing</span>
+                          </>
+                        ) : (
+                          <>
+                            <Armchair className="h-3 w-3 shrink-0" />
+                            <span>Seated</span>
+                          </>
+                        )}
+                      </span>
+                    </div>
+
+                    <div>
+                      <span className={`${is2x ? 'text-lg sm:text-xl' : 'text-2xl'} font-black text-[#2c1710] dark:text-[#fff8eb] block`}>
+                        {formatCurrency(cat.price)}
+                      </span>
+                      <span className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] font-bold block">/ tiket</span>
+                    </div>
+
+                    {!is2x && cat.description && (
+                      <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa] line-clamp-2">
+                        {cat.description.split('|')[0]}
+                      </p>
                     )}
-                  </span>
+                  </div>
+
+                  <div className="pt-2.5 border-t border-[#ebdcc4]/60 dark:border-[#45141b]/60 flex items-center justify-between gap-1">
+                    <span className="text-[10px] font-bold text-[#7a5c48] dark:text-[#decbaa]">Jumlah:</span>
+                    <div className="flex items-center space-x-2 bg-white/90 dark:bg-slate-900/90 px-2 py-1 rounded-xl border border-[#ebdcc4] dark:border-[#45141b] shadow-xs">
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateQty(cat.id, -1)}
+                        disabled={!qty}
+                        className="flex h-6 w-6 items-center justify-center rounded-lg bg-slate-100 text-slate-700 font-bold hover:bg-slate-200 disabled:opacity-30 dark:bg-slate-800 dark:text-slate-200 transition"
+                      >
+                        -
+                      </button>
+                      <span className="font-mono text-sm font-black text-[#2c1710] dark:text-[#fff8eb] min-w-4 text-center">
+                        {qty}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleUpdateQty(cat.id, 1)}
+                        disabled={totalSelectedTickets >= 6}
+                        className="flex h-6 w-6 items-center justify-center rounded-lg bg-gradient-to-r from-red-600 to-amber-500 text-white font-bold hover:opacity-90 disabled:opacity-30 transition"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
                 </div>
-
-                {activeCategory.name.includes('Skybox') && (
-                  <span className="flex items-center space-x-1 rounded-full bg-amber-400/90 text-amber-950 px-2.5 py-0.5 text-[10px] font-black uppercase">
-                    <Crown className="h-3 w-3" />
-                    <span>VIP Lounge</span>
-                  </span>
-                )}
-              </div>
-
-              {/* Price & Description */}
-              <div className="space-y-2">
-                <div className="flex items-baseline space-x-2">
-                  <span className="text-3xl sm:text-4xl font-black text-slate-900 dark:text-white">
-                    {formatCurrency(activeCategory.price)}
-                  </span>
-                  <span className="text-xs text-slate-500 font-bold">/ tiket</span>
-                </div>
-
-                <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                  {(() => {
-                    const desc = activeCategory.description;
-                    if (!desc) return 'Kategori tiket resmi dengan fasilitas standar konser musik.';
-                    const parts = desc.split('|');
-                    if (parts.length >= 4) return `${parts[0]} - ${parts[3]}`;
-                    return parts[0];
-                  })()}
-                </p>
-              </div>
-
-              {/* Auto Allocation System Note */}
-              <div className="rounded-2xl bg-white/60 dark:bg-slate-900/60 p-4 border border-white/40 dark:border-slate-800 text-xs space-y-2">
-                <div className="flex items-center space-x-1.5 font-bold text-slate-800 dark:text-slate-200">
-                  <Sparkles className="h-4 w-4 text-indigo-500" />
-                  <span>Sistem Penempatan Otomatis:</span>
-                </div>
-                <p className="text-slate-600 dark:text-slate-400 text-[11px] leading-relaxed">
-                  {isStanding
-                    ? 'Pengunjung dalam kategori ini berada di area berdiri bebas (Front Standing Pit). Nomor antrean gerbang akan diberikan pada E-Ticket.'
-                    : 'Nomor baris dan kursi terbaik yang tersedia akan dipilihkan secara otomatis oleh sistem RamaiKan saat Anda mengonfirmasi reservasi.'}
-                </p>
-              </div>
-
-              {/* Quantity Picker for Active Category */}
-              <div className="flex items-center justify-between pt-2 border-t border-slate-200/60 dark:border-slate-700/60">
-                <div className="space-y-0.5">
-                  <span className="text-xs font-black text-slate-900 dark:text-white block">
-                    Jumlah Tiket Kategori Ini
-                  </span>
-                  <span className="text-[10px] text-slate-500 block">
-                    Maks. 6 tiket akumulasi seluruh kategori
-                  </span>
-                </div>
-
-                <div className="flex items-center space-x-3 bg-white dark:bg-slate-900 px-3 py-1.5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm">
-                  <button
-                    type="button"
-                    onClick={() => handleUpdateQty(activeCategory.id, -1)}
-                    disabled={!selectedQuantities[activeCategory.id]}
-                    className="flex h-8 w-8 items-center justify-center rounded-xl bg-slate-100 text-slate-700 font-bold hover:bg-slate-200 disabled:opacity-30 dark:bg-slate-800 dark:text-slate-200 transition"
-                  >
-                    -
-                  </button>
-                  <span className="font-mono text-base font-black text-slate-900 dark:text-white w-6 text-center">
-                    {selectedQuantities[activeCategory.id] || 0}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handleUpdateQty(activeCategory.id, 1)}
-                    disabled={totalSelectedTickets >= 6}
-                    className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-600 text-white font-bold hover:bg-indigo-700 disabled:opacity-30 transition"
-                  >
-                    +
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Category Dots Bar */}
-          <div className="flex items-center justify-center space-x-2 pt-2">
-            {catList.map((c, idx) => (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => setActiveCategoryIndex(idx)}
-                className={`h-2.5 rounded-full transition-all ${
-                  idx === activeCategoryIndex
-                    ? 'w-8 bg-gradient-to-r from-indigo-600 to-pink-600'
-                    : 'w-2.5 bg-slate-300 dark:bg-slate-700 hover:bg-slate-400'
-                }`}
-                title={c.name}
-              />
-            ))}
+              );
+            })}
           </div>
         </div>
 
@@ -456,15 +395,15 @@ export const EventBuyTicketPage = () => {
                     return (
                       <div
                         key={c.id}
-                        className="flex items-center justify-between rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-3 border border-slate-200/60 dark:border-slate-700/60 text-xs"
+                        className="flex items-center justify-between rounded-2xl bg-[#fffdf8] dark:bg-[#200c10] p-3 border border-[#ebdcc4] dark:border-[#45141b] text-xs"
                       >
                         <div>
-                          <span className="font-bold text-slate-900 dark:text-white block">{c.name}</span>
-                          <span className="text-[10px] text-slate-500">
+                          <span className="font-bold text-[#2c1710] dark:text-[#fff8eb] block">{c.name}</span>
+                          <span className="text-[10px] text-[#7a5c48] dark:text-[#decbaa]">
                             {formatCurrency(c.price)} × {qty} tiket
                           </span>
                         </div>
-                        <span className="font-mono font-black text-indigo-600 dark:text-indigo-400">
+                        <span className="font-mono font-black text-red-600 dark:text-amber-400">
                           {formatCurrency(c.price * qty)}
                         </span>
                       </div>
@@ -472,9 +411,9 @@ export const EventBuyTicketPage = () => {
                   })}
 
                 {/* Total Price Summary */}
-                <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                  <span className="text-xs font-bold text-slate-600 dark:text-slate-400">Total Pembayaran:</span>
-                  <span className="text-xl font-black text-slate-900 dark:text-white">
+                <div className="pt-3 border-t border-[#f0e4cf] dark:border-[#381015]/80 flex items-center justify-between">
+                  <span className="text-xs font-bold text-[#7a5c48] dark:text-[#decbaa]">Total Pembayaran:</span>
+                  <span className="text-xl font-black text-red-600 dark:text-amber-400">
                     {formatCurrency(totalEstimatedPrice)}
                   </span>
                 </div>
@@ -482,9 +421,9 @@ export const EventBuyTicketPage = () => {
             )}
 
             {/* Warning / Anti-Scalper Policy */}
-            <div className="rounded-2xl bg-indigo-50 dark:bg-indigo-950/40 p-3 text-[11px] text-indigo-700 dark:text-indigo-300 border border-indigo-100 dark:border-indigo-900 space-y-1">
-              <span className="font-bold block">🔒 Kebijakan Keamanan & Anti-Calo:</span>
-              <p className="text-slate-500 dark:text-slate-400">
+            <div className="rounded-2xl bg-amber-50 dark:bg-amber-950/40 p-3 text-[11px] text-[#5a3825] dark:text-[#decbaa] border border-amber-200 dark:border-amber-900 space-y-1">
+              <span className="font-bold text-red-700 dark:text-amber-300 block">🔒 Kebijakan Keamanan & Anti-Calo:</span>
+              <p className="text-[#7a5c48] dark:text-[#decbaa]">
                 Satu akun terverifikasi dibatasi maksimal 6 tiket. Kursi otomatis direservasi selama 10 menit saat checkout.
               </p>
             </div>
@@ -494,7 +433,7 @@ export const EventBuyTicketPage = () => {
               type="button"
               onClick={handleProceedClick}
               disabled={totalSelectedTickets === 0 || createHoldMutation.isPending}
-              className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 py-3.5 text-sm font-black text-white shadow-lg shadow-purple-500/25 transition hover:opacity-95 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
+              className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 py-3.5 text-sm font-black text-white shadow-lg shadow-red-500/25 transition hover:opacity-95 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
             >
               {createHoldMutation.isPending ? (
                 <>
@@ -516,25 +455,25 @@ export const EventBuyTicketPage = () => {
       {/* Anti-Bot Security Verification Slider Modal */}
       {/* ========================================================================= */}
       {showAntiBotModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-fadeIn">
-          <div className="relative w-full max-w-md rounded-3xl glass-card p-6 sm:p-7 shadow-2xl space-y-5 border border-white/20 dark:border-slate-700">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs animate-fadeIn">
+          <div className="relative w-full max-w-md rounded-3xl glass-card p-6 sm:p-7 shadow-2xl space-y-5 border border-[#ebdcc4] dark:border-[#45141b] bg-[#fffdf8] dark:bg-[#1a0a0d]">
             <div className="text-center space-y-1.5">
-              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-purple-100 text-purple-600 dark:bg-purple-950 dark:text-purple-400">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-400">
                 <ShieldCheck className="h-6 w-6" />
               </div>
-              <h3 className="text-lg font-black text-slate-900 dark:text-white">
+              <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">
                 Verifikasi Keamanan Anti-Bot
               </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
                 Geser slider ke kanan untuk mengonfirmasi bahwa Anda adalah pengunjung manusia.
               </p>
             </div>
 
             {/* Slider Control */}
             <div className="space-y-3 pt-2">
-              <div className="relative flex items-center rounded-2xl bg-slate-100 dark:bg-slate-800 p-1.5 overflow-hidden ring-1 ring-slate-200 dark:ring-slate-700">
+              <div className="relative flex items-center rounded-2xl bg-[#f7edd9] dark:bg-[#200c10] p-1.5 overflow-hidden ring-1 ring-[#ebdcc4] dark:ring-[#45141b]">
                 <div
-                  className="absolute inset-y-0 left-0 bg-gradient-to-r from-indigo-500 to-pink-500 rounded-xl transition-all duration-75 opacity-75"
+                  className="absolute inset-y-0 left-0 bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 rounded-xl transition-all duration-75 opacity-85"
                   style={{ width: `${botSliderValue}%` }}
                 />
                 <input
@@ -551,7 +490,7 @@ export const EventBuyTicketPage = () => {
                   }}
                   className="w-full h-10 opacity-0 absolute inset-0 cursor-pointer z-10"
                 />
-                <div className="relative z-0 w-full flex items-center justify-between px-3 text-xs font-bold text-slate-500">
+                <div className="relative z-0 w-full flex items-center justify-between px-3 text-xs font-bold text-[#7a5c48]">
                   <span className={botSliderValue > 20 ? 'text-white' : ''}>Geser ke kanan →</span>
                   {isBotVerified ? (
                     <span className="flex items-center space-x-1 text-white font-black">
@@ -559,13 +498,13 @@ export const EventBuyTicketPage = () => {
                       <span>Terverifikasi!</span>
                     </span>
                   ) : (
-                    <span>🔒 {botSliderValue}%</span>
+                    <span className="dark:text-[#decbaa]">🔒 {botSliderValue}%</span>
                   )}
                 </div>
               </div>
 
               {isBotVerified && (
-                <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/60 p-3 text-center text-xs font-bold text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                <div className="rounded-xl bg-emerald-50 dark:bg-emerald-950/60 p-3 text-center text-xs font-bold text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
                   ✓ Verifikasi Manusia Berhasil! Silakan konfirmasi untuk melanjutkan.
                 </div>
               )}
@@ -576,7 +515,7 @@ export const EventBuyTicketPage = () => {
               <button
                 type="button"
                 onClick={() => setShowAntiBotModal(false)}
-                className="flex-1 rounded-2xl border border-slate-200 bg-white py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                className="flex-1 rounded-2xl border border-[#ebdcc4] bg-white py-2.5 text-xs font-bold text-[#5a3825] hover:bg-[#f7edd9] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa]"
               >
                 Batal
               </button>
@@ -584,7 +523,7 @@ export const EventBuyTicketPage = () => {
                 type="button"
                 onClick={handleConfirmBotVerification}
                 disabled={!isBotVerified}
-                className="flex-1 rounded-2xl bg-gradient-to-r from-indigo-600 to-purple-600 py-2.5 text-xs font-bold text-white shadow-md hover:opacity-95 disabled:opacity-40 disabled:cursor-not-allowed transition"
+                className="flex-1 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 py-2.5 text-xs font-bold text-white shadow-md shadow-red-500/25 hover:opacity-95 disabled:opacity-40 disabled:cursor-not-allowed transition"
               >
                 Konfirmasi & Pesan
               </button>

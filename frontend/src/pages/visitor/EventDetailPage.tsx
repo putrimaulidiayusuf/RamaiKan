@@ -7,7 +7,7 @@ import {
   ChevronLeft, ChevronRight,
   Sparkles, Crown, Armchair, Footprints,
   Navigation, ExternalLink,
-  Timer, ArrowRight
+  Timer, Ticket
 } from 'lucide-react';
 import type { CategoryColor } from '../../types';
 
@@ -135,6 +135,16 @@ export const EventDetailPage = () => {
 
   const activeCategory = catList[activeCategoryIndex] || null;
 
+  const leftIndex = (activeCategoryIndex - 1 + catList.length) % (catList.length || 1);
+  const rightIndex = (activeCategoryIndex + 1) % (catList.length || 1);
+  const leftCategory = catList[leftIndex] || null;
+  const rightCategory = catList[rightIndex] || null;
+
+  const leftTheme = leftCategory ? colorThemes[leftCategory.color || 'blue'] : colorThemes.blue;
+  const rightTheme = rightCategory ? colorThemes[rightCategory.color || 'blue'] : colorThemes.blue;
+  const leftIsStanding = leftCategory?.posture === 'BERDIRI';
+  const rightIsStanding = rightCategory?.posture === 'BERDIRI';
+
   const handlePrevSlide = () => {
     setActiveCategoryIndex((prev) => (prev > 0 ? prev - 1 : catList.length - 1));
   };
@@ -163,7 +173,7 @@ export const EventDetailPage = () => {
         <p className="max-w-md text-sm text-slate-600 dark:text-slate-400">
           Event yang Anda cari tidak ditemukan atau telah berakhir.
         </p>
-        <Link to="/events" className="rounded-xl bg-indigo-600 px-5 py-2 text-sm font-bold text-white">
+        <Link to="/events" className="rounded-xl bg-gradient-to-r from-red-600 to-amber-500 px-5 py-2 text-sm font-bold text-white shadow-md">
           Kembali ke Jelajah Acara
         </Link>
       </div>
@@ -178,25 +188,25 @@ export const EventDetailPage = () => {
       {/* Back Button */}
       <Link
         to="/events"
-        className="inline-flex items-center space-x-2 text-sm font-bold text-slate-600 transition hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-400"
+        className="inline-flex items-center space-x-2 text-sm font-bold text-[#5a3825] transition hover:text-red-600 dark:text-[#decbaa] dark:hover:text-amber-400"
       >
         <ArrowLeft className="h-4 w-4" />
         <span>Kembali ke Jelajah Acara</span>
       </Link>
 
       {/* Hero Banner Section */}
-      <div className="glass-card rounded-3xl overflow-hidden relative shadow-2xl">
-        <div className="relative h-72 sm:h-96 w-full bg-gradient-to-tr from-indigo-950 via-purple-950 to-pink-950">
+      <div className="glass-card rounded-3xl overflow-hidden relative shadow-2xl border border-[#ebdcc4] dark:border-[#45141b]">
+        <div className="relative h-72 sm:h-96 w-full bg-gradient-to-tr from-red-950 via-rose-950 to-amber-950">
           {event.bannerUrl ? (
             <img src={event.bannerUrl} alt={event.title} className="h-full w-full object-cover" />
           ) : (
             <div className="flex h-full items-center justify-center text-7xl opacity-40">🎪</div>
           )}
-          <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/50 to-transparent" />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent" />
 
           {/* Status & Badges */}
           <div className="absolute top-4 left-4 flex items-center space-x-2">
-            <span className="rounded-full bg-indigo-600 px-3 py-1 text-xs font-black uppercase tracking-wider text-white shadow-md">
+            <span className="rounded-full bg-red-600 px-3 py-1 text-xs font-black uppercase tracking-wider text-white shadow-md">
               {event.status}
             </span>
           </div>
@@ -215,14 +225,14 @@ export const EventDetailPage = () => {
             </h1>
 
             <div className="flex flex-wrap items-center gap-4 text-xs sm:text-sm text-slate-200">
-              <span className="flex items-center space-x-1.5 bg-white/10 backdrop-blur-md px-3 py-1.5 rounded-xl">
-                <Clock className="h-4 w-4 text-pink-400" />
+              <span className="flex items-center space-x-1.5 bg-white/15 backdrop-blur-md px-3 py-1.5 rounded-xl">
+                <Clock className="h-4 w-4 text-amber-400" />
                 <span>{fmtDate(event.startAt)} · {fmtTime(event.startAt)} WIB</span>
               </span>
 
               {event.venue && (
-                <span className="flex items-center space-x-1.5 bg-white/10 backdrop-blur-md px-3 py-1.5 rounded-xl">
-                  <MapPin className="h-4 w-4 text-indigo-400" />
+                <span className="flex items-center space-x-1.5 bg-white/15 backdrop-blur-md px-3 py-1.5 rounded-xl">
+                  <MapPin className="h-4 w-4 text-rose-400" />
                   <span>{event.venue.name} · {event.venue.address}</span>
                 </span>
               )}
@@ -231,53 +241,15 @@ export const EventDetailPage = () => {
         </div>
       </div>
 
-      {/* Ticket War Countdown Bar */}
-      <div className="glass-card-rainbow rounded-3xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div className="space-y-1">
-          <div className="flex items-center space-x-2 text-xs font-black uppercase tracking-wider text-pink-600 dark:text-pink-400">
-            <Timer className="h-4 w-4 animate-pulse" />
-            <span>Ticket Sales & Allocation Status</span>
-          </div>
-          <h2 className="text-base sm:text-lg font-black text-slate-900 dark:text-white">
-            {timeLeft.isLive
-              ? 'Penjualan Tiket Aktif (Maks 6 Tiket / Transaksi)'
-              : 'Penjualan Tiket Dibuka Dalam:'}
-          </h2>
-        </div>
-
-        {/* Timer Box */}
-        <div className="flex items-center space-x-2 font-mono">
-          <div className="flex flex-col items-center justify-center rounded-2xl bg-white/80 dark:bg-slate-900/80 px-3 py-2 border border-slate-200 dark:border-slate-800 shadow-sm min-w-[54px]">
-            <span className="text-lg font-black text-slate-900 dark:text-white">{String(timeLeft.days).padStart(2, '0')}</span>
-            <span className="text-[9px] font-bold text-slate-400 uppercase">Hari</span>
-          </div>
-          <span className="font-black text-slate-400">:</span>
-          <div className="flex flex-col items-center justify-center rounded-2xl bg-white/80 dark:bg-slate-900/80 px-3 py-2 border border-slate-200 dark:border-slate-800 shadow-sm min-w-[54px]">
-            <span className="text-lg font-black text-slate-900 dark:text-white">{String(timeLeft.hours).padStart(2, '0')}</span>
-            <span className="text-[9px] font-bold text-slate-400 uppercase">Jam</span>
-          </div>
-          <span className="font-black text-slate-400">:</span>
-          <div className="flex flex-col items-center justify-center rounded-2xl bg-white/80 dark:bg-slate-900/80 px-3 py-2 border border-slate-200 dark:border-slate-800 shadow-sm min-w-[54px]">
-            <span className="text-lg font-black text-slate-900 dark:text-white">{String(timeLeft.minutes).padStart(2, '0')}</span>
-            <span className="text-[9px] font-bold text-slate-400 uppercase">Menit</span>
-          </div>
-          <span className="font-black text-slate-400">:</span>
-          <div className="flex flex-col items-center justify-center rounded-2xl bg-white/80 dark:bg-slate-900/80 px-3 py-2 border border-slate-200 dark:border-slate-800 shadow-sm min-w-[54px]">
-            <span className="text-lg font-black text-pink-600 dark:text-pink-400">{String(timeLeft.seconds).padStart(2, '0')}</span>
-            <span className="text-[9px] font-bold text-slate-400 uppercase">Detik</span>
-          </div>
-        </div>
-      </div>
-
       {/* Navigation Tabs */}
-      <div className="flex items-center space-x-2 overflow-x-auto pb-1 no-scrollbar border-b border-slate-200 dark:border-slate-800">
+      <div className="flex items-center space-x-2 overflow-x-auto pb-1 no-scrollbar border-b border-[#ebdcc4] dark:border-[#381015]">
         <button
           type="button"
           onClick={() => setActiveTab('TICKETS')}
           className={`flex shrink-0 items-center space-x-2 px-5 py-3 text-xs sm:text-sm font-bold transition-all border-b-2 -mb-px ${
             activeTab === 'TICKETS'
-              ? 'border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400'
-              : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+              ? 'border-red-600 text-red-600 dark:border-amber-400 dark:text-amber-400 font-black'
+              : 'border-transparent text-[#7a5c48] hover:text-[#2c1710] dark:text-[#decbaa] dark:hover:text-white'
           }`}
         >
           <span>🎟️ Info & Kategori Tiket</span>
@@ -288,8 +260,8 @@ export const EventDetailPage = () => {
           onClick={() => setActiveTab('VENUE_MAP')}
           className={`flex shrink-0 items-center space-x-2 px-5 py-3 text-xs sm:text-sm font-bold transition-all border-b-2 -mb-px ${
             activeTab === 'VENUE_MAP'
-              ? 'border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400'
-              : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+              ? 'border-red-600 text-red-600 dark:border-amber-400 dark:text-amber-400 font-black'
+              : 'border-transparent text-[#7a5c48] hover:text-[#2c1710] dark:text-[#decbaa] dark:hover:text-white'
           }`}
         >
           <span>📍 Denah Lokasi Arena (Stage & Seating)</span>
@@ -300,254 +272,294 @@ export const EventDetailPage = () => {
           onClick={() => setActiveTab('MAPS')}
           className={`flex shrink-0 items-center space-x-2 px-5 py-3 text-xs sm:text-sm font-bold transition-all border-b-2 -mb-px ${
             activeTab === 'MAPS'
-              ? 'border-indigo-600 text-indigo-600 dark:border-indigo-400 dark:text-indigo-400'
-              : 'border-transparent text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
+              ? 'border-red-600 text-red-600 dark:border-amber-400 dark:text-amber-400 font-black'
+              : 'border-transparent text-[#7a5c48] hover:text-[#2c1710] dark:text-[#decbaa] dark:hover:text-white'
           }`}
         >
           <span>🗺️ Google Maps Asli</span>
         </button>
       </div>
 
-      {/* TAB 1: Slideable Category Overview & Information Cards */}
+      {/* TAB 1: 3-Card Focus Carousel & Dynamic Action Button */}
       {activeTab === 'TICKETS' && (
         <div className="space-y-8">
-          {/* Section Header & Slide Navigation */}
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white flex items-center space-x-2">
-                <Sparkles className="h-6 w-6 text-indigo-500" />
-                <span>Katalog Kategori Tiket Konser</span>
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Geser kartu untuk mempelajari detail zona, fasilitas duduk/berdiri, dan posisi panggung.
-              </p>
-            </div>
-
-            <div className="flex items-center space-x-2">
-              <button
-                type="button"
-                onClick={handlePrevSlide}
-                className="flex h-10 w-10 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 transition"
-              >
-                <ChevronLeft className="h-5 w-5" />
-              </button>
-              <span className="text-xs font-black text-slate-500 px-1">
-                {activeCategoryIndex + 1} / {catList.length}
-              </span>
-              <button
-                type="button"
-                onClick={handleNextSlide}
-                className="flex h-10 w-10 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 transition"
-              >
-                <ChevronRight className="h-5 w-5" />
-              </button>
-            </div>
+          {/* Section Header */}
+          <div className="text-center max-w-xl mx-auto space-y-1">
+            <h2 className="text-xl sm:text-2xl font-black text-[#2c1710] dark:text-[#fff8eb] flex items-center justify-center space-x-2">
+              <Sparkles className="h-6 w-6 text-amber-500" />
+              <span>Katalog Kategori Tiket Konser</span>
+            </h2>
+            <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+              Pilih dan geser kartu tiket untuk melihat fasilitas zona festival atau kursi bernomor.
+            </p>
           </div>
 
-          {/* Active Category Slide Card */}
-          {activeCategory && (
-            <div
-              className={`relative overflow-hidden rounded-3xl border-2 ${theme.border} bg-gradient-to-br ${theme.bg} p-6 sm:p-10 backdrop-blur-xl shadow-2xl ${theme.glow} transition-all duration-300 space-y-6`}
-            >
-              {/* Category Top Banner & Badges */}
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className={`rounded-full px-4 py-1.5 text-xs sm:text-sm font-black uppercase tracking-wider ${theme.badge}`}>
-                    {activeCategory.name}
-                  </span>
-                  <span className={`flex items-center space-x-1.5 rounded-full px-3.5 py-1 text-xs font-bold ${theme.pill}`}>
-                    {isStanding ? (
-                      <>
-                        <Footprints className="h-4 w-4" />
-                        <span>Free Standing (Area Berdiri Depan Panggung)</span>
-                      </>
-                    ) : (
-                      <>
-                        <Armchair className="h-4 w-4" />
-                        <span>Bernomor (Duduk Kursi Nyaman)</span>
-                      </>
-                    )}
-                  </span>
-                </div>
-
-                {activeCategory.name.includes('Skybox') && (
-                  <span className="flex items-center space-x-1.5 rounded-full bg-amber-400 text-amber-950 px-3 py-1 text-xs font-black uppercase tracking-wider">
-                    <Crown className="h-4 w-4" />
-                    <span>VIP Premium Lounge</span>
-                  </span>
-                )}
-              </div>
-
-              {/* Price & Description */}
-              <div className="space-y-3">
-                <div className="flex items-baseline space-x-2">
-                  <span className="text-3xl sm:text-5xl font-black text-slate-900 dark:text-white">
-                    {formatCurrency(activeCategory.price)}
-                  </span>
-                  <span className="text-xs text-slate-500 font-bold">/ tiket resmi</span>
-                </div>
-
-                <p className="text-sm sm:text-base text-slate-700 dark:text-slate-300 leading-relaxed max-w-3xl">
-                  {(() => {
-                    const desc = activeCategory.description;
-                    if (!desc) return 'Kategori tiket resmi dengan fasilitas standar konser musik.';
-                    const parts = desc.split('|');
-                    if (parts.length >= 4) return `${parts[0]} - ${parts[3]}`;
-                    return parts[0];
-                  })()}
-                </p>
-              </div>
-
-              {/* Perks / Benefits Grid */}
-              <div className="grid gap-3 sm:grid-cols-3 pt-2">
-                <div className="rounded-2xl bg-white/70 dark:bg-slate-900/70 p-4 border border-white/40 dark:border-slate-800 text-xs space-y-1">
-                  <span className="font-bold text-slate-900 dark:text-white block">🚪 Akses Gate Masuk</span>
-                  <p className="text-slate-500">Jalur gate scanner khusus dengan verifikasi tiket dynamic QR.</p>
-                </div>
-                <div className="rounded-2xl bg-white/70 dark:bg-slate-900/70 p-4 border border-white/40 dark:border-slate-800 text-xs space-y-1">
-                  <span className="font-bold text-slate-900 dark:text-white block">👀 Sudut Pandang Stage</span>
-                  <p className="text-slate-500">Pandangan optimal ke panggung utama dan layar multimedia konser.</p>
-                </div>
-                <div className="rounded-2xl bg-white/70 dark:bg-slate-900/70 p-4 border border-white/40 dark:border-slate-800 text-xs space-y-1">
-                  <span className="font-bold text-slate-900 dark:text-white block">💳 Fasilitas Cashless</span>
-                  <p className="text-slate-500">Akses belanja instan di seluruh tenant kuliner arena konser.</p>
-                </div>
-              </div>
-
-              {/* Action Button inside Category Card */}
-              <div className="pt-4 border-t border-slate-200/60 dark:border-slate-700/60 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-                <div className="text-xs text-slate-600 dark:text-slate-300">
-                  <span className="font-bold">✨ Ketentuan Pemesanan:</span> Maksimal 6 tiket per akun pengunjung.
-                </div>
-
-                <Link
-                  to={`/events/${id}/buy`}
-                  className="flex items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 px-6 py-3 text-xs sm:text-sm font-black text-white shadow-lg shadow-purple-500/25 transition hover:opacity-95 active:scale-95"
+          {/* 3-Card Focused Carousel Container */}
+          <div className="relative overflow-hidden py-4 px-2 sm:px-4">
+            <div className="flex items-center justify-center gap-3 sm:gap-6">
+              {/* Left Card: Blurred Preview */}
+              {catList.length > 1 && leftCategory && (
+                <div
+                  onClick={handlePrevSlide}
+                  className={`w-1/4 max-w-[240px] shrink-0 rounded-3xl border-2 ${leftTheme.border} bg-gradient-to-br ${leftTheme.bg} p-4 sm:p-5 opacity-40 blur-[1.5px] scale-[0.88] hover:opacity-70 hover:scale-[0.92] transition-all duration-300 cursor-pointer hidden md:flex flex-col justify-between select-none shadow-md`}
+                  title={`Geser ke ${leftCategory.name}`}
                 >
-                  <span>Pilih Kategori Ini & Beli Tiket →</span>
-                  <ArrowRight className="h-4 w-4" />
-                </Link>
-              </div>
+                  <div className="space-y-2">
+                    <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider ${leftTheme.badge} inline-block truncate`}>
+                      {leftCategory.name}
+                    </span>
+                    <div>
+                      <span className="text-base sm:text-lg font-black text-slate-900 dark:text-white block truncate">
+                        {formatCurrency(leftCategory.price)}
+                      </span>
+                      <span className="text-[10px] text-slate-500 font-bold block">/ tiket</span>
+                    </div>
+                    <span className={`inline-flex items-center space-x-1 rounded-full px-2 py-0.5 text-[9px] font-bold ${leftTheme.pill}`}>
+                      {leftIsStanding ? 'Standing' : 'Seated'}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Center Card: Sharp, Focused, and Prominent */}
+              {activeCategory && (
+                <div
+                  className={`w-full md:w-1/2 max-w-xl shrink-0 rounded-3xl border-2 ${theme.border} bg-gradient-to-br ${theme.bg} p-6 sm:p-8 backdrop-blur-2xl shadow-2xl ${theme.glow} scale-100 z-10 transition-all duration-300 flex flex-col justify-between space-y-6 ring-4 ring-red-500/20`}
+                >
+                  {/* Category Header Badges */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className={`rounded-full px-4 py-1.5 text-xs sm:text-sm font-black uppercase tracking-wider ${theme.badge} shadow-xs`}>
+                        {activeCategory.name}
+                      </span>
+                      <span className={`flex items-center space-x-1.5 rounded-full px-3.5 py-1 text-xs font-bold ${theme.pill}`}>
+                        {isStanding ? (
+                          <>
+                            <Footprints className="h-4 w-4 shrink-0" />
+                            <span>Free Standing (Area Depan Panggung)</span>
+                          </>
+                        ) : (
+                          <>
+                            <Armchair className="h-4 w-4 shrink-0" />
+                            <span>Bernomor (Duduk Kursi Nyaman)</span>
+                          </>
+                        )}
+                      </span>
+                    </div>
+
+                    {activeCategory.name.includes('Skybox') && (
+                      <span className="flex items-center space-x-1 rounded-full bg-amber-400 text-amber-950 px-3 py-1 text-xs font-black uppercase tracking-wider">
+                        <Crown className="h-4 w-4" />
+                        <span>VIP Premium Lounge</span>
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Price & Description */}
+                  <div className="space-y-2">
+                    <div className="flex items-baseline space-x-2">
+                      <span className="text-3xl sm:text-5xl font-black text-slate-900 dark:text-white">
+                        {formatCurrency(activeCategory.price)}
+                      </span>
+                      <span className="text-xs text-slate-500 font-bold">/ tiket resmi</span>
+                    </div>
+
+                    <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+                      {(() => {
+                        const desc = activeCategory.description;
+                        if (!desc) return 'Kategori tiket resmi dengan fasilitas konser terverifikasi.';
+                        const parts = desc.split('|');
+                        if (parts.length >= 4) return `${parts[0]} - ${parts[3]}`;
+                        return parts[0];
+                      })()}
+                    </p>
+                  </div>
+
+                  {/* Perks / Benefits Grid */}
+                  <div className="grid grid-cols-3 gap-2 sm:gap-3 pt-1 text-[11px]">
+                    <div className="rounded-2xl bg-white/70 dark:bg-slate-900/70 p-3 border border-white/50 dark:border-slate-800 space-y-1">
+                      <span className="font-bold text-slate-900 dark:text-white block">🚪 Akses Gate</span>
+                      <p className="text-slate-500 text-[10px] leading-tight">Jalur QR dynamic pass</p>
+                    </div>
+                    <div className="rounded-2xl bg-white/70 dark:bg-slate-900/70 p-3 border border-white/50 dark:border-slate-800 space-y-1">
+                      <span className="font-bold text-slate-900 dark:text-white block">👀 Sudut Stage</span>
+                      <p className="text-slate-500 text-[10px] leading-tight">Optimal pandangan panggung</p>
+                    </div>
+                    <div className="rounded-2xl bg-white/70 dark:bg-slate-900/70 p-3 border border-white/50 dark:border-slate-800 space-y-1">
+                      <span className="font-bold text-slate-900 dark:text-white block">💳 Cashless</span>
+                      <p className="text-slate-500 text-[10px] leading-tight">Belanja tenant instan</p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Right Card: Blurred Preview */}
+              {catList.length > 1 && rightCategory && (
+                <div
+                  onClick={handleNextSlide}
+                  className={`w-1/4 max-w-[240px] shrink-0 rounded-3xl border-2 ${rightTheme.border} bg-gradient-to-br ${rightTheme.bg} p-4 sm:p-5 opacity-40 blur-[1.5px] scale-[0.88] hover:opacity-70 hover:scale-[0.92] transition-all duration-300 cursor-pointer hidden md:flex flex-col justify-between select-none shadow-md`}
+                  title={`Geser ke ${rightCategory.name}`}
+                >
+                  <div className="space-y-2">
+                    <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider ${rightTheme.badge} inline-block truncate`}>
+                      {rightCategory.name}
+                    </span>
+                    <div>
+                      <span className="text-base sm:text-lg font-black text-slate-900 dark:text-white block truncate">
+                        {formatCurrency(rightCategory.price)}
+                      </span>
+                      <span className="text-[10px] text-slate-500 font-bold block">/ tiket</span>
+                    </div>
+                    <span className={`inline-flex items-center space-x-1 rounded-full px-2 py-0.5 text-[9px] font-bold ${rightTheme.pill}`}>
+                      {rightIsStanding ? 'Standing' : 'Seated'}
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Glassmorphism Navigation Buttons Over Blurred Side Cards */}
+            {catList.length > 1 && (
+              <>
+                <button
+                  type="button"
+                  onClick={handlePrevSlide}
+                  className="absolute left-1 sm:left-4 lg:left-8 top-1/2 -translate-y-1/2 z-30 flex h-11 w-11 sm:h-14 sm:w-14 items-center justify-center rounded-full backdrop-blur-2xl bg-white/40 dark:bg-black/50 border border-white/60 dark:border-white/20 text-[#2c1710] dark:text-white shadow-2xl hover:bg-white/70 dark:hover:bg-black/70 hover:scale-110 active:scale-95 transition-all cursor-pointer"
+                  aria-label="Kategori Sebelumnya"
+                  title="Kategori Sebelumnya"
+                >
+                  <ChevronLeft className="h-6 w-6 sm:h-7 sm:w-7" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleNextSlide}
+                  className="absolute right-1 sm:right-4 lg:right-8 top-1/2 -translate-y-1/2 z-30 flex h-11 w-11 sm:h-14 sm:w-14 items-center justify-center rounded-full backdrop-blur-2xl bg-white/40 dark:bg-black/50 border border-white/60 dark:border-white/20 text-[#2c1710] dark:text-white shadow-2xl hover:bg-white/70 dark:hover:bg-black/70 hover:scale-110 active:scale-95 transition-all cursor-pointer"
+                  aria-label="Kategori Berikutnya"
+                  title="Kategori Berikutnya"
+                >
+                  <ChevronRight className="h-6 w-6 sm:h-7 sm:w-7" />
+                </button>
+              </>
+            )}
+          </div>
+
+          {/* Category Dots Bar */}
+          {catList.length > 1 && (
+            <div className="flex items-center justify-center space-x-2 pt-1">
+              {catList.map((c, idx) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setActiveCategoryIndex(idx)}
+                  className={`h-2.5 rounded-full transition-all cursor-pointer ${
+                    idx === activeCategoryIndex
+                      ? 'w-8 bg-gradient-to-r from-red-600 to-amber-500 shadow-xs'
+                      : 'w-2.5 bg-[#ebdcc4] dark:bg-[#381015] hover:bg-[#d8c3a5]'
+                  }`}
+                  title={c.name}
+                />
+              ))}
             </div>
           )}
 
-          {/* Category Dots Bar */}
-          <div className="flex items-center justify-center space-x-2 pt-2">
-            {catList.map((c, idx) => (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => setActiveCategoryIndex(idx)}
-                className={`h-2.5 rounded-full transition-all ${
-                  idx === activeCategoryIndex
-                    ? 'w-8 bg-gradient-to-r from-indigo-600 to-pink-600'
-                    : 'w-2.5 bg-slate-300 dark:bg-slate-700 hover:bg-slate-400'
-                }`}
-                title={c.name}
-              />
-            ))}
-          </div>
-
-          {/* Big Direct Action Bar */}
-          <div className="glass-card rounded-3xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-6 border border-indigo-200/60 dark:border-indigo-900/60">
-            <div className="space-y-1">
-              <span className="text-xs font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-wider">
-                SIAP MENGHADIRI KONSER?
-              </span>
-              <h3 className="text-xl font-black text-slate-900 dark:text-white">
-                Dapatkan Tiket Resmi {event.title} Sekarang
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Pilih kombinasi kategori tiket hingga maksimal 6 tiket per transaksi.
-              </p>
-            </div>
-
-            <Link
-              to={`/events/${id}/buy`}
-              className="flex items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 px-8 py-4 text-sm sm:text-base font-black text-white shadow-xl shadow-purple-500/30 transition hover:opacity-95 active:scale-95 shrink-0"
-            >
-              <span>🎟️ Beli Tiket Konser Sekarang →</span>
-            </Link>
+          {/* Integrated Dynamic Action Button: Timer Countdown ATAU Beli Sekarang */}
+          <div className="max-w-xl mx-auto w-full pt-2">
+            {!timeLeft.isLive ? (
+              <div className="w-full rounded-2xl bg-amber-50/90 dark:bg-amber-950/40 border-2 border-amber-300 dark:border-amber-800/80 p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-lg">
+                <div className="flex items-center space-x-2 text-amber-900 dark:text-amber-300 font-bold text-xs sm:text-sm">
+                  <Timer className="h-5 w-5 text-amber-600 animate-pulse shrink-0" />
+                  <span>Penjualan Tiket Dibuka Dalam:</span>
+                </div>
+                <div className="flex items-center space-x-1.5 font-mono text-xs sm:text-sm font-black text-red-600 dark:text-amber-400 bg-white dark:bg-black/40 px-3 py-1.5 rounded-xl border border-amber-200 dark:border-amber-900 shadow-xs">
+                  <span>{String(timeLeft.days).padStart(2, '0')}h</span>
+                  <span>:</span>
+                  <span>{String(timeLeft.hours).padStart(2, '0')}j</span>
+                  <span>:</span>
+                  <span>{String(timeLeft.minutes).padStart(2, '0')}m</span>
+                  <span>:</span>
+                  <span className="text-red-600">{String(timeLeft.seconds).padStart(2, '0')}d</span>
+                </div>
+              </div>
+            ) : (
+              <Link
+                to={`/events/${id}/buy`}
+                className="group w-full flex items-center justify-center space-x-3 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 py-4 px-6 text-sm sm:text-base font-black text-white shadow-xl shadow-red-500/30 hover:opacity-95 active:scale-[0.99] transition-all duration-200 text-center"
+              >
+                <Ticket className="h-5 w-5 group-hover:rotate-12 transition-transform" />
+                <span>Beli Tiket Sekarang ({activeCategory?.name || 'Pilih Kategori'}) →</span>
+              </Link>
+            )}
           </div>
         </div>
       )}
 
       {/* TAB 2: Denah Lokasi Arena (Visual Stage Layout) */}
       {activeTab === 'VENUE_MAP' && (
-        <div className="glass-card rounded-3xl p-6 sm:p-8 space-y-6">
+        <div className="glass-card rounded-3xl p-6 sm:p-8 space-y-6 border border-[#ebdcc4] dark:border-[#45141b]">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-xl font-black text-slate-900 dark:text-white flex items-center space-x-2">
+              <h2 className="text-xl font-black text-[#2c1710] dark:text-[#fff8eb] flex items-center space-x-2">
                 <span>📍 Denah Tata Letak Arena & Panggung</span>
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] mt-0.5">
                 Lokasi kategori duduk, festival berdiri, VIP lounge, dan arah panggung utama.
               </p>
             </div>
 
             {seatMap && (
-              <span className="rounded-full bg-indigo-50 dark:bg-indigo-950 px-3 py-1 text-xs font-bold text-indigo-600 dark:text-indigo-400">
+              <span className="rounded-full bg-amber-100 dark:bg-amber-950 px-3 py-1 text-xs font-bold text-amber-900 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
                 Kapasitas: {seatMap.rows * seatMap.cols} Kursi
               </span>
             )}
           </div>
 
           {/* Interactive Visual Arena Layout */}
-          <div className="rounded-3xl bg-slate-950 p-6 sm:p-8 border border-slate-800 text-white space-y-6 max-w-4xl mx-auto shadow-2xl">
+          <div className="rounded-3xl bg-[#140709] p-6 sm:p-8 border border-[#381015] text-white space-y-6 max-w-4xl mx-auto shadow-2xl">
             {/* Main Stage Graphic */}
-            <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-pink-600 via-purple-600 to-indigo-600 p-4 text-center shadow-lg shadow-purple-500/30">
+            <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-red-700 via-rose-600 to-amber-600 p-4 text-center shadow-lg shadow-red-500/30">
               <div className="flex items-center justify-center space-x-2 font-black text-sm uppercase tracking-widest text-white">
-                <Sparkles className="h-4 w-4" />
+                <Sparkles className="h-4 w-4 text-amber-300" />
                 <span>🎤 PANGGUNG UTAMA (MAIN STAGE)</span>
-                <Sparkles className="h-4 w-4" />
+                <Sparkles className="h-4 w-4 text-amber-300" />
               </div>
             </div>
 
             {/* Seating & Standing Layout Graphic */}
             <div className="grid gap-4 sm:grid-cols-12 items-center">
-              {/* Left Wing (CAT 2 Purple - Tribun Barat) */}
-              <div className="sm:col-span-3 rounded-2xl border-2 border-purple-500 bg-purple-950/40 p-4 text-center space-y-1">
-                <span className="text-xs font-black text-purple-300 block">CAT 2 PURPLE</span>
-                <span className="text-[10px] text-slate-400 block">Tribun Barat (Duduk)</span>
+              {/* Left Wing (Tribun Barat) */}
+              <div className="sm:col-span-3 rounded-2xl border-2 border-rose-500 bg-rose-950/40 p-4 text-center space-y-1">
+                <span className="text-xs font-black text-rose-300 block">CAT TRIBUN BARAT</span>
+                <span className="text-[10px] text-slate-400 block">Tribun Duduk Bernomor</span>
               </div>
 
-              {/* Center Zone (CAT 1 Pink & Festival Yellow/Green) */}
+              {/* Center Zone */}
               <div className="sm:col-span-6 space-y-3">
-                {/* Front Standing Pit (Festival Yellow) */}
-                <div className="rounded-2xl border-2 border-yellow-400 bg-yellow-950/40 p-3.5 text-center space-y-0.5">
-                  <span className="text-xs font-black text-yellow-300 block">FESTIVAL YELLOW (FRONT STANDING PIT)</span>
-                  <span className="text-[10px] text-slate-400 block">Berdiri Bebas di Depan Panggung</span>
+                {/* Front Standing Pit */}
+                <div className="rounded-2xl border-2 border-amber-400 bg-amber-950/40 p-3.5 text-center space-y-0.5">
+                  <span className="text-xs font-black text-amber-300 block">FESTIVAL STANDING (FRONT PIT)</span>
+                  <span className="text-[10px] text-amber-200/70 block">Berdiri Bebas di Depan Panggung</span>
                 </div>
 
-                {/* VIP Seated (CAT 1 Pink) */}
-                <div className="rounded-2xl border-2 border-pink-500 bg-pink-950/40 p-3.5 text-center space-y-0.5">
-                  <span className="text-xs font-black text-pink-300 block">CAT 1 PINK (VIP SEATED)</span>
-                  <span className="text-[10px] text-slate-400 block">Baris Kursi Tengah Bernomor</span>
-                </div>
-
-                {/* General Standing (Festival Green) */}
-                <div className="rounded-2xl border-2 border-emerald-500 bg-emerald-950/40 p-3.5 text-center space-y-0.5">
-                  <span className="text-xs font-black text-emerald-300 block">FESTIVAL GREEN (GENERAL STANDING)</span>
-                  <span className="text-[10px] text-slate-400 block">Area Berdiri Belakang</span>
+                {/* VIP Center Seating */}
+                <div className="rounded-2xl border-2 border-red-500 bg-red-950/40 p-4 text-center space-y-1">
+                  <span className="text-xs font-black text-red-300 block">VIP DIAMOND SEATING</span>
+                  <span className="text-[10px] text-slate-400 block">Kursi Bernomor Baris Tengah</span>
                 </div>
               </div>
 
-              {/* Right Wing (CAT 3 Blue - Tribun Timur) */}
-              <div className="sm:col-span-3 rounded-2xl border-2 border-blue-500 bg-blue-950/40 p-4 text-center space-y-1">
-                <span className="text-xs font-black text-blue-300 block">CAT 3 BLUE</span>
-                <span className="text-[10px] text-slate-400 block">Tribun Timur (Duduk)</span>
+              {/* Right Wing (Tribun Timur) */}
+              <div className="sm:col-span-3 rounded-2xl border-2 border-amber-500 bg-amber-950/40 p-4 text-center space-y-1">
+                <span className="text-xs font-black text-amber-300 block">CAT TRIBUN TIMUR</span>
+                <span className="text-[10px] text-slate-400 block">Tribun Duduk Bernomor</span>
               </div>
             </div>
 
-            {/* Elevated VIP Skybox Lounge */}
-            <div className="rounded-2xl border-2 border-amber-400 bg-amber-950/30 p-4 text-center space-y-1 shadow-md shadow-amber-500/10">
-              <div className="flex items-center justify-center space-x-2 text-xs font-black text-amber-300 uppercase tracking-wider">
-                <Crown className="h-4 w-4 text-amber-400" />
-                <span>👑 VIP SKYBOX (LANTAI 2 PRIVATE BALCONY)</span>
-              </div>
-              <p className="text-[11px] text-slate-400">
-                Lounge Eksklusif dengan Sofa Nyaman & Pandangan Panggung Tanpa Halangan.
-              </p>
+            {/* FOH Audio Console Position */}
+            <div className="rounded-xl border border-dashed border-[#45141b] bg-[#200c10]/40 p-2 text-center">
+              <span className="text-[10px] font-mono font-bold text-[#decbaa] uppercase tracking-widest">
+                🎛️ FOH Control / Sound System Mixing Tower
+              </span>
             </div>
           </div>
         </div>
@@ -555,14 +567,14 @@ export const EventDetailPage = () => {
 
       {/* TAB 3: Real Google Maps Integration */}
       {activeTab === 'MAPS' && (
-        <div className="glass-card rounded-3xl p-6 sm:p-8 space-y-6">
+        <div className="glass-card rounded-3xl p-6 sm:p-8 space-y-6 border border-[#ebdcc4] dark:border-[#45141b]">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
             <div>
-              <h2 className="text-xl font-black text-slate-900 dark:text-white flex items-center space-x-2">
-                <Navigation className="h-5 w-5 text-indigo-500" />
+              <h2 className="text-xl font-black text-[#2c1710] dark:text-[#fff8eb] flex items-center space-x-2">
+                <Navigation className="h-5 w-5 text-red-500" />
                 <span>Lokasi Venue Acara (Google Maps)</span>
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] mt-0.5">
                 {event.venue ? `${event.venue.name} · ${event.venue.address}` : 'Lokasi Acara'}
               </p>
             </div>
@@ -573,7 +585,7 @@ export const EventDetailPage = () => {
               )}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="flex items-center space-x-1.5 rounded-2xl bg-indigo-600 px-5 py-2.5 text-xs font-bold text-white shadow-md hover:bg-indigo-700 transition"
+              className="flex items-center space-x-1.5 rounded-2xl bg-gradient-to-r from-red-600 to-amber-500 px-5 py-2.5 text-xs font-bold text-white shadow-md shadow-red-500/20 hover:opacity-95 transition"
             >
               <span>Buka di Aplikasi Google Maps</span>
               <ExternalLink className="h-3.5 w-3.5" />
@@ -581,7 +593,7 @@ export const EventDetailPage = () => {
           </div>
 
           {/* Embedded Google Maps Iframe */}
-          <div className="relative h-96 w-full overflow-hidden rounded-3xl border border-slate-200 dark:border-slate-800 shadow-inner">
+          <div className="relative h-96 w-full overflow-hidden rounded-3xl border border-[#ebdcc4] dark:border-[#45141b] shadow-inner">
             <iframe
               title="Google Maps Location"
               width="100%"

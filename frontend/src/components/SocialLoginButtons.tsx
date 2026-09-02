@@ -54,10 +54,10 @@ export const SocialLoginButtons = ({ disabled = false }: SocialLoginButtonsProps
         type="button"
         onClick={() => handleOAuthClick('google')}
         disabled={disabled || !!loadingProvider}
-        className="group relative flex w-full items-center justify-center space-x-3 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 shadow-xs transition-all hover:bg-slate-50 hover:border-slate-400 focus:outline-none focus:ring-2 focus:ring-slate-300 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700/70"
+        className="group relative flex w-full items-center justify-center space-x-3 rounded-xl border border-[#ebdcc4] bg-[#fffdf8] px-4 py-2.5 text-sm font-bold text-[#422006] shadow-xs transition-all hover:bg-[#f7edd9] hover:border-red-400 focus:outline-none focus:ring-2 focus:ring-red-300 disabled:opacity-60 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#fff8eb] dark:hover:bg-[#2d1218]"
       >
         {loadingProvider === 'google' ? (
-          <div className="h-5 w-5 animate-spin rounded-full border-2 border-slate-400 border-t-transparent" />
+          <div className="h-5 w-5 animate-spin rounded-full border-2 border-red-500 border-t-transparent" />
         ) : (
           <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24">
             <path
@@ -86,7 +86,7 @@ export const SocialLoginButtons = ({ disabled = false }: SocialLoginButtonsProps
         <button
           type="button"
           onClick={() => setShowConfigGuide(!showConfigGuide)}
-          className="inline-flex items-center space-x-1 text-[11px] font-medium text-slate-400 hover:text-indigo-600 transition-colors dark:text-slate-500 dark:hover:text-indigo-400"
+          className="inline-flex items-center space-x-1 text-[11px] font-medium text-[#a88d7b] hover:text-red-600 transition-colors dark:text-[#decbaa] dark:hover:text-amber-400"
         >
           <HelpCircle className="h-3 w-3" />
           <span>Panduan Pengaturan Kredensial Google OAuth Developer</span>
@@ -95,22 +95,22 @@ export const SocialLoginButtons = ({ disabled = false }: SocialLoginButtonsProps
 
       {/* Developer Setup Instructions Modal / Accordion */}
       {showConfigGuide && (
-        <div className="rounded-2xl border border-indigo-100 bg-indigo-50/70 p-4 text-left text-xs space-y-3 dark:border-indigo-900/50 dark:bg-indigo-950/30 animate-in fade-in duration-150">
-          <div className="flex items-center justify-between font-bold text-indigo-900 dark:text-indigo-300">
+        <div className="rounded-2xl border border-amber-200 bg-amber-50/80 p-4 text-left text-xs space-y-3 dark:border-amber-900/60 dark:bg-amber-950/40 animate-in fade-in duration-150">
+          <div className="flex items-center justify-between font-bold text-amber-900 dark:text-amber-300">
             <span className="flex items-center space-x-1.5">
               <Key className="h-3.5 w-3.5" />
               <span>Konfigurasi Google OAuth (`.env`)</span>
             </span>
             <button
               onClick={() => setShowConfigGuide(false)}
-              className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300"
+              className="text-[#a88d7b] hover:text-[#2c1710] dark:hover:text-white"
             >
               ✕
             </button>
           </div>
 
           {errorNotice && (
-            <div className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-800 dark:border-amber-900/40 dark:bg-amber-950/40 dark:text-amber-300">
+            <div className="rounded-xl border border-amber-300 bg-amber-100/70 p-2.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-900/50 dark:text-amber-200">
               <p className="font-semibold">{errorNotice}</p>
               <p className="mt-0.5 text-[11px] opacity-90">
                 Silakan masukkan Client ID & Secret Google resmi di bawah ini ke dalam file <code className="font-mono font-bold">backend/.env</code>, lalu jalankan ulang backend server.
@@ -118,20 +118,20 @@ export const SocialLoginButtons = ({ disabled = false }: SocialLoginButtonsProps
             </div>
           )}
 
-          <p className="text-[11px] text-slate-600 dark:text-slate-400">
-            Agar login sosial Google terhubung langsung dengan akun Google resmi, masukkan kredensial pada file <code className="font-mono font-semibold bg-white px-1 py-0.5 rounded dark:bg-slate-800">backend/.env</code>:
+          <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+            Agar login sosial Google terhubung langsung dengan akun Google resmi, masukkan kredensial pada file <code className="font-mono font-semibold bg-white px-1 py-0.5 rounded dark:bg-[#200c10]">backend/.env</code>:
           </p>
 
           <div className="space-y-2 font-mono text-[11px]">
             {/* Google */}
-            <div className="flex items-center justify-between rounded-lg bg-white p-2 border border-slate-200 dark:bg-slate-900 dark:border-slate-800">
+            <div className="flex items-center justify-between rounded-lg bg-white p-2 border border-[#ebdcc4] dark:bg-[#200c10] dark:border-[#45141b]">
               <div className="truncate pr-2">
-                <span className="text-indigo-600 dark:text-indigo-400">GOOGLE_CLIENT_ID</span>=...
+                <span className="text-red-600 dark:text-amber-400">GOOGLE_CLIENT_ID</span>=...
               </div>
               <button
                 type="button"
                 onClick={() => copyToClipboard('GOOGLE_CLIENT_ID=\nGOOGLE_CLIENT_SECRET=\nGOOGLE_REDIRECT_URL=http://localhost:8080/api/v1/auth/oauth/google/callback', 'google')}
-                className="shrink-0 text-slate-500 hover:text-indigo-600"
+                className="shrink-0 text-slate-500 hover:text-red-600 dark:hover:text-amber-400"
               >
                 {copiedKey === 'google' ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <ExternalLink className="h-3.5 w-3.5" />}
               </button>
