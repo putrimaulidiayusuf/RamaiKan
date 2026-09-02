@@ -155,14 +155,14 @@ func (s *eventService) CreateEvent(userID string, req *CreateEventRequest) (*mod
 	return loaded, nil
 }
 
-// ListEvents lists all events under the organizer's tenant.
+// ListEvents lists all events owned by the organizer.
 func (s *eventService) ListEvents(userID string, page, limit int) ([]model.Event, int64, error) {
 	org, err := s.resolveOrganizerContext(userID)
 	if err != nil {
 		return nil, 0, err
 	}
 
-	return s.eventRepo.FindAllByTenant(org.TenantID, page, limit)
+	return s.eventRepo.FindAllByOrganizer(org.TenantID, org.ID, page, limit)
 }
 
 // GetEvent retrieves a specific event under the organizer's tenant context.
@@ -176,7 +176,7 @@ func (s *eventService) GetEvent(userID string, id string) (*model.Event, error) 
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch event: %w", err)
 	}
-	if event == nil {
+	if event == nil || event.OrganizerID != org.ID {
 		return nil, ErrEventNotFound
 	}
 
@@ -194,7 +194,7 @@ func (s *eventService) UpdateEvent(userID string, id string, req *UpdateEventReq
 	if err != nil {
 		return nil, fmt.Errorf("failed to find event: %w", err)
 	}
-	if event == nil {
+	if event == nil || event.OrganizerID != org.ID {
 		return nil, ErrEventNotFound
 	}
 
@@ -279,7 +279,7 @@ func (s *eventService) GetEventCategories(eventID string) ([]model.TicketCategor
 	return s.ticketCategoryRepo.FindByEventID(eventID)
 }
 
-// verifyEventOwnership verifies that the user is an organizer and owns the event (tenant isolation).
+// verifyEventOwnership verifies that the user is an organizer and owns the event (organizer and tenant isolation).
 func (s *eventService) verifyEventOwnership(userID string, eventID string) error {
 	org, err := s.resolveOrganizerContext(userID)
 	if err != nil {
@@ -289,7 +289,7 @@ func (s *eventService) verifyEventOwnership(userID string, eventID string) error
 	if err != nil {
 		return err
 	}
-	if event == nil {
+	if event == nil || event.OrganizerID != org.ID {
 		return ErrEventNotFound
 	}
 	return nil

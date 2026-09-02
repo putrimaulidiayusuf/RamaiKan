@@ -24,6 +24,8 @@ export const FloatingNavbar = () => {
     return location.pathname.startsWith(path);
   };
 
+  const isOrganizer = user?.role === 'ORGANIZER';
+
   // Nav Items featuring diverse shades of Popcorn Red and Popcorn Cream/Beige
   const navItems = [
     {
@@ -40,14 +42,26 @@ export const FloatingNavbar = () => {
       icon: Compass,
       activeBg: 'bg-amber-500/15 text-amber-700 dark:bg-amber-500/25 dark:text-amber-300',
     },
-    {
-      label: 'Tiket Saya',
-      shortLabel: 'Tiket',
-      path: isAuthenticated ? '/tickets' : '/login',
-      icon: Ticket,
-      activeBg: 'bg-rose-500/15 text-rose-600 dark:bg-rose-500/25 dark:text-rose-300',
-      badge: isAuthenticated && activeTicketsCount > 0 ? activeTicketsCount : undefined,
-    },
+    ...(isOrganizer
+      ? [
+          {
+            label: 'Dashboard',
+            shortLabel: 'Dashboard',
+            path: '/organizer',
+            icon: Building2,
+            activeBg: 'bg-orange-500/15 text-orange-700 dark:bg-orange-500/25 dark:text-orange-300',
+          },
+        ]
+      : [
+          {
+            label: 'Tiket Saya',
+            shortLabel: 'Tiket',
+            path: isAuthenticated ? '/tickets' : '/login',
+            icon: Ticket,
+            activeBg: 'bg-rose-500/15 text-rose-600 dark:bg-rose-500/25 dark:text-rose-300',
+            badge: isAuthenticated && activeTicketsCount > 0 ? activeTicketsCount : undefined,
+          },
+        ]),
     {
       label: 'Dompet',
       shortLabel: 'Dompet',
@@ -57,16 +71,8 @@ export const FloatingNavbar = () => {
     },
   ];
 
-  // Specific role shortcuts for staff/organizer/vendor
-  if (user?.role === 'ORGANIZER') {
-    navItems.push({
-      label: 'Organizer',
-      shortLabel: 'Org',
-      path: '/organizer',
-      icon: Building2,
-      activeBg: 'bg-orange-500/15 text-orange-700 dark:bg-orange-500/25 dark:text-orange-300',
-    });
-  } else if (user?.role === 'VENDOR') {
+  // Specific role shortcuts for staff/vendor
+  if (user?.role === 'VENDOR') {
     navItems.push({
       label: 'Vendor',
       shortLabel: 'POS',

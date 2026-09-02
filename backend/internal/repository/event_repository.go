@@ -12,6 +12,7 @@ type EventRepository interface {
 	Create(event *model.Event) error
 	FindByID(id string, tenantID string) (*model.Event, error)
 	FindAllByTenant(tenantID string, page, limit int) ([]model.Event, int64, error)
+	FindAllByOrganizer(tenantID string, organizerID string, page, limit int) ([]model.Event, int64, error)
 	FindPublicByID(id string) (*model.Event, error)
 	FindAllPublic(page, limit int) ([]model.Event, int64, error)
 	Update(event *model.Event) error
@@ -62,6 +63,26 @@ func (r *eventRepository) FindAllByTenant(tenantID string, page, limit int) ([]m
 	}
 
 	// Fetch paginated
+	offset := (page - 1) * limit
+	err := query.Preload("Venue").Limit(limit).Offset(offset).Order("created_at DESC").Find(&events).Error
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return events, total, nil
+}
+
+// FindAllByOrganizer retrieves a paginated list of events belonging exclusively to a specific organizer.
+func (r *eventRepository) FindAllByOrganizer(tenantID string, organizerID string, page, limit int) ([]model.Event, int64, error) {
+	var events []model.Event
+	var total int64
+
+	query := r.db.Model(&model.Event{}).Where("tenant_id = ? AND organizer_id = ?", tenantID, organizerID)
+
+	if err := query.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
 	offset := (page - 1) * limit
 	err := query.Preload("Venue").Limit(limit).Offset(offset).Order("created_at DESC").Find(&events).Error
 	if err != nil {

@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useEvent, useEventCategories, useEventSeatMap } from '../../hooks/useEvents';
+import useAuthStore from '../../stores/useAuthStore';
 import { formatCurrency } from '../../utils';
 import {
   Clock, MapPin, ArrowLeft, AlertCircle,
@@ -91,6 +92,7 @@ const colorThemes: Record<CategoryColor, {
 
 export const EventDetailPage = () => {
   const { id = '' } = useParams<{ id: string }>();
+  const { user } = useAuthStore();
 
   const { data: event, isLoading, isError } = useEvent(id);
   const { data: categories, isLoading: isCategoriesLoading } = useEventCategories(id);
@@ -463,9 +465,26 @@ export const EventDetailPage = () => {
             </div>
           )}
 
-          {/* Integrated Dynamic Action Button: Timer Countdown ATAU Beli Sekarang */}
+          {/* Integrated Dynamic Action Button: Timer Countdown ATAU Beli Sekarang ATAU Notice Organizer */}
           <div className="max-w-xl mx-auto w-full pt-2">
-            {!timeLeft.isLive ? (
+            {user?.role === 'ORGANIZER' ? (
+              <div className="w-full rounded-2xl bg-orange-50/90 dark:bg-orange-950/40 border-2 border-orange-300 dark:border-orange-800/80 p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-lg">
+                <div className="space-y-0.5 text-center sm:text-left">
+                  <span className="text-xs font-black uppercase text-orange-700 dark:text-orange-400 block">
+                    🚫 Akun Penyelenggara (Promotor)
+                  </span>
+                  <p className="text-xs text-orange-900 dark:text-orange-200">
+                    Akun promotor tidak dapat memesan tiket konser pengunjung.
+                  </p>
+                </div>
+                <Link
+                  to="/organizer"
+                  className="rounded-xl bg-gradient-to-r from-orange-600 to-amber-600 px-4 py-2 text-xs font-black text-white shadow-md hover:opacity-95 transition shrink-0"
+                >
+                  Buka Dashboard Promotor →
+                </Link>
+              </div>
+            ) : !timeLeft.isLive ? (
               <div className="w-full rounded-2xl bg-amber-50/90 dark:bg-amber-950/40 border-2 border-amber-300 dark:border-amber-800/80 p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-lg">
                 <div className="flex items-center space-x-2 text-amber-900 dark:text-amber-300 font-bold text-xs sm:text-sm">
                   <Timer className="h-5 w-5 text-amber-600 animate-pulse shrink-0" />

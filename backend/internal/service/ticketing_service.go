@@ -436,10 +436,25 @@ func (s *ticketingService) GetOrder(userID string, orderID string) (*model.Order
 }
 
 func (s *ticketingService) ListTickets(userID string, page, limit int) ([]model.Ticket, int64, error) {
+	user, err := s.userRepo.FindByID(userID)
+	if err != nil {
+		return nil, 0, err
+	}
+	if user == nil || user.Role != model.RoleVisitor {
+		return []model.Ticket{}, 0, nil
+	}
 	return s.ticketRepo.FindAllByUserID(userID, page, limit)
 }
 
 func (s *ticketingService) GetTicket(userID string, ticketID string) (*model.Ticket, error) {
+	user, err := s.userRepo.FindByID(userID)
+	if err != nil {
+		return nil, err
+	}
+	if user == nil || user.Role != model.RoleVisitor {
+		return nil, ErrTicketNotFound
+	}
+
 	ticket, err := s.ticketRepo.FindByID(ticketID, userID)
 	if err != nil {
 		return nil, err
@@ -497,6 +512,17 @@ func (s *ticketingService) InitiatePayment(userID string, req *InitiatePaymentRe
 
 	cleanupCache := func() {
 		_ = s.cache.Del(cacheKey)
+	}
+
+	// Verify user role: only VISITOR can pay for tickets
+	user, err := s.userRepo.FindByID(userID)
+	if err != nil {
+		cleanupCache()
+		return nil, err
+	}
+	if user == nil || user.Role != model.RoleVisitor {
+		cleanupCache()
+		return nil, errors.New("ticket purchase is exclusively reserved for visitors")
 	}
 
 	// Fetch order

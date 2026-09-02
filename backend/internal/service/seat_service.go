@@ -229,7 +229,7 @@ func (s *seatService) BulkCreateSeats(userID string, eventID string, req *BulkCr
 	if err != nil {
 		return nil, fmt.Errorf("failed to verify event: %w", err)
 	}
-	if event == nil {
+	if event == nil || event.OrganizerID != org.ID {
 		return nil, ErrEventNotFound
 	}
 
@@ -300,7 +300,7 @@ func (s *seatService) UpdateSeatStatus(userID string, eventID string, seatID str
 	if err != nil {
 		return nil, fmt.Errorf("failed to verify event: %w", err)
 	}
-	if event == nil {
+	if event == nil || event.OrganizerID != org.ID {
 		return nil, ErrEventNotFound
 	}
 
