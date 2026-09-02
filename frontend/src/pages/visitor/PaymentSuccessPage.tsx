@@ -31,8 +31,8 @@ export const PaymentSuccessPage = () => {
   if (isLoading) {
     return (
       <div className="flex min-h-[50vh] flex-col items-center justify-center space-y-4 text-center">
-        <Loader2 className="h-10 w-10 animate-spin text-indigo-600 dark:text-indigo-400" />
-        <p className="text-sm font-medium text-slate-600 dark:text-slate-400">Memeriksa status pembayaran...</p>
+        <Loader2 className="h-10 w-10 animate-spin text-red-600 dark:text-amber-400" />
+        <p className="text-sm font-medium text-[#7a5c48] dark:text-[#decbaa]">Memeriksa status pembayaran...</p>
       </div>
     );
   }
@@ -43,11 +43,11 @@ export const PaymentSuccessPage = () => {
         <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-red-100 text-red-600 dark:bg-red-950 dark:text-red-400">
           <AlertCircle className="h-8 w-8" />
         </div>
-        <h2 className="text-xl font-bold text-slate-900 dark:text-white">Gagal Memuat Detail Pembayaran</h2>
-        <p className="max-w-md text-sm text-slate-600 dark:text-slate-400">
+        <h2 className="text-xl font-bold text-[#2c1710] dark:text-[#fff8eb]">Gagal Memuat Detail Pembayaran</h2>
+        <p className="max-w-md text-sm text-[#7a5c48] dark:text-[#decbaa]">
           {(error as Error)?.message || 'Terjadi kesalahan saat memuat data transaksi.'}
         </p>
-        <Link to="/events" className="text-sm font-semibold text-indigo-600 hover:underline dark:text-indigo-400">
+        <Link to="/events" className="text-sm font-semibold text-red-600 hover:underline dark:text-amber-400">
           ← Kembali ke katalog event
         </Link>
       </div>
@@ -58,15 +58,14 @@ export const PaymentSuccessPage = () => {
   const isPending = payment.status === 'PENDING';
   const isFailed = payment.status === 'FAILED' || payment.status === 'EXPIRED';
 
-
   return (
     <div className="mx-auto max-w-xl space-y-6 pt-4">
-      <Link to="/events" className="inline-flex items-center space-x-1.5 text-sm font-medium text-indigo-600 hover:underline dark:text-indigo-400">
+      <Link to="/events" className="inline-flex items-center space-x-1.5 text-sm font-medium text-red-600 hover:underline dark:text-amber-400">
         <ArrowLeft className="h-4 w-4" />
         <span>Jelajahi Event Lain</span>
       </Link>
 
-      <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-lg dark:border-slate-800 dark:bg-slate-900">
+      <div className="glass-card overflow-hidden rounded-3xl border border-[#ebdcc4] bg-[#fffdf8] p-8 text-center shadow-lg dark:border-[#45141b] dark:bg-[#1a0a0d]">
         {/* Status Icon Header */}
         {isSuccess && (
           <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-emerald-100 text-emerald-600 ring-8 ring-emerald-50 dark:bg-emerald-950 dark:text-emerald-400 dark:ring-emerald-900/30">
@@ -87,38 +86,38 @@ export const PaymentSuccessPage = () => {
         )}
 
         {/* Status Text */}
-        <h1 className="mt-6 text-2xl font-extrabold text-slate-900 dark:text-white">
+        <h1 className="mt-6 text-2xl font-extrabold text-[#2c1710] dark:text-[#fff8eb]">
           {isSuccess && 'Pembayaran Berhasil!'}
           {isPending && 'Menunggu Pembayaran'}
           {isFailed && 'Pembayaran Gagal / Expired'}
         </h1>
 
-        <p className="mt-2 text-sm text-slate-600 dark:text-slate-400">
+        <p className="mt-2 text-sm text-[#7a5c48] dark:text-[#decbaa]">
           {isSuccess && 'Tiket elektronik Anda telah diterbitkan dan siap digunakan.'}
           {isPending && 'Silakan selesaikan transaksi sesuai instruksi metode pembayaran.'}
           {isFailed && 'Transaksi ini tidak dapat dilanjutkan. Silakan coba lagi.'}
         </p>
 
         {/* Payment Summary Box */}
-        <div className="mt-6 rounded-2xl bg-slate-50 p-5 dark:bg-slate-800/60 text-left text-sm space-y-3">
-          <div className="flex justify-between border-b border-slate-200/60 pb-2.5 dark:border-slate-700/60">
-            <span className="text-slate-500 dark:text-slate-400">Payment ID</span>
-            <span className="font-mono font-semibold text-slate-900 dark:text-white">{payment.id}</span>
+        <div className="mt-6 rounded-2xl bg-[#f7edd9]/70 p-5 dark:bg-[#200c10]/60 text-left text-sm space-y-3 border border-[#ebdcc4]/60 dark:border-[#45141b]/60">
+          <div className="flex justify-between border-b border-[#ebdcc4] pb-2.5 dark:border-[#381015]/80">
+            <span className="text-[#7a5c48] dark:text-[#decbaa]">Payment ID</span>
+            <span className="font-mono font-semibold text-[#2c1710] dark:text-[#fff8eb]">{payment.id}</span>
           </div>
 
-          <div className="flex justify-between border-b border-slate-200/60 pb-2.5 dark:border-slate-700/60">
-            <span className="text-slate-500 dark:text-slate-400">Order ID</span>
-            <span className="font-mono font-semibold text-slate-900 dark:text-white">{payment.orderId}</span>
+          <div className="flex justify-between border-b border-[#ebdcc4] pb-2.5 dark:border-[#381015]/80">
+            <span className="text-[#7a5c48] dark:text-[#decbaa]">Order ID</span>
+            <span className="font-mono font-semibold text-[#2c1710] dark:text-[#fff8eb]">{payment.orderId}</span>
           </div>
 
-          <div className="flex justify-between border-b border-slate-200/60 pb-2.5 dark:border-slate-700/60">
-            <span className="text-slate-500 dark:text-slate-400">Metode</span>
-            <span className="font-semibold text-slate-900 dark:text-white">{payment.paymentMethod}</span>
+          <div className="flex justify-between border-b border-[#ebdcc4] pb-2.5 dark:border-[#381015]/80">
+            <span className="text-[#7a5c48] dark:text-[#decbaa]">Metode</span>
+            <span className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">{payment.paymentMethod}</span>
           </div>
 
           <div className="flex justify-between items-baseline pt-1">
-            <span className="text-slate-500 dark:text-slate-400">Total Biaya</span>
-            <span className="text-xl font-extrabold text-indigo-600 dark:text-indigo-400">
+            <span className="text-[#7a5c48] dark:text-[#decbaa]">Total Biaya</span>
+            <span className="text-xl font-black text-red-600 dark:text-amber-400">
               {formatCurrency(payment.amount)}
             </span>
           </div>
@@ -129,7 +128,7 @@ export const PaymentSuccessPage = () => {
           {isSuccess && (
             <Link
               to="/tickets"
-              className="flex w-full items-center justify-center space-x-2 rounded-xl bg-emerald-600 py-3.5 px-4 text-sm font-bold text-white shadow-md shadow-emerald-600/20 transition-all hover:bg-emerald-700 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+              className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 py-3.5 px-4 text-sm font-bold text-white shadow-md shadow-red-500/25 transition-all hover:opacity-95"
             >
               <Ticket className="h-5 w-5" />
               <span>Lihat Tiket Saya →</span>
@@ -141,7 +140,7 @@ export const PaymentSuccessPage = () => {
               <button
                 onClick={handleSimulatePayment}
                 disabled={simulatePaymentMutation.isPending}
-                className="flex w-full items-center justify-center space-x-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 py-3.5 px-4 text-sm font-bold text-white shadow-md shadow-orange-500/20 transition-all hover:brightness-110 disabled:opacity-50"
+                className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 py-3.5 px-4 text-sm font-bold text-white shadow-md shadow-amber-500/20 transition-all hover:brightness-110 disabled:opacity-50"
               >
                 {simulatePaymentMutation.isPending ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -151,7 +150,7 @@ export const PaymentSuccessPage = () => {
                 <span>Simulasi Selesaikan Pembayaran (Demo Callback)</span>
               </button>
 
-              <p className="text-xs text-slate-400 dark:text-slate-500">
+              <p className="text-xs text-[#a88d7b]">
                 Polling otomatis berjalan setiap 3 detik...
               </p>
             </>
@@ -160,7 +159,7 @@ export const PaymentSuccessPage = () => {
           {isFailed && (
             <Link
               to="/events"
-              className="flex w-full items-center justify-center space-x-2 rounded-xl bg-slate-900 py-3.5 px-4 text-sm font-bold text-white transition-all hover:bg-slate-800 dark:bg-slate-800 dark:hover:bg-slate-700"
+              className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-[#5a3825] py-3.5 px-4 text-sm font-bold text-white transition-all hover:bg-[#422006] dark:bg-[#200c10] dark:hover:bg-[#2d1218]"
             >
               <span>Kembali ke Katalog Event</span>
             </Link>

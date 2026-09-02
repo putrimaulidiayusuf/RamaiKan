@@ -56,3 +56,23 @@ export interface Seat {
   status: SeatStatus;
   price: number;
 }
+
+export type CategoryPosture = 'DUDUK' | 'BERDIRI';
+export type CategoryColor = 'amber' | 'pink' | 'purple' | 'blue' | 'yellow' | 'green';
+
+export interface TicketCategory {
+  id: string;
+  eventId: string;
+  name: string;
+  description?: string | null;
+  section: string;
+  posture: CategoryPosture;
+  color: CategoryColor;
+  perks: string;
+  price: number;
+  capacity: number;
+  available: number;
+  saleStartAt: string;
+  saleEndAt: string;
+}
+

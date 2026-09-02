@@ -108,7 +108,8 @@ func TestEventService_CreateEvent(t *testing.T) {
 	eventRepo := NewMockEventRepository()
 	orgRepo := NewMockOrganizerRepository()
 	schedRepo := &MockEventScheduleRepository{schedules: make(map[string]*model.EventSchedule)}
-	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo)
+	catRepo := &MockTicketCategoryRepository{categories: make(map[string]*model.TicketCategory)}
+	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo, catRepo)
 
 	userID := "user-org-1"
 	tenantID := "tenant-xyz-9"
@@ -175,7 +176,8 @@ func TestEventService_TenantIsolation(t *testing.T) {
 	eventRepo := NewMockEventRepository()
 	orgRepo := NewMockOrganizerRepository()
 	schedRepo := &MockEventScheduleRepository{schedules: make(map[string]*model.EventSchedule)}
-	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo)
+	catRepo := &MockTicketCategoryRepository{categories: make(map[string]*model.TicketCategory)}
+	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo, catRepo)
 
 	userID := "user-org-1"
 	tenantID := "tenant-xyz-9"
@@ -226,7 +228,8 @@ func TestEventService_PublicRetrieval(t *testing.T) {
 	eventRepo := NewMockEventRepository()
 	orgRepo := NewMockOrganizerRepository()
 	schedRepo := &MockEventScheduleRepository{schedules: make(map[string]*model.EventSchedule)}
-	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo)
+	catRepo := &MockTicketCategoryRepository{categories: make(map[string]*model.TicketCategory)}
+	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo, catRepo)
 
 	// Add one DRAFT event and one PUBLISHED event
 	draftID := "event-draft"

@@ -267,6 +267,27 @@ func (h *EventHandler) GetEventSchedules(c *gin.Context) {
 	})
 }
 
+// GetEventCategories handles retrieving public ticket categories for an event.
+// GET /api/v1/events/:id/categories
+func (h *EventHandler) GetEventCategories(c *gin.Context) {
+	eventID := c.Param("id")
+
+	categories, err := h.eventSvc.GetEventCategories(eventID)
+	if err != nil {
+		if errors.Is(err, service.ErrEventNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", "The requested event was not found.")
+			return
+		}
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    mapTicketCategoryDTOs(categories),
+	})
+}
+
 // GetEventSalesReport retrieves the sales report for an organizer's event.
 // GET /api/v1/organizer/events/:id/sales
 func (h *EventHandler) GetEventSalesReport(c *gin.Context) {

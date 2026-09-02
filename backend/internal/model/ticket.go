@@ -27,4 +27,20 @@ type Ticket struct {
 	UsedAt           *time.Time `gorm:"column:used_at;type:datetime" json:"usedAt,omitempty"`
 	CreatedAt        time.Time  `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
 	UpdatedAt        time.Time  `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
+
+	// Enriched metadata fields (populated via joins)
+	EventID          string     `gorm:"->" json:"eventId,omitempty"`
+	CategoryName     string     `gorm:"->" json:"categoryName,omitempty"`
+	CategoryDesc     string     `gorm:"->" json:"categoryDesc,omitempty"`
+	SeatRow          *string    `gorm:"->" json:"seatRow,omitempty"`
+	SeatNumber       *int       `gorm:"->" json:"seatNumber,omitempty"`
+	EventTitle       string     `gorm:"->" json:"eventTitle,omitempty"`
+	EventBannerURL   *string    `gorm:"->" json:"eventBannerUrl,omitempty"`
+	VenueName        string     `gorm:"->" json:"venueName,omitempty"`
+	VenueAddress     string     `gorm:"->" json:"venueAddress,omitempty"`
+	EventStartAt     *time.Time `gorm:"->" json:"eventStartAt,omitempty"`
+	OrganizerID      string     `gorm:"->" json:"organizerId,omitempty"`
+	OrganizerName    string     `gorm:"->" json:"organizerName,omitempty"`
+	OrganizerLogoURL *string    `gorm:"->" json:"organizerLogoUrl,omitempty"`
+	OrganizerRating  float64    `gorm:"->" json:"organizerRating,omitempty"`
 }

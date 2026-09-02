@@ -3,6 +3,7 @@ import RootLayout from '../layouts/RootLayout';
 import HomePage from '../pages/visitor/HomePage';
 import EventsPage from '../pages/visitor/EventsPage';
 import EventDetailPage from '../pages/visitor/EventDetailPage';
+import EventBuyTicketPage from '../pages/visitor/EventBuyTicketPage';
 import CheckoutPage from '../pages/visitor/CheckoutPage';
 import PaymentSuccessPage from '../pages/visitor/PaymentSuccessPage';
 import TicketsPage from '../pages/visitor/TicketsPage';
@@ -14,6 +15,9 @@ import OrganizerDashboardPage from '../pages/organizer/OrganizerDashboardPage';
 import VendorDashboardPage from '../pages/vendor/VendorDashboardPage';
 import GateDashboardPage from '../pages/gate/GateDashboardPage';
 import AdminDashboardPage from '../pages/admin/AdminDashboardPage';
+import TermsPage from '../pages/legal/TermsPage';
+import PrivacyPage from '../pages/legal/PrivacyPage';
+import OrganizerProfilePage from '../pages/visitor/OrganizerProfilePage';
 import ProtectedRoute from '../components/ProtectedRoute';
 
 export const router = createBrowserRouter([
@@ -24,6 +28,14 @@ export const router = createBrowserRouter([
       {
         index: true,
         element: <HomePage />,
+      },
+      {
+        path: 'terms',
+        element: <TermsPage />,
+      },
+      {
+        path: 'privacy',
+        element: <PrivacyPage />,
       },
       {
         path: 'login',
@@ -44,6 +56,14 @@ export const router = createBrowserRouter([
       {
         path: 'events/:id',
         element: <EventDetailPage />,
+      },
+      {
+        path: 'events/:id/buy',
+        element: <EventBuyTicketPage />,
+      },
+      {
+        path: 'organizers/:id',
+        element: <OrganizerProfilePage />,
       },
       {
         path: 'checkout/:holdId',

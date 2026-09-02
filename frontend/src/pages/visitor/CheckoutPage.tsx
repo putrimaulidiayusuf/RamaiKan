@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useCreateOrder, useInitiatePayment } from '../../hooks/useTicketing';
+import { useAuthStore } from '../../stores/useAuthStore';
 import { formatCurrency } from '../../utils';
 import {
   Clock, ShieldCheck, CreditCard, Building2, Smartphone,
@@ -11,6 +12,8 @@ import type { Order, PaymentMethod } from '../../types';
 export const CheckoutPage = () => {
   const { holdId = '' } = useParams<{ holdId: string }>();
   const navigate = useNavigate();
+  const user = useAuthStore((state) => state.user);
+  const isNonVisitor = !!(user && user.role !== 'VISITOR');
 
   const [order, setOrder] = useState<Order | null>(null);
   const [selectedMethod, setSelectedMethod] = useState<PaymentMethod>('VIRTUAL_ACCOUNT');
@@ -78,11 +81,11 @@ export const CheckoutPage = () => {
         <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-100 text-amber-600 dark:bg-amber-950 dark:text-amber-400">
           <Clock className="h-8 w-8" />
         </div>
-        <h2 className="text-xl font-bold text-slate-900 dark:text-white">Waktu Hold Kursi Habis</h2>
-        <p className="max-w-md text-sm text-slate-600 dark:text-slate-400">
+        <h2 className="text-xl font-bold text-[#2c1710] dark:text-[#fff8eb]">Waktu Hold Kursi Habis</h2>
+        <p className="max-w-md text-sm text-[#7a5c48] dark:text-[#decbaa]">
           Batas waktu penahanan kursi Anda telah berakhir. Kursi telah dikembalikan ke ketersediaan umum.
         </p>
-        <Link to="/events" className="text-sm font-semibold text-indigo-600 hover:underline dark:text-indigo-400">
+        <Link to="/events" className="text-sm font-semibold text-red-600 hover:underline dark:text-amber-400">
           ← Pilih event & kursi kembali
         </Link>
       </div>
@@ -93,51 +96,57 @@ export const CheckoutPage = () => {
     <div className="mx-auto max-w-3xl space-y-8">
       {/* Header & Back */}
       <div className="flex items-center justify-between">
-        <Link to="/events" className="inline-flex items-center space-x-1.5 text-sm font-medium text-indigo-600 hover:underline dark:text-indigo-400">
+        <Link to="/events" className="inline-flex items-center space-x-1.5 text-sm font-medium text-red-600 hover:underline dark:text-amber-400">
           <ArrowLeft className="h-4 w-4" />
           <span>Kembali ke Events</span>
         </Link>
-        <div className="flex items-center space-x-2 rounded-full border border-amber-300 bg-amber-50 px-3.5 py-1 text-xs font-bold text-amber-700 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
-          <Clock className="h-3.5 w-3.5" />
+        <div className="flex items-center space-x-2 rounded-full border border-amber-300 bg-amber-50 px-3.5 py-1 text-xs font-bold text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300">
+          <Clock className="h-3.5 w-3.5 text-red-500" />
           <span>Sisa Waktu Hold: {formatCountdown(timeLeft)}</span>
         </div>
       </div>
 
       <div>
-        <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white sm:text-3xl">Checkout & Pembayaran</h1>
-        <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+        <h1 className="text-2xl font-extrabold text-[#2c1710] dark:text-[#fff8eb] sm:text-3xl">Checkout & Pembayaran</h1>
+        <p className="mt-1 text-sm text-[#7a5c48] dark:text-[#decbaa]">
           {!order ? 'Konfirmasi pemesanan kursi Anda.' : 'Pilih metode pembayaran untuk menyelesaikan transaksi.'}
         </p>
       </div>
 
       {/* Step 1: Hold Info & Create Order */}
       {!order ? (
-        <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 space-y-6">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-4 dark:border-slate-800">
+        <div className="glass-card rounded-3xl p-6 shadow-xs border border-[#ebdcc4] dark:border-[#45141b] space-y-6">
+          <div className="flex items-center justify-between border-b border-[#f0e4cf] pb-4 dark:border-[#381015]/80">
             <div className="flex items-center space-x-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-100 text-indigo-600 dark:bg-indigo-950 dark:text-indigo-400">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-red-100 text-red-600 dark:bg-red-950 dark:text-red-400">
                 <Ticket className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="font-bold text-slate-900 dark:text-white">ID Reservation Hold</h3>
-                <p className="text-xs font-mono text-slate-500 dark:text-slate-400">{holdId}</p>
+                <h3 className="font-bold text-[#2c1710] dark:text-[#fff8eb]">ID Reservation Hold</h3>
+                <p className="text-xs font-mono text-[#7a5c48] dark:text-[#decbaa]">{holdId}</p>
               </div>
             </div>
-            <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+            <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
               ACTIVE HOLD
             </span>
           </div>
 
-          <div className="rounded-xl bg-slate-50 p-4 dark:bg-slate-800/50 space-y-3 text-sm">
-            <div className="flex justify-between text-slate-600 dark:text-slate-400">
+          <div className="rounded-2xl bg-[#f7edd9]/70 p-4 dark:bg-[#200c10]/60 space-y-3 text-sm border border-[#ebdcc4]/60 dark:border-[#45141b]/60">
+            <div className="flex justify-between text-[#7a5c48] dark:text-[#decbaa]">
               <span>Status Penahanan</span>
-              <span className="font-semibold text-slate-900 dark:text-white">Telah Terkunci (Redis Lock)</span>
+              <span className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">Telah Terkunci (Redis Lock)</span>
             </div>
-            <div className="flex justify-between text-slate-600 dark:text-slate-400">
+            <div className="flex justify-between text-[#7a5c48] dark:text-[#decbaa]">
               <span>Biaya Penanganan</span>
-              <span className="font-semibold text-slate-900 dark:text-white">Rp 0 (Termasuk)</span>
+              <span className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">Rp 0 (Termasuk)</span>
             </div>
           </div>
+
+          {isNonVisitor && (
+            <div className="rounded-xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300">
+              ⚠️ Pembelian tiket hanya diperuntukkan bagi akun <strong>Pengunjung (VISITOR)</strong>. Anda saat ini login sebagai <strong>{user?.role}</strong>.
+            </div>
+          )}
 
           {createOrderMutation.isError && (
             <div className="rounded-xl bg-red-50 p-3 text-xs text-red-600 dark:bg-red-950/40 dark:text-red-400 flex items-center space-x-2">
@@ -148,14 +157,16 @@ export const CheckoutPage = () => {
 
           <button
             onClick={handleCreateOrder}
-            disabled={createOrderMutation.isPending}
-            className="flex w-full items-center justify-center space-x-2 rounded-xl bg-indigo-600 py-3.5 px-4 text-sm font-semibold text-white transition-colors hover:bg-indigo-700 disabled:opacity-50 dark:bg-indigo-600 dark:hover:bg-indigo-500 shadow-md shadow-indigo-600/20"
+            disabled={createOrderMutation.isPending || isNonVisitor}
+            className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 py-3.5 px-4 text-sm font-bold text-white transition-opacity hover:opacity-95 disabled:opacity-50 shadow-md shadow-red-500/25"
           >
             {createOrderMutation.isPending ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
                 <span>Membuat Pesanan (Idempotent Request)...</span>
               </>
+            ) : isNonVisitor ? (
+              <span>Hanya untuk Akun Visitor</span>
             ) : (
               <span>Konfirmasi & Buat Pesanan →</span>
             )}
@@ -165,73 +176,80 @@ export const CheckoutPage = () => {
         /* Step 2: Order Created & Payment Method Selector */
         <div className="space-y-6">
           {/* Order Summary Card */}
-          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-6 dark:border-emerald-900/50 dark:bg-emerald-950/20 space-y-4">
+          <div className="rounded-3xl border border-amber-300 bg-amber-50/70 p-6 dark:border-amber-900/50 dark:bg-[#200c10]/40 space-y-4">
             <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-2 text-emerald-700 dark:text-emerald-300">
-                <CheckCircle2 className="h-5 w-5" />
+              <div className="flex items-center space-x-2 text-amber-900 dark:text-amber-300">
+                <CheckCircle2 className="h-5 w-5 text-emerald-600" />
                 <h3 className="font-bold">Pesanan Berhasil Dibuat</h3>
               </div>
-              <span className="font-mono text-xs font-semibold text-slate-500">Order ID: {order.id.slice(0, 8)}...</span>
+              <span className="font-mono text-xs font-semibold text-[#7a5c48] dark:text-[#decbaa]">Order ID: {order.id.slice(0, 8)}...</span>
             </div>
 
-            <div className="flex justify-between items-baseline border-t border-emerald-200/60 pt-3 dark:border-emerald-900/40">
-              <span className="text-sm font-medium text-slate-700 dark:text-slate-300">Total Pembayaran</span>
-              <span className="text-2xl font-black text-indigo-600 dark:text-indigo-400">
+            <div className="flex justify-between items-center text-sm text-[#5a3825] dark:text-[#decbaa]">
+              <span>Jumlah Tiket Dipesan</span>
+              <span className="font-bold text-[#2c1710] dark:text-[#fff8eb]">
+                {order.items?.length || 1} Tiket
+              </span>
+            </div>
+
+            <div className="flex justify-between items-baseline border-t border-amber-200/60 pt-3 dark:border-amber-900/40">
+              <span className="text-sm font-medium text-[#5a3825] dark:text-[#decbaa]">Total Pembayaran</span>
+              <span className="text-2xl font-black text-red-600 dark:text-amber-400">
                 {formatCurrency(order.totalAmount)}
               </span>
             </div>
           </div>
 
           {/* Payment Methods */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 space-y-4">
-            <h3 className="font-bold text-slate-900 dark:text-white">Pilih Metode Pembayaran</h3>
+          <div className="glass-card rounded-3xl p-6 shadow-xs border border-[#ebdcc4] dark:border-[#45141b] space-y-4">
+            <h3 className="font-bold text-[#2c1710] dark:text-[#fff8eb]">Pilih Metode Pembayaran</h3>
 
             <div className="grid gap-3 sm:grid-cols-2">
               <button
                 type="button"
                 onClick={() => setSelectedMethod('VIRTUAL_ACCOUNT')}
-                className={`flex items-center space-x-3 rounded-xl border p-4 text-left transition-all ${
+                className={`flex items-center space-x-3 rounded-2xl border p-4 text-left transition-all ${
                   selectedMethod === 'VIRTUAL_ACCOUNT'
-                    ? 'border-indigo-600 bg-indigo-50/50 ring-2 ring-indigo-200 dark:border-indigo-500 dark:bg-indigo-950/40'
-                    : 'border-slate-200 bg-slate-50 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-800/50'
+                    ? 'border-red-500 bg-red-50/60 ring-2 ring-red-200 dark:border-red-500 dark:bg-red-950/40'
+                    : 'border-[#ebdcc4] bg-[#fffdfa] hover:border-red-300 dark:border-[#45141b] dark:bg-[#200c10]/60'
                 }`}
               >
-                <Building2 className="h-6 w-6 text-indigo-600 dark:text-indigo-400" />
+                <Building2 className="h-6 w-6 text-red-600 dark:text-amber-400" />
                 <div>
-                  <p className="text-sm font-bold text-slate-900 dark:text-white">Virtual Account (VA)</p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">BCA, Mandiri, BNI, BRI</p>
+                  <p className="text-sm font-bold text-[#2c1710] dark:text-[#fff8eb]">Virtual Account (VA)</p>
+                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">BCA, Mandiri, BNI, BRI</p>
                 </div>
               </button>
 
               <button
                 type="button"
                 onClick={() => setSelectedMethod('QRIS')}
-                className={`flex items-center space-x-3 rounded-xl border p-4 text-left transition-all ${
+                className={`flex items-center space-x-3 rounded-2xl border p-4 text-left transition-all ${
                   selectedMethod === 'QRIS'
-                    ? 'border-indigo-600 bg-indigo-50/50 ring-2 ring-indigo-200 dark:border-indigo-500 dark:bg-indigo-950/40'
-                    : 'border-slate-200 bg-slate-50 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-800/50'
+                    ? 'border-red-500 bg-red-50/60 ring-2 ring-red-200 dark:border-red-500 dark:bg-red-950/40'
+                    : 'border-[#ebdcc4] bg-[#fffdfa] hover:border-red-300 dark:border-[#45141b] dark:bg-[#200c10]/60'
                 }`}
               >
-                <Smartphone className="h-6 w-6 text-purple-600 dark:text-purple-400" />
+                <Smartphone className="h-6 w-6 text-amber-600 dark:text-amber-400" />
                 <div>
-                  <p className="text-sm font-bold text-slate-900 dark:text-white">QRIS Instant</p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">GoPay, OVO, Dana, ShopeePay</p>
+                  <p className="text-sm font-bold text-[#2c1710] dark:text-[#fff8eb]">QRIS Instant</p>
+                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">GoPay, OVO, Dana, ShopeePay</p>
                 </div>
               </button>
 
               <button
                 type="button"
                 onClick={() => setSelectedMethod('CREDIT_CARD')}
-                className={`flex items-center space-x-3 rounded-xl border p-4 text-left transition-all ${
+                className={`flex items-center space-x-3 rounded-2xl border p-4 text-left transition-all ${
                   selectedMethod === 'CREDIT_CARD'
-                    ? 'border-indigo-600 bg-indigo-50/50 ring-2 ring-indigo-200 dark:border-indigo-500 dark:bg-indigo-950/40'
-                    : 'border-slate-200 bg-slate-50 hover:border-slate-300 dark:border-slate-800 dark:bg-slate-800/50'
+                    ? 'border-red-500 bg-red-50/60 ring-2 ring-red-200 dark:border-red-500 dark:bg-red-950/40'
+                    : 'border-[#ebdcc4] bg-[#fffdfa] hover:border-red-300 dark:border-[#45141b] dark:bg-[#200c10]/60'
                 }`}
               >
-                <CreditCard className="h-6 w-6 text-pink-600 dark:text-pink-400" />
+                <CreditCard className="h-6 w-6 text-rose-600 dark:text-rose-400" />
                 <div>
-                  <p className="text-sm font-bold text-slate-900 dark:text-white">Kartu Kredit / Debit</p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Visa, MasterCard, JCB</p>
+                  <p className="text-sm font-bold text-[#2c1710] dark:text-[#fff8eb]">Kartu Kredit / Debit</p>
+                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Visa, MasterCard, JCB</p>
                 </div>
               </button>
             </div>
@@ -246,7 +264,7 @@ export const CheckoutPage = () => {
             <button
               onClick={handleInitiatePayment}
               disabled={initiatePaymentMutation.isPending}
-              className="flex w-full items-center justify-center space-x-2 rounded-xl bg-indigo-600 py-3.5 px-4 text-sm font-semibold text-white transition-colors hover:bg-indigo-700 disabled:opacity-50 dark:bg-indigo-600 dark:hover:bg-indigo-500 shadow-md shadow-indigo-600/20"
+              className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 py-3.5 px-4 text-sm font-bold text-white transition-opacity hover:opacity-95 disabled:opacity-50 shadow-md shadow-red-500/25"
             >
               {initiatePaymentMutation.isPending ? (
                 <>
@@ -258,8 +276,8 @@ export const CheckoutPage = () => {
               )}
             </button>
 
-            <div className="flex items-center justify-center space-x-2 text-xs text-slate-500 pt-2">
-              <ShieldCheck className="h-4 w-4 text-emerald-500" />
+            <div className="flex items-center justify-center space-x-2 text-xs text-[#7a5c48] dark:text-[#decbaa] pt-2">
+              <ShieldCheck className="h-4 w-4 text-emerald-600" />
               <span>Pembayaran diproses dengan enkripsi 256-bit aman</span>
             </div>
           </div>

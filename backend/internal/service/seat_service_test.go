@@ -139,6 +139,51 @@ func (m *MockSeatRepository) GetActiveGAHoldsAndBookings(scheduleID string, cate
 	return count, nil
 }
 
+func (m *MockSeatRepository) FindHoldsByIDs(ids []string, userID string) ([]model.TicketHold, error) {
+	var res []model.TicketHold
+	for _, h := range m.holds {
+		for _, id := range ids {
+			if h.ID == id && h.UserID == userID {
+				res = append(res, h)
+			}
+		}
+	}
+	return res, nil
+}
+
+func (m *MockSeatRepository) UpdateHolds(holds []model.TicketHold) error {
+	for _, h := range holds {
+		_ = m.UpdateHold(&h)
+	}
+	return nil
+}
+
+func (m *MockSeatRepository) FindAvailableSeatsByCategory(scheduleID string, categoryID string, limit int) ([]model.Seat, error) {
+	var res []model.Seat
+	for _, s := range m.seats {
+		if s.TicketCategoryID == categoryID && s.Status == "AVAILABLE" {
+			held, _ := m.HasActiveHoldOrBooking(scheduleID, s.ID)
+			if !held {
+				res = append(res, s)
+				if len(res) >= limit {
+					break
+				}
+			}
+		}
+	}
+	return res, nil
+}
+
+func (m *MockSeatRepository) FindSiblingHolds(scheduleID, categoryID, userID string, expiresAt time.Time) ([]model.TicketHold, error) {
+	var res []model.TicketHold
+	for _, h := range m.holds {
+		if h.ScheduleID == scheduleID && h.TicketCategoryID == categoryID && h.UserID == userID && h.Status == "HELD" {
+			res = append(res, h)
+		}
+	}
+	return res, nil
+}
+
 func TestSeatService_CreateSeatMap(t *testing.T) {
 	seatMapRepo := NewMockSeatMapRepository()
 	seatRepo := NewMockSeatRepository()

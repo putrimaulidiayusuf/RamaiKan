@@ -79,7 +79,70 @@ export interface RegisterGatePayload {
 
 export interface RegisterVendorPayload {
   name: string;
-  ownerEmail: string;
+  email?: string;
+  ownerEmail?: string;
+  phone?: string;
+  category?: string;
+}
+
+export interface OrganizerInfo {
+  id: string;
+  tenantId: string;
+  userId: string;
+  companyName: string;
+  description?: string | null;
+  logoUrl?: string | null;
+  phone?: string | null;
+  address?: string | null;
+  status: 'ACTIVE' | 'INACTIVE';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface OrganizerRatingItem {
+  id: string;
+  tenantId: string;
+  organizerId: string;
+  userId: string;
+  eventId: string;
+  rating: number;
+  feedback: string;
+  isPinned: boolean;
+  createdAt: string;
+  user?: {
+    id: string;
+    name: string;
+    avatarUrl?: string | null;
+    role: string;
+  };
+  event?: {
+    id: string;
+    title: string;
+    bannerUrl?: string | null;
+    startAt: string;
+  };
+}
+
+export interface OrganizerWithStats {
+  organizer: OrganizerInfo;
+  averageRating: number;
+  totalRatings: number;
+  totalEvents: number;
+  events?: import('./event').Event[];
+  pinnedReviews?: OrganizerRatingItem[];
+}
+
+export interface SubmitRatingPayload {
+  eventId: string;
+  rating: number;
+  feedback: string;
+}
+
+export interface RatingEligibility {
+  isEligible: boolean;
+  reason?: string;
+  canRateAt?: string;
+  expiresAt?: string;
 }
 
 export interface BulkCreateSeatsPayload {

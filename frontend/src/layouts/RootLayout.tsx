@@ -1,9 +1,12 @@
 import { Link, Outlet, useNavigate } from 'react-router-dom';
 import useAuthStore from '../stores/useAuthStore';
-import { LogOut, User as UserIcon, Shield, Store, Ticket, Building2, Wallet } from 'lucide-react';
+import useThemeStore from '../stores/useThemeStore';
+import FloatingNavbar from '../components/FloatingNavbar';
+import { LogOut, User as UserIcon, Sun, Moon, Sparkles } from 'lucide-react';
 
 export const RootLayout = () => {
   const { isAuthenticated, user, logout } = useAuthStore();
+  const { theme, toggleTheme } = useThemeStore();
   const navigate = useNavigate();
 
   const handleLogout = async () => {
@@ -14,117 +17,87 @@ export const RootLayout = () => {
   const getRoleBadge = (role?: string) => {
     switch (role) {
       case 'SUPER_ADMIN':
-        return 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300';
+        return 'bg-red-100 text-red-800 dark:bg-red-950/90 dark:text-red-300 border border-red-200 dark:border-red-900';
       case 'ORGANIZER':
-        return 'bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300';
+        return 'bg-amber-100 text-amber-900 dark:bg-amber-950/90 dark:text-amber-300 border border-amber-200 dark:border-amber-900';
       case 'VENDOR':
-        return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300';
+        return 'bg-orange-100 text-orange-900 dark:bg-orange-950/90 dark:text-orange-300 border border-orange-200 dark:border-orange-900';
       case 'GATE_STAFF':
-        return 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300';
+        return 'bg-rose-100 text-rose-900 dark:bg-rose-950/90 dark:text-rose-300 border border-rose-200 dark:border-rose-900';
       default:
-        return 'bg-indigo-100 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300';
+        return 'bg-yellow-100 text-yellow-900 dark:bg-yellow-950/90 dark:text-yellow-300 border border-yellow-200 dark:border-yellow-900';
     }
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-slate-50 dark:bg-slate-950">
-      {/* Header Navbar */}
-      <header className="sticky top-0 z-40 border-b border-slate-200 bg-white/80 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/80">
+    <div className="relative min-h-screen flex flex-col bg-[#faf6ee] text-[#2c1710] transition-colors duration-300 dark:bg-[#140709] dark:text-[#fff8eb] overflow-x-hidden">
+      {/* Interactive Dynamic Animated Popcorn Bucket & Butter Blobs */}
+      <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
+        {/* Blob 1: Cinema Cherry & Scarlet Red */}
+        <div className="absolute -top-24 -left-24 h-[500px] w-[500px] rounded-full bg-gradient-to-tr from-red-600/25 via-rose-600/25 to-amber-500/20 blur-3xl animate-blob-1 dark:from-red-600/30 dark:via-rose-700/30 dark:to-amber-600/20" />
+        
+        {/* Blob 2: Warm Melted Butter Cream & Popcorn Ivory */}
+        <div className="absolute top-1/4 -right-28 h-[520px] w-[520px] rounded-full bg-gradient-to-br from-amber-300/30 via-yellow-400/25 to-orange-400/20 blur-3xl animate-blob-2 dark:from-amber-500/25 dark:via-yellow-600/20 dark:to-orange-700/20" />
+        
+        {/* Blob 3: Popcorn Box Crimson & Strawberry Popcorn */}
+        <div className="absolute bottom-20 left-1/3 h-[460px] w-[460px] rounded-full bg-gradient-to-r from-red-700/25 via-red-500/20 to-rose-400/20 blur-3xl animate-blob-3 dark:from-red-800/25 dark:via-rose-800/25 dark:to-red-950/20" />
+        
+        {/* Blob 4: Toasted Caramel Beige & Honey Glaze */}
+        <div className="absolute -bottom-24 right-1/4 h-[500px] w-[500px] rounded-full bg-gradient-to-tl from-amber-400/25 via-orange-500/20 to-yellow-300/20 blur-3xl animate-blob-4 dark:from-amber-600/25 dark:via-orange-700/25 dark:to-red-950/25" />
+
+        {/* Ambient Warm Popcorn Grid Overlay */}
+        <div className="absolute inset-0 bg-[linear-gradient(to_right,#b91c1c0a_1px,transparent_1px),linear-gradient(to_bottom,#b91c1c0a_1px,transparent_1px)] bg-[size:32px_32px] dark:bg-[linear-gradient(to_right,#ffffff05_1px,transparent_1px),linear-gradient(to_bottom,#ffffff05_1px,transparent_1px)]" />
+      </div>
+
+      {/* Top Header Navbar */}
+      <header className="sticky top-0 z-40 border-b border-[#ebdcc4]/80 bg-[#fffdfa]/80 backdrop-blur-xl transition-colors duration-300 dark:border-[#381015]/80 dark:bg-[#1a0a0d]/80 shadow-xs relative">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-          {/* Logo */}
-          <Link to="/" className="flex items-center space-x-2">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-indigo-600 to-purple-600 font-bold text-white shadow-md">
-              R
-            </span>
-            <span className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">
-              Ramai<span className="text-indigo-600 dark:text-indigo-400">Kan</span>
+          {/* Brand Logo with Popcorn Box Red-to-Caramel Accent */}
+          <Link to="/" className="group flex items-center space-x-2.5">
+            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-tr from-red-600 via-rose-600 to-amber-400 font-black text-white shadow-md shadow-red-500/25 transition-transform group-hover:scale-105">
+              <Sparkles className="h-5 w-5 animate-pulse text-[#fffdf0]" />
+            </div>
+            <span className="text-xl font-black tracking-tight text-[#2c1710] dark:text-[#fff8eb]">
+              Ramai<span className="rainbow-text">Kan</span>
             </span>
           </Link>
 
-          {/* Navigation Links */}
-          <nav className="flex items-center space-x-1 sm:space-x-4">
-            <Link
-              to="/events"
-              className="flex items-center space-x-1.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+          {/* Right Header Controls */}
+          <div className="flex items-center space-x-2 sm:space-x-3">
+            {/* Header Theme Switcher */}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title={theme === 'dark' ? 'Mode Terang' : 'Mode Gelap'}
+              aria-label="Toggle Theme"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] shadow-xs transition hover:bg-[#f7edd9] hover:text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#fef08a] dark:hover:bg-[#2d1218] dark:hover:text-white"
             >
-              <Ticket className="h-4 w-4 text-indigo-500" />
-              <span>Events</span>
-            </Link>
+              {theme === 'dark' ? (
+                <Moon className="h-4 w-4 text-amber-300" />
+              ) : (
+                <Sun className="h-4 w-4 text-amber-500" />
+              )}
+            </button>
 
-            {isAuthenticated && (
-              <>
-                <Link
-                  to="/tickets"
-                  className="flex items-center space-x-1.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-                >
-                  <Ticket className="h-4 w-4 text-emerald-500" />
-                  <span>Tiket Saya</span>
-                </Link>
-                <Link
-                  to="/wallet"
-                  className="flex items-center space-x-1.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-                >
-                  <Wallet className="h-4 w-4 text-purple-500" />
-                  <span>Dompet</span>
-                </Link>
-              </>
-            )}
-
-            {user?.role === 'ORGANIZER' && (
-              <Link
-                to="/organizer"
-                className="flex items-center space-x-1.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-              >
-                <Building2 className="h-4 w-4 text-purple-500" />
-                <span>Organizer</span>
-              </Link>
-            )}
-
-            {user?.role === 'VENDOR' && (
-              <Link
-                to="/vendor"
-                className="flex items-center space-x-1.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-              >
-                <Store className="h-4 w-4 text-emerald-500" />
-                <span>Vendor</span>
-              </Link>
-            )}
-
-            {user?.role === 'GATE_STAFF' && (
-              <Link
-                to="/gate"
-                className="flex items-center space-x-1.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-              >
-                <Shield className="h-4 w-4 text-blue-500" />
-                <span>Gate Staff</span>
-              </Link>
-            )}
-
-            {user?.role === 'SUPER_ADMIN' && (
-              <Link
-                to="/admin"
-                className="flex items-center space-x-1.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-              >
-                <Shield className="h-4 w-4 text-red-500" />
-                <span>Super Admin</span>
-              </Link>
-            )}
-
-            <div className="ml-2 hidden h-5 w-px bg-slate-200 sm:block dark:bg-slate-800" />
-
-            {/* Auth Actions */}
+            {/* Auth State in Header */}
             {isAuthenticated && user ? (
-              <div className="flex items-center space-x-3 pl-2">
-                <div className="hidden flex-col items-end sm:flex">
-                  <span className="text-sm font-semibold text-slate-900 dark:text-white">{user.name}</span>
-                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${getRoleBadge(user.role)}`}>
+              <div className="flex items-center space-x-3 pl-1">
+                {/* User Mini Profile */}
+                <div className="hidden flex-col items-end sm:flex text-right">
+                  <span className="text-sm font-bold text-[#2c1710] dark:text-[#fff8eb] leading-tight">
+                    {user.name}
+                  </span>
+                  <span className={`mt-0.5 rounded-full px-2 py-0.2 text-[9px] font-black uppercase tracking-wider ${getRoleBadge(user.role)}`}>
                     {user.role}
                   </span>
                 </div>
+
+                {/* Logout Button */}
                 <button
                   onClick={handleLogout}
                   title="Keluar Akun"
-                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition-colors hover:bg-red-50 hover:text-red-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                  aria-label="Logout"
+                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-[#7a5c48] shadow-xs transition-colors hover:bg-red-50 hover:border-red-300 hover:text-red-600 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:bg-red-950/40 dark:hover:border-red-900 dark:hover:text-red-400"
                 >
                   <LogOut className="h-4 w-4" />
                 </button>
@@ -133,36 +106,45 @@ export const RootLayout = () => {
               <div className="flex items-center space-x-2">
                 <Link
                   to="/login"
-                  className="flex items-center space-x-1.5 rounded-xl border border-slate-300 px-3.5 py-1.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                  className="flex items-center space-x-1.5 rounded-xl border border-[#ebdcc4] bg-[#fffdf8]/90 px-3.5 py-1.5 text-xs sm:text-sm font-bold text-[#3b1e15] shadow-xs hover:bg-[#f7edd9] dark:border-[#45141b] dark:bg-[#200c10]/90 dark:text-[#fdf2d0] dark:hover:bg-[#2e1218]"
                 >
-                  <UserIcon className="h-4 w-4" />
+                  <UserIcon className="h-4 w-4 text-red-500" />
                   <span>Masuk</span>
                 </Link>
                 <Link
                   to="/register"
-                  className="hidden rounded-xl bg-indigo-600 px-3.5 py-1.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 sm:inline-block"
+                  className="hidden sm:inline-flex rounded-xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 px-4 py-1.5 text-xs sm:text-sm font-bold text-white shadow-md shadow-red-500/25 hover:opacity-95 transition"
                 >
                   Daftar
                 </Link>
               </div>
             )}
-          </nav>
+          </div>
         </div>
       </header>
 
-      {/* Main Content Area */}
-      <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6 lg:p-8">
+      {/* Main Content Area (with safe bottom padding for floating dock) */}
+      <main className="relative z-10 mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-8 pb-32">
         <Outlet />
       </main>
 
+      {/* Floating Bottom Navigation Dock */}
+      <FloatingNavbar />
+
       {/* Footer */}
-      <footer className="border-t border-slate-200 bg-white py-6 dark:border-slate-800 dark:bg-slate-900">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between px-4 text-sm text-slate-500 sm:flex-row sm:px-6 dark:text-slate-400">
+      <footer className="relative z-10 border-t border-[#ebdcc4]/80 bg-[#fffdf8]/75 py-6 backdrop-blur-md dark:border-[#381015]/80 dark:bg-[#1a0a0d]/75 pb-28 sm:pb-24">
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between px-4 text-xs text-[#7a5c48] sm:flex-row sm:px-6 dark:text-[#decbaa]">
           <p>© 2026 RamaiKan SaaS Platform. All rights reserved.</p>
-          <div className="mt-4 flex space-x-6 sm:mt-0">
-            <span className="hover:underline cursor-pointer">Terms of Service</span>
-            <span className="hover:underline cursor-pointer">Privacy Policy</span>
-            <span className="hover:underline cursor-pointer">Support</span>
+          <div className="mt-3 flex space-x-6 sm:mt-0">
+            <Link to="/terms" className="transition hover:text-red-600 dark:hover:text-amber-400 hover:underline">
+              Terms of Service
+            </Link>
+            <Link to="/privacy" className="transition hover:text-red-600 dark:hover:text-amber-400 hover:underline">
+              Privacy Policy
+            </Link>
+            <a href="mailto:support@ramaikan.com" className="transition hover:text-red-600 dark:hover:text-amber-400 hover:underline">
+              Support
+            </a>
           </div>
         </div>
       </footer>

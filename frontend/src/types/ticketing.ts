@@ -17,6 +17,7 @@ export interface CreateHoldPayload {
   scheduleId: string;
   seatId?: string;
   ticketCategoryId?: string;
+  quantity?: number;
 }
 
 export interface OrderItem {
@@ -84,4 +85,19 @@ export interface Ticket {
   seatId?: string | null;
   ticketCategoryId: string;
   createdAt: string;
+  // Enriched metadata
+  eventId?: string;
+  eventTitle?: string;
+  eventBannerUrl?: string | null;
+  venueName?: string;
+  venueAddress?: string;
+  eventStartAt?: string | null;
+  categoryName?: string;
+  categoryColor?: string;
+  categoryPosture?: string;
+  seatLabel?: string;
+  organizerId?: string;
+  organizerName?: string;
+  organizerLogoUrl?: string | null;
+  organizerRating?: number;
 }

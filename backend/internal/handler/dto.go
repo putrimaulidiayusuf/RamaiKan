@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/model"
@@ -272,9 +274,50 @@ type TicketDTO struct {
 	SeatID           *string    `json:"seatId"`
 	TicketCategoryID string     `json:"ticketCategoryId"`
 	CreatedAt        time.Time  `json:"createdAt"`
+	// Rich Metadata
+	EventID          string     `json:"eventId,omitempty"`
+	EventTitle       string     `json:"eventTitle,omitempty"`
+	EventBannerURL   *string    `json:"eventBannerUrl,omitempty"`
+	VenueName        string     `json:"venueName,omitempty"`
+	VenueAddress     string     `json:"venueAddress,omitempty"`
+	EventStartAt     *time.Time `json:"eventStartAt,omitempty"`
+	CategoryName     string     `json:"categoryName,omitempty"`
+	CategoryColor    string     `json:"categoryColor,omitempty"`
+	CategoryPosture  string     `json:"categoryPosture,omitempty"`
+	SeatLabel        string     `json:"seatLabel,omitempty"`
+	OrganizerID      string     `json:"organizerId,omitempty"`
+	OrganizerName    string     `json:"organizerName,omitempty"`
+	OrganizerLogoURL *string    `json:"organizerLogoUrl,omitempty"`
+	OrganizerRating  float64    `json:"organizerRating,omitempty"`
 }
 
 func mapTicketDTO(t *model.Ticket) TicketDTO {
+	categoryName := t.CategoryName
+	categoryColor := "blue"
+	categoryPosture := "DUDUK"
+
+	if t.CategoryDesc != "" {
+		parts := strings.Split(t.CategoryDesc, "|")
+		if len(parts) >= 2 && parts[1] != "" {
+			categoryPosture = strings.ToUpper(strings.TrimSpace(parts[1]))
+		}
+		if len(parts) >= 3 && parts[2] != "" {
+			categoryColor = strings.ToLower(strings.TrimSpace(parts[2]))
+		}
+	}
+
+	seatLabel := "Festival Standing"
+	if t.SeatRow != nil && t.SeatNumber != nil {
+		seatLabel = fmt.Sprintf("Row %s - Seat %d", *t.SeatRow, *t.SeatNumber)
+	} else if categoryPosture == "BERDIRI" {
+		seatLabel = "Free Standing (Festival Pit)"
+	}
+
+	orgRating := t.OrganizerRating
+	if orgRating == 0 {
+		orgRating = 4.9
+	}
+
 	return TicketDTO{
 		ID:               t.ID,
 		OrderID:          t.OrderID,
@@ -287,6 +330,20 @@ func mapTicketDTO(t *model.Ticket) TicketDTO {
 		SeatID:           t.SeatID,
 		TicketCategoryID: t.TicketCategoryID,
 		CreatedAt:        t.CreatedAt,
+		EventID:          t.EventID,
+		EventTitle:       t.EventTitle,
+		EventBannerURL:   t.EventBannerURL,
+		VenueName:        t.VenueName,
+		VenueAddress:     t.VenueAddress,
+		EventStartAt:     t.EventStartAt,
+		CategoryName:     categoryName,
+		CategoryColor:    categoryColor,
+		CategoryPosture:  categoryPosture,
+		SeatLabel:        seatLabel,
+		OrganizerID:      t.OrganizerID,
+		OrganizerName:    t.OrganizerName,
+		OrganizerLogoURL: t.OrganizerLogoURL,
+		OrganizerRating:  orgRating,
 	}
 }
 
@@ -375,3 +432,63 @@ func mapAttendeeDTOs(tickets []model.Ticket) []AttendeeDTO {
 	}
 	return res
 }
+
+// TicketCategoryDTO matches OpenAPI TicketCategory schema with rich UI details
+type TicketCategoryDTO struct {
+	ID          string    `json:"id"`
+	EventID     string    `json:"eventId"`
+	Name        string    `json:"name"`
+	Description *string   `json:"description"`
+	Section     string    `json:"section"`
+	Posture     string    `json:"posture"` // "DUDUK" or "BERDIRI"
+	Color       string    `json:"color"`   // "amber", "pink", "purple", "blue", "yellow", "green"
+	Perks       string    `json:"perks"`
+	Price       float64   `json:"price"`
+	Capacity    int       `json:"capacity"`
+	Available   int       `json:"available"`
+	SaleStartAt time.Time `json:"saleStartAt"`
+	SaleEndAt   time.Time `json:"saleEndAt"`
+}
+
+func mapTicketCategoryDTO(tc *model.TicketCategory) TicketCategoryDTO {
+	section := "Main Area"
+	posture := "DUDUK"
+	color := "blue"
+	perks := ""
+	if tc.Description != nil {
+		parts := strings.Split(*tc.Description, "|")
+		if len(parts) >= 4 {
+			section = parts[0]
+			posture = parts[1]
+			color = parts[2]
+			perks = parts[3]
+		} else {
+			perks = *tc.Description
+		}
+	}
+
+	return TicketCategoryDTO{
+		ID:          tc.ID,
+		EventID:     tc.EventID,
+		Name:        tc.Name,
+		Description: tc.Description,
+		Section:     section,
+		Posture:     posture,
+		Color:       color,
+		Perks:       perks,
+		Price:       tc.Price,
+		Capacity:    tc.Capacity,
+		Available:   tc.Available,
+		SaleStartAt: tc.SaleStartAt,
+		SaleEndAt:   tc.SaleEndAt,
+	}
+}
+
+func mapTicketCategoryDTOs(categories []model.TicketCategory) []TicketCategoryDTO {
+	res := make([]TicketCategoryDTO, len(categories))
+	for i := range categories {
+		res[i] = mapTicketCategoryDTO(&categories[i])
+	}
+	return res
+}
+

@@ -54,6 +54,10 @@ func (h *TicketingHandler) CreateHold(c *gin.Context) {
 			h.respondError(c, http.StatusConflict, "SEAT_ALREADY_HELD", err.Error())
 			return
 		}
+		if err.Error() == "ticket purchase is exclusively reserved for visitors" {
+			h.respondError(c, http.StatusForbidden, "FORBIDDEN", err.Error())
+			return
+		}
 		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
@@ -117,6 +121,10 @@ func (h *TicketingHandler) CreateOrder(c *gin.Context) {
 		}
 		if errors.Is(err, service.ErrDuplicateRequest) {
 			h.respondError(c, http.StatusConflict, "DUPLICATE_REQUEST", err.Error())
+			return
+		}
+		if err.Error() == "ticket purchase is exclusively reserved for visitors" {
+			h.respondError(c, http.StatusForbidden, "FORBIDDEN", err.Error())
 			return
 		}
 		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
