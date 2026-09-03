@@ -8,8 +8,12 @@ import (
 )
 
 type TicketCategoryRepository interface {
+	Create(category *model.TicketCategory) error
+	Update(category *model.TicketCategory) error
+	Delete(id string) error
 	FindByID(id string) (*model.TicketCategory, error)
 	FindByEventID(eventID string) ([]model.TicketCategory, error)
+	HasTicketsSold(categoryID string) (bool, error)
 }
 
 type ticketCategoryRepository struct {
@@ -18,6 +22,18 @@ type ticketCategoryRepository struct {
 
 func NewTicketCategoryRepository(db *gorm.DB) TicketCategoryRepository {
 	return &ticketCategoryRepository{db: db}
+}
+
+func (r *ticketCategoryRepository) Create(category *model.TicketCategory) error {
+	return r.db.Create(category).Error
+}
+
+func (r *ticketCategoryRepository) Update(category *model.TicketCategory) error {
+	return r.db.Save(category).Error
+}
+
+func (r *ticketCategoryRepository) Delete(id string) error {
+	return r.db.Where("id = ?", id).Delete(&model.TicketCategory{}).Error
 }
 
 func (r *ticketCategoryRepository) FindByID(id string) (*model.TicketCategory, error) {
@@ -38,3 +54,8 @@ func (r *ticketCategoryRepository) FindByEventID(eventID string) ([]model.Ticket
 	return categories, err
 }
 
+func (r *ticketCategoryRepository) HasTicketsSold(categoryID string) (bool, error) {
+	var count int64
+	err := r.db.Table("tickets").Where("ticket_category_id = ?", categoryID).Count(&count).Error
+	return count > 0, err
+}

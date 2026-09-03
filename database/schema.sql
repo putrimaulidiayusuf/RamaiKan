@@ -1075,5 +1075,49 @@ CREATE TABLE favorites (
 
 
 -- =========================================================
+-- 29. EVENT PAYOUTS (Organizer Settlement)
+-- =========================================================
+
+CREATE TABLE event_payouts (
+    id VARCHAR(36) NOT NULL,
+    tenant_id VARCHAR(36) NOT NULL,
+    organizer_id VARCHAR(36) NOT NULL,
+    event_id VARCHAR(36) NOT NULL,
+    amount DECIMAL(15,2) NOT NULL,
+    destination_bank VARCHAR(50) NOT NULL,
+    destination_account VARCHAR(50) NOT NULL,
+    status ENUM('PENDING', 'APPROVED', 'FAILED') NOT NULL DEFAULT 'PENDING',
+    notes TEXT NULL,
+    requested_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    processed_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+    PRIMARY KEY (id),
+    KEY idx_event_payouts_tenant (tenant_id),
+    KEY idx_event_payouts_organizer (organizer_id),
+    KEY idx_event_payouts_event (event_id),
+
+    CONSTRAINT fk_event_payouts_tenant
+        FOREIGN KEY (tenant_id)
+        REFERENCES tenants(id)
+        ON UPDATE CASCADE
+        ON DELETE CASCADE,
+
+    CONSTRAINT fk_event_payouts_organizer
+        FOREIGN KEY (organizer_id)
+        REFERENCES organizers(id)
+        ON UPDATE CASCADE
+        ON DELETE CASCADE,
+
+    CONSTRAINT fk_event_payouts_event
+        FOREIGN KEY (event_id)
+        REFERENCES events(id)
+        ON UPDATE CASCADE
+        ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+
+-- =========================================================
 -- DONE
 -- =========================================================

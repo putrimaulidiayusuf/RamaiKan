@@ -12,6 +12,7 @@ type VendorRepository interface {
 	FindVendorByID(id string) (*model.Vendor, error)
 	FindVendorByOwnerID(ownerID string) (*model.Vendor, error)
 	FindVendorsByTenantID(tenantID string) ([]model.Vendor, error)
+	FindVendorsByOrganizerID(organizerID string) ([]model.Vendor, error)
 	FindBoothByID(id string) (*model.Booth, error)
 	CreateBoothTransaction(tx *model.BoothTransaction) error
 	UpdateBoothTransaction(tx *model.BoothTransaction) error
@@ -30,6 +31,12 @@ func NewVendorRepository(db *gorm.DB) VendorRepository {
 
 func (r *vendorRepository) CreateVendor(vendor *model.Vendor) error {
 	return r.db.Create(vendor).Error
+}
+
+func (r *vendorRepository) FindVendorsByOrganizerID(organizerID string) ([]model.Vendor, error) {
+	var vendors []model.Vendor
+	err := r.db.Where("organizer_id = ?", organizerID).Order("created_at DESC").Find(&vendors).Error
+	return vendors, err
 }
 
 func (r *vendorRepository) FindVendorByID(id string) (*model.Vendor, error) {

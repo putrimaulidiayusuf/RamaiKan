@@ -60,7 +60,8 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		organizerRepo := repository.NewOrganizerRepository(db)
 		eventScheduleRepo := repository.NewEventScheduleRepository(db)
 		ticketCategoryRepo := repository.NewTicketCategoryRepository(db)
-		eventSvc := service.NewEventService(eventRepo, organizerRepo, eventScheduleRepo, ticketCategoryRepo)
+		payoutRepo := repository.NewPayoutRepository(db)
+		eventSvc := service.NewEventService(eventRepo, organizerRepo, eventScheduleRepo, ticketCategoryRepo, payoutRepo)
 		eventHandler := handler.NewEventHandler(eventSvc)
 
 		// Venue & Seat Management Setup
@@ -183,6 +184,21 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			orgEvents.GET("/:id/sales", eventHandler.GetEventSalesReport)
 			orgEvents.GET("/:id/attendees", eventHandler.GetEventAttendees)
 			orgEvents.GET("/:id/analytics", eventHandler.GetEventAnalytics)
+
+			// Ticket Categories
+			orgEvents.POST("/:id/categories", eventHandler.CreateTicketCategory)
+			orgEvents.GET("/:id/categories", eventHandler.ListTicketCategories)
+			orgEvents.PATCH("/:id/categories/:categoryId", eventHandler.UpdateTicketCategory)
+			orgEvents.DELETE("/:id/categories/:categoryId", eventHandler.DeleteTicketCategory)
+
+			// Event Schedules
+			orgEvents.POST("/:id/schedules", eventHandler.CreateEventSchedule)
+			orgEvents.GET("/:id/schedules", eventHandler.ListEventSchedules)
+			orgEvents.PATCH("/:id/schedules/:scheduleId", eventHandler.UpdateEventSchedule)
+			orgEvents.DELETE("/:id/schedules/:scheduleId", eventHandler.DeleteEventSchedule)
+
+			// Gates per event
+			orgEvents.GET("/:id/gates", gateHandler.ListGates)
 		}
 
 		// Organizer Management Routes (authenticated + isolated)
@@ -209,11 +225,13 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			// Gates (organizer creates gates for their events)
 			orgGroup.POST("/gates", gateHandler.RegisterGate)
 
-			// Vendor Registration (organizer registers vendors)
+			// Vendor Registration & Listing
 			orgGroup.POST("/vendors", vendorHandler.RegisterVendor)
+			orgGroup.GET("/vendors", vendorHandler.ListOrganizerVendors)
 
 			// Payouts
 			orgGroup.POST("/payouts", eventHandler.CreateEventPayout)
+			orgGroup.GET("/payouts", eventHandler.ListEventPayouts)
 
 			// Pinned Reviews
 			orgGroup.PATCH("/ratings/:ratingId/pin", organizerRatingHandler.TogglePinReview)
@@ -228,10 +246,10 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			vendorGroup.POST("/refunds", vendorHandler.RefundBoothTransaction)
 		}
 
-		// Gate Staff Routes (JWT + GATE_STAFF or ORGANIZER role)
+		// Gate Staff Routes (JWT + GATE_STAFF role only for scanning and syncing)
 		gateGroup := v1.Group("/gates")
 		gateGroup.Use(middleware.AuthMiddleware(authSvc))
-		gateGroup.Use(middleware.RequireRoles(model.RoleGateStaff, model.RoleOrganizer))
+		gateGroup.Use(middleware.RequireRoles(model.RoleGateStaff))
 		{
 			gateGroup.POST("/validate", gateHandler.ValidateTicketOnline)
 			gateGroup.GET("/devices/:deviceId", gateHandler.DownloadWhitelist)

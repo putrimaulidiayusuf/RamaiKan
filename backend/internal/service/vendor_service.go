@@ -24,6 +24,7 @@ var (
 
 type VendorService interface {
 	CreateVendor(organizerUserID string, name string, ownerEmail string) (*model.Vendor, error)
+	ListVendorsByOrganizer(organizerUserID string) ([]model.Vendor, error)
 	ProcessBoothPayment(callerUserID string, boothID string, qrToken string, amount float64) (*model.BoothTransaction, error)
 	ListBoothSales(callerUserID string, page, limit int) ([]model.BoothTransaction, int64, error)
 	RefundBoothTransaction(callerUserID string, txID string, reason string) (*model.BoothTransaction, error)
@@ -94,6 +95,17 @@ func (s *vendorService) CreateVendor(organizerUserID string, name string, ownerE
 	}
 
 	return vendor, nil
+}
+
+func (s *vendorService) ListVendorsByOrganizer(organizerUserID string) ([]model.Vendor, error) {
+	org, err := s.organizerRepo.FindContextByUserID(organizerUserID)
+	if err != nil {
+		return nil, err
+	}
+	if org == nil {
+		return nil, errors.New("organizer profile not found")
+	}
+	return s.vendorRepo.FindVendorsByOrganizerID(org.ID)
 }
 
 func (s *vendorService) ProcessBoothPayment(callerUserID string, boothID string, qrToken string, amount float64) (*model.BoothTransaction, error) {

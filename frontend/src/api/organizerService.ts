@@ -115,15 +115,75 @@ export const organizerService = {
     return response.data.data;
   },
 
-  // Gate & Vendor Registration
+  // Gate & Vendor Registration & Listing
   registerGate: async (payload: RegisterGatePayload) => {
     const response = await apiClient.post<ApiResponse<{ id: string; name: string }>>('/organizer/gates', payload);
+    return response.data.data;
+  },
+
+  listEventGates: async (eventId: string) => {
+    const response = await apiClient.get<ApiResponse<Array<{ id: string; name: string; status: string }>>>(`/organizer/events/${eventId}/gates`);
     return response.data.data;
   },
 
   registerVendor: async (payload: RegisterVendorPayload) => {
     const response = await apiClient.post<ApiResponse<{ id: string; name: string }>>('/organizer/vendors', payload);
     return response.data.data;
+  },
+
+  listOrganizerVendors: async () => {
+    const response = await apiClient.get<ApiResponse<Array<{ id: string; name: string; status: string }>>>('/organizer/vendors');
+    return response.data.data;
+  },
+
+  // Ticket Categories
+  listEventCategories: async (eventId: string) => {
+    const response = await apiClient.get<ApiResponse<any[]>>(`/organizer/events/${eventId}/categories`);
+    return response.data.data;
+  },
+
+  createTicketCategory: async (eventId: string, payload: any) => {
+    const response = await apiClient.post<ApiResponse<any>>(`/organizer/events/${eventId}/categories`, payload);
+    return response.data.data;
+  },
+
+  updateTicketCategory: async (eventId: string, categoryId: string, payload: any) => {
+    const response = await apiClient.patch<ApiResponse<any>>(`/organizer/events/${eventId}/categories/${categoryId}`, payload);
+    return response.data.data;
+  },
+
+  deleteTicketCategory: async (eventId: string, categoryId: string) => {
+    const response = await apiClient.delete<ApiResponse<any>>(`/organizer/events/${eventId}/categories/${categoryId}`);
+    return response.data.data;
+  },
+
+  // Event Schedules
+  listEventSchedules: async (eventId: string) => {
+    const response = await apiClient.get<ApiResponse<any[]>>(`/organizer/events/${eventId}/schedules`);
+    return response.data.data;
+  },
+
+  createEventSchedule: async (eventId: string, payload: any) => {
+    const response = await apiClient.post<ApiResponse<any>>(`/organizer/events/${eventId}/schedules`, payload);
+    return response.data.data;
+  },
+
+  updateEventSchedule: async (eventId: string, scheduleId: string, payload: any) => {
+    const response = await apiClient.patch<ApiResponse<any>>(`/organizer/events/${eventId}/schedules/${scheduleId}`, payload);
+    return response.data.data;
+  },
+
+  deleteEventSchedule: async (eventId: string, scheduleId: string) => {
+    const response = await apiClient.delete<ApiResponse<any>>(`/organizer/events/${eventId}/schedules/${scheduleId}`);
+    return response.data.data;
+  },
+
+  // Payout History
+  listEventPayouts: async (page = 1, limit = 10) => {
+    const response = await apiClient.get<PaginatedResponse<Payout>>('/organizer/payouts', {
+      params: { page, limit },
+    });
+    return response.data;
   },
 };
 

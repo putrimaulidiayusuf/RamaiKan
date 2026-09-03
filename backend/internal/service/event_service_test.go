@@ -114,12 +114,50 @@ func (m *MockEventRepository) GetAnalytics(eventID string) (ticketsSold int, che
 	return 5, 2, 250.0, nil
 }
 
+type MockPayoutRepository struct {
+	payouts map[string]*model.EventPayout
+}
+
+func NewMockPayoutRepository() *MockPayoutRepository {
+	return &MockPayoutRepository{payouts: make(map[string]*model.EventPayout)}
+}
+
+func (m *MockPayoutRepository) Create(p *model.EventPayout) error {
+	m.payouts[p.ID] = p
+	return nil
+}
+
+func (m *MockPayoutRepository) FindByID(id string) (*model.EventPayout, error) {
+	return m.payouts[id], nil
+}
+
+func (m *MockPayoutRepository) ListByOrganizerID(organizerID string, page, limit int) ([]model.EventPayout, int64, error) {
+	var res []model.EventPayout
+	for _, p := range m.payouts {
+		if p.OrganizerID == organizerID {
+			res = append(res, *p)
+		}
+	}
+	return res, int64(len(res)), nil
+}
+
+func (m *MockPayoutRepository) GetTotalPayoutsByEventID(eventID string) (float64, error) {
+	var sum float64
+	for _, p := range m.payouts {
+		if p.EventID == eventID && (p.Status == "PENDING" || p.Status == "APPROVED") {
+			sum += p.Amount
+		}
+	}
+	return sum, nil
+}
+
 func TestEventService_CreateEvent(t *testing.T) {
 	eventRepo := NewMockEventRepository()
 	orgRepo := NewMockOrganizerRepository()
 	schedRepo := &MockEventScheduleRepository{schedules: make(map[string]*model.EventSchedule)}
 	catRepo := &MockTicketCategoryRepository{categories: make(map[string]*model.TicketCategory)}
-	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo, catRepo)
+	payoutRepo := NewMockPayoutRepository()
+	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo, catRepo, payoutRepo)
 
 	userID := "user-org-1"
 	tenantID := "tenant-xyz-9"
@@ -187,7 +225,8 @@ func TestEventService_TenantIsolation(t *testing.T) {
 	orgRepo := NewMockOrganizerRepository()
 	schedRepo := &MockEventScheduleRepository{schedules: make(map[string]*model.EventSchedule)}
 	catRepo := &MockTicketCategoryRepository{categories: make(map[string]*model.TicketCategory)}
-	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo, catRepo)
+	payoutRepo := NewMockPayoutRepository()
+	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo, catRepo, payoutRepo)
 
 	userID := "user-org-1"
 	tenantID := "tenant-xyz-9"
@@ -239,7 +278,8 @@ func TestEventService_PublicRetrieval(t *testing.T) {
 	orgRepo := NewMockOrganizerRepository()
 	schedRepo := &MockEventScheduleRepository{schedules: make(map[string]*model.EventSchedule)}
 	catRepo := &MockTicketCategoryRepository{categories: make(map[string]*model.TicketCategory)}
-	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo, catRepo)
+	payoutRepo := NewMockPayoutRepository()
+	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo, catRepo, payoutRepo)
 
 	// Add one DRAFT event and one PUBLISHED event
 	draftID := "event-draft"
@@ -289,7 +329,8 @@ func TestEventService_MultiOrganizerIsolation(t *testing.T) {
 	orgRepo := NewMockOrganizerRepository()
 	schedRepo := &MockEventScheduleRepository{schedules: make(map[string]*model.EventSchedule)}
 	catRepo := &MockTicketCategoryRepository{categories: make(map[string]*model.TicketCategory)}
-	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo, catRepo)
+	payoutRepo := NewMockPayoutRepository()
+	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo, catRepo, payoutRepo)
 
 	tenantID := "shared-tenant-001"
 	userA := "user-org-A"
