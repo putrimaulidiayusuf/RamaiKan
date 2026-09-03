@@ -104,6 +104,11 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		organizerRatingSvc := service.NewOrganizerRatingService(organizerRatingRepo, eventRepo, organizerRepo)
 		organizerRatingHandler := handler.NewOrganizerRatingHandler(organizerRatingSvc)
 
+		// Favorite / Wishlist Setup
+		favoriteRepo := repository.NewFavoriteRepository(db)
+		favoriteSvc := service.NewFavoriteService(favoriteRepo, eventRepo)
+		favoriteHandler := handler.NewFavoriteHandler(favoriteSvc)
+
 		// Public Event Routes (unauthenticated)
 		events := v1.Group("/events")
 		{
@@ -129,6 +134,12 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		authed := v1.Group("")
 		authed.Use(middleware.AuthMiddleware(authSvc))
 		{
+			// Favorites / Wishlist (Visitor event bookmarking)
+			authed.POST("/favorites/toggle", favoriteHandler.ToggleFavorite)
+			authed.GET("/favorites", favoriteHandler.ListFavorites)
+			authed.GET("/favorites/ids", favoriteHandler.ListFavoriteEventIDs)
+			authed.DELETE("/favorites/:eventId", favoriteHandler.RemoveFavorite)
+
 			// Organizer Ratings (Visitor submits rating)
 			authed.POST("/organizers/:id/ratings", organizerRatingHandler.SubmitRating)
 			authed.GET("/organizers/:id/rating-eligibility", organizerRatingHandler.CheckRatingEligibility)

@@ -1,13 +1,22 @@
+import { useEffect } from 'react';
 import { Link, Outlet, useNavigate } from 'react-router-dom';
 import useAuthStore from '../stores/useAuthStore';
 import useThemeStore from '../stores/useThemeStore';
+import useFavoriteStore from '../stores/useFavoriteStore';
 import FloatingNavbar from '../components/FloatingNavbar';
-import { LogOut, User as UserIcon, Sun, Moon, Sparkles } from 'lucide-react';
+import { LogOut, User as UserIcon, Sun, Moon, Sparkles, Heart } from 'lucide-react';
 
 export const RootLayout = () => {
   const { isAuthenticated, user, logout } = useAuthStore();
   const { theme, toggleTheme } = useThemeStore();
+  const { favoriteIds, fetchFavoriteIds } = useFavoriteStore();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      fetchFavoriteIds();
+    }
+  }, [isAuthenticated, fetchFavoriteIds]);
 
   const handleLogout = async () => {
     await logout();
@@ -78,6 +87,21 @@ export const RootLayout = () => {
                 <Sun className="h-4 w-4 text-amber-500" />
               )}
             </button>
+
+            {/* Header Wishlist / Favorites Button */}
+            <Link
+              to={isAuthenticated ? '/wishlist' : '/login'}
+              title="Favorit & Wishlist Acara"
+              aria-label="Wishlist Acara"
+              className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] shadow-xs transition hover:bg-rose-50 hover:border-rose-300 hover:text-rose-600 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:bg-rose-950/40 dark:hover:border-rose-900 dark:hover:text-rose-400"
+            >
+              <Heart className={`h-4 w-4 transition-transform hover:scale-110 ${favoriteIds.length > 0 ? 'fill-rose-500 text-rose-500' : ''}`} />
+              {favoriteIds.length > 0 && (
+                <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-[9px] font-black text-white shadow-xs animate-pulse">
+                  {favoriteIds.length}
+                </span>
+              )}
+            </Link>
 
             {/* Auth State in Header */}
             {isAuthenticated && user ? (

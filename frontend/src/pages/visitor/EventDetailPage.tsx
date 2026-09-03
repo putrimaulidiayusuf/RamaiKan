@@ -2,13 +2,14 @@ import { useState, useEffect, useMemo } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useEvent, useEventCategories, useEventSeatMap } from '../../hooks/useEvents';
 import useAuthStore from '../../stores/useAuthStore';
+import useFavoriteStore from '../../stores/useFavoriteStore';
 import { formatCurrency } from '../../utils';
 import {
   Clock, MapPin, ArrowLeft, AlertCircle,
   ChevronLeft, ChevronRight,
   Sparkles, Crown, Armchair, Footprints,
   Navigation, ExternalLink,
-  Timer, Ticket
+  Timer, Ticket, Heart, CheckCircle2, X
 } from 'lucide-react';
 import type { CategoryColor } from '../../types';
 
@@ -93,6 +94,7 @@ const colorThemes: Record<CategoryColor, {
 export const EventDetailPage = () => {
   const { id = '' } = useParams<{ id: string }>();
   const { user } = useAuthStore();
+  const { isFavorited, toggleFavorite, toastMessage, clearToast } = useFavoriteStore();
 
   const { data: event, isLoading, isError } = useEvent(id);
   const { data: categories, isLoading: isCategoriesLoading } = useEventCategories(id);
@@ -187,6 +189,21 @@ export const EventDetailPage = () => {
 
   return (
     <div className="space-y-8">
+      {/* Toast Notification */}
+      {toastMessage && (
+        <div className="fixed top-20 right-4 sm:right-8 z-50 flex items-center space-x-3 rounded-2xl bg-[#2c1710] text-[#fff8eb] dark:bg-[#fff8eb] dark:text-[#2c1710] px-5 py-3 shadow-2xl border border-red-500/30 backdrop-blur-xl animate-slideDown">
+          <CheckCircle2 className="h-5 w-5 text-emerald-400 shrink-0" />
+          <span className="text-xs sm:text-sm font-bold">{toastMessage}</span>
+          <button
+            type="button"
+            onClick={clearToast}
+            className="p-1 rounded-full hover:bg-white/10 dark:hover:bg-black/10 transition"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {/* Back Button */}
       <Link
         to="/events"
@@ -213,8 +230,22 @@ export const EventDetailPage = () => {
             </span>
           </div>
 
-          <div className="absolute top-4 right-4">
-            <span className="flex items-center space-x-1 rounded-full bg-black/40 backdrop-blur-md px-3 py-1 text-xs font-bold text-amber-400 border border-amber-400/30">
+          {/* Top-Right: Wishlist Action & Verified Badge */}
+          <div className="absolute top-4 right-4 flex items-center space-x-2 z-10">
+            <button
+              type="button"
+              onClick={() => toggleFavorite(event.id, !!user)}
+              className={`flex items-center space-x-1.5 rounded-full px-4 py-1.5 text-xs font-black shadow-lg backdrop-blur-md transition-all active:scale-95 ${
+                isFavorited(event.id)
+                  ? 'bg-rose-600 text-white shadow-rose-600/40 ring-2 ring-rose-300'
+                  : 'bg-black/50 text-white hover:bg-rose-600/90 border border-white/20'
+              }`}
+            >
+              <Heart className={`h-4 w-4 ${isFavorited(event.id) ? 'fill-white' : ''}`} />
+              <span>{isFavorited(event.id) ? 'Tersimpan di Wishlist' : 'Tambah ke Wishlist'}</span>
+            </button>
+
+            <span className="hidden sm:flex items-center space-x-1 rounded-full bg-black/40 backdrop-blur-md px-3 py-1.5 text-xs font-bold text-amber-400 border border-amber-400/30">
               <Sparkles className="h-3.5 w-3.5" />
               <span>Verified Concert</span>
             </span>

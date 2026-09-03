@@ -18,6 +18,7 @@ import AdminDashboardPage from '../pages/admin/AdminDashboardPage';
 import TermsPage from '../pages/legal/TermsPage';
 import PrivacyPage from '../pages/legal/PrivacyPage';
 import OrganizerProfilePage from '../pages/visitor/OrganizerProfilePage';
+import WishlistPage from '../pages/visitor/WishlistPage';
 import ProtectedRoute from '../components/ProtectedRoute';
 
 export const router = createBrowserRouter([
@@ -86,6 +87,22 @@ export const router = createBrowserRouter([
         element: (
           <ProtectedRoute allowedRoles={['VISITOR']}>
             <TicketsPage />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'wishlist',
+        element: (
+          <ProtectedRoute allowedRoles={['VISITOR']}>
+            <WishlistPage />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'favorites',
+        element: (
+          <ProtectedRoute allowedRoles={['VISITOR']}>
+            <WishlistPage />
           </ProtectedRoute>
         ),
       },

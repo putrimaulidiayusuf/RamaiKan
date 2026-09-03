@@ -1035,6 +1035,45 @@ CREATE TABLE subscriptions (
 ) ENGINE=InnoDB;
 
 
+
+-- =========================================================
+-- 29. FAVORITES / WISHLISTS
+-- =========================================================
+
+CREATE TABLE favorites (
+    id VARCHAR(36) NOT NULL,
+    tenant_id VARCHAR(36) NOT NULL,
+    user_id VARCHAR(36) NOT NULL,
+    event_id VARCHAR(36) NOT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+    PRIMARY KEY (id),
+    UNIQUE KEY uk_user_event_favorite (user_id, event_id),
+    KEY idx_favorite_tenant (tenant_id),
+    KEY idx_favorite_user (user_id),
+    KEY idx_favorite_event (event_id),
+
+    CONSTRAINT fk_favorites_tenant
+        FOREIGN KEY (tenant_id)
+        REFERENCES tenants(id)
+        ON UPDATE CASCADE
+        ON DELETE CASCADE,
+
+    CONSTRAINT fk_favorites_user
+        FOREIGN KEY (user_id)
+        REFERENCES users(id)
+        ON UPDATE CASCADE
+        ON DELETE CASCADE,
+
+    CONSTRAINT fk_favorites_event
+        FOREIGN KEY (event_id)
+        REFERENCES events(id)
+        ON UPDATE CASCADE
+        ON DELETE CASCADE
+) ENGINE=InnoDB;
+
+
 -- =========================================================
 -- DONE
 -- =========================================================
