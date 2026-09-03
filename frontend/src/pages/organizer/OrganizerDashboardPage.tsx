@@ -42,7 +42,7 @@ import {
   Calendar, Plus, DollarSign, Users,
   Building2, Shield, Store, Grid3X3, AlertCircle, X,
   ChevronLeft, ChevronRight, LayoutDashboard, Ticket, Clock,
-  Trash2, ArrowRight
+  Trash2
 } from 'lucide-react';
 
 const getDefaultStartAt = () => new Date(Date.now() + 86400000).toISOString().slice(0, 16);
@@ -53,17 +53,20 @@ type OrganizerTab = 'overview' | 'events' | 'tickets' | 'venues' | 'seats' | 'ga
 export const OrganizerDashboardPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const rawTab = searchParams.get('tab') as OrganizerTab | null;
-  const [activeTab, setActiveTabState] = useState<OrganizerTab>(rawTab || 'overview');
-
-  useEffect(() => {
-    if (rawTab && rawTab !== activeTab) {
-      setActiveTabState(rawTab);
-    }
-  }, [rawTab, activeTab]);
+  const activeTab: OrganizerTab = (rawTab && [
+    'overview', 'events', 'tickets', 'venues', 'seats', 'gates', 'vendors', 'attendees', 'payouts'
+  ].includes(rawTab)) ? rawTab : 'overview';
 
   const setActiveTab = (tab: OrganizerTab) => {
-    setActiveTabState(tab);
-    setSearchParams({ tab });
+    if (tab === 'overview') {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('tab');
+      setSearchParams(nextParams);
+    } else {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.set('tab', tab);
+      setSearchParams(nextParams);
+    }
   };
 
   // Events pagination & selection
@@ -498,56 +501,236 @@ export const OrganizerDashboardPage = () => {
             </div>
           </div>
 
-          {/* Quick Shortcuts Matrix */}
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3">
-              <div className="flex items-center space-x-2 text-rose-600">
-                <Ticket className="h-5 w-5" />
-                <h3 className="font-bold text-sm text-[#2c1710] dark:text-[#fff8eb]">Konfigurasi Tiket & Sesi</h3>
+          {/* Live Active Event Operational Command Panel */}
+          {activeEvent && (
+            <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-[#ebdcc4]/60 dark:border-[#381015] pb-4">
+                <div>
+                  <span className="text-[10px] font-black uppercase tracking-wider text-[#7a5c48] dark:text-[#decbaa]">
+                    Rapor Performa Event Aktif
+                  </span>
+                  <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">
+                    {activeEvent.title}
+                  </h3>
+                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                    Venue: {activeEvent.venue?.name || 'Belum dipilih'} · Mulai: {new Date(activeEvent.startAt).toLocaleString('id-ID')}
+                  </p>
+                </div>
+                <div className="flex items-center space-x-2">
+                  <span className={`rounded-full px-3 py-1 text-xs font-black uppercase ${
+                    activeEvent.status === 'PUBLISHED'
+                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                      : activeEvent.status === 'COMPLETED'
+                      ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
+                      : activeEvent.status === 'CANCELLED'
+                      ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300'
+                      : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                  }`}>
+                    Status: {activeEvent.status}
+                  </span>
+                </div>
               </div>
-              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] leading-relaxed">
-                Tentukan tier harga tiket (VIP, Festival) dan jadwal rundown sesi panggung acara konser.
+
+              {/* Progress Indicators */}
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2 rounded-2xl border border-[#ebdcc4]/80 bg-[#fffdf8] p-4 dark:border-[#45141b] dark:bg-[#200c10]">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-[#5a3825] dark:text-[#decbaa]">Keterisian Kursi Penonton</span>
+                    <span className="font-black text-rose-600 dark:text-rose-400">
+                      {targetCapacityOverall > 0 ? ((ticketsSoldOverall / targetCapacityOverall) * 100).toFixed(1) : 0}%
+                    </span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-[#ebdcc4]/60 dark:bg-[#381015]">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-red-600 to-rose-500 transition-all duration-500"
+                      style={{
+                        width: `${Math.min(targetCapacityOverall > 0 ? (ticketsSoldOverall / targetCapacityOverall) * 100 : 0, 100)}%`
+                      }}
+                    />
+                  </div>
+                  <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+                    {ticketsSoldOverall} dari {targetCapacityOverall} tiket telah dibeli oleh pengunjung.
+                  </p>
+                </div>
+
+                <div className="space-y-2 rounded-2xl border border-[#ebdcc4]/80 bg-[#fffdf8] p-4 dark:border-[#45141b] dark:bg-[#200c10]">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-[#5a3825] dark:text-[#decbaa]">Tingkat Check-in Pengunjung di Gate</span>
+                    <span className="font-black text-indigo-600 dark:text-indigo-400">
+                      {(analytics?.checkInPercentage ?? 0).toFixed(1)}%
+                    </span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-[#ebdcc4]/60 dark:bg-[#381015]">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-indigo-600 to-blue-500 transition-all duration-500"
+                      style={{
+                        width: `${Math.min(analytics?.checkInPercentage ?? 0, 100)}%`
+                      }}
+                    />
+                  </div>
+                  <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+                    {totalAttendeesOverall} tiket telah divalidasi scanner QR di pintu masuk gate.
+                  </p>
+                </div>
+              </div>
+
+              {/* Sub-Operations Metrics */}
+              <div className="grid gap-3 sm:grid-cols-3 text-xs">
+                <div className="flex items-center space-x-3 rounded-2xl bg-amber-500/10 p-3.5 dark:bg-amber-500/15">
+                  <Store className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-[#7a5c48] dark:text-[#decbaa]">Omset Booth Tenant Vendor</span>
+                    <p className="font-black text-[#2c1710] dark:text-[#fff8eb]">{formatCurrency(analytics?.vendorGrossRevenue || 0)}</p>
+                  </div>
+                </div>
+                <div className="flex items-center space-x-3 rounded-2xl bg-rose-500/10 p-3.5 dark:bg-rose-500/15">
+                  <Shield className="h-5 w-5 text-rose-600 dark:text-rose-400 shrink-0" />
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-[#7a5c48] dark:text-[#decbaa]">Pintu Masuk (Gate)</span>
+                    <p className="font-black text-[#2c1710] dark:text-[#fff8eb]">{(gatesData || []).length} Pintu Terdaftar</p>
+                  </div>
+                </div>
+                <div className="flex items-center space-x-3 rounded-2xl bg-emerald-500/10 p-3.5 dark:bg-emerald-500/15">
+                  <Clock className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-[#7a5c48] dark:text-[#decbaa]">Jadwal Rundown Sesi</span>
+                    <p className="font-black text-[#2c1710] dark:text-[#fff8eb]">{(schedulesData || []).length} Sesi Terjadwal</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Pusat Kontrol Navigasi Modul Organizer */}
+          <div>
+            <div className="mb-3">
+              <h3 className="text-base font-black text-[#2c1710] dark:text-[#fff8eb]">
+                Pusat Kerja & Pengelolaan Acara
+              </h3>
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                Pilih modul kerja untuk mengelola aset, kapasitas, tier tiket, merchant, dan keuangan acara.
               </p>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <button
+                onClick={() => setActiveTab('events')}
+                className="group flex flex-col justify-between rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 text-left shadow-xs transition hover:border-orange-400 hover:shadow-md dark:border-[#381015] dark:bg-[#1a0a0d]"
+              >
+                <div className="space-y-2">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-orange-500/15 text-orange-600">
+                    <Calendar className="h-5 w-5" />
+                  </div>
+                  <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb] group-hover:text-orange-600">
+                    1. Kelola Status Event
+                  </h4>
+                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] leading-relaxed">
+                    Daftar seluruh event, ubah status ke DRAFT, PUBLISHED, COMPLETED, atau CANCELLED.
+                  </p>
+                </div>
+                <div className="mt-4 flex items-center space-x-1 text-xs font-bold text-orange-600">
+                  <span>Buka Event →</span>
+                </div>
+              </button>
+
               <button
                 onClick={() => setActiveTab('tickets')}
-                className="flex items-center space-x-1.5 text-xs font-bold text-red-600 hover:text-red-700"
+                className="group flex flex-col justify-between rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 text-left shadow-xs transition hover:border-rose-400 hover:shadow-md dark:border-[#381015] dark:bg-[#1a0a0d]"
               >
-                <span>Buka Tiket & Sesi</span>
-                <ArrowRight className="h-3.5 w-3.5" />
+                <div className="space-y-2">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-rose-500/15 text-rose-600">
+                    <Ticket className="h-5 w-5" />
+                  </div>
+                  <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb] group-hover:text-rose-600">
+                    2. Tier Tiket & Sesi Rundown
+                  </h4>
+                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] leading-relaxed">
+                    Atur tier harga tiket (VIP, Regular, Festival) beserta rundown sesi penampilan konser.
+                  </p>
+                </div>
+                <div className="mt-4 flex items-center space-x-1 text-xs font-bold text-rose-600">
+                  <span>Buka Tiket & Sesi →</span>
+                </div>
               </button>
-            </div>
 
-            <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3">
-              <div className="flex items-center space-x-2 text-amber-600">
-                <Grid3X3 className="h-5 w-5" />
-                <h3 className="font-bold text-sm text-[#2c1710] dark:text-[#fff8eb]">Venue & Kursi</h3>
-              </div>
-              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] leading-relaxed">
-                Pilih venue, tentukan kapasitas gedung, dan bentuk denah nomor kursi penonton.
-              </p>
               <button
                 onClick={() => setActiveTab('venues')}
-                className="flex items-center space-x-1.5 text-xs font-bold text-amber-600 hover:text-amber-700"
+                className="group flex flex-col justify-between rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 text-left shadow-xs transition hover:border-red-400 hover:shadow-md dark:border-[#381015] dark:bg-[#1a0a0d]"
               >
-                <span>Buka Venue & Kursi</span>
-                <ArrowRight className="h-3.5 w-3.5" />
+                <div className="space-y-2">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-red-500/15 text-red-600">
+                    <Building2 className="h-5 w-5" />
+                  </div>
+                  <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb] group-hover:text-red-600">
+                    3. Master Venue & Denah Kursi
+                  </h4>
+                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] leading-relaxed">
+                    Kelola data gedung, alamat, kapasitas total, dan template baris/kolom seat map.
+                  </p>
+                </div>
+                <div className="mt-4 flex items-center space-x-1 text-xs font-bold text-red-600">
+                  <span>Buka Venue & Denah →</span>
+                </div>
               </button>
-            </div>
 
-            <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3">
-              <div className="flex items-center space-x-2 text-emerald-600">
-                <DollarSign className="h-5 w-5" />
-                <h3 className="font-bold text-sm text-[#2c1710] dark:text-[#fff8eb]">Pencairan Saldo (Payout)</h3>
-              </div>
-              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] leading-relaxed">
-                Tarik hasil penjualan tiket ke rekening bank terdaftar Anda secara resmi dan aman.
-              </p>
+              <button
+                onClick={() => setActiveTab('gates')}
+                className="group flex flex-col justify-between rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 text-left shadow-xs transition hover:border-blue-400 hover:shadow-md dark:border-[#381015] dark:bg-[#1a0a0d]"
+              >
+                <div className="space-y-2">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-blue-500/15 text-blue-600">
+                    <Shield className="h-5 w-5" />
+                  </div>
+                  <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb] group-hover:text-blue-600">
+                    4. Pintu Masuk (Gate Access)
+                  </h4>
+                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] leading-relaxed">
+                    Daftarkan gerbang pintu masuk acara untuk scanner QR validasi tiket dan offline sync.
+                  </p>
+                </div>
+                <div className="mt-4 flex items-center space-x-1 text-xs font-bold text-blue-600">
+                  <span>Buka Pintu Gate →</span>
+                </div>
+              </button>
+
+              <button
+                onClick={() => setActiveTab('vendors')}
+                className="group flex flex-col justify-between rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 text-left shadow-xs transition hover:border-amber-400 hover:shadow-md dark:border-[#381015] dark:bg-[#1a0a0d]"
+              >
+                <div className="space-y-2">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-600">
+                    <Store className="h-5 w-5" />
+                  </div>
+                  <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb] group-hover:text-amber-600">
+                    5. Tenant & Merchant Vendor
+                  </h4>
+                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] leading-relaxed">
+                    Daftarkan merchant tenant makanan & cinderamata untuk ekosistem transaksi cashless.
+                  </p>
+                </div>
+                <div className="mt-4 flex items-center space-x-1 text-xs font-bold text-amber-600">
+                  <span>Buka Tenant Vendor →</span>
+                </div>
+              </button>
+
               <button
                 onClick={() => setActiveTab('payouts')}
-                className="flex items-center space-x-1.5 text-xs font-bold text-emerald-600 hover:text-emerald-700"
+                className="group flex flex-col justify-between rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 text-left shadow-xs transition hover:border-emerald-400 hover:shadow-md dark:border-[#381015] dark:bg-[#1a0a0d]"
               >
-                <span>Lihat Status Payout</span>
-                <ArrowRight className="h-3.5 w-3.5" />
+                <div className="space-y-2">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-600">
+                    <DollarSign className="h-5 w-5" />
+                  </div>
+                  <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb] group-hover:text-emerald-600">
+                    6. Pencairan Saldo (Payout)
+                  </h4>
+                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] leading-relaxed">
+                    Cairkan hasil penjualan tiket ke rekening bank terdaftar Anda (minimal Rp100.000).
+                  </p>
+                </div>
+                <div className="mt-4 flex items-center space-x-1 text-xs font-bold text-emerald-600">
+                  <span>Buka Payout Dana →</span>
+                </div>
               </button>
             </div>
           </div>

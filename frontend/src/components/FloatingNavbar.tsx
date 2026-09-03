@@ -4,7 +4,7 @@ import useThemeStore from '../stores/useThemeStore';
 import { useTickets } from '../hooks/useTicketing';
 import {
   Compass, Ticket, Wallet, Home, Sun, Moon,
-  Building2, Store, Shield
+  Building2, Store, Shield, LayoutDashboard, Calendar, DollarSign
 } from 'lucide-react';
 import type { Ticket as TicketType } from '../types';
 
@@ -51,22 +51,15 @@ export const FloatingNavbar = () => {
         label: 'Dashboard',
         shortLabel: 'Overview',
         path: '/organizer',
-        icon: Building2,
+        icon: LayoutDashboard,
         activeBg: 'bg-amber-500/15 text-amber-700 dark:bg-amber-500/25 dark:text-amber-300',
       },
       {
         label: 'Kelola Event',
         shortLabel: 'Event',
         path: '/organizer?tab=events',
-        icon: Compass,
+        icon: Calendar,
         activeBg: 'bg-orange-500/15 text-orange-700 dark:bg-orange-500/25 dark:text-orange-300',
-      },
-      {
-        label: 'Venue & Denah',
-        shortLabel: 'Venue',
-        path: '/organizer?tab=venues',
-        icon: Home,
-        activeBg: 'bg-red-500/15 text-red-600 dark:bg-red-500/25 dark:text-red-300',
       },
       {
         label: 'Tiket & Sesi',
@@ -76,10 +69,17 @@ export const FloatingNavbar = () => {
         activeBg: 'bg-rose-500/15 text-rose-600 dark:bg-rose-500/25 dark:text-rose-300',
       },
       {
+        label: 'Venue & Denah',
+        shortLabel: 'Venue',
+        path: '/organizer?tab=venues',
+        icon: Building2,
+        activeBg: 'bg-red-500/15 text-red-600 dark:bg-red-500/25 dark:text-red-300',
+      },
+      {
         label: 'Pencairan Dana',
         shortLabel: 'Payout',
         path: '/organizer?tab=payouts',
-        icon: Wallet,
+        icon: DollarSign,
         activeBg: 'bg-yellow-500/15 text-yellow-800 dark:bg-yellow-500/25 dark:text-yellow-300',
       },
     ];
