@@ -179,7 +179,7 @@ func (r *eventRepository) GetAttendees(eventID string, page, limit int) ([]model
 	var tickets []model.Ticket
 	var total int64
 
-	query := r.db.Model(&model.Ticket{}).
+	query := r.db.Table("tickets").
 		Joins("JOIN ticket_categories ON tickets.ticket_category_id = ticket_categories.id").
 		Where("ticket_categories.event_id = ?", eventID)
 
@@ -188,7 +188,15 @@ func (r *eventRepository) GetAttendees(eventID string, page, limit int) ([]model
 	}
 
 	offset := (page - 1) * limit
-	err := query.Limit(limit).Offset(offset).Order("tickets.created_at DESC").Find(&tickets).Error
+	err := r.db.Table("tickets").
+		Select(`
+			tickets.*,
+			ticket_categories.event_id as event_id,
+			ticket_categories.name as category_name
+		`).
+		Joins("JOIN ticket_categories ON tickets.ticket_category_id = ticket_categories.id").
+		Where("ticket_categories.event_id = ?", eventID).
+		Limit(limit).Offset(offset).Order("tickets.created_at DESC").Find(&tickets).Error
 	if err != nil {
 		return nil, 0, err
 	}
