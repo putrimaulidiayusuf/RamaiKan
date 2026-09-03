@@ -83,6 +83,7 @@ type SyncResponse struct {
 
 type GateService interface {
 	RegisterGate(userID string, req *RegisterGateRequest) (*model.Gate, error)
+	ListGatesByEventID(userID string, eventID string) ([]model.Gate, error)
 	DownloadWhitelist(userID string, deviceID string, eventID string) (*WhitelistResponse, error)
 	ValidateTicketOnline(userID string, req *OnlineValidateRequest) (*GateValidationResponse, error)
 	SyncOfflineLogs(userID string, req *SyncOfflineRequest) (*SyncResponse, error)
@@ -141,6 +142,27 @@ func (s *gateService) RegisterGate(userID string, req *RegisterGateRequest) (*mo
 		return nil, err
 	}
 	return gate, nil
+}
+
+// ListGatesByEventID returns all gates registered for an event with tenant verification.
+func (s *gateService) ListGatesByEventID(userID string, eventID string) ([]model.Gate, error) {
+	event, err := s.gateRepo.FindEventByID(eventID)
+	if err != nil {
+		return nil, err
+	}
+	if event == nil {
+		return nil, ErrEventNotFound
+	}
+
+	user, err := s.userRepo.FindByID(userID)
+	if err != nil {
+		return nil, err
+	}
+	if user == nil || user.TenantID == nil || *user.TenantID != event.TenantID {
+		return nil, ErrTenantMismatch
+	}
+
+	return s.gateRepo.FindGatesByEventID(eventID)
 }
 
 // DownloadWhitelist returns ticket validation data for offline scanner use.

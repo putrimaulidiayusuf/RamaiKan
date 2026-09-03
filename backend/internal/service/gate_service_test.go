@@ -44,6 +44,16 @@ func (m *MockGateRepository) FindGateByID(id string) (*model.Gate, error) {
 	return m.gates[id], nil
 }
 
+func (m *MockGateRepository) FindGatesByEventID(eventID string) ([]model.Gate, error) {
+	var list []model.Gate
+	for _, g := range m.gates {
+		if g.EventID != nil && *g.EventID == eventID {
+			list = append(list, *g)
+		}
+	}
+	return list, nil
+}
+
 func (m *MockGateRepository) FindDeviceByID(id string) (*model.GateDevice, error) {
 	return m.devices[id], nil
 }

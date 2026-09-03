@@ -246,8 +246,9 @@ func TestSeatService_BulkCreateSeats(t *testing.T) {
 	}
 
 	eventRepo.events[eventID] = &model.Event{
-		ID:       eventID,
-		TenantID: tenantID,
+		ID:          eventID,
+		TenantID:    tenantID,
+		OrganizerID: "org-1",
 	}
 
 	seatMapRepo.seatMaps[seatMapID] = &model.SeatMap{

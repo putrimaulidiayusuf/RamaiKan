@@ -70,6 +70,32 @@ func (h *GateHandler) RegisterGate(c *gin.Context) {
 	})
 }
 
+// ListGates handles GET /api/v1/organizer/events/:id/gates
+func (h *GateHandler) ListGates(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	eventID := c.Param("id")
+
+	gates, err := h.gateSvc.ListGatesByEventID(userID, eventID)
+	if err != nil {
+		if errors.Is(err, service.ErrEventNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", "Event not found.")
+			return
+		}
+		if errors.Is(err, service.ErrTenantMismatch) {
+			h.respondError(c, http.StatusForbidden, "FORBIDDEN", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    gates,
+	})
+}
+
 // DownloadWhitelist returns ticket validation metadata for offline scanners.
 // GET /api/v1/gates/devices/:deviceId
 func (h *GateHandler) DownloadWhitelist(c *gin.Context) {

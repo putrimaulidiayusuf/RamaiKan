@@ -428,6 +428,10 @@ func (h *EventHandler) CreateEventPayout(c *gin.Context) {
 			h.respondError(c, http.StatusForbidden, "FORBIDDEN", err.Error())
 			return
 		}
+		if errors.Is(err, service.ErrInsufficientRevenue) {
+			h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+			return
+		}
 		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
@@ -435,5 +439,272 @@ func (h *EventHandler) CreateEventPayout(c *gin.Context) {
 	c.JSON(http.StatusCreated, gin.H{
 		"success": true,
 		"data":    payout,
+	})
+}
+
+// ListEventPayouts handles GET /api/v1/organizer/payouts
+func (h *EventHandler) ListEventPayouts(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+
+	page, limit := parsePage(c)
+	payouts, total, err := h.eventSvc.ListPayouts(userID, page, limit)
+	if err != nil {
+		if errors.Is(err, service.ErrNotAnOrganizer) {
+			h.respondError(c, http.StatusForbidden, "FORBIDDEN", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	totalPages := calcTotalPages(total, limit)
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    payouts,
+		"pagination": gin.H{
+			"page":       page,
+			"limit":      limit,
+			"totalItems": total,
+			"totalPages": totalPages,
+		},
+	})
+}
+
+// CreateTicketCategory handles POST /api/v1/organizer/events/:id/categories
+func (h *EventHandler) CreateTicketCategory(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	eventID := c.Param("id")
+
+	var req service.CreateTicketCategoryRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	cat, err := h.eventSvc.CreateTicketCategory(userID, eventID, &req)
+	if err != nil {
+		if errors.Is(err, service.ErrEventNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", "Event not found or access denied.")
+			return
+		}
+		if errors.Is(err, service.ErrNotAnOrganizer) {
+			h.respondError(c, http.StatusForbidden, "FORBIDDEN", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"success": true,
+		"data":    mapTicketCategoryDTO(cat),
+	})
+}
+
+// ListTicketCategories handles GET /api/v1/organizer/events/:id/categories
+func (h *EventHandler) ListTicketCategories(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	eventID := c.Param("id")
+
+	categories, err := h.eventSvc.ListTicketCategories(userID, eventID)
+	if err != nil {
+		if errors.Is(err, service.ErrEventNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", "Event not found or access denied.")
+			return
+		}
+		if errors.Is(err, service.ErrNotAnOrganizer) {
+			h.respondError(c, http.StatusForbidden, "FORBIDDEN", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    mapTicketCategoryDTOs(categories),
+	})
+}
+
+// UpdateTicketCategory handles PATCH /api/v1/organizer/events/:id/categories/:categoryId
+func (h *EventHandler) UpdateTicketCategory(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	eventID := c.Param("id")
+	categoryID := c.Param("categoryId")
+
+	var req service.UpdateTicketCategoryRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	cat, err := h.eventSvc.UpdateTicketCategory(userID, eventID, categoryID, &req)
+	if err != nil {
+		if errors.Is(err, service.ErrEventNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", "Event not found or access denied.")
+			return
+		}
+		if errors.Is(err, service.ErrNotAnOrganizer) {
+			h.respondError(c, http.StatusForbidden, "FORBIDDEN", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    mapTicketCategoryDTO(cat),
+	})
+}
+
+// DeleteTicketCategory handles DELETE /api/v1/organizer/events/:id/categories/:categoryId
+func (h *EventHandler) DeleteTicketCategory(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	eventID := c.Param("id")
+	categoryID := c.Param("categoryId")
+
+	err := h.eventSvc.DeleteTicketCategory(userID, eventID, categoryID)
+	if err != nil {
+		if errors.Is(err, service.ErrEventNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", "Event not found or access denied.")
+			return
+		}
+		if errors.Is(err, service.ErrCategoryHasTickets) {
+			h.respondError(c, http.StatusConflict, "CONFLICT", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data": gin.H{
+			"id":      categoryID,
+			"deleted": true,
+		},
+	})
+}
+
+// CreateEventSchedule handles POST /api/v1/organizer/events/:id/schedules
+func (h *EventHandler) CreateEventSchedule(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	eventID := c.Param("id")
+
+	var req service.CreateEventScheduleRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	sched, err := h.eventSvc.CreateEventSchedule(userID, eventID, &req)
+	if err != nil {
+		if errors.Is(err, service.ErrEventNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", "Event not found or access denied.")
+			return
+		}
+		if errors.Is(err, service.ErrNotAnOrganizer) {
+			h.respondError(c, http.StatusForbidden, "FORBIDDEN", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"success": true,
+		"data":    mapEventScheduleDTO(sched),
+	})
+}
+
+// ListEventSchedules handles GET /api/v1/organizer/events/:id/schedules
+func (h *EventHandler) ListEventSchedules(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	eventID := c.Param("id")
+
+	schedules, err := h.eventSvc.ListEventSchedules(userID, eventID)
+	if err != nil {
+		if errors.Is(err, service.ErrEventNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", "Event not found or access denied.")
+			return
+		}
+		if errors.Is(err, service.ErrNotAnOrganizer) {
+			h.respondError(c, http.StatusForbidden, "FORBIDDEN", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    mapEventScheduleDTOs(schedules),
+	})
+}
+
+// UpdateEventSchedule handles PATCH /api/v1/organizer/events/:id/schedules/:scheduleId
+func (h *EventHandler) UpdateEventSchedule(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	eventID := c.Param("id")
+	scheduleID := c.Param("scheduleId")
+
+	var req service.UpdateEventScheduleRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	sched, err := h.eventSvc.UpdateEventSchedule(userID, eventID, scheduleID, &req)
+	if err != nil {
+		if errors.Is(err, service.ErrEventNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", "Event not found or access denied.")
+			return
+		}
+		if errors.Is(err, service.ErrNotAnOrganizer) {
+			h.respondError(c, http.StatusForbidden, "FORBIDDEN", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    mapEventScheduleDTO(sched),
+	})
+}
+
+// DeleteEventSchedule handles DELETE /api/v1/organizer/events/:id/schedules/:scheduleId
+func (h *EventHandler) DeleteEventSchedule(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	eventID := c.Param("id")
+	scheduleID := c.Param("scheduleId")
+
+	err := h.eventSvc.DeleteEventSchedule(userID, eventID, scheduleID)
+	if err != nil {
+		if errors.Is(err, service.ErrEventNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", "Event not found or access denied.")
+			return
+		}
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data": gin.H{
+			"id":      scheduleID,
+			"deleted": true,
+		},
 	})
 }

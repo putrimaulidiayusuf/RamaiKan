@@ -61,6 +61,16 @@ func (m *MockEventRepository) FindAllByTenant(tenantID string, page, limit int) 
 	return results, int64(len(results)), nil
 }
 
+func (m *MockEventRepository) FindAllByOrganizer(tenantID string, organizerID string, page, limit int) ([]model.Event, int64, error) {
+	var results []model.Event
+	for _, e := range m.events {
+		if e.TenantID == tenantID && e.OrganizerID == organizerID {
+			results = append(results, *e)
+		}
+	}
+	return results, int64(len(results)), nil
+}
+
 func (m *MockEventRepository) FindPublicByID(id string) (*model.Event, error) {
 	evt := m.events[id]
 	if evt != nil && evt.Status == model.EventStatusPublished {
@@ -104,12 +114,50 @@ func (m *MockEventRepository) GetAnalytics(eventID string) (ticketsSold int, che
 	return 5, 2, 250.0, nil
 }
 
+type MockPayoutRepository struct {
+	payouts map[string]*model.EventPayout
+}
+
+func NewMockPayoutRepository() *MockPayoutRepository {
+	return &MockPayoutRepository{payouts: make(map[string]*model.EventPayout)}
+}
+
+func (m *MockPayoutRepository) Create(p *model.EventPayout) error {
+	m.payouts[p.ID] = p
+	return nil
+}
+
+func (m *MockPayoutRepository) FindByID(id string) (*model.EventPayout, error) {
+	return m.payouts[id], nil
+}
+
+func (m *MockPayoutRepository) ListByOrganizerID(organizerID string, page, limit int) ([]model.EventPayout, int64, error) {
+	var res []model.EventPayout
+	for _, p := range m.payouts {
+		if p.OrganizerID == organizerID {
+			res = append(res, *p)
+		}
+	}
+	return res, int64(len(res)), nil
+}
+
+func (m *MockPayoutRepository) GetTotalPayoutsByEventID(eventID string) (float64, error) {
+	var sum float64
+	for _, p := range m.payouts {
+		if p.EventID == eventID && (p.Status == "PENDING" || p.Status == "APPROVED") {
+			sum += p.Amount
+		}
+	}
+	return sum, nil
+}
+
 func TestEventService_CreateEvent(t *testing.T) {
 	eventRepo := NewMockEventRepository()
 	orgRepo := NewMockOrganizerRepository()
 	schedRepo := &MockEventScheduleRepository{schedules: make(map[string]*model.EventSchedule)}
 	catRepo := &MockTicketCategoryRepository{categories: make(map[string]*model.TicketCategory)}
-	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo, catRepo)
+	payoutRepo := NewMockPayoutRepository()
+	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo, catRepo, payoutRepo)
 
 	userID := "user-org-1"
 	tenantID := "tenant-xyz-9"
@@ -177,7 +225,8 @@ func TestEventService_TenantIsolation(t *testing.T) {
 	orgRepo := NewMockOrganizerRepository()
 	schedRepo := &MockEventScheduleRepository{schedules: make(map[string]*model.EventSchedule)}
 	catRepo := &MockTicketCategoryRepository{categories: make(map[string]*model.TicketCategory)}
-	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo, catRepo)
+	payoutRepo := NewMockPayoutRepository()
+	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo, catRepo, payoutRepo)
 
 	userID := "user-org-1"
 	tenantID := "tenant-xyz-9"
@@ -229,7 +278,8 @@ func TestEventService_PublicRetrieval(t *testing.T) {
 	orgRepo := NewMockOrganizerRepository()
 	schedRepo := &MockEventScheduleRepository{schedules: make(map[string]*model.EventSchedule)}
 	catRepo := &MockTicketCategoryRepository{categories: make(map[string]*model.TicketCategory)}
-	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo, catRepo)
+	payoutRepo := NewMockPayoutRepository()
+	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo, catRepo, payoutRepo)
 
 	// Add one DRAFT event and one PUBLISHED event
 	draftID := "event-draft"
@@ -273,3 +323,73 @@ func TestEventService_PublicRetrieval(t *testing.T) {
 		t.Errorf("Expected GetPublicEvent on draft event to return ErrEventNotFound, got %v", err)
 	}
 }
+
+func TestEventService_MultiOrganizerIsolation(t *testing.T) {
+	eventRepo := NewMockEventRepository()
+	orgRepo := NewMockOrganizerRepository()
+	schedRepo := &MockEventScheduleRepository{schedules: make(map[string]*model.EventSchedule)}
+	catRepo := &MockTicketCategoryRepository{categories: make(map[string]*model.TicketCategory)}
+	payoutRepo := NewMockPayoutRepository()
+	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo, catRepo, payoutRepo)
+
+	tenantID := "shared-tenant-001"
+	userA := "user-org-A"
+	orgA := "org-A"
+	userB := "user-org-B"
+	orgB := "org-B"
+
+	orgRepo.contexts[userA] = &model.Organizer{ID: orgA, TenantID: tenantID, UserID: userA}
+	orgRepo.contexts[userB] = &model.Organizer{ID: orgB, TenantID: tenantID, UserID: userB}
+
+	// Organizer A creates event A
+	eventA := "event-A"
+	eventRepo.events[eventA] = &model.Event{
+		ID:          eventA,
+		TenantID:    tenantID,
+		OrganizerID: orgA,
+		Title:       "Concert of Org A",
+	}
+
+	// Organizer B creates event B
+	eventB := "event-B"
+	eventRepo.events[eventB] = &model.Event{
+		ID:          eventB,
+		TenantID:    tenantID,
+		OrganizerID: orgB,
+		Title:       "Concert of Org B",
+	}
+
+	// Organizer A lists events: should only see event A (len 1)
+	eventsA, totalA, err := eventSvc.ListEvents(userA, 1, 10)
+	if err != nil {
+		t.Fatalf("ListEvents for Org A failed: %v", err)
+	}
+	if totalA != 1 || len(eventsA) != 1 || eventsA[0].ID != eventA {
+		t.Errorf("Expected Org A to see only event A, got total=%d, events=%+v", totalA, eventsA)
+	}
+
+	// Organizer A tries to get event B: should be ErrEventNotFound (forbidden/hidden)
+	_, err = eventSvc.GetEvent(userA, eventB)
+	if !errors.Is(err, ErrEventNotFound) {
+		t.Errorf("Expected Org A fetching Event B to return ErrEventNotFound, got %v", err)
+	}
+
+	// Organizer A tries to get sales report of event B: should be ErrEventNotFound
+	_, _, _, err = eventSvc.GetSalesReport(userA, eventB)
+	if !errors.Is(err, ErrEventNotFound) {
+		t.Errorf("Expected Org A fetching sales of Event B to return ErrEventNotFound, got %v", err)
+	}
+
+	// Organizer A tries to get attendees (tickets) of event B: should be ErrEventNotFound
+	_, _, err = eventSvc.GetAttendees(userA, eventB, 1, 10)
+	if !errors.Is(err, ErrEventNotFound) {
+		t.Errorf("Expected Org A fetching attendees of Event B to return ErrEventNotFound, got %v", err)
+	}
+
+	// Organizer B tries to get event A: should be ErrEventNotFound
+	_, err = eventSvc.GetEvent(userB, eventA)
+	if !errors.Is(err, ErrEventNotFound) {
+		t.Errorf("Expected Org B fetching Event A to return ErrEventNotFound, got %v", err)
+	}
+}
+

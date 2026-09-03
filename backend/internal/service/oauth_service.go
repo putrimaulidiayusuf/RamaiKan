@@ -184,12 +184,6 @@ func (s *oauthService) HandleCallback(provider, code, state string) (*LoginRespo
 		return nil, fmt.Errorf("user account status is %s", user.Status)
 	}
 
-	// Issue JWT tokens via existing auth service
-	req := &LoginRequest{
-		Email:    user.Email,
-		Password: "", // Handled internally
-	}
-
 	// Direct token generation
 	accessToken, err := s.generateToken(user, time.Hour)
 	if err != nil {
@@ -201,7 +195,6 @@ func (s *oauthService) HandleCallback(provider, code, state string) (*LoginRespo
 		return nil, fmt.Errorf("failed to generate refresh token: %w", err)
 	}
 
-	_ = req // silence unused variable if any
 	return &LoginResponse{
 		AccessToken:  accessToken,
 		RefreshToken: refreshToken,

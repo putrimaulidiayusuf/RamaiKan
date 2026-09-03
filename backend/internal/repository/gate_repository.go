@@ -10,6 +10,7 @@ import (
 type GateRepository interface {
 	CreateGate(gate *model.Gate) error
 	FindGateByID(id string) (*model.Gate, error)
+	FindGatesByEventID(eventID string) ([]model.Gate, error)
 	FindDeviceByID(id string) (*model.GateDevice, error)
 	FindEventByID(id string) (*model.Event, error)
 	FindVenueByID(id string) (*model.Venue, error)
@@ -31,6 +32,12 @@ func NewGateRepository(db *gorm.DB) GateRepository {
 
 func (r *gateRepository) CreateGate(gate *model.Gate) error {
 	return r.db.Create(gate).Error
+}
+
+func (r *gateRepository) FindGatesByEventID(eventID string) ([]model.Gate, error) {
+	var gates []model.Gate
+	err := r.db.Where("event_id = ?", eventID).Order("created_at ASC").Find(&gates).Error
+	return gates, err
 }
 
 func (r *gateRepository) FindGateByID(id string) (*model.Gate, error) {

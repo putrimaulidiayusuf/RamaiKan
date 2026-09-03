@@ -11,11 +11,13 @@ import (
 )
 
 var (
-	ErrNotAnOrganizer = errors.New("user is not associated with any organizer")
-	ErrInvalidDates   = errors.New("event start time must be before end time")
-	ErrVenueNotFound  = errors.New("specified venue does not exist or belong to this tenant")
-	ErrEventNotFound  = errors.New("event not found or access denied")
-	ErrInvalidStatus  = errors.New("invalid status value")
+	ErrNotAnOrganizer      = errors.New("user is not associated with any organizer")
+	ErrInvalidDates        = errors.New("event start time must be before end time")
+	ErrVenueNotFound       = errors.New("specified venue does not exist or belong to this tenant")
+	ErrEventNotFound       = errors.New("event not found or access denied")
+	ErrInvalidStatus       = errors.New("invalid status value")
+	ErrInsufficientRevenue = errors.New("requested payout amount exceeds available event revenue")
+	ErrCategoryHasTickets  = errors.New("cannot delete ticket category because tickets have already been sold")
 )
 
 type CreatePayoutRequest struct {
@@ -53,6 +55,37 @@ type UpdateEventRequest struct {
 	Status      *string    `json:"status" binding:"omitempty,oneof=DRAFT PUBLISHED CANCELLED COMPLETED"`
 }
 
+type CreateTicketCategoryRequest struct {
+	Name        string    `json:"name" binding:"required"`
+	Description *string   `json:"description"`
+	Price       float64   `json:"price" binding:"required,gte=0"`
+	Capacity    int       `json:"capacity" binding:"required,gt=0"`
+	SaleStartAt time.Time `json:"saleStartAt" binding:"required"`
+	SaleEndAt   time.Time `json:"saleEndAt" binding:"required"`
+}
+
+type UpdateTicketCategoryRequest struct {
+	Name        *string    `json:"name"`
+	Description *string    `json:"description"`
+	Price       *float64   `json:"price" binding:"omitempty,gte=0"`
+	Capacity    *int       `json:"capacity" binding:"omitempty,gt=0"`
+	SaleStartAt *time.Time `json:"saleStartAt"`
+	SaleEndAt   *time.Time `json:"saleEndAt"`
+}
+
+type CreateEventScheduleRequest struct {
+	Name      string    `json:"name" binding:"required"`
+	StartTime time.Time `json:"startTime" binding:"required"`
+	EndTime   time.Time `json:"endTime" binding:"required"`
+}
+
+type UpdateEventScheduleRequest struct {
+	Name      *string    `json:"name"`
+	StartTime *time.Time `json:"startTime"`
+	EndTime   *time.Time `json:"endTime"`
+	Status    *string    `json:"status" binding:"omitempty,oneof=ACTIVE INACTIVE"`
+}
+
 // EventService defines business logic operations on events.
 type EventService interface {
 	CreateEvent(userID string, req *CreateEventRequest) (*model.Event, error)
@@ -66,7 +99,20 @@ type EventService interface {
 	GetSalesReport(userID string, eventID string) (totalSales float64, ticketsSold int, targetCapacity int, err error)
 	GetAttendees(userID string, eventID string, page, limit int) ([]model.Ticket, int64, error)
 	GetAnalytics(userID string, eventID string) (ticketsSold int, checkInCount int, vendorGross float64, err error)
-	CreatePayout(userID string, req *CreatePayoutRequest) (*PayoutResponse, error)
+	CreatePayout(userID string, req *CreatePayoutRequest) (*model.EventPayout, error)
+	ListPayouts(userID string, page, limit int) ([]model.EventPayout, int64, error)
+
+	// Ticket category configuration
+	CreateTicketCategory(userID string, eventID string, req *CreateTicketCategoryRequest) (*model.TicketCategory, error)
+	ListTicketCategories(userID string, eventID string) ([]model.TicketCategory, error)
+	UpdateTicketCategory(userID string, eventID string, categoryID string, req *UpdateTicketCategoryRequest) (*model.TicketCategory, error)
+	DeleteTicketCategory(userID string, eventID string, categoryID string) error
+
+	// Event schedule configuration
+	CreateEventSchedule(userID string, eventID string, req *CreateEventScheduleRequest) (*model.EventSchedule, error)
+	ListEventSchedules(userID string, eventID string) ([]model.EventSchedule, error)
+	UpdateEventSchedule(userID string, eventID string, scheduleID string, req *UpdateEventScheduleRequest) (*model.EventSchedule, error)
+	DeleteEventSchedule(userID string, eventID string, scheduleID string) error
 }
 
 type eventService struct {
@@ -74,6 +120,7 @@ type eventService struct {
 	organizerRepo      repository.OrganizerRepository
 	eventScheduleRepo  repository.EventScheduleRepository
 	ticketCategoryRepo repository.TicketCategoryRepository
+	payoutRepo         repository.PayoutRepository
 }
 
 // NewEventService creates a new EventService instance.
@@ -82,12 +129,14 @@ func NewEventService(
 	organizerRepo repository.OrganizerRepository,
 	eventScheduleRepo repository.EventScheduleRepository,
 	ticketCategoryRepo repository.TicketCategoryRepository,
+	payoutRepo repository.PayoutRepository,
 ) EventService {
 	return &eventService{
 		eventRepo:          eventRepo,
 		organizerRepo:      organizerRepo,
 		eventScheduleRepo:  eventScheduleRepo,
 		ticketCategoryRepo: ticketCategoryRepo,
+		payoutRepo:         payoutRepo,
 	}
 }
 
@@ -144,28 +193,52 @@ func (s *eventService) CreateEvent(userID string, req *CreateEventRequest) (*mod
 	}
 
 	if err := s.eventRepo.Create(event); err != nil {
-		return nil, fmt.Errorf("failed to save event: %w", err)
+		return nil, fmt.Errorf("failed to create event: %w", err)
 	}
 
-	// Load full details (preloading venue)
-	loaded, err := s.eventRepo.FindByID(event.ID, org.TenantID)
-	if err != nil {
-		return event, nil // Return basic info if reload fails
+	// Automatically create a default primary event schedule matching the event start/end times
+	defaultSched := &model.EventSchedule{
+		ID:        uuid.New().String(),
+		EventID:   event.ID,
+		Name:      "Sesi Utama",
+		StartTime: req.StartAt,
+		EndTime:   req.EndAt,
+		Status:    "ACTIVE",
 	}
-	return loaded, nil
+	_ = s.eventScheduleRepo.Create(defaultSched)
+
+	return event, nil
 }
 
-// ListEvents lists all events under the organizer's tenant.
+// ListEvents retrieves paginated events owned by the organizer.
 func (s *eventService) ListEvents(userID string, page, limit int) ([]model.Event, int64, error) {
 	org, err := s.resolveOrganizerContext(userID)
 	if err != nil {
 		return nil, 0, err
 	}
-
-	return s.eventRepo.FindAllByTenant(org.TenantID, page, limit)
+	return s.eventRepo.FindAllByOrganizer(org.TenantID, org.ID, page, limit)
 }
 
-// GetEvent retrieves a specific event under the organizer's tenant context.
+// verifyEventOwnership verifies that an event exists and is owned by the organizer.
+func (s *eventService) verifyEventOwnership(userID, eventID string) error {
+	org, err := s.resolveOrganizerContext(userID)
+	if err != nil {
+		return err
+	}
+
+	event, err := s.eventRepo.FindByID(eventID, org.TenantID)
+	if err != nil || event == nil {
+		return ErrEventNotFound
+	}
+
+	if event.OrganizerID != org.ID {
+		return ErrEventNotFound
+	}
+
+	return nil
+}
+
+// GetEvent retrieves an event belonging to the organizer.
 func (s *eventService) GetEvent(userID string, id string) (*model.Event, error) {
 	org, err := s.resolveOrganizerContext(userID)
 	if err != nil {
@@ -180,25 +253,20 @@ func (s *eventService) GetEvent(userID string, id string) (*model.Event, error) 
 		return nil, ErrEventNotFound
 	}
 
+	if event.OrganizerID != org.ID {
+		return nil, ErrEventNotFound
+	}
+
 	return event, nil
 }
 
-// UpdateEvent updates details of a specific event.
+// UpdateEvent modifies fields of an event if permitted.
 func (s *eventService) UpdateEvent(userID string, id string, req *UpdateEventRequest) (*model.Event, error) {
-	org, err := s.resolveOrganizerContext(userID)
+	event, err := s.GetEvent(userID, id)
 	if err != nil {
 		return nil, err
 	}
 
-	event, err := s.eventRepo.FindByID(id, org.TenantID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to find event: %w", err)
-	}
-	if event == nil {
-		return nil, ErrEventNotFound
-	}
-
-	// Apply updates if present
 	if req.Title != nil {
 		event.Title = *req.Title
 	}
@@ -208,45 +276,42 @@ func (s *eventService) UpdateEvent(userID string, id string, req *UpdateEventReq
 	if req.BannerURL != nil {
 		event.BannerURL = req.BannerURL
 	}
-	if req.Status != nil {
-		event.Status = *req.Status
-	}
-
-	// Re-evaluate dates
-	start := event.StartAt
-	end := event.EndAt
 	if req.StartAt != nil {
-		start = *req.StartAt
+		event.StartAt = *req.StartAt
 	}
 	if req.EndAt != nil {
-		end = *req.EndAt
+		event.EndAt = *req.EndAt
 	}
-
-	if start.After(end) || start.Equal(end) {
+	if event.StartAt.After(event.EndAt) || event.StartAt.Equal(event.EndAt) {
 		return nil, ErrInvalidDates
 	}
 
-	event.StartAt = start
-	event.EndAt = end
+	if req.Status != nil {
+		switch *req.Status {
+		case model.EventStatusDraft, model.EventStatusPublished, model.EventStatusCancelled, model.EventStatusCompleted:
+			event.Status = *req.Status
+		default:
+			return nil, ErrInvalidStatus
+		}
+	}
 
 	if err := s.eventRepo.Update(event); err != nil {
 		return nil, fmt.Errorf("failed to update event: %w", err)
 	}
 
-	// Fetch fresh copy with preloaded relationships
-	return s.eventRepo.FindByID(id, org.TenantID)
+	return event, nil
 }
 
-// ListPublicEvents retrieves all published events.
+// ListPublicEvents returns all published events for visitors.
 func (s *eventService) ListPublicEvents(page, limit int) ([]model.Event, int64, error) {
 	return s.eventRepo.FindAllPublic(page, limit)
 }
 
-// GetPublicEvent retrieves a published event by ID.
+// GetPublicEvent returns details of a published event for visitors.
 func (s *eventService) GetPublicEvent(id string) (*model.Event, error) {
 	event, err := s.eventRepo.FindPublicByID(id)
 	if err != nil {
-		return nil, fmt.Errorf("failed to fetch public event: %w", err)
+		return nil, fmt.Errorf("failed to fetch event: %w", err)
 	}
 	if event == nil {
 		return nil, ErrEventNotFound
@@ -256,10 +321,9 @@ func (s *eventService) GetPublicEvent(id string) (*model.Event, error) {
 
 // GetEventSchedules retrieves schedules for a specific event.
 func (s *eventService) GetEventSchedules(eventID string) ([]model.EventSchedule, error) {
-	// Verify event exists first
 	event, err := s.eventRepo.FindPublicByID(eventID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to fetch event: %w", err)
 	}
 	if event == nil {
 		return nil, ErrEventNotFound
@@ -267,11 +331,11 @@ func (s *eventService) GetEventSchedules(eventID string) ([]model.EventSchedule,
 	return s.eventScheduleRepo.FindAllByEventID(eventID)
 }
 
-// GetEventCategories retrieves ticket categories for a specific event.
+// GetEventCategories retrieves ticket pricing categories for an event.
 func (s *eventService) GetEventCategories(eventID string) ([]model.TicketCategory, error) {
 	event, err := s.eventRepo.FindPublicByID(eventID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to fetch event: %w", err)
 	}
 	if event == nil {
 		return nil, ErrEventNotFound
@@ -279,23 +343,7 @@ func (s *eventService) GetEventCategories(eventID string) ([]model.TicketCategor
 	return s.ticketCategoryRepo.FindByEventID(eventID)
 }
 
-// verifyEventOwnership verifies that the user is an organizer and owns the event (tenant isolation).
-func (s *eventService) verifyEventOwnership(userID string, eventID string) error {
-	org, err := s.resolveOrganizerContext(userID)
-	if err != nil {
-		return err
-	}
-	event, err := s.eventRepo.FindByID(eventID, org.TenantID)
-	if err != nil {
-		return err
-	}
-	if event == nil {
-		return ErrEventNotFound
-	}
-	return nil
-}
-
-// GetSalesReport retrieves the sales report for an event.
+// GetSalesReport retrieves the sales summary for an organizer event.
 func (s *eventService) GetSalesReport(userID string, eventID string) (totalSales float64, ticketsSold int, targetCapacity int, err error) {
 	if err = s.verifyEventOwnership(userID, eventID); err != nil {
 		return
@@ -319,16 +367,228 @@ func (s *eventService) GetAnalytics(userID string, eventID string) (ticketsSold 
 	return s.eventRepo.GetAnalytics(eventID)
 }
 
-// CreatePayout simulates requesting a sales payout settlement.
-func (s *eventService) CreatePayout(userID string, req *CreatePayoutRequest) (*PayoutResponse, error) {
-	if err := s.verifyEventOwnership(userID, req.EventID); err != nil {
+// CreatePayout handles requesting a sales payout settlement persisted in DB with revenue checks.
+func (s *eventService) CreatePayout(userID string, req *CreatePayoutRequest) (*model.EventPayout, error) {
+	org, err := s.resolveOrganizerContext(userID)
+	if err != nil {
 		return nil, err
 	}
 
-	return &PayoutResponse{
-		PayoutID:    uuid.New().String(),
-		Status:      "PENDING",
-		Amount:      req.Amount,
-		RequestedAt: time.Now(),
-	}, nil
+	event, err := s.eventRepo.FindByID(req.EventID, org.TenantID)
+	if err != nil || event == nil || event.OrganizerID != org.ID {
+		return nil, ErrEventNotFound
+	}
+
+	// Calculate total sales
+	totalSales, _, _, err := s.eventRepo.GetSalesReport(req.EventID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to calculate event sales: %w", err)
+	}
+
+	// Calculate existing payouts (PENDING or APPROVED)
+	totalExistingPayouts, err := s.payoutRepo.GetTotalPayoutsByEventID(req.EventID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to check existing payouts: %w", err)
+	}
+
+	availableRevenue := totalSales - totalExistingPayouts
+	if req.Amount > availableRevenue {
+		return nil, fmt.Errorf("%w: requested amount (Rp%.2f) exceeds available event revenue (Rp%.2f)", ErrInsufficientRevenue, req.Amount, availableRevenue)
+	}
+
+	payout := &model.EventPayout{
+		ID:                 uuid.New().String(),
+		TenantID:           org.TenantID,
+		OrganizerID:        org.ID,
+		EventID:            req.EventID,
+		Amount:             req.Amount,
+		DestinationBank:    req.DestinationBank,
+		DestinationAccount: req.DestinationAccount,
+		Status:             model.PayoutStatusPending,
+		RequestedAt:        time.Now(),
+	}
+
+	if err := s.payoutRepo.Create(payout); err != nil {
+		return nil, fmt.Errorf("failed to persist payout request: %w", err)
+	}
+
+	return payout, nil
+}
+
+// ListPayouts lists all payout requests for the organizer.
+func (s *eventService) ListPayouts(userID string, page, limit int) ([]model.EventPayout, int64, error) {
+	org, err := s.resolveOrganizerContext(userID)
+	if err != nil {
+		return nil, 0, err
+	}
+	return s.payoutRepo.ListByOrganizerID(org.ID, page, limit)
+}
+
+// CreateTicketCategory allows an organizer to configure a ticket category tier.
+func (s *eventService) CreateTicketCategory(userID string, eventID string, req *CreateTicketCategoryRequest) (*model.TicketCategory, error) {
+	if err := s.verifyEventOwnership(userID, eventID); err != nil {
+		return nil, err
+	}
+	if req.SaleStartAt.After(req.SaleEndAt) {
+		return nil, errors.New("sale start time must be before sale end time")
+	}
+
+	cat := &model.TicketCategory{
+		ID:          uuid.New().String(),
+		EventID:     eventID,
+		Name:        req.Name,
+		Description: req.Description,
+		Price:       req.Price,
+		Capacity:    req.Capacity,
+		Available:   req.Capacity,
+		SaleStartAt: req.SaleStartAt,
+		SaleEndAt:   req.SaleEndAt,
+	}
+
+	if err := s.ticketCategoryRepo.Create(cat); err != nil {
+		return nil, fmt.Errorf("failed to create ticket category: %w", err)
+	}
+	return cat, nil
+}
+
+// ListTicketCategories allows an organizer to view ticket categories of their event (draft or published).
+func (s *eventService) ListTicketCategories(userID string, eventID string) ([]model.TicketCategory, error) {
+	if err := s.verifyEventOwnership(userID, eventID); err != nil {
+		return nil, err
+	}
+	return s.ticketCategoryRepo.FindByEventID(eventID)
+}
+
+// UpdateTicketCategory allows an organizer to update pricing, quota, and sale periods.
+func (s *eventService) UpdateTicketCategory(userID string, eventID string, categoryID string, req *UpdateTicketCategoryRequest) (*model.TicketCategory, error) {
+	if err := s.verifyEventOwnership(userID, eventID); err != nil {
+		return nil, err
+	}
+	cat, err := s.ticketCategoryRepo.FindByID(categoryID)
+	if err != nil || cat == nil || cat.EventID != eventID {
+		return nil, errors.New("ticket category not found")
+	}
+
+	if req.Name != nil {
+		cat.Name = *req.Name
+	}
+	if req.Description != nil {
+		cat.Description = req.Description
+	}
+	if req.Price != nil {
+		cat.Price = *req.Price
+	}
+	if req.Capacity != nil {
+		diff := *req.Capacity - cat.Capacity
+		cat.Capacity = *req.Capacity
+		cat.Available += diff
+		if cat.Available < 0 {
+			cat.Available = 0
+		}
+	}
+	if req.SaleStartAt != nil {
+		cat.SaleStartAt = *req.SaleStartAt
+	}
+	if req.SaleEndAt != nil {
+		cat.SaleEndAt = *req.SaleEndAt
+	}
+
+	if err := s.ticketCategoryRepo.Update(cat); err != nil {
+		return nil, fmt.Errorf("failed to update ticket category: %w", err)
+	}
+	return cat, nil
+}
+
+// DeleteTicketCategory allows an organizer to delete a category tier if no tickets were purchased.
+func (s *eventService) DeleteTicketCategory(userID string, eventID string, categoryID string) error {
+	if err := s.verifyEventOwnership(userID, eventID); err != nil {
+		return err
+	}
+	cat, err := s.ticketCategoryRepo.FindByID(categoryID)
+	if err != nil || cat == nil || cat.EventID != eventID {
+		return errors.New("ticket category not found")
+	}
+
+	hasSold, err := s.ticketCategoryRepo.HasTicketsSold(categoryID)
+	if err != nil {
+		return fmt.Errorf("failed to check tickets sold: %w", err)
+	}
+	if hasSold {
+		return ErrCategoryHasTickets
+	}
+
+	return s.ticketCategoryRepo.Delete(categoryID)
+}
+
+// CreateEventSchedule allows an organizer to configure a show schedule/slot.
+func (s *eventService) CreateEventSchedule(userID string, eventID string, req *CreateEventScheduleRequest) (*model.EventSchedule, error) {
+	if err := s.verifyEventOwnership(userID, eventID); err != nil {
+		return nil, err
+	}
+	if req.StartTime.After(req.EndTime) {
+		return nil, errors.New("schedule start time must be before end time")
+	}
+
+	sched := &model.EventSchedule{
+		ID:        uuid.New().String(),
+		EventID:   eventID,
+		Name:      req.Name,
+		StartTime: req.StartTime,
+		EndTime:   req.EndTime,
+		Status:    "ACTIVE",
+	}
+
+	if err := s.eventScheduleRepo.Create(sched); err != nil {
+		return nil, fmt.Errorf("failed to create schedule: %w", err)
+	}
+	return sched, nil
+}
+
+// ListEventSchedules allows an organizer to view schedules of their event (draft or published).
+func (s *eventService) ListEventSchedules(userID string, eventID string) ([]model.EventSchedule, error) {
+	if err := s.verifyEventOwnership(userID, eventID); err != nil {
+		return nil, err
+	}
+	return s.eventScheduleRepo.FindAllByEventID(eventID)
+}
+
+// UpdateEventSchedule allows an organizer to update an event schedule.
+func (s *eventService) UpdateEventSchedule(userID string, eventID string, scheduleID string, req *UpdateEventScheduleRequest) (*model.EventSchedule, error) {
+	if err := s.verifyEventOwnership(userID, eventID); err != nil {
+		return nil, err
+	}
+	sched, err := s.eventScheduleRepo.FindByID(scheduleID)
+	if err != nil || sched == nil || sched.EventID != eventID {
+		return nil, errors.New("event schedule not found")
+	}
+
+	if req.Name != nil {
+		sched.Name = *req.Name
+	}
+	if req.StartTime != nil {
+		sched.StartTime = *req.StartTime
+	}
+	if req.EndTime != nil {
+		sched.EndTime = *req.EndTime
+	}
+	if req.Status != nil {
+		sched.Status = *req.Status
+	}
+
+	if err := s.eventScheduleRepo.Update(sched); err != nil {
+		return nil, fmt.Errorf("failed to update schedule: %w", err)
+	}
+	return sched, nil
+}
+
+// DeleteEventSchedule allows an organizer to delete an event schedule.
+func (s *eventService) DeleteEventSchedule(userID string, eventID string, scheduleID string) error {
+	if err := s.verifyEventOwnership(userID, eventID); err != nil {
+		return err
+	}
+	sched, err := s.eventScheduleRepo.FindByID(scheduleID)
+	if err != nil || sched == nil || sched.EventID != eventID {
+		return errors.New("event schedule not found")
+	}
+	return s.eventScheduleRepo.Delete(scheduleID)
 }

@@ -122,6 +122,23 @@ func (h *VendorHandler) RegisterVendor(c *gin.Context) {
 	})
 }
 
+// ListOrganizerVendors handles GET /api/v1/organizer/vendors
+func (h *VendorHandler) ListOrganizerVendors(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+
+	vendors, err := h.vendorSvc.ListVendorsByOrganizer(userID)
+	if err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    vendors,
+	})
+}
+
 // POST /booth-transactions
 func (h *VendorHandler) ProcessBoothPayment(c *gin.Context) {
 	userIDVal, _ := c.Get("userId")

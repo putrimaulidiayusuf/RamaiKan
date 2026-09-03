@@ -139,6 +139,21 @@ type MockTicketCategoryRepository struct {
 	categories map[string]*model.TicketCategory
 }
 
+func (m *MockTicketCategoryRepository) Create(c *model.TicketCategory) error {
+	m.categories[c.ID] = c
+	return nil
+}
+
+func (m *MockTicketCategoryRepository) Update(c *model.TicketCategory) error {
+	m.categories[c.ID] = c
+	return nil
+}
+
+func (m *MockTicketCategoryRepository) Delete(id string) error {
+	delete(m.categories, id)
+	return nil
+}
+
 func (m *MockTicketCategoryRepository) FindByID(id string) (*model.TicketCategory, error) {
 	return m.categories[id], nil
 }
@@ -153,8 +168,27 @@ func (m *MockTicketCategoryRepository) FindByEventID(eventID string) ([]model.Ti
 	return res, nil
 }
 
+func (m *MockTicketCategoryRepository) HasTicketsSold(categoryID string) (bool, error) {
+	return false, nil
+}
+
 type MockEventScheduleRepository struct {
 	schedules map[string]*model.EventSchedule
+}
+
+func (m *MockEventScheduleRepository) Create(s *model.EventSchedule) error {
+	m.schedules[s.ID] = s
+	return nil
+}
+
+func (m *MockEventScheduleRepository) Update(s *model.EventSchedule) error {
+	m.schedules[s.ID] = s
+	return nil
+}
+
+func (m *MockEventScheduleRepository) Delete(id string) error {
+	delete(m.schedules, id)
+	return nil
 }
 
 func (m *MockEventScheduleRepository) FindByID(id string) (*model.EventSchedule, error) {

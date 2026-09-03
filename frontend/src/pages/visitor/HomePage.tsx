@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import useAuthStore from '../../stores/useAuthStore';
+import useFavoriteStore from '../../stores/useFavoriteStore';
 import { useWallet } from '../../hooks/useCashless';
 import { useTickets } from '../../hooks/useTicketing';
 import { useEvents } from '../../hooks/useEvents';
@@ -10,7 +11,7 @@ import {
   Ticket, Wallet, ArrowRight, ShieldCheck,
   Compass, PlusCircle, ArrowUpRight, Search,
   Phone, Mail, Calendar, MapPin,
-  Building2, Store, Shield, Star
+  Building2, Store, Shield, Star, Heart
 } from 'lucide-react';
 import type { Ticket as TicketType } from '../../types';
 import GlobalSearchModal from '../../components/GlobalSearchModal';
@@ -26,6 +27,7 @@ const getGreeting = () => {
 
 export const HomePage = () => {
   const { isAuthenticated, user } = useAuthStore();
+  const { favoriteIds, isFavorited, toggleFavorite } = useFavoriteStore();
   const { data: wallet } = useWallet();
   const { data: ticketData } = useTickets(1, 10);
   const { data: eventData } = useEvents({ limit: 4 });
@@ -108,6 +110,13 @@ export const HomePage = () => {
                 >
                   <Ticket className="h-4 w-4 text-rose-500" />
                   <span>Tiket Saya</span>
+                </Link>
+                <Link
+                  to="/wishlist"
+                  className="flex items-center space-x-2 rounded-2xl border border-[#ebdcc4] bg-[#fffdf8]/90 px-4 py-2.5 text-xs sm:text-sm font-bold text-[#422006] backdrop-blur-md shadow-xs transition hover:bg-rose-50 hover:border-rose-300 hover:text-rose-600 dark:border-[#45141b] dark:bg-[#200c10]/90 dark:text-[#fef08a] dark:hover:bg-[#2d1218] active:scale-95"
+                >
+                  <Heart className={`h-4 w-4 ${favoriteIds.length > 0 ? 'fill-rose-500 text-rose-500' : 'text-rose-500'}`} />
+                  <span>Wishlist ({favoriteIds.length})</span>
                 </Link>
               </div>
             </div>
@@ -474,8 +483,26 @@ export const HomePage = () => {
                     </div>
                   )}
                   <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
-                  <div className="absolute top-3 right-3">
-                    <span className="rounded-full bg-white/25 backdrop-blur-md px-3 py-1 text-[10px] font-black uppercase tracking-wider text-white">
+                  {/* Top Bar: Heart Toggle & Status Badge */}
+                  <div className="absolute top-3 inset-x-3 flex items-center justify-between z-10">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        toggleFavorite(event.id, isAuthenticated);
+                      }}
+                      title={isFavorited(event.id) ? 'Hapus dari Wishlist / Favorit' : 'Simpan ke Wishlist / Favorit'}
+                      className={`flex h-8 w-8 items-center justify-center rounded-full backdrop-blur-md shadow-md transition-all duration-200 ${
+                        isFavorited(event.id)
+                          ? 'bg-rose-600 text-white scale-105 shadow-rose-600/40'
+                          : 'bg-black/40 text-white hover:bg-rose-600 hover:text-white'
+                      }`}
+                    >
+                      <Heart className={`h-4 w-4 ${isFavorited(event.id) ? 'fill-white' : ''}`} />
+                    </button>
+
+                    <span className="rounded-full bg-black/45 backdrop-blur-md px-3 py-1 text-[10px] font-black uppercase tracking-wider text-white border border-white/20">
                       {event.status}
                     </span>
                   </div>

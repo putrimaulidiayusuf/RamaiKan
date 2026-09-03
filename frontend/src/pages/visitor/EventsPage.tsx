@@ -1,11 +1,13 @@
 import { useState, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useEvents } from '../../hooks/useEvents';
+import useAuthStore from '../../stores/useAuthStore';
+import useFavoriteStore from '../../stores/useFavoriteStore';
 import {
   Calendar, MapPin, Clock, ChevronLeft, ChevronRight,
   AlertCircle, Search, Filter, Sparkles, ArrowRight,
   Music, UtensilsCrossed, BookOpen, Palette, Trophy,
-  X, LayoutGrid
+  X, LayoutGrid, Heart, CheckCircle2
 } from 'lucide-react';
 
 const CATEGORIES = [
@@ -24,6 +26,8 @@ const formatTime = (iso: string) =>
   new Date(iso).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
 
 export const EventsPage = () => {
+  const { isAuthenticated } = useAuthStore();
+  const { isFavorited, toggleFavorite, toastMessage, clearToast } = useFavoriteStore();
   const [page, setPage] = useState(1);
   const limit = 18;
   const { data, isLoading, isError, error } = useEvents({ page, limit });
@@ -186,6 +190,21 @@ export const EventsPage = () => {
 
   return (
     <div className="space-y-8">
+      {/* Toast Notification */}
+      {toastMessage && (
+        <div className="fixed top-20 right-4 sm:right-8 z-50 flex items-center space-x-3 rounded-2xl bg-[#2c1710] text-[#fff8eb] dark:bg-[#fff8eb] dark:text-[#2c1710] px-5 py-3 shadow-2xl border border-red-500/30 backdrop-blur-xl animate-slideDown">
+          <CheckCircle2 className="h-5 w-5 text-emerald-400 shrink-0" />
+          <span className="text-xs sm:text-sm font-bold">{toastMessage}</span>
+          <button
+            type="button"
+            onClick={clearToast}
+            className="p-1 rounded-full hover:bg-white/10 dark:hover:bg-black/10 transition"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {/* Header Banner */}
       <div className="space-y-2">
         <h1 className="text-3xl sm:text-4xl font-black tracking-tight text-[#2c1710] dark:text-[#fff8eb]">
@@ -368,7 +387,26 @@ export const EventsPage = () => {
                   </span>
                 </div>
 
-                <div className="absolute top-2.5 right-2.5">
+                <div className="absolute top-2.5 right-2.5 flex items-center space-x-1.5 z-10">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      toggleFavorite(event.id, isAuthenticated);
+                    }}
+                    title={isFavorited(event.id) ? 'Hapus dari Wishlist / Favorit' : 'Simpan ke Wishlist / Favorit'}
+                    className={`flex items-center justify-center rounded-full backdrop-blur-md shadow-md transition-all duration-200 ${
+                      is2x ? 'h-6 w-6' : 'h-8 w-8'
+                    } ${
+                      isFavorited(event.id)
+                        ? 'bg-rose-600 text-white scale-105 shadow-rose-600/40'
+                        : 'bg-black/45 text-white hover:bg-rose-600 hover:text-white'
+                    }`}
+                  >
+                    <Heart className={`${is2x ? 'h-3 w-3' : 'h-4 w-4'} ${isFavorited(event.id) ? 'fill-white' : ''}`} />
+                  </button>
+
                   <span className={`rounded-full bg-black/45 backdrop-blur-md ${is2x ? 'px-1.5 py-0.5 text-[8px]' : 'px-2.5 py-1 text-[10px]'} font-black uppercase tracking-wider text-white border border-white/20 truncate`}>
                     {event.status}
                   </span>

@@ -57,6 +57,16 @@ func (m *MockVendorRepository) FindVendorsByTenantID(tenantID string) ([]model.V
 	return result, nil
 }
 
+func (m *MockVendorRepository) FindVendorsByOrganizerID(organizerID string) ([]model.Vendor, error) {
+	var result []model.Vendor
+	for _, v := range m.vendors {
+		if v.OrganizerID == organizerID {
+			result = append(result, *v)
+		}
+	}
+	return result, nil
+}
+
 func (m *MockVendorRepository) FindBoothByID(id string) (*model.Booth, error) {
 	return m.booths[id], nil
 }

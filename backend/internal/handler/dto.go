@@ -384,8 +384,10 @@ func mapPaymentDTO(p *model.Payment) PaymentDTO {
 type EventScheduleDTO struct {
 	ID        string    `json:"id"`
 	EventID   string    `json:"eventId"`
+	Name      string    `json:"name"`
 	StartTime time.Time `json:"startTime"`
 	EndTime   time.Time `json:"endTime"`
+	Status    string    `json:"status"`
 	CreatedAt time.Time `json:"createdAt"`
 	UpdatedAt time.Time `json:"updatedAt"`
 }
@@ -394,8 +396,10 @@ func mapEventScheduleDTO(es *model.EventSchedule) EventScheduleDTO {
 	return EventScheduleDTO{
 		ID:        es.ID,
 		EventID:   es.EventID,
+		Name:      es.Name,
 		StartTime: es.StartTime,
 		EndTime:   es.EndTime,
+		Status:    es.Status,
 		CreatedAt: es.CreatedAt,
 		UpdatedAt: es.UpdatedAt,
 	}

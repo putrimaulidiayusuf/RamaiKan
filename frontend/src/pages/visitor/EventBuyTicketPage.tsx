@@ -119,6 +119,7 @@ export const EventBuyTicketPage = () => {
 
 
   const handleUpdateQty = (catId: string, delta: number) => {
+    if (user?.role === 'ORGANIZER') return;
     setSelectedQuantities((prev) => {
       const currentQty = prev[catId] || 0;
       const newQty = Math.max(0, currentQty + delta);
@@ -215,6 +216,29 @@ export const EventBuyTicketPage = () => {
 
   return (
     <div className="space-y-8">
+      {/* Organizer Warning Banner */}
+      {user?.role === 'ORGANIZER' && (
+        <div className="rounded-3xl border-2 border-orange-400 bg-orange-50 dark:bg-orange-950/50 p-5 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-lg">
+          <div className="flex items-center space-x-3">
+            <span className="text-3xl shrink-0">🚫</span>
+            <div className="space-y-0.5">
+              <h3 className="text-sm font-black text-orange-950 dark:text-orange-200">
+                Peringatan: Akun Penyelenggara (Promotor) Terdeteksi
+              </h3>
+              <p className="text-xs text-orange-800 dark:text-orange-300">
+                Pemesanan tiket konser hanya dapat dilakukan oleh akun Pengunjung (VISITOR). Akun promotor dilarang memesan tiket.
+              </p>
+            </div>
+          </div>
+          <Link
+            to="/organizer"
+            className="rounded-2xl bg-gradient-to-r from-orange-600 to-amber-600 px-5 py-2.5 text-xs font-black text-white shadow-md hover:opacity-95 transition shrink-0"
+          >
+            Buka Dashboard Penyelenggara →
+          </Link>
+        </div>
+      )}
+
       {/* Top Breadcrumb Header */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <Link
@@ -429,24 +453,33 @@ export const EventBuyTicketPage = () => {
             </div>
 
             {/* Checkout Action Button */}
-            <button
-              type="button"
-              onClick={handleProceedClick}
-              disabled={totalSelectedTickets === 0 || createHoldMutation.isPending}
-              className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 py-3.5 text-sm font-black text-white shadow-lg shadow-red-500/25 transition hover:opacity-95 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              {createHoldMutation.isPending ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Menyiapkan Reservasi Kursi...</span>
-                </>
-              ) : (
-                <>
-                  <Lock className="h-4 w-4" />
-                  <span>Lanjut Checkout ({totalSelectedTickets} Tiket) →</span>
-                </>
-              )}
-            </button>
+            {user?.role === 'ORGANIZER' ? (
+              <Link
+                to="/organizer"
+                className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-orange-600 to-amber-600 py-3.5 text-sm font-black text-white shadow-lg shadow-orange-500/25 transition hover:opacity-95 text-center"
+              >
+                <span>Buka Dashboard Penyelenggara →</span>
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={handleProceedClick}
+                disabled={totalSelectedTickets === 0 || createHoldMutation.isPending}
+                className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 py-3.5 text-sm font-black text-white shadow-lg shadow-red-500/25 transition hover:opacity-95 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                {createHoldMutation.isPending ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Menyiapkan Reservasi Kursi...</span>
+                  </>
+                ) : (
+                  <>
+                    <Lock className="h-4 w-4" />
+                    <span>Lanjut Checkout ({totalSelectedTickets} Tiket) →</span>
+                  </>
+                )}
+              </button>
+            )}
           </div>
         </div>
       </div>
