@@ -109,7 +109,7 @@ export const router = createBrowserRouter([
       {
         path: 'wallet',
         element: (
-          <ProtectedRoute>
+          <ProtectedRoute allowedRoles={['VISITOR']}>
             <WalletPage />
           </ProtectedRoute>
         ),
@@ -125,7 +125,7 @@ export const router = createBrowserRouter([
       {
         path: 'vendor',
         element: (
-          <ProtectedRoute allowedRoles={['VENDOR', 'ORGANIZER']}>
+          <ProtectedRoute allowedRoles={['VENDOR']}>
             <VendorDashboardPage />
           </ProtectedRoute>
         ),
@@ -133,7 +133,7 @@ export const router = createBrowserRouter([
       {
         path: 'gate',
         element: (
-          <ProtectedRoute allowedRoles={['GATE_STAFF', 'ORGANIZER']}>
+          <ProtectedRoute allowedRoles={['GATE_STAFF']}>
             <GateDashboardPage />
           </ProtectedRoute>
         ),

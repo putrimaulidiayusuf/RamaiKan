@@ -19,75 +19,120 @@ export const FloatingNavbar = () => {
     (t: TicketType) => t.status === 'UNUSED' || t.status === 'ISSUED'
   ).length;
 
+  const isOrganizer = user?.role === 'ORGANIZER';
+
   const isActive = (path: string) => {
+    if (isOrganizer) {
+      const currentTab = new URLSearchParams(location.search).get('tab') || 'overview';
+      if (path === '/organizer') return location.pathname === '/organizer' && (currentTab === 'overview' || !location.search);
+      if (path.includes('tab=')) {
+        const itemTab = new URLSearchParams(path.split('?')[1]).get('tab');
+        return location.pathname === '/organizer' && currentTab === itemTab;
+      }
+      return location.pathname === path;
+    }
     if (path === '/') return location.pathname === '/';
     return location.pathname.startsWith(path);
   };
 
-  const isOrganizer = user?.role === 'ORGANIZER';
+  // Nav Items configured specifically based on role
+  let navItems: Array<{
+    label: string;
+    shortLabel: string;
+    path: string;
+    icon: any;
+    activeBg: string;
+    badge?: number;
+  }> = [];
 
-  // Nav Items featuring diverse shades of Popcorn Red and Popcorn Cream/Beige
-  const navItems = [
-    {
-      label: 'Beranda',
-      shortLabel: 'Beranda',
-      path: '/',
-      icon: Home,
-      activeBg: 'bg-red-500/15 text-red-600 dark:bg-red-500/25 dark:text-red-300',
-    },
-    {
-      label: 'Events',
-      shortLabel: 'Event',
-      path: '/events',
-      icon: Compass,
-      activeBg: 'bg-amber-500/15 text-amber-700 dark:bg-amber-500/25 dark:text-amber-300',
-    },
-    ...(isOrganizer
-      ? [
-          {
-            label: 'Dashboard',
-            shortLabel: 'Dashboard',
-            path: '/organizer',
-            icon: Building2,
-            activeBg: 'bg-orange-500/15 text-orange-700 dark:bg-orange-500/25 dark:text-orange-300',
-          },
-        ]
-      : [
-          {
-            label: 'Tiket Saya',
-            shortLabel: 'Tiket',
-            path: isAuthenticated ? '/tickets' : '/login',
-            icon: Ticket,
-            activeBg: 'bg-rose-500/15 text-rose-600 dark:bg-rose-500/25 dark:text-rose-300',
-            badge: isAuthenticated && activeTicketsCount > 0 ? activeTicketsCount : undefined,
-          },
-        ]),
-    {
-      label: 'Dompet',
-      shortLabel: 'Dompet',
-      path: isAuthenticated ? '/wallet' : '/login',
-      icon: Wallet,
-      activeBg: 'bg-yellow-500/15 text-yellow-800 dark:bg-yellow-500/25 dark:text-yellow-300',
-    },
-  ];
+  if (isOrganizer) {
+    navItems = [
+      {
+        label: 'Dashboard',
+        shortLabel: 'Overview',
+        path: '/organizer',
+        icon: Building2,
+        activeBg: 'bg-amber-500/15 text-amber-700 dark:bg-amber-500/25 dark:text-amber-300',
+      },
+      {
+        label: 'Kelola Event',
+        shortLabel: 'Event',
+        path: '/organizer?tab=events',
+        icon: Compass,
+        activeBg: 'bg-orange-500/15 text-orange-700 dark:bg-orange-500/25 dark:text-orange-300',
+      },
+      {
+        label: 'Venue & Denah',
+        shortLabel: 'Venue',
+        path: '/organizer?tab=venues',
+        icon: Home,
+        activeBg: 'bg-red-500/15 text-red-600 dark:bg-red-500/25 dark:text-red-300',
+      },
+      {
+        label: 'Tiket & Sesi',
+        shortLabel: 'Tiket',
+        path: '/organizer?tab=tickets',
+        icon: Ticket,
+        activeBg: 'bg-rose-500/15 text-rose-600 dark:bg-rose-500/25 dark:text-rose-300',
+      },
+      {
+        label: 'Pencairan Dana',
+        shortLabel: 'Payout',
+        path: '/organizer?tab=payouts',
+        icon: Wallet,
+        activeBg: 'bg-yellow-500/15 text-yellow-800 dark:bg-yellow-500/25 dark:text-yellow-300',
+      },
+    ];
+  } else {
+    navItems = [
+      {
+        label: 'Beranda',
+        shortLabel: 'Beranda',
+        path: '/',
+        icon: Home,
+        activeBg: 'bg-red-500/15 text-red-600 dark:bg-red-500/25 dark:text-red-300',
+      },
+      {
+        label: 'Events',
+        shortLabel: 'Event',
+        path: '/events',
+        icon: Compass,
+        activeBg: 'bg-amber-500/15 text-amber-700 dark:bg-amber-500/25 dark:text-amber-300',
+      },
+      {
+        label: 'Tiket Saya',
+        shortLabel: 'Tiket',
+        path: isAuthenticated ? '/tickets' : '/login',
+        icon: Ticket,
+        activeBg: 'bg-rose-500/15 text-rose-600 dark:bg-rose-500/25 dark:text-rose-300',
+        badge: isAuthenticated && activeTicketsCount > 0 ? activeTicketsCount : undefined,
+      },
+      {
+        label: 'Dompet',
+        shortLabel: 'Dompet',
+        path: isAuthenticated ? '/wallet' : '/login',
+        icon: Wallet,
+        activeBg: 'bg-yellow-500/15 text-yellow-800 dark:bg-yellow-500/25 dark:text-yellow-300',
+      },
+    ];
 
-  // Specific role shortcuts for staff/vendor
-  if (user?.role === 'VENDOR') {
-    navItems.push({
-      label: 'Vendor',
-      shortLabel: 'POS',
-      path: '/vendor',
-      icon: Store,
-      activeBg: 'bg-amber-600/15 text-amber-800 dark:bg-amber-600/25 dark:text-amber-300',
-    });
-  } else if (user?.role === 'GATE_STAFF' || user?.role === 'SUPER_ADMIN') {
-    navItems.push({
-      label: user.role === 'GATE_STAFF' ? 'Gate' : 'Admin',
-      shortLabel: user.role === 'GATE_STAFF' ? 'Gate' : 'Admin',
-      path: user.role === 'GATE_STAFF' ? '/gate' : '/admin',
-      icon: Shield,
-      activeBg: 'bg-red-600/15 text-red-700 dark:bg-red-600/25 dark:text-red-300',
-    });
+    if (user?.role === 'VENDOR') {
+      navItems.push({
+        label: 'Vendor',
+        shortLabel: 'POS',
+        path: '/vendor',
+        icon: Store,
+        activeBg: 'bg-amber-600/15 text-amber-800 dark:bg-amber-600/25 dark:text-amber-300',
+      });
+    } else if (user?.role === 'GATE_STAFF' || user?.role === 'SUPER_ADMIN') {
+      navItems.push({
+        label: user.role === 'GATE_STAFF' ? 'Gate' : 'Admin',
+        shortLabel: user.role === 'GATE_STAFF' ? 'Gate' : 'Admin',
+        path: user.role === 'GATE_STAFF' ? '/gate' : '/admin',
+        icon: Shield,
+        activeBg: 'bg-red-600/15 text-red-700 dark:bg-red-600/25 dark:text-red-300',
+      });
+    }
   }
 
   return (

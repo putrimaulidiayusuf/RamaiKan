@@ -128,14 +128,125 @@ export const useBulkCreateSeats = () => {
 };
 
 // Gates & Vendors
+export const useEventGates = (eventId: string) =>
+  useQuery({
+    queryKey: ['event-gates', eventId],
+    queryFn: () => organizerService.listEventGates(eventId),
+    enabled: !!eventId,
+  });
+
 export const useRegisterGate = () => {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (payload: RegisterGatePayload) => organizerService.registerGate(payload),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['event-gates', variables.eventId] });
+    },
   });
 };
 
+export const useOrganizerVendors = () =>
+  useQuery({
+    queryKey: ['organizer-vendors'],
+    queryFn: () => organizerService.listOrganizerVendors(),
+  });
+
 export const useRegisterVendor = () => {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (payload: RegisterVendorPayload) => organizerService.registerVendor(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['organizer-vendors'] });
+    },
   });
 };
+
+// Ticket Categories
+export const useEventCategories = (eventId: string) =>
+  useQuery({
+    queryKey: ['event-categories', eventId],
+    queryFn: () => organizerService.listEventCategories(eventId),
+    enabled: !!eventId,
+  });
+
+export const useCreateTicketCategory = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ eventId, payload }: { eventId: string; payload: any }) =>
+      organizerService.createTicketCategory(eventId, payload),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['event-categories', variables.eventId] });
+      queryClient.invalidateQueries({ queryKey: ['event-sales', variables.eventId] });
+    },
+  });
+};
+
+export const useUpdateTicketCategory = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ eventId, categoryId, payload }: { eventId: string; categoryId: string; payload: any }) =>
+      organizerService.updateTicketCategory(eventId, categoryId, payload),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['event-categories', variables.eventId] });
+    },
+  });
+};
+
+export const useDeleteTicketCategory = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ eventId, categoryId }: { eventId: string; categoryId: string }) =>
+      organizerService.deleteTicketCategory(eventId, categoryId),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['event-categories', variables.eventId] });
+    },
+  });
+};
+
+// Event Schedules
+export const useEventSchedules = (eventId: string) =>
+  useQuery({
+    queryKey: ['event-schedules', eventId],
+    queryFn: () => organizerService.listEventSchedules(eventId),
+    enabled: !!eventId,
+  });
+
+export const useCreateEventSchedule = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ eventId, payload }: { eventId: string; payload: any }) =>
+      organizerService.createEventSchedule(eventId, payload),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['event-schedules', variables.eventId] });
+    },
+  });
+};
+
+export const useUpdateEventSchedule = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ eventId, scheduleId, payload }: { eventId: string; scheduleId: string; payload: any }) =>
+      organizerService.updateEventSchedule(eventId, scheduleId, payload),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['event-schedules', variables.eventId] });
+    },
+  });
+};
+
+export const useDeleteEventSchedule = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ eventId, scheduleId }: { eventId: string; scheduleId: string }) =>
+      organizerService.deleteEventSchedule(eventId, scheduleId),
+    onSuccess: (_, variables) => {
+      queryClient.invalidateQueries({ queryKey: ['event-schedules', variables.eventId] });
+    },
+  });
+};
+
+// Payouts
+export const useOrganizerPayouts = (page = 1, limit = 10) =>
+  useQuery({
+    queryKey: ['organizer-payouts', page, limit],
+    queryFn: () => organizerService.listEventPayouts(page, limit),
+  });

@@ -16,7 +16,7 @@ export interface Event {
   title: string;
   description?: string | null;
   bannerUrl?: string | null;
-  status: 'DRAFT' | 'PUBLISHED' | 'CANCELLED';
+  status: 'DRAFT' | 'PUBLISHED' | 'COMPLETED' | 'CANCELLED';
   venueId: string;
   venue?: Venue;
   startAt: string;
