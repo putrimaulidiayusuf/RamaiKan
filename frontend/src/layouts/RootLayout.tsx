@@ -159,8 +159,10 @@ export const RootLayout = () => {
         </div>
       </header>
 
-      {/* Main Content Area (with safe bottom padding for floating dock) */}
-      <main className="relative z-10 mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-8 pb-32">
+      {/* Main Content Area (with safe bottom padding for floating dock on visitor, clean padding on organizer) */}
+      <main className={`relative z-10 mx-auto w-full flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-8 ${
+        user?.role === 'ORGANIZER' ? 'max-w-7xl pb-10' : 'max-w-7xl pb-32'
+      }`}>
         <Outlet />
       </main>
 
@@ -168,7 +170,9 @@ export const RootLayout = () => {
       <FloatingNavbar />
 
       {/* Footer */}
-      <footer className="relative z-10 border-t border-[#ebdcc4]/80 bg-[#fffdf8]/75 py-6 backdrop-blur-md dark:border-[#381015]/80 dark:bg-[#1a0a0d]/75 pb-28 sm:pb-24">
+      <footer className={`relative z-10 border-t border-[#ebdcc4]/80 bg-[#fffdf8]/75 py-6 backdrop-blur-md dark:border-[#381015]/80 dark:bg-[#1a0a0d]/75 ${
+        user?.role === 'ORGANIZER' ? 'pb-8' : 'pb-28 sm:pb-24'
+      }`}>
         <div className="mx-auto flex max-w-7xl flex-col items-center justify-between px-4 text-xs text-[#7a5c48] sm:flex-row sm:px-6 dark:text-[#decbaa]">
           <p>© 2026 RamaiKan SaaS Platform. All rights reserved.</p>
           <div className="mt-3 flex space-x-6 sm:mt-0">

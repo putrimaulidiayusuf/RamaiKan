@@ -4,7 +4,7 @@ import useThemeStore from '../stores/useThemeStore';
 import { useTickets } from '../hooks/useTicketing';
 import {
   Compass, Ticket, Wallet, Home, Sun, Moon,
-  Building2, Store, Shield, LayoutDashboard, Calendar, DollarSign
+  Store, Shield
 } from 'lucide-react';
 import type { Ticket as TicketType } from '../types';
 
@@ -21,16 +21,12 @@ export const FloatingNavbar = () => {
 
   const isOrganizer = user?.role === 'ORGANIZER';
 
+  // For Organizer, navigation is consolidated in the sidebar; hide floating bottom dock
+  if (isOrganizer) {
+    return null;
+  }
+
   const isActive = (path: string) => {
-    if (isOrganizer) {
-      const currentTab = new URLSearchParams(location.search).get('tab') || 'overview';
-      if (path === '/organizer') return location.pathname === '/organizer' && (currentTab === 'overview' || !location.search);
-      if (path.includes('tab=')) {
-        const itemTab = new URLSearchParams(path.split('?')[1]).get('tab');
-        return location.pathname === '/organizer' && currentTab === itemTab;
-      }
-      return location.pathname === path;
-    }
     if (path === '/') return location.pathname === '/';
     return location.pathname.startsWith(path);
   };
@@ -43,55 +39,14 @@ export const FloatingNavbar = () => {
     icon: any;
     activeBg: string;
     badge?: number;
-  }> = [];
-
-  if (isOrganizer) {
-    navItems = [
-      {
-        label: 'Dashboard',
-        shortLabel: 'Overview',
-        path: '/organizer',
-        icon: LayoutDashboard,
-        activeBg: 'bg-amber-500/15 text-amber-700 dark:bg-amber-500/25 dark:text-amber-300',
-      },
-      {
-        label: 'Kelola Event',
-        shortLabel: 'Event',
-        path: '/organizer?tab=events',
-        icon: Calendar,
-        activeBg: 'bg-orange-500/15 text-orange-700 dark:bg-orange-500/25 dark:text-orange-300',
-      },
-      {
-        label: 'Tiket & Sesi',
-        shortLabel: 'Tiket',
-        path: '/organizer?tab=tickets',
-        icon: Ticket,
-        activeBg: 'bg-rose-500/15 text-rose-600 dark:bg-rose-500/25 dark:text-rose-300',
-      },
-      {
-        label: 'Venue & Denah',
-        shortLabel: 'Venue',
-        path: '/organizer?tab=venues',
-        icon: Building2,
-        activeBg: 'bg-red-500/15 text-red-600 dark:bg-red-500/25 dark:text-red-300',
-      },
-      {
-        label: 'Pencairan Dana',
-        shortLabel: 'Payout',
-        path: '/organizer?tab=payouts',
-        icon: DollarSign,
-        activeBg: 'bg-yellow-500/15 text-yellow-800 dark:bg-yellow-500/25 dark:text-yellow-300',
-      },
-    ];
-  } else {
-    navItems = [
-      {
-        label: 'Beranda',
-        shortLabel: 'Beranda',
-        path: '/',
-        icon: Home,
-        activeBg: 'bg-red-500/15 text-red-600 dark:bg-red-500/25 dark:text-red-300',
-      },
+  }> = [
+    {
+      label: 'Beranda',
+      shortLabel: 'Beranda',
+      path: '/',
+      icon: Home,
+      activeBg: 'bg-red-500/15 text-red-600 dark:bg-red-500/25 dark:text-red-300',
+    },
       {
         label: 'Events',
         shortLabel: 'Event',
@@ -133,7 +88,6 @@ export const FloatingNavbar = () => {
         activeBg: 'bg-red-600/15 text-red-700 dark:bg-red-600/25 dark:text-red-300',
       });
     }
-  }
 
   return (
     <div className="fixed bottom-3 sm:bottom-5 inset-x-0 z-50 flex justify-center px-2 sm:px-4 pointer-events-none">
