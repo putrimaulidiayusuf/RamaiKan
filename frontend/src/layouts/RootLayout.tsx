@@ -58,8 +58,8 @@ export const RootLayout = () => {
         <div className="absolute inset-0 bg-[linear-gradient(to_right,#b91c1c0a_1px,transparent_1px),linear-gradient(to_bottom,#b91c1c0a_1px,transparent_1px)] bg-[size:32px_32px] dark:bg-[linear-gradient(to_right,#ffffff05_1px,transparent_1px),linear-gradient(to_bottom,#ffffff05_1px,transparent_1px)]" />
       </div>
 
-      {/* Top Header Navbar (Hidden on Organizer dashboard to allow full-height edge-to-edge sidebar) */}
-      {!location.pathname.startsWith('/organizer') && (
+      {/* Top Header Navbar (Hidden on Organizer & Vendor dashboards to allow full-height edge-to-edge layout) */}
+      {!location.pathname.startsWith('/organizer') && !location.pathname.startsWith('/vendor') && (
         <header className="sticky top-0 z-40 border-b border-[#ebdcc4]/80 bg-[#fffdfa]/80 backdrop-blur-xl transition-colors duration-300 dark:border-[#381015]/80 dark:bg-[#1a0a0d]/80 shadow-xs relative">
           <div className="mx-auto flex h-16 max-w-7xl px-4 sm:px-6 lg:px-8 items-center justify-between">
             {/* Brand Logo with Popcorn Box Red-to-Caramel Accent */}
@@ -174,10 +174,8 @@ export const RootLayout = () => {
 
       {/* Main Content Area */}
       <main className={`relative z-10 w-full flex-1 ${
-        location.pathname.startsWith('/organizer')
+        location.pathname.startsWith('/organizer') || location.pathname.startsWith('/vendor')
           ? 'p-0'
-          : location.pathname.startsWith('/vendor')
-          ? 'mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8 pb-10'
           : 'mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8 pb-32'
       }`}>
         <Outlet />
