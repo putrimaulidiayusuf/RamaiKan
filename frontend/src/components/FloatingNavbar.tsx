@@ -20,9 +20,10 @@ export const FloatingNavbar = () => {
   ).length;
 
   const isOrganizer = user?.role === 'ORGANIZER';
+  const isVendor = user?.role === 'VENDOR' || location.pathname.startsWith('/vendor');
 
-  // For Organizer, navigation is consolidated in the sidebar; hide floating bottom dock
-  if (isOrganizer) {
+  // For Organizer and Vendor portals, navigation is dedicated/internal; hide visitor floating bottom dock
+  if (isOrganizer || isVendor) {
     return null;
   }
 

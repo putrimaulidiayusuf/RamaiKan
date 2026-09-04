@@ -4,7 +4,7 @@ import useAuthStore from '../stores/useAuthStore';
 import useThemeStore from '../stores/useThemeStore';
 import useFavoriteStore from '../stores/useFavoriteStore';
 import FloatingNavbar from '../components/FloatingNavbar';
-import { LogOut, User as UserIcon, Sun, Moon, Sparkles, Heart } from 'lucide-react';
+import { LogOut, User as UserIcon, Sun, Moon, Sparkles, Heart, Store } from 'lucide-react';
 
 export const RootLayout = () => {
   const { isAuthenticated, user, logout } = useAuthStore();
@@ -107,12 +107,23 @@ export const RootLayout = () => {
               )}
 
               {/* Organizer Dashboard Quick Nav */}
-              {user?.role === 'ORGANIZER' && (
+              {user?.role === 'ORGANIZER' && !location.pathname.startsWith('/organizer') && (
                 <Link
                   to="/organizer"
                   className="flex items-center space-x-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-black text-amber-900 shadow-xs hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
                 >
                   <span>🏢 Portal Organizer</span>
+                </Link>
+              )}
+
+              {/* Vendor Dashboard Quick Nav */}
+              {user?.role === 'VENDOR' && !location.pathname.startsWith('/vendor') && (
+                <Link
+                  to="/vendor"
+                  className="flex items-center space-x-1.5 rounded-xl border border-amber-400/60 bg-amber-500/10 px-3 py-1.5 text-xs font-black text-amber-700 shadow-xs hover:bg-amber-500/20 dark:border-amber-700/60 dark:bg-amber-950/60 dark:text-amber-300"
+                >
+                  <Store className="h-3.5 w-3.5 text-amber-600" />
+                  <span>🏪 Portal Vendor</span>
                 </Link>
               )}
 
@@ -163,16 +174,22 @@ export const RootLayout = () => {
 
       {/* Main Content Area */}
       <main className={`relative z-10 w-full flex-1 ${
-        location.pathname.startsWith('/organizer') ? 'p-0' : 'mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8 pb-32'
+        location.pathname.startsWith('/organizer')
+          ? 'p-0'
+          : location.pathname.startsWith('/vendor')
+          ? 'mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8 pb-10'
+          : 'mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8 pb-32'
       }`}>
         <Outlet />
       </main>
 
-      {/* Floating Bottom Navigation Dock */}
-      {!location.pathname.startsWith('/organizer') && <FloatingNavbar />}
+      {/* Floating Bottom Navigation Dock (Hidden on Organizer & Vendor dashboards) */}
+      {!location.pathname.startsWith('/organizer') && !location.pathname.startsWith('/vendor') && user?.role !== 'VENDOR' && (
+        <FloatingNavbar />
+      )}
 
-      {/* Footer (Hidden on Organizer dashboard) */}
-      {!location.pathname.startsWith('/organizer') && (
+      {/* Footer (Hidden on Organizer & Vendor dashboards) */}
+      {!location.pathname.startsWith('/organizer') && !location.pathname.startsWith('/vendor') && (
         <footer className="relative z-10 border-t border-[#ebdcc4]/80 bg-[#fffdf8]/75 py-6 backdrop-blur-md dark:border-[#381015]/80 dark:bg-[#1a0a0d]/75 pb-28 sm:pb-24">
           <div className="mx-auto flex max-w-7xl flex-col items-center justify-between px-4 text-xs text-[#7a5c48] sm:flex-row sm:px-6 dark:text-[#decbaa]">
             <p>© 2026 RamaiKan SaaS Platform. All rights reserved.</p>

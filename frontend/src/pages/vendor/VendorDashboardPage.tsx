@@ -158,9 +158,11 @@ export const VendorDashboardPage = () => {
               <h1 className="text-xl sm:text-2xl font-black text-[#2c1710] dark:text-[#fff8eb]">
                 {profileData?.name || 'Dashboard Vendor Merchant'}
               </h1>
-              <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-black text-amber-900 dark:bg-amber-950 dark:text-amber-300">
-                ROLE: VENDOR
-              </span>
+              {profileData?.type && (
+                <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-black text-amber-900 dark:bg-amber-950 dark:text-amber-300">
+                  {profileData.type}
+                </span>
+              )}
             </div>
             <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
               Kelola kasir booth cashless, transaksi pengunjung, partisipasi event, & penugasan area.
@@ -1034,9 +1036,9 @@ export const VendorDashboardPage = () => {
             </div>
 
             <div className="space-y-1">
-              <span className="font-bold text-[#7a5c48] dark:text-[#decbaa]">Rekening Bank Pencairan</span>
-              <p className="font-mono text-[#2c1710] dark:text-[#fff8eb]">
-                {profileData?.bankAccount || 'Belum diatur'}
+              <span className="font-bold text-[#7a5c48] dark:text-[#decbaa]">Terdaftar Sejak</span>
+              <p className="text-[#2c1710] dark:text-[#fff8eb]">
+                {formatDate(profileData?.createdAt)}
               </p>
             </div>
 
