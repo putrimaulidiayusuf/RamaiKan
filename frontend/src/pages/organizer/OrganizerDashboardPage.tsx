@@ -391,9 +391,9 @@ export const OrganizerDashboardPage = () => {
 
   return (
     <div className="flex min-h-screen w-full relative bg-[#faf6ee] text-[#2c1710] dark:bg-[#140709] dark:text-[#fff8eb]">
-      {/* Left Full-Height Sidebar: Straight edge from bottom to top (lurus dari bawah sampe atas) */}
+      {/* Left Full-Height Sidebar: Fixed edge-to-edge from top to bottom (lurus dari atas sampai bawah, nempel pinggir) */}
       <aside
-        className={`h-screen sticky top-0 z-30 shrink-0 border-r border-[#ebdcc4] dark:border-[#381015] bg-[#fffdfa]/95 dark:bg-[#1a0a0d]/95 backdrop-blur-xl transition-all duration-300 flex flex-col justify-between ${
+        className={`fixed inset-y-0 left-0 h-screen z-30 shrink-0 border-r border-[#ebdcc4] dark:border-[#381015] bg-[#fffdfa]/95 dark:bg-[#1a0a0d]/95 backdrop-blur-xl transition-all duration-300 flex flex-col justify-between shadow-xs ${
           isSidebarExpanded ? 'w-64 sm:w-72' : 'w-16 sm:w-20'
         }`}
       >
@@ -622,8 +622,12 @@ export const OrganizerDashboardPage = () => {
         </div>
       </aside>
 
-      {/* Right Main Content Area */}
-      <div className="flex-1 min-w-0 flex flex-col min-h-screen">
+      {/* Right Main Content Area (Offset by fixed sidebar width) */}
+      <div
+        className={`flex-1 min-w-0 flex flex-col min-h-screen transition-all duration-300 ${
+          isSidebarExpanded ? 'lg:pl-64 sm:lg:pl-72' : 'lg:pl-20'
+        } pl-16 sm:pl-20`}
+      >
         {/* Organizer Top Bar Navigation */}
         <header className="sticky top-0 z-20 h-16 border-b border-[#ebdcc4]/80 bg-[#fffdfa]/85 dark:border-[#381015]/80 dark:bg-[#1a0a0d]/85 backdrop-blur-xl flex items-center justify-between px-4 sm:px-6 lg:px-8">
           <div className="flex items-center space-x-3 truncate">
