@@ -272,7 +272,7 @@ export const EventsPage = () => {
         </div>
 
         {/* Category Pills Navigation with Diverse Popcorn Tones */}
-        <div className="flex items-center space-x-2 overflow-x-auto pb-1 pt-1 no-scrollbar">
+        <div className="flex items-center space-x-2 overflow-x-auto py-2 px-1 no-scrollbar">
           {CATEGORIES.map((cat) => {
             const Icon = cat.icon;
             const isSelected = selectedCategory === cat.id;
@@ -282,9 +282,9 @@ export const EventsPage = () => {
                 key={cat.id}
                 type="button"
                 onClick={() => setSelectedCategory(cat.id)}
-                className={`flex shrink-0 items-center space-x-1.5 rounded-2xl px-4 py-2 text-xs font-bold transition-all ${
+                className={`flex shrink-0 items-center space-x-1.5 rounded-2xl px-4 py-2 text-xs font-bold transition-all duration-200 active:scale-95 ${
                   isSelected
-                    ? 'bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 text-white shadow-md shadow-red-500/25 scale-105'
+                    ? 'bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 text-white shadow-md shadow-red-500/25 ring-2 ring-red-500/30 font-black'
                     : 'border border-[#ebdcc4] bg-[#fffdf8]/80 text-[#5a3825] hover:bg-[#f7edd9] hover:text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10]/80 dark:text-[#decbaa] dark:hover:bg-[#2d1218]'
                 }`}
               >
@@ -296,30 +296,29 @@ export const EventsPage = () => {
         </div>
       </div>
 
-      {/* Filter Stats & Grid Multiplier Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-xs font-bold text-[#7a5c48] dark:text-[#decbaa] px-1">
-        <div className="flex items-center space-x-3">
-          <span>Menampilkan {filteredEvents.length} event pilihan</span>
-          {(searchQuery || selectedCategory !== 'ALL' || selectedDateFilter !== 'ALL') && (
-            <button
-              onClick={() => {
-                setSearchQuery('');
-                setSelectedCategory('ALL');
-                setSelectedDateFilter('ALL');
-                setSelectedSpecificDate(null);
-              }}
-              className="text-red-600 hover:underline dark:text-amber-400"
-            >
-              Reset Semua Filter
-            </button>
-          )}
-        </div>
+      {/* Filter Stats & Grid Multiplier Controls - Sejajar langsung di samping teks */}
+      <div className="flex items-center gap-2.5 sm:gap-3 text-xs font-bold text-[#7a5c48] dark:text-[#decbaa] px-1 py-1">
+        <span>Menampilkan {filteredEvents.length} event pilihan</span>
 
-        {/* Single Grid Toggle Button: Kotak 4 Aja, Tanpa Tulisan, Biasa=Putih, x2=Merah Gradasi */}
+        {(searchQuery || selectedCategory !== 'ALL' || selectedDateFilter !== 'ALL') && (
+          <button
+            onClick={() => {
+              setSearchQuery('');
+              setSelectedCategory('ALL');
+              setSelectedDateFilter('ALL');
+              setSelectedSpecificDate(null);
+            }}
+            className="text-red-600 hover:underline dark:text-amber-400 font-bold"
+          >
+            Reset Semua Filter
+          </button>
+        )}
+
+        {/* Single Grid Toggle Button: Langsung di pinggir teks agar sejajar */}
         <button
           type="button"
           onClick={() => handleSetGridMultiplier(gridMultiplier === 1 ? 2 : 1)}
-          className={`flex h-10 w-10 sm:h-[42px] sm:w-[42px] items-center justify-center rounded-2xl border transition-all duration-300 active:scale-95 shrink-0 self-end sm:self-auto ${
+          className={`flex h-8 w-8 items-center justify-center rounded-xl border transition-all duration-300 active:scale-95 shrink-0 ${
             gridMultiplier === 2
               ? 'bg-gradient-to-r from-red-600 to-amber-500 text-white border-red-500/40 shadow-md shadow-red-500/25'
               : 'bg-white text-[#5a3825] border-[#ebdcc4] shadow-xs hover:border-red-400 hover:text-red-600 dark:bg-[#200c10] dark:text-[#decbaa] dark:border-[#45141b] dark:hover:border-red-500/60'
@@ -327,7 +326,7 @@ export const EventsPage = () => {
           aria-label={gridMultiplier === 2 ? 'Grid 2x' : 'Grid 1x'}
           title={gridMultiplier === 2 ? 'Grid 2x Aktif (Klik untuk beralih ke biasa)' : 'Grid Biasa Aktif (Klik untuk beralih ke 2x)'}
         >
-          <LayoutGrid className="h-5 w-5" />
+          <LayoutGrid className="h-4 w-4" />
         </button>
       </div>
 
