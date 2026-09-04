@@ -2,6 +2,7 @@ package repository
 
 import (
 	"errors"
+	"time"
 
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/model"
 	"gorm.io/gorm"
@@ -19,6 +20,20 @@ type VendorRepository interface {
 	FindBoothTransactionByID(id string) (*model.BoothTransaction, error)
 	ListBoothTransactions(boothIDs []string, page, limit int) ([]model.BoothTransaction, int64, error)
 	FindBoothsByVendorID(vendorID string) ([]model.Booth, error)
+
+	// EventVendor participation & Booth assignment
+	CreateEventVendor(ev *model.EventVendor) error
+	UpdateEventVendor(ev *model.EventVendor) error
+	FindEventVendorByID(id string) (*model.EventVendor, error)
+	FindEventVendorByEventAndVendor(eventID, vendorID string) (*model.EventVendor, error)
+	ListEventVendorsByEventID(eventID string, status string) ([]model.EventVendor, error)
+	ListEventVendorsByVendorID(vendorID string, evType string) ([]model.EventVendor, error)
+	CreateBooth(booth *model.Booth) error
+	FindBoothsByEventID(eventID string) ([]model.Booth, error)
+	FindBoothsWithEventByVendorID(vendorID string) ([]model.Booth, error)
+	GetVendorOverviewMetrics(boothIDs []string) (todaySales float64, totalTx int64, successTx int64, refundTx int64, err error)
+	SearchVendorsInTenant(tenantID string, query string) ([]model.Vendor, error)
+	ListPublishedEventsInTenant(tenantID string) ([]model.Event, error)
 }
 
 type vendorRepository struct {
@@ -124,3 +139,127 @@ func (r *vendorRepository) FindVendorsByTenantID(tenantID string) ([]model.Vendo
 	err := r.db.Where("tenant_id = ? AND status = ?", tenantID, model.VendorStatusActive).Find(&vendors).Error
 	return vendors, err
 }
+
+func (r *vendorRepository) CreateEventVendor(ev *model.EventVendor) error {
+	return r.db.Create(ev).Error
+}
+
+func (r *vendorRepository) UpdateEventVendor(ev *model.EventVendor) error {
+	return r.db.Save(ev).Error
+}
+
+func (r *vendorRepository) FindEventVendorByID(id string) (*model.EventVendor, error) {
+	var ev model.EventVendor
+	err := r.db.Preload("Event").Preload("Vendor").Preload("Booth").Where("id = ?", id).First(&ev).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &ev, nil
+}
+
+func (r *vendorRepository) FindEventVendorByEventAndVendor(eventID, vendorID string) (*model.EventVendor, error) {
+	var ev model.EventVendor
+	err := r.db.Preload("Event").Preload("Vendor").Preload("Booth").Where("event_id = ? AND vendor_id = ?", eventID, vendorID).First(&ev).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &ev, nil
+}
+
+func (r *vendorRepository) ListEventVendorsByEventID(eventID string, status string) ([]model.EventVendor, error) {
+	var list []model.EventVendor
+	query := r.db.Preload("Vendor").Preload("Booth").Where("event_id = ?", eventID)
+	if status != "" {
+		query = query.Where("status = ?", status)
+	}
+	err := query.Order("requested_at DESC").Find(&list).Error
+	return list, err
+}
+
+func (r *vendorRepository) ListEventVendorsByVendorID(vendorID string, evType string) ([]model.EventVendor, error) {
+	var list []model.EventVendor
+	query := r.db.Preload("Event").Preload("Event.Venue").Preload("Booth").Where("vendor_id = ?", vendorID)
+	if evType != "" {
+		query = query.Where("type = ?", evType)
+	}
+	err := query.Order("requested_at DESC").Find(&list).Error
+	return list, err
+}
+
+func (r *vendorRepository) CreateBooth(booth *model.Booth) error {
+	return r.db.Create(booth).Error
+}
+
+func (r *vendorRepository) FindBoothsByEventID(eventID string) ([]model.Booth, error) {
+	var booths []model.Booth
+	err := r.db.Where("event_id = ?", eventID).Order("created_at ASC").Find(&booths).Error
+	return booths, err
+}
+
+func (r *vendorRepository) FindBoothsWithEventByVendorID(vendorID string) ([]model.Booth, error) {
+	var booths []model.Booth
+	err := r.db.Where("vendor_id = ?", vendorID).Order("created_at DESC").Find(&booths).Error
+	return booths, err
+}
+
+func (r *vendorRepository) GetVendorOverviewMetrics(boothIDs []string) (todaySales float64, totalTx int64, successTx int64, refundTx int64, err error) {
+	if len(boothIDs) == 0 {
+		return 0, 0, 0, 0, nil
+	}
+
+	// 1. Total Transactions
+	if err := r.db.Model(&model.BoothTransaction{}).Where("booth_id IN ?", boothIDs).Count(&totalTx).Error; err != nil {
+		return 0, 0, 0, 0, err
+	}
+
+	// 2. Successful Transactions
+	if err := r.db.Model(&model.BoothTransaction{}).Where("booth_id IN ? AND status = ? AND type = ?", boothIDs, model.BoothTxStatusCompleted, model.BoothTxTypePurchase).Count(&successTx).Error; err != nil {
+		return 0, 0, 0, 0, err
+	}
+
+	// 3. Refunded Transactions
+	if err := r.db.Model(&model.BoothTransaction{}).Where("booth_id IN ? AND (type = ? OR status = ?)", boothIDs, model.BoothTxTypeRefund, model.BoothTxStatusCancelled).Count(&refundTx).Error; err != nil {
+		return 0, 0, 0, 0, err
+	}
+
+	// 4. Today's Sales
+	now := time.Now()
+	startOfToday := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	var sumResult struct {
+		Total float64
+	}
+	r.db.Model(&model.BoothTransaction{}).
+		Select("COALESCE(SUM(amount), 0) as total").
+		Where("booth_id IN ? AND status = ? AND type = ? AND created_at >= ?", boothIDs, model.BoothTxStatusCompleted, model.BoothTxTypePurchase, startOfToday).
+		Scan(&sumResult)
+	todaySales = sumResult.Total
+
+	return todaySales, totalTx, successTx, refundTx, nil
+}
+
+func (r *vendorRepository) SearchVendorsInTenant(tenantID string, query string) ([]model.Vendor, error) {
+	var vendors []model.Vendor
+	dbQuery := r.db.Where("tenant_id = ? AND status = ?", tenantID, model.VendorStatusActive)
+	if query != "" {
+		searchTerm := "%" + query + "%"
+		dbQuery = dbQuery.Where("name LIKE ? OR type LIKE ?", searchTerm, searchTerm)
+	}
+	err := dbQuery.Order("name ASC").Find(&vendors).Error
+	return vendors, err
+}
+
+func (r *vendorRepository) ListPublishedEventsInTenant(tenantID string) ([]model.Event, error) {
+	var events []model.Event
+	err := r.db.Preload("Venue").
+		Where("tenant_id = ? AND status = ?", tenantID, model.EventStatusPublished).
+		Order("start_at ASC").
+		Find(&events).Error
+	return events, err
+}
+

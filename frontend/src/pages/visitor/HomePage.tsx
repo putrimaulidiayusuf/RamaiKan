@@ -28,8 +28,8 @@ const getGreeting = () => {
 export const HomePage = () => {
   const { isAuthenticated, user } = useAuthStore();
   const { favoriteIds, isFavorited, toggleFavorite } = useFavoriteStore();
-  const { data: wallet } = useWallet();
-  const { data: ticketData } = useTickets(1, 10);
+  const { data: wallet } = useWallet({ enabled: isAuthenticated });
+  const { data: ticketData } = useTickets(1, 10, { enabled: isAuthenticated });
   const { data: eventData } = useEvents({ limit: 4 });
   const { data: organizerData } = useOrganizers(1, 6);
 
@@ -92,10 +92,15 @@ export const HomePage = () => {
                 <button
                   type="button"
                   onClick={() => setIsSearchOpen(true)}
-                  className="flex items-center space-x-2 rounded-2xl border border-[#ebdcc4] bg-[#fffdf8]/90 px-4 py-2.5 text-xs sm:text-sm font-bold text-[#422006] backdrop-blur-md shadow-xs transition hover:border-red-400 hover:bg-[#f7edd9] dark:border-[#45141b] dark:bg-[#200c10]/90 dark:text-[#fff8eb] dark:hover:bg-[#2d1218] active:scale-95"
+                  className="flex w-full sm:w-60 md:w-72 items-center justify-between space-x-2 rounded-2xl border border-[#ebdcc4] bg-[#fffdf8]/90 px-4 py-2.5 text-xs sm:text-sm font-medium text-[#7a5c48] backdrop-blur-md shadow-xs transition hover:border-red-400 hover:bg-[#f7edd9] dark:border-[#45141b] dark:bg-[#200c10]/90 dark:text-[#decbaa] dark:hover:bg-[#2d1218] active:scale-95"
                 >
-                  <Search className="h-4 w-4 text-red-600 dark:text-amber-400" />
-                  <span>Cari Apapun</span>
+                  <div className="flex items-center space-x-2.5 truncate">
+                    <Search className="h-4 w-4 text-red-600 dark:text-amber-400 shrink-0" />
+                    <span className="truncate">Cari konser, artis, venue...</span>
+                  </div>
+                  <kbd className="hidden sm:inline-flex items-center rounded-lg border border-[#ebdcc4] bg-[#faf6ee] px-1.5 py-0.5 text-[10px] font-bold text-[#8c715e] dark:border-[#5a1c24] dark:bg-[#1a080b] dark:text-[#c4a993] shrink-0">
+                    ⌘K
+                  </kbd>
                 </button>
                 <Link
                   to="/events"
@@ -113,10 +118,16 @@ export const HomePage = () => {
                 </Link>
                 <Link
                   to="/wishlist"
-                  className="flex items-center space-x-2 rounded-2xl border border-[#ebdcc4] bg-[#fffdf8]/90 px-4 py-2.5 text-xs sm:text-sm font-bold text-[#422006] backdrop-blur-md shadow-xs transition hover:bg-rose-50 hover:border-rose-300 hover:text-rose-600 dark:border-[#45141b] dark:bg-[#200c10]/90 dark:text-[#fef08a] dark:hover:bg-[#2d1218] active:scale-95"
+                  title={`Wishlist & Favorit Saya (${favoriteIds.length} tersimpan)`}
+                  aria-label="Wishlist Acara"
+                  className="relative flex h-10 w-10 sm:h-10 sm:w-10 items-center justify-center rounded-2xl border border-[#ebdcc4] bg-[#fffdf8]/90 text-rose-500 backdrop-blur-md shadow-xs transition hover:bg-rose-50 hover:border-rose-300 hover:text-rose-600 dark:border-[#45141b] dark:bg-[#200c10]/90 dark:text-rose-400 dark:hover:bg-[#2d1218] active:scale-95 shrink-0"
                 >
-                  <Heart className={`h-4 w-4 ${favoriteIds.length > 0 ? 'fill-rose-500 text-rose-500' : 'text-rose-500'}`} />
-                  <span>Wishlist ({favoriteIds.length})</span>
+                  <Heart className={`h-5 w-5 transition-transform hover:scale-110 ${favoriteIds.length > 0 ? 'fill-rose-500 text-rose-500' : 'text-rose-500'}`} />
+                  {favoriteIds.length > 0 && (
+                    <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-[9px] font-black text-white shadow-xs animate-pulse">
+                      {favoriteIds.length}
+                    </span>
+                  )}
                 </Link>
               </div>
             </div>

@@ -14,7 +14,7 @@ export const FloatingNavbar = () => {
   const { theme, toggleTheme } = useThemeStore();
 
   // Fetch ticket count if visitor is logged in
-  const { data: ticketData } = useTickets(1, 10);
+  const { data: ticketData } = useTickets(1, 10, { enabled: isAuthenticated });
   const activeTicketsCount = (ticketData?.data || []).filter(
     (t: TicketType) => t.status === 'UNUSED' || t.status === 'ISSUED'
   ).length;
@@ -47,29 +47,29 @@ export const FloatingNavbar = () => {
       icon: Home,
       activeBg: 'bg-red-500/15 text-red-600 dark:bg-red-500/25 dark:text-red-300',
     },
-      {
-        label: 'Events',
-        shortLabel: 'Event',
-        path: '/events',
-        icon: Compass,
-        activeBg: 'bg-amber-500/15 text-amber-700 dark:bg-amber-500/25 dark:text-amber-300',
-      },
-      {
-        label: 'Tiket Saya',
-        shortLabel: 'Tiket',
-        path: isAuthenticated ? '/tickets' : '/login',
-        icon: Ticket,
-        activeBg: 'bg-rose-500/15 text-rose-600 dark:bg-rose-500/25 dark:text-rose-300',
-        badge: isAuthenticated && activeTicketsCount > 0 ? activeTicketsCount : undefined,
-      },
-      {
-        label: 'Dompet',
-        shortLabel: 'Dompet',
-        path: isAuthenticated ? '/wallet' : '/login',
-        icon: Wallet,
-        activeBg: 'bg-yellow-500/15 text-yellow-800 dark:bg-yellow-500/25 dark:text-yellow-300',
-      },
-    ];
+    {
+      label: 'Events',
+      shortLabel: 'Event',
+      path: '/events',
+      icon: Compass,
+      activeBg: 'bg-amber-500/15 text-amber-700 dark:bg-amber-500/25 dark:text-amber-300',
+    },
+    {
+      label: 'Tiket Saya',
+      shortLabel: 'Tiket',
+      path: '/tickets',
+      icon: Ticket,
+      activeBg: 'bg-rose-500/15 text-rose-600 dark:bg-rose-500/25 dark:text-rose-300',
+      badge: isAuthenticated && activeTicketsCount > 0 ? activeTicketsCount : undefined,
+    },
+    {
+      label: 'Dompet',
+      shortLabel: 'Dompet',
+      path: '/wallet',
+      icon: Wallet,
+      activeBg: 'bg-yellow-500/15 text-yellow-800 dark:bg-yellow-500/25 dark:text-yellow-300',
+    },
+  ];
 
     if (user?.role === 'VENDOR') {
       navItems.push({

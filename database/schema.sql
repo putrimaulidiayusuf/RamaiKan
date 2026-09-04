@@ -754,6 +754,49 @@ CREATE TABLE booths (
 
 
 -- =========================================================
+-- 20b. EVENT VENDORS (Participation, Application & Invitation)
+-- =========================================================
+
+CREATE TABLE IF NOT EXISTS event_vendors (
+    id VARCHAR(36) NOT NULL,
+    event_id VARCHAR(36) NOT NULL,
+    vendor_id VARCHAR(36) NOT NULL,
+    booth_id VARCHAR(36) NULL,
+    type ENUM('APPLICATION', 'INVITATION') NOT NULL,
+    status ENUM('PENDING', 'APPROVED', 'REJECTED', 'CANCELLED') NOT NULL DEFAULT 'PENDING',
+    notes TEXT NULL,
+    requested_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    reviewed_at DATETIME NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+    PRIMARY KEY (id),
+    KEY idx_event_vendors_event_id (event_id),
+    KEY idx_event_vendors_vendor_id (vendor_id),
+    KEY idx_event_vendors_booth_id (booth_id),
+    UNIQUE KEY uq_event_vendors_event_vendor (event_id, vendor_id),
+
+    CONSTRAINT fk_event_vendors_event
+        FOREIGN KEY (event_id)
+        REFERENCES events(id)
+        ON UPDATE CASCADE
+        ON DELETE CASCADE,
+
+    CONSTRAINT fk_event_vendors_vendor
+        FOREIGN KEY (vendor_id)
+        REFERENCES vendors(id)
+        ON UPDATE CASCADE
+        ON DELETE CASCADE,
+
+    CONSTRAINT fk_event_vendors_booth
+        FOREIGN KEY (booth_id)
+        REFERENCES booths(id)
+        ON UPDATE CASCADE
+        ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+
+-- =========================================================
 -- 21. BOOTH TRANSACTIONS
 -- =========================================================
 

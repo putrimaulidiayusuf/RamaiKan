@@ -18,4 +18,8 @@ type Booth struct {
 	Status        string    `gorm:"type:enum('ACTIVE','INACTIVE');default:'ACTIVE';not null" json:"status"`
 	CreatedAt     time.Time `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
 	UpdatedAt     time.Time `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
+
+	// Associations
+	Event  *Event  `gorm:"foreignKey:EventID" json:"event,omitempty"`
+	Vendor *Vendor `gorm:"foreignKey:VendorID" json:"vendor,omitempty"`
 }

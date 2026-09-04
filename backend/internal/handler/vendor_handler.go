@@ -282,3 +282,309 @@ func (h *VendorHandler) RefundBoothTransaction(c *gin.Context) {
 		"data":    mapBoothTransaction(tx),
 	})
 }
+
+// POST /organizer/events/:id/vendor-invitations
+func (h *VendorHandler) InviteVendorToEvent(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	eventID := c.Param("id")
+
+	var req struct {
+		VendorID string `json:"vendorId" binding:"required,uuid"`
+		Notes    string `json:"notes"`
+	}
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	ev, err := h.vendorSvc.InviteVendorToEvent(userID, eventID, req.VendorID, req.Notes)
+	if err != nil {
+		if errors.Is(err, service.ErrTenantMismatch) {
+			h.respondError(c, http.StatusForbidden, "FORBIDDEN", err.Error())
+			return
+		}
+		if errors.Is(err, service.ErrVendorNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"success": true,
+		"data":    ev,
+	})
+}
+
+// GET /organizer/events/:id/vendors
+func (h *VendorHandler) ListEventVendorsForOrganizer(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	eventID := c.Param("id")
+	status := c.Query("status")
+
+	evs, err := h.vendorSvc.ListEventVendorsForOrganizer(userID, eventID, status)
+	if err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    evs,
+	})
+}
+
+// POST /organizer/events/:id/vendor-applications/:appId/review
+func (h *VendorHandler) ReviewVendorApplication(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	eventID := c.Param("id")
+	appID := c.Param("appId")
+
+	var req struct {
+		Approve bool `json:"approve"`
+	}
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	ev, err := h.vendorSvc.ReviewApplication(userID, eventID, appID, req.Approve)
+	if err != nil {
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    ev,
+	})
+}
+
+// POST /organizer/events/:id/vendors/:vendorId/booths
+func (h *VendorHandler) AssignBooth(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	eventID := c.Param("id")
+	vendorID := c.Param("vendorId")
+
+	var req struct {
+		BoothName     string `json:"boothName" binding:"required"`
+		BoothLocation string `json:"boothLocation"`
+	}
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	booth, err := h.vendorSvc.AssignBooth(userID, eventID, vendorID, req.BoothName, req.BoothLocation)
+	if err != nil {
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"success": true,
+		"data":    booth,
+	})
+}
+
+// GET /organizer/vendor-directory
+func (h *VendorHandler) SearchVendorDirectory(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	query := c.Query("q")
+
+	vendors, err := h.vendorSvc.SearchVendorsForOrganizer(userID, query)
+	if err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    vendors,
+	})
+}
+
+// GET /vendors/profile
+func (h *VendorHandler) GetVendorProfile(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+
+	profile, err := h.vendorSvc.GetVendorProfile(userID)
+	if err != nil {
+		h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", "Vendor profile not found.")
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    profile,
+	})
+}
+
+// GET /vendors/overview
+func (h *VendorHandler) GetVendorOverview(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+
+	overview, err := h.vendorSvc.GetVendorOverview(userID)
+	if err != nil {
+		if errors.Is(err, service.ErrVendorNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    overview,
+	})
+}
+
+// GET /vendors/available-events
+func (h *VendorHandler) ListAvailableEvents(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+
+	events, err := h.vendorSvc.ListAvailableEventsForVendor(userID)
+	if err != nil {
+		if errors.Is(err, service.ErrVendorNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    events,
+	})
+}
+
+// POST /vendors/events/:id/apply
+func (h *VendorHandler) ApplyToEvent(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	eventID := c.Param("id")
+
+	var req struct {
+		Notes string `json:"notes"`
+	}
+	_ = c.ShouldBindJSON(&req)
+
+	ev, err := h.vendorSvc.ApplyToEvent(userID, eventID, req.Notes)
+	if err != nil {
+		if errors.Is(err, service.ErrVendorNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"success": true,
+		"data":    ev,
+	})
+}
+
+// GET /vendors/applications
+func (h *VendorHandler) ListMyApplications(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+
+	apps, err := h.vendorSvc.ListVendorApplications(userID)
+	if err != nil {
+		if errors.Is(err, service.ErrVendorNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    apps,
+	})
+}
+
+// GET /vendors/invitations
+func (h *VendorHandler) ListMyInvitations(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+
+	invites, err := h.vendorSvc.ListVendorInvitations(userID)
+	if err != nil {
+		if errors.Is(err, service.ErrVendorNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    invites,
+	})
+}
+
+// POST /vendors/invitations/:id/respond
+func (h *VendorHandler) RespondToInvitation(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	invitationID := c.Param("id")
+
+	var req struct {
+		Accept bool `json:"accept"`
+	}
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	ev, err := h.vendorSvc.RespondToInvitation(userID, invitationID, req.Accept)
+	if err != nil {
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    ev,
+	})
+}
+
+// GET /vendors/booths
+func (h *VendorHandler) ListMyBooths(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+
+	booths, err := h.vendorSvc.ListVendorAssignedBooths(userID)
+	if err != nil {
+		if errors.Is(err, service.ErrVendorNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    booths,
+	})
+}

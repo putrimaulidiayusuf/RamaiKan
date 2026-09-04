@@ -82,8 +82,8 @@ export interface BoothTransaction {
   boothId: string;
   walletId: string;
   amount: number;
-  type: 'PAYMENT' | 'REFUND';
-  status: 'SUCCESS' | 'REFUNDED' | 'FAILED';
+  type: 'PAYMENT' | 'PURCHASE' | 'REFUND' | (string & {});
+  status: 'SUCCESS' | 'COMPLETED' | 'REFUNDED' | 'CANCELLED' | 'FAILED' | (string & {});
   createdAt: string;
 }
 

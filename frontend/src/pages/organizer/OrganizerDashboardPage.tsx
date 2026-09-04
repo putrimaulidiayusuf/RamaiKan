@@ -1,7 +1,9 @@
 import { useState, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import useAuthStore from '../../stores/useAuthStore';
+import useThemeStore from '../../stores/useThemeStore';
 import {
   useOrganizerEvents,
   useCreateEvent,
@@ -28,6 +30,13 @@ import {
   useDeleteEventSchedule,
 } from '../../hooks/useOrganizer';
 import {
+  useOrganizerEventVendors,
+  useVendorDirectory,
+  useInviteVendorToEvent,
+  useReviewVendorApplication,
+  useAssignVendorBooth,
+} from '../../hooks/useVendor';
+import {
   createEventSchema,
   createVenueSchema,
   createPayoutSchema,
@@ -42,7 +51,8 @@ import {
   Calendar, Plus, DollarSign, Users,
   Building2, Shield, Store, Grid3X3, AlertCircle, X,
   ChevronLeft, ChevronRight, LayoutDashboard, Ticket, Clock,
-  Trash2
+  Trash2, Menu, Sparkles, Sun, Moon, LogOut,
+  Search, Check, CheckCircle2, XCircle, Send, Inbox, MapPin
 } from 'lucide-react';
 
 const getDefaultStartAt = () => new Date(Date.now() + 86400000).toISOString().slice(0, 16);
@@ -51,6 +61,15 @@ const getDefaultEndAt = () => new Date(Date.now() + 172800000).toISOString().sli
 type OrganizerTab = 'overview' | 'events' | 'tickets' | 'venues' | 'seats' | 'gates' | 'vendors' | 'attendees' | 'payouts';
 
 export const OrganizerDashboardPage = () => {
+  const navigate = useNavigate();
+  const { user, logout } = useAuthStore();
+  const { theme, toggleTheme } = useThemeStore();
+
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login');
+  };
+
   const [searchParams, setSearchParams] = useSearchParams();
   const rawTab = searchParams.get('tab') as OrganizerTab | null;
   const activeTab: OrganizerTab = (rawTab && [
@@ -74,6 +93,7 @@ export const OrganizerDashboardPage = () => {
   const [attendeesPage] = useState(1);
   const [payoutPage] = useState(1);
   const [selectedEventId, setSelectedEventId] = useState<string>('');
+  const [isSidebarExpanded, setIsSidebarExpanded] = useState(false);
 
   // Modals state
   const [showCreateEventModal, setShowCreateEventModal] = useState(false);
@@ -107,6 +127,30 @@ export const OrganizerDashboardPage = () => {
   const { data: vendorsData, isLoading: isVendorsLoading } = useOrganizerVendors();
   const { data: payoutsData, isLoading: isPayoutsLoading } = useOrganizerPayouts(payoutPage, 10);
   const { data: venueSeatMaps } = useVenueSeatMaps(activeEvent?.venueId || (venues.length > 0 ? venues[0].id : ''));
+
+  // Vendor Ecosystem Subtabs & Modals
+  const [vendorSubTab, setVendorSubTab] = useState<'approved' | 'applications' | 'invitations' | 'directory' | 'all'>('approved');
+  const [assignBoothModal, setAssignBoothModal] = useState<{
+    isOpen: boolean;
+    vendorId: string;
+    vendorName: string;
+    boothName: string;
+    boothLocation: string;
+  } | null>(null);
+  const [inviteVendorModal, setInviteVendorModal] = useState<{
+    isOpen: boolean;
+    vendorId: string;
+    vendorName: string;
+    notes: string;
+  } | null>(null);
+  const [vendorDirectorySearch, setVendorDirectorySearch] = useState('');
+
+  // Vendor participation queries & mutations for Organizer
+  const { data: eventVendorsData, isLoading: isEventVendorsLoading } = useOrganizerEventVendors(activeEventId);
+  const { data: vendorDirectoryData, isLoading: isDirectoryLoading } = useVendorDirectory(vendorDirectorySearch);
+  const reviewAppMutation = useReviewVendorApplication();
+  const assignBoothMutation = useAssignVendorBooth();
+  const inviteVendorMutation = useInviteVendorToEvent();
 
   // Mutations
   const createEventMutation = useCreateEvent();
@@ -346,77 +390,88 @@ export const OrganizerDashboardPage = () => {
   ];
 
   return (
-    <div className="mx-auto max-w-7xl space-y-6 px-4 sm:px-6 lg:px-8 py-6">
-      {/* Organizer Header Banner */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 p-6 sm:p-7 text-white shadow-xl shadow-red-500/10">
-        <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="space-y-1">
-            <div className="flex items-center space-x-2.5">
-              <span className="rounded-full bg-white/20 px-3 py-0.5 text-xs font-black uppercase tracking-wider backdrop-blur-md">
-                🏢 Portal Pengelola Event
-              </span>
-              <span className="text-xs text-white/80">· Manajemen Terpadu RamaiKan</span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight">
-              Organizer Dashboard
-            </h1>
-            <p className="text-xs sm:text-sm text-white/90 max-w-2xl">
-              Pusat kendali operasional: atur event, kapasitas venue, denah kursi, kategori tiket, sesi rundown, scanner pintu gerbang, tenant vendor, hingga pencairan saldo.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
+    <div className="flex min-h-screen w-full relative bg-[#faf6ee] text-[#2c1710] dark:bg-[#140709] dark:text-[#fff8eb]">
+      {/* Left Full-Height Sidebar: Straight edge from bottom to top (lurus dari bawah sampe atas) */}
+      <aside
+        className={`h-screen sticky top-0 z-30 shrink-0 border-r border-[#ebdcc4] dark:border-[#381015] bg-[#fffdfa]/95 dark:bg-[#1a0a0d]/95 backdrop-blur-xl transition-all duration-300 flex flex-col justify-between ${
+          isSidebarExpanded ? 'w-64 sm:w-72' : 'w-16 sm:w-20'
+        }`}
+      >
+        {/* Top Branding Section (h-16 to match the top bar perfectly) */}
+        <div className="h-16 shrink-0 border-b border-[#ebdcc4]/80 dark:border-[#381015] flex items-center justify-between px-3 sm:px-4">
+          {isSidebarExpanded ? (
+            <>
+              <Link to="/" className="group flex items-center space-x-2.5 truncate">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-red-600 via-rose-600 to-amber-400 font-black text-white shadow-md shadow-red-500/25 transition-transform group-hover:scale-105">
+                  <Sparkles className="h-5 w-5 animate-pulse text-[#fffdf0]" />
+                </div>
+                <span className="text-xl font-black tracking-tight text-[#2c1710] dark:text-[#fff8eb] truncate">
+                  Ramai<span className="rainbow-text">Kan</span>
+                </span>
+              </Link>
+              <button
+                type="button"
+                onClick={() => setIsSidebarExpanded(false)}
+                title="Ciutkan Menu (Tampilkan Ikon Saja)"
+                aria-label="Ciutkan Menu"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-black/5 hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10 text-[#7a5c48] dark:text-[#decbaa] transition active:scale-95 cursor-pointer"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+            </>
+          ) : (
             <button
-              onClick={() => setShowCreateEventModal(true)}
-              className="flex items-center space-x-1.5 rounded-2xl bg-white px-4 py-2.5 text-xs font-black text-red-600 shadow-md transition hover:bg-amber-50"
+              type="button"
+              onClick={() => setIsSidebarExpanded(true)}
+              title="Perluas Menu (Tampilkan Teks)"
+              aria-label="Perluas Menu"
+              className="mx-auto flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-tr from-red-600 via-rose-600 to-amber-400 font-black text-white shadow-md shadow-red-500/25 transition-transform hover:scale-105 active:scale-95 cursor-pointer"
             >
-              <Plus className="h-4 w-4" />
-              <span>Buat Event Baru</span>
+              <Sparkles className="h-5 w-5 animate-pulse text-[#fffdf0]" />
             </button>
-            <button
-              onClick={() => setShowPayoutModal(true)}
-              className="flex items-center space-x-1.5 rounded-2xl bg-red-950/40 px-4 py-2.5 text-xs font-black text-amber-200 backdrop-blur-md transition hover:bg-red-950/60"
-            >
-              <DollarSign className="h-4 w-4" />
-              <span>Ajukan Payout</span>
-            </button>
-          </div>
+          )}
         </div>
-      </div>
 
-      {/* 2-Column Responsive Workspace: Left Sidebar + Right Main Content */}
-      <div className="flex flex-col lg:flex-row gap-6 lg:gap-8 items-start">
-        {/* Left Sticky Sidebar */}
-        <aside className="w-full lg:w-72 lg:shrink-0 lg:sticky lg:top-20 space-y-4">
-          <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-4 sm:p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4">
-            <div className="px-2 py-1 flex items-center justify-between border-b border-[#ebdcc4]/60 dark:border-[#381015] pb-3">
-              <span className="text-[11px] font-black uppercase tracking-wider text-[#7a5c48] dark:text-[#decbaa]">
+        {/* Middle Navigation List */}
+        <div className="flex-1 overflow-y-auto p-2 sm:p-2.5 space-y-1.5 no-scrollbar">
+          {isSidebarExpanded && (
+            <div className="px-2 py-1 mb-1 flex items-center justify-between">
+              <span className="text-[10px] font-black uppercase tracking-wider text-[#7a5c48] dark:text-[#decbaa]">
                 Menu Operasional
               </span>
-              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-black text-amber-700 dark:text-amber-300">
+              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[9px] font-black text-amber-700 dark:text-amber-300">
                 {organizerNavItems.length} Modul
               </span>
             </div>
+          )}
+          <nav className="space-y-1" aria-label="Organizer Sidebar">
+            {organizerNavItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id as OrganizerTab)}
+                  title={item.label}
+                  className={`group relative flex w-full items-center ${
+                    isSidebarExpanded ? 'justify-between px-3.5 py-2.5' : 'justify-center p-2.5 sm:p-3'
+                  } rounded-2xl text-xs font-bold transition-all duration-200 cursor-pointer ${
+                    isActive
+                      ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white font-black shadow-md shadow-red-500/25 scale-[1.02]'
+                      : 'text-[#5a3825] hover:bg-amber-500/10 hover:text-red-600 dark:text-[#decbaa] dark:hover:bg-white/5 dark:hover:text-white'
+                  }`}
+                >
+                  <div className="flex items-center space-x-3 truncate">
+                    <Icon className={`h-4.5 w-4.5 shrink-0 transition-transform ${isActive ? 'scale-110' : 'group-hover:scale-110'}`} />
+                    {isSidebarExpanded && (
+                      <span className="truncate font-bold text-xs">{item.label}</span>
+                    )}
+                  </div>
 
-            <nav className="space-y-1" aria-label="Organizer Sidebar">
-              {organizerNavItems.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeTab === item.id;
-                return (
-                  <button
-                    key={item.id}
-                    onClick={() => setActiveTab(item.id as OrganizerTab)}
-                    className={`group flex w-full items-center justify-between rounded-2xl px-3.5 py-2.5 text-xs font-bold transition-all duration-200 ${
-                      isActive
-                        ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white font-black shadow-md shadow-red-500/25 scale-[1.02]'
-                        : 'text-[#5a3825] hover:bg-amber-500/10 hover:text-red-600 dark:text-[#decbaa] dark:hover:bg-white/5 dark:hover:text-white'
-                    }`}
-                  >
-                    <div className="flex items-center space-x-3">
-                      <Icon className={`h-4 w-4 shrink-0 transition-transform ${isActive ? 'scale-110' : 'group-hover:scale-110'}`} />
-                      <span>{item.label}</span>
-                    </div>
-                    {item.count !== undefined && item.count > 0 && (
+                  {/* Badge */}
+                  {item.count !== undefined && item.count > 0 && (
+                    isSidebarExpanded ? (
                       <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
                         isActive
                           ? 'bg-white/20 text-white'
@@ -424,33 +479,253 @@ export const OrganizerDashboardPage = () => {
                       }`}>
                         {item.count}
                       </span>
-                    )}
-                  </button>
-                );
-              })}
-            </nav>
+                    ) : (
+                      <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-gradient-to-r from-red-600 to-amber-500 text-[9px] font-black text-white shadow-xs">
+                        {item.count > 99 ? '99+' : item.count}
+                      </span>
+                    )
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
 
-            <div className="pt-3 border-t border-[#ebdcc4]/60 dark:border-[#381015] space-y-2">
+        {/* Quick Actions at Bottom */}
+        <div className="p-2 sm:p-2.5 border-t border-[#ebdcc4]/80 dark:border-[#381015] space-y-1.5 shrink-0 bg-[#fffdfa]/60 dark:bg-[#1a0a0d]/60">
+          <button
+            type="button"
+            onClick={() => setShowCreateEventModal(true)}
+            title="Buat Event Baru"
+            className={`flex w-full items-center ${
+              isSidebarExpanded ? 'justify-center space-x-1.5 px-3.5 py-2.5' : 'justify-center p-2.5'
+            } rounded-xl bg-gradient-to-r from-red-600 to-rose-600 text-xs font-black text-white shadow-xs transition hover:brightness-105 active:scale-95 cursor-pointer`}
+          >
+            <Plus className="h-4 w-4 shrink-0" />
+            {isSidebarExpanded && <span>Buat Event Baru</span>}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowPayoutModal(true)}
+            title="Tarik Saldo (Payout)"
+            className={`flex w-full items-center ${
+              isSidebarExpanded ? 'justify-center space-x-1.5 px-3.5 py-2' : 'justify-center p-2'
+            } rounded-xl border border-emerald-300 bg-emerald-50 text-xs font-black text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 active:scale-95 cursor-pointer`}
+          >
+            <DollarSign className="h-4 w-4 shrink-0" />
+            {isSidebarExpanded && <span>Tarik Saldo</span>}
+          </button>
+        </div>
+      </aside>
+
+      {/* Frosted Glass Backdrop Overlay (Mobile View: Efek Kaca Menutup Kotak-Kotak di Belakang) */}
+      {isSidebarExpanded && (
+        <div
+          onClick={() => setIsSidebarExpanded(false)}
+          className="fixed inset-0 z-40 bg-[#140709]/35 dark:bg-black/55 backdrop-blur-md transition-all duration-300 animate-fadeIn cursor-pointer lg:hidden"
+          aria-label="Tutup Menu Keterangan"
+        />
+      )}
+
+      {/* Slide-Out Glass Drawer Panel (Mobile View) */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 w-72 sm:w-80 p-5 glass-card bg-[#fffdfa]/98 dark:bg-[#1a0a0d]/98 backdrop-blur-2xl shadow-2xl border-r border-[#ebdcc4] dark:border-[#381015] overflow-y-auto flex flex-col justify-between transition-transform duration-300 ease-in-out lg:hidden ${
+          isSidebarExpanded ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        <div className="space-y-4">
+          <div className="flex items-center justify-between border-b border-[#ebdcc4]/80 dark:border-[#381015] pb-3">
+            <Link to="/" className="flex items-center space-x-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-tr from-red-600 via-rose-600 to-amber-500 text-white shadow-md shadow-red-500/25">
+                <Sparkles className="h-4.5 w-4.5" />
+              </div>
+              <div>
+                <h3 className="text-xs font-black uppercase tracking-wider text-[#2c1710] dark:text-[#fff8eb]">
+                  Menu Operasional
+                </h3>
+                <span className="text-[10px] text-[#7a5c48] dark:text-[#decbaa]">
+                  {organizerNavItems.length} Modul Terpasang
+                </span>
+              </div>
+            </Link>
+            <button
+              type="button"
+              onClick={() => setIsSidebarExpanded(false)}
+              title="Tutup Menu"
+              aria-label="Tutup Menu"
+              className="flex h-8 w-8 items-center justify-center rounded-xl bg-black/5 hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10 text-[#7a5c48] dark:text-[#decbaa] transition active:scale-95"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <nav className="space-y-1.5" aria-label="Organizer Mobile Drawer Navigation">
+            {organizerNavItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(item.id as OrganizerTab);
+                    setIsSidebarExpanded(false);
+                  }}
+                  className={`flex w-full items-center justify-between rounded-2xl px-3.5 py-2.5 text-xs font-bold transition-all duration-200 cursor-pointer ${
+                    isActive
+                      ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white font-black shadow-md shadow-red-500/25 scale-[1.02]'
+                      : 'text-[#5a3825] hover:bg-amber-500/10 hover:text-red-600 dark:text-[#decbaa] dark:hover:bg-white/5 dark:hover:text-white'
+                  }`}
+                >
+                  <div className="flex items-center space-x-3">
+                    <Icon className={`h-4 w-4 shrink-0 ${isActive ? 'scale-110' : ''}`} />
+                    <span>{item.label}</span>
+                  </div>
+                  {item.count !== undefined && item.count > 0 && (
+                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                      isActive
+                        ? 'bg-white/20 text-white'
+                        : 'bg-[#ebdcc4]/60 text-[#5a3825] dark:bg-[#381015] dark:text-[#decbaa]'
+                    }`}>
+                      {item.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="pt-4 border-t border-[#ebdcc4]/80 dark:border-[#381015] space-y-2">
+          <button
+            type="button"
+            onClick={() => {
+              setShowCreateEventModal(true);
+              setIsSidebarExpanded(false);
+            }}
+            className="flex w-full items-center justify-center space-x-1.5 rounded-xl bg-red-600 px-3.5 py-2.5 text-xs font-black text-white shadow-xs transition hover:bg-red-700 active:scale-95 cursor-pointer"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Buat Event Baru</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowPayoutModal(true);
+              setIsSidebarExpanded(false);
+            }}
+            className="flex w-full items-center justify-center space-x-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-black text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 active:scale-95 cursor-pointer"
+          >
+            <DollarSign className="h-4 w-4" />
+            <span>Tarik Saldo (Payout)</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Right Main Content Area */}
+      <div className="flex-1 min-w-0 flex flex-col min-h-screen">
+        {/* Organizer Top Bar Navigation */}
+        <header className="sticky top-0 z-20 h-16 border-b border-[#ebdcc4]/80 bg-[#fffdfa]/85 dark:border-[#381015]/80 dark:bg-[#1a0a0d]/85 backdrop-blur-xl flex items-center justify-between px-4 sm:px-6 lg:px-8">
+          <div className="flex items-center space-x-3 truncate">
+            {/* Mobile Hamburger to trigger Drawer */}
+            <button
+              type="button"
+              onClick={() => setIsSidebarExpanded(true)}
+              title="Buka Menu Operasional"
+              aria-label="Buka Menu"
+              className="lg:hidden flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] shadow-xs hover:bg-[#f7edd9] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] transition active:scale-95 cursor-pointer"
+            >
+              <Menu className="h-4.5 w-4.5" />
+            </button>
+            <div className="flex items-center space-x-2 truncate">
+              <span className="hidden sm:inline-flex rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-black text-amber-800 dark:text-amber-300">
+                🏢 Portal Organizer
+              </span>
+              <span className="text-xs sm:text-sm font-black text-[#2c1710] dark:text-[#fff8eb] truncate">
+                {activeEvent ? activeEvent.title : 'Semua Event'}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center space-x-2 sm:space-x-3">
+            {/* Theme Switcher */}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title={theme === 'dark' ? 'Mode Terang' : 'Mode Gelap'}
+              aria-label="Toggle Theme"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] shadow-xs transition hover:bg-[#f7edd9] hover:text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#fef08a] dark:hover:bg-[#2d1218] dark:hover:text-white cursor-pointer"
+            >
+              {theme === 'dark' ? (
+                <Moon className="h-4 w-4 text-amber-300" />
+              ) : (
+                <Sun className="h-4 w-4 text-amber-500" />
+              )}
+            </button>
+
+            {/* Organizer User Badge & Name */}
+            {user && (
+              <div className="hidden sm:flex flex-col items-end text-right">
+                <span className="text-xs font-bold text-[#2c1710] dark:text-[#fff8eb] leading-tight">
+                  {user.name || 'Organizer'}
+                </span>
+                <span className="mt-0.5 rounded-full bg-amber-100 dark:bg-amber-950/90 text-amber-900 dark:text-amber-300 border border-amber-200 dark:border-amber-900 px-1.5 py-0.2 text-[8px] font-black uppercase tracking-wider">
+                  ORGANIZER
+                </span>
+              </div>
+            )}
+
+            {/* Logout Button */}
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Keluar Akun"
+              aria-label="Logout"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-[#7a5c48] shadow-xs transition hover:bg-red-50 hover:border-red-300 hover:text-red-600 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:bg-red-950/40 dark:hover:border-red-900 dark:hover:text-red-400 cursor-pointer"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          </div>
+        </header>
+
+        {/* Dashboard Content */}
+        <div className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 space-y-6 overflow-x-hidden">
+        {/* Organizer Header Banner */}
+        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 p-6 sm:p-7 text-white shadow-xl shadow-red-500/10">
+          <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-1">
+              <div className="flex items-center space-x-2.5">
+                <span className="rounded-full bg-white/20 px-3 py-0.5 text-xs font-black uppercase tracking-wider backdrop-blur-md">
+                  🏢 Portal Pengelola Event
+                </span>
+                <span className="text-xs text-white/80">· Manajemen Terpadu RamaiKan</span>
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-black tracking-tight">
+                Organizer Dashboard
+              </h1>
+              <p className="text-xs sm:text-sm text-white/90 max-w-2xl">
+                Pusat kendali operasional: atur event, kapasitas venue, denah kursi, kategori tiket, sesi rundown, scanner pintu gerbang, tenant vendor, hingga pencairan saldo.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 onClick={() => setShowCreateEventModal(true)}
-                className="flex w-full items-center justify-center space-x-1.5 rounded-xl bg-red-600 px-3.5 py-2.5 text-xs font-black text-white shadow-xs transition hover:bg-red-700"
+                className="flex items-center space-x-1.5 rounded-2xl bg-white px-4 py-2.5 text-xs font-black text-red-600 shadow-md transition hover:bg-amber-50 cursor-pointer"
               >
                 <Plus className="h-4 w-4" />
                 <span>Buat Event Baru</span>
               </button>
               <button
                 onClick={() => setShowPayoutModal(true)}
-                className="flex w-full items-center justify-center space-x-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-black text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+                className="flex items-center space-x-1.5 rounded-2xl bg-red-950/40 px-4 py-2.5 text-xs font-black text-amber-200 backdrop-blur-md transition hover:bg-red-950/60 cursor-pointer"
               >
                 <DollarSign className="h-4 w-4" />
-                <span>Tarik Saldo (Payout)</span>
+                <span>Ajukan Payout</span>
               </button>
             </div>
           </div>
-        </aside>
-
-        {/* Right Main Content Area */}
-        <div className="flex-1 min-w-0 space-y-6 w-full">
+        </div>
 
       {/* Global Event Selector (if event exists) */}
       {events.length > 0 && (
@@ -1123,48 +1398,460 @@ export const OrganizerDashboardPage = () => {
       {/* TAB 7: VENDORS MANAGEMENT */}
       {activeTab === 'vendors' && (
         <div className="space-y-6">
-          <div className="flex items-center justify-between">
+          {/* Header & Event Selector */}
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-[#ebdcc4] pb-5 dark:border-[#381015]">
             <div>
-              <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">
-                Tenant Vendor & Booth Merchant ({vendorsData?.length ?? 0})
-              </h3>
-              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                Daftarkan merchant penjual makanan, minuman, & cinderamata yang beroperasi di arena event Anda.
+              <div className="flex items-center space-x-2">
+                <Store className="h-6 w-6 text-red-600" />
+                <h3 className="text-xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                  Ekosistem Merchant & Vendor Event
+                </h3>
+              </div>
+              <p className="mt-1 text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                Kelola partisipasi vendor, review pengajuan, undang merchant, dan tetapkan booth kasir cashless.
               </p>
             </div>
-            <button
-              onClick={() => setShowVendorModal(true)}
-              className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Daftarkan Vendor Baru</span>
-            </button>
+
+            {/* Event Selector for Scoped Vendor Management */}
+            <div className="flex items-center space-x-2">
+              <label className="text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Event:</label>
+              <select
+                value={activeEventId}
+                onChange={(e) => setSelectedEventId(e.target.value)}
+                className="rounded-xl border border-[#ebdcc4] bg-[#fffdfa] px-3 py-2 text-xs font-bold text-[#2c1710] shadow-xs focus:border-red-600 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#fff8eb]"
+              >
+                {events.map((ev: any) => (
+                  <option key={ev.id} value={ev.id}>
+                    {ev.title}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
-          {isVendorsLoading ? (
-            <div className="h-24 animate-pulse rounded-2xl bg-[#ebdcc4]/40" />
-          ) : !vendorsData || vendorsData.length === 0 ? (
-            <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-8 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa]">
-              Belum ada vendor terdaftar.
-            </div>
-          ) : (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {vendorsData.map((vendor: any) => (
-                <div key={vendor.id} className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center space-x-2">
-                      <Store className="h-5 w-5 text-amber-600" />
-                      <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">{vendor.name}</h4>
-                    </div>
-                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                      TERVERIFIKASI
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">ID: {vendor.id}</p>
+          {/* Sub-tab Navigation */}
+          {(() => {
+            const approvedVendors = (eventVendorsData || []).filter((ev: any) => ev.status === 'APPROVED');
+            const pendingApps = (eventVendorsData || []).filter((ev: any) => ev.type === 'APPLICATION' && ev.status === 'PENDING');
+            const invitations = (eventVendorsData || []).filter((ev: any) => ev.type === 'INVITATION');
+
+            return (
+              <div className="space-y-6">
+                <div className="flex flex-wrap gap-2 border-b border-[#ebdcc4]/60 pb-3 dark:border-[#381015]/60">
+                  <button
+                    onClick={() => setVendorSubTab('approved')}
+                    className={`flex items-center space-x-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                      vendorSubTab === 'approved'
+                        ? 'bg-red-600 text-white shadow-md'
+                        : 'bg-[#ebdcc4]/30 text-[#5a3825] hover:bg-[#ebdcc4]/60 dark:bg-[#200c10] dark:text-[#decbaa]'
+                    }`}
+                  >
+                    <CheckCircle2 className="h-4 w-4" />
+                    <span>Vendor Aktif & Booth</span>
+                    <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-[10px]">{approvedVendors.length}</span>
+                  </button>
+
+                  <button
+                    onClick={() => setVendorSubTab('applications')}
+                    className={`flex items-center space-x-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                      vendorSubTab === 'applications'
+                        ? 'bg-amber-600 text-white shadow-md'
+                        : 'bg-[#ebdcc4]/30 text-[#5a3825] hover:bg-[#ebdcc4]/60 dark:bg-[#200c10] dark:text-[#decbaa]'
+                    }`}
+                  >
+                    <Inbox className="h-4 w-4" />
+                    <span>Pengajuan Masuk</span>
+                    {pendingApps.length > 0 && (
+                      <span className="rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] text-white animate-pulse">
+                        {pendingApps.length}
+                      </span>
+                    )}
+                  </button>
+
+                  <button
+                    onClick={() => setVendorSubTab('invitations')}
+                    className={`flex items-center space-x-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                      vendorSubTab === 'invitations'
+                        ? 'bg-blue-600 text-white shadow-md'
+                        : 'bg-[#ebdcc4]/30 text-[#5a3825] hover:bg-[#ebdcc4]/60 dark:bg-[#200c10] dark:text-[#decbaa]'
+                    }`}
+                  >
+                    <Send className="h-4 w-4" />
+                    <span>Undangan Terkirim</span>
+                    <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-[10px]">{invitations.length}</span>
+                  </button>
+
+                  <button
+                    onClick={() => setVendorSubTab('directory')}
+                    className={`flex items-center space-x-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                      vendorSubTab === 'directory'
+                        ? 'bg-purple-600 text-white shadow-md'
+                        : 'bg-[#ebdcc4]/30 text-[#5a3825] hover:bg-[#ebdcc4]/60 dark:bg-[#200c10] dark:text-[#decbaa]'
+                    }`}
+                  >
+                    <Search className="h-4 w-4" />
+                    <span>Katalog & Undang Vendor</span>
+                  </button>
+
+                  <button
+                    onClick={() => setVendorSubTab('all')}
+                    className={`flex items-center space-x-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                      vendorSubTab === 'all'
+                        ? 'bg-slate-800 text-white shadow-md'
+                        : 'bg-[#ebdcc4]/30 text-[#5a3825] hover:bg-[#ebdcc4]/60 dark:bg-[#200c10] dark:text-[#decbaa]'
+                    }`}
+                  >
+                    <Store className="h-4 w-4" />
+                    <span>Semua Merchant ({vendorsData?.length ?? 0})</span>
+                  </button>
                 </div>
-              ))}
-            </div>
-          )}
+
+                {/* Sub-tab 1: APPROVED VENDORS & BOOTHS */}
+                {vendorSubTab === 'approved' && (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                        Vendor yang telah disetujui untuk event <strong>{activeEvent?.title}</strong>. Tetapkan booth agar vendor dapat menerima pembayaran QR.
+                      </p>
+                    </div>
+
+                    {isEventVendorsLoading ? (
+                      <div className="h-32 animate-pulse rounded-2xl bg-[#ebdcc4]/40" />
+                    ) : approvedVendors.length === 0 ? (
+                      <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] space-y-2">
+                        <Store className="mx-auto h-8 w-8 text-[#ebdcc4] dark:text-[#45141b]" />
+                        <p className="font-bold">Belum ada vendor yang disetujui untuk event ini.</p>
+                        <p className="text-[11px]">Review pengajuan yang masuk atau undang vendor dari katalog.</p>
+                      </div>
+                    ) : (
+                      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                        {approvedVendors.map((ev: any) => (
+                          <div
+                            key={ev.id}
+                            className="flex flex-col justify-between rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs transition hover:shadow-md dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4"
+                          >
+                            <div className="space-y-2">
+                              <div className="flex items-start justify-between">
+                                <div className="space-y-1">
+                                  <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
+                                    {ev.vendor?.name || 'Vendor Merchant'}
+                                  </h4>
+                                  <span className="inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900 dark:bg-amber-950 dark:text-amber-300">
+                                    {ev.vendor?.type || 'FOOD & BEVERAGE'}
+                                  </span>
+                                </div>
+                                <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[10px] font-black text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                                  APPROVED
+                                </span>
+                              </div>
+
+                              <div className="rounded-2xl bg-[#ebdcc4]/20 p-3 text-xs dark:bg-[#250d11]/50 space-y-1">
+                                <div className="flex items-center space-x-1.5 text-[#5a3825] dark:text-[#decbaa]">
+                                  <MapPin className="h-3.5 w-3.5 text-red-600" />
+                                  <span className="font-bold">Booth Kasir:</span>
+                                </div>
+                                {ev.booth ? (
+                                  <div className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                                    {ev.booth.boothName} {ev.booth.boothLocation ? `(${ev.booth.boothLocation})` : ''}
+                                  </div>
+                                ) : (
+                                  <p className="text-[11px] text-amber-700 dark:text-amber-400 italic">
+                                    Belum ada booth yang ditugaskan
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+
+                            <button
+                              onClick={() =>
+                                setAssignBoothModal({
+                                  isOpen: true,
+                                  vendorId: ev.vendorId,
+                                  vendorName: ev.vendor?.name || 'Vendor',
+                                  boothName: ev.booth?.boothName || '',
+                                  boothLocation: ev.booth?.boothLocation || '',
+                                })
+                              }
+                              className="w-full rounded-xl bg-gradient-to-r from-red-600 to-rose-600 py-2 text-xs font-bold text-white shadow-xs hover:from-red-700 hover:to-rose-700 transition"
+                            >
+                              {ev.booth ? 'Ubah Penugasan Booth' : '+ Tetapkan Booth'}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Sub-tab 2: PENDING APPLICATIONS */}
+                {vendorSubTab === 'applications' && (
+                  <div className="space-y-4">
+                    <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                      Daftar pengajuan dari vendor yang berminat bergabung pada event <strong>{activeEvent?.title}</strong>.
+                    </p>
+
+                    {isEventVendorsLoading ? (
+                      <div className="h-32 animate-pulse rounded-2xl bg-[#ebdcc4]/40" />
+                    ) : pendingApps.length === 0 ? (
+                      <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] space-y-1">
+                        <Inbox className="mx-auto h-8 w-8 text-[#ebdcc4] dark:text-[#45141b]" />
+                        <p className="font-bold">Tidak ada pengajuan vendor yang menunggu review saat ini.</p>
+                      </div>
+                    ) : (
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        {pendingApps.map((ev: any) => (
+                          <div
+                            key={ev.id}
+                            className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3"
+                          >
+                            <div className="flex items-start justify-between">
+                              <div>
+                                <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
+                                  {ev.vendor?.name || 'Vendor Baru'}
+                                </h4>
+                                <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+                                  Tipe: {ev.vendor?.type || 'FOOD'} | Diajukan: {new Date(ev.requestedAt || ev.createdAt).toLocaleDateString('id-ID')}
+                                </p>
+                              </div>
+                              <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-black text-amber-900 dark:bg-amber-950 dark:text-amber-300">
+                                PENDING
+                              </span>
+                            </div>
+
+                            {ev.notes && (
+                              <div className="rounded-xl bg-[#ebdcc4]/20 p-3 text-xs text-[#5a3825] dark:bg-[#250d11]/50 dark:text-[#decbaa]">
+                                <span className="font-bold">Catatan Pengajuan: </span>
+                                {ev.notes}
+                              </div>
+                            )}
+
+                            <div className="flex items-center space-x-2 pt-2 border-t border-[#ebdcc4]/40 dark:border-[#381015]/40">
+                              <button
+                                disabled={reviewAppMutation.isPending}
+                                onClick={() =>
+                                  reviewAppMutation.mutate({
+                                    eventId: activeEventId,
+                                    applicationId: ev.id,
+                                    approve: true,
+                                  })
+                                }
+                                className="flex-1 flex items-center justify-center space-x-1 rounded-xl bg-emerald-600 py-2 text-xs font-bold text-white hover:bg-emerald-700 transition disabled:opacity-50"
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                                <span>Setujui (Approve)</span>
+                              </button>
+                              <button
+                                disabled={reviewAppMutation.isPending}
+                                onClick={() =>
+                                  reviewAppMutation.mutate({
+                                    eventId: activeEventId,
+                                    applicationId: ev.id,
+                                    approve: false,
+                                  })
+                                }
+                                className="flex-1 flex items-center justify-center space-x-1 rounded-xl border border-red-200 bg-red-50 py-2 text-xs font-bold text-red-700 hover:bg-red-100 transition dark:border-red-950 dark:bg-red-950/40 dark:text-red-300 disabled:opacity-50"
+                              >
+                                <XCircle className="h-3.5 w-3.5" />
+                                <span>Tolak (Reject)</span>
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Sub-tab 3: SENT INVITATIONS */}
+                {vendorSubTab === 'invitations' && (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                        Undangan yang telah Anda kirimkan ke merchant vendor untuk berpartisipasi di event <strong>{activeEvent?.title}</strong>.
+                      </p>
+                      <button
+                        onClick={() => setVendorSubTab('directory')}
+                        className="rounded-xl bg-purple-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-purple-700 transition"
+                      >
+                        + Buat Undangan Baru
+                      </button>
+                    </div>
+
+                    {isEventVendorsLoading ? (
+                      <div className="h-32 animate-pulse rounded-2xl bg-[#ebdcc4]/40" />
+                    ) : invitations.length === 0 ? (
+                      <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] space-y-1">
+                        <Send className="mx-auto h-8 w-8 text-[#ebdcc4] dark:text-[#45141b]" />
+                        <p className="font-bold">Belum ada undangan yang dikirimkan untuk event ini.</p>
+                      </div>
+                    ) : (
+                      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                        {invitations.map((ev: any) => (
+                          <div
+                            key={ev.id}
+                            className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3"
+                          >
+                            <div className="flex items-start justify-between">
+                              <div>
+                                <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
+                                  {ev.vendor?.name || 'Vendor'}
+                                </h4>
+                                <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+                                  Dikirim: {new Date(ev.requestedAt || ev.createdAt).toLocaleDateString('id-ID')}
+                                </p>
+                              </div>
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                                  ev.status === 'APPROVED'
+                                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                    : ev.status === 'CANCELLED'
+                                    ? 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                                    : 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300'
+                                }`}
+                              >
+                                {ev.status}
+                              </span>
+                            </div>
+
+                            {ev.notes && (
+                              <p className="rounded-xl bg-[#ebdcc4]/20 p-2 text-xs italic text-[#5a3825] dark:bg-[#250d11]/50 dark:text-[#decbaa]">
+                                "{ev.notes}"
+                              </p>
+                            )}
+
+                            {ev.status === 'APPROVED' && (
+                              <div className="rounded-xl bg-emerald-50 p-2 text-center text-xs font-bold text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+                                Undangan Diterima ✓
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Sub-tab 4: VENDOR DIRECTORY CATALOG */}
+                {vendorSubTab === 'directory' && (
+                  <div className="space-y-4">
+                    <div className="flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between">
+                      <div className="relative flex-1 max-w-md">
+                        <Search className="absolute left-3 top-3 h-4 w-4 text-[#7a5c48]" />
+                        <input
+                          type="text"
+                          placeholder="Cari vendor berdasarkan nama atau kategori..."
+                          value={vendorDirectorySearch}
+                          onChange={(e) => setVendorDirectorySearch(e.target.value)}
+                          className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] py-2 pl-9 pr-4 text-xs text-[#2c1710] shadow-xs focus:border-red-600 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#fff8eb]"
+                        />
+                      </div>
+                      <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                        Kirimkan undangan resmi agar vendor dapat langsung bergabung ke event Anda.
+                      </p>
+                    </div>
+
+                    {isDirectoryLoading ? (
+                      <div className="h-32 animate-pulse rounded-2xl bg-[#ebdcc4]/40" />
+                    ) : !vendorDirectoryData || vendorDirectoryData.length === 0 ? (
+                      <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa]">
+                        Tidak ditemukan vendor di katalog tenant.
+                      </div>
+                    ) : (
+                      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                        {vendorDirectoryData.map((vendor: any) => {
+                          const existingAssoc = (eventVendorsData || []).find((ev: any) => ev.vendorId === vendor.id);
+                          return (
+                            <div
+                              key={vendor.id}
+                              className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3"
+                            >
+                              <div className="flex items-center justify-between">
+                                <div className="flex items-center space-x-2">
+                                  <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
+                                    <Store className="h-4 w-4" />
+                                  </div>
+                                  <div>
+                                    <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">{vendor.name}</h4>
+                                    <span className="text-[10px] font-bold text-[#7a5c48] dark:text-[#decbaa]">
+                                      {vendor.type || 'MERCHANT'}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              {existingAssoc ? (
+                                <div className="rounded-xl bg-[#ebdcc4]/20 p-2 text-center text-xs font-bold text-[#5a3825] dark:bg-[#250d11]/50 dark:text-[#decbaa]">
+                                  Status: {existingAssoc.status} ({existingAssoc.type})
+                                </div>
+                              ) : (
+                                <button
+                                  onClick={() =>
+                                    setInviteVendorModal({
+                                      isOpen: true,
+                                      vendorId: vendor.id,
+                                      vendorName: vendor.name,
+                                      notes: '',
+                                    })
+                                  }
+                                  className="w-full rounded-xl bg-purple-600 py-2 text-xs font-bold text-white shadow-xs hover:bg-purple-700 transition flex items-center justify-center space-x-1.5"
+                                >
+                                  <Send className="h-3.5 w-3.5" />
+                                  <span>Undang ke Event Ini</span>
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Sub-tab 5: ALL TENANT VENDORS */}
+                {vendorSubTab === 'all' && (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                        Semua merchant vendor yang terdaftar di akun organizer Anda.
+                      </p>
+                      <button
+                        onClick={() => setShowVendorModal(true)}
+                        className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white shadow-md hover:bg-red-700"
+                      >
+                        <Plus className="h-4 w-4" />
+                        <span>Daftarkan Vendor Baru</span>
+                      </button>
+                    </div>
+
+                    {isVendorsLoading ? (
+                      <div className="h-24 animate-pulse rounded-2xl bg-[#ebdcc4]/40" />
+                    ) : !vendorsData || vendorsData.length === 0 ? (
+                      <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-8 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa]">
+                        Belum ada vendor terdaftar.
+                      </div>
+                    ) : (
+                      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                        {vendorsData.map((vendor: any) => (
+                          <div key={vendor.id} className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-2">
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center space-x-2">
+                                <Store className="h-5 w-5 text-amber-600" />
+                                <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">{vendor.name}</h4>
+                              </div>
+                              <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                                TERVERIFIKASI
+                              </span>
+                            </div>
+                            <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">ID: {vendor.id}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
       )}
 
@@ -1899,6 +2586,143 @@ export const OrganizerDashboardPage = () => {
           </form>
         </div>
       )}
+
+      {/* Modal: Assign Booth */}
+      {assignBoothModal?.isOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!assignBoothModal.boothName.trim()) return;
+              assignBoothMutation.mutate(
+                {
+                  eventId: activeEventId,
+                  vendorId: assignBoothModal.vendorId,
+                  boothName: assignBoothModal.boothName.trim(),
+                  boothLocation: assignBoothModal.boothLocation.trim(),
+                },
+                {
+                  onSuccess: () => setAssignBoothModal(null),
+                }
+              );
+            }}
+            className="relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4"
+          >
+            <button
+              type="button"
+              onClick={() => setAssignBoothModal(null)}
+              className="absolute right-4 top-4 rounded-full p-1 text-[#7a5c48] hover:bg-amber-50 dark:hover:bg-amber-950"
+            >
+              <X className="h-5 w-5" />
+            </button>
+
+            <div className="space-y-1">
+              <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Penugasan Booth Kasir</h3>
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                Tetapkan identitas booth untuk <strong>{assignBoothModal.vendorName}</strong> pada event <strong>{activeEvent?.title}</strong>.
+              </p>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Nama Booth *</label>
+              <input
+                type="text"
+                placeholder="Contoh: Booth A01, Kopi Senja Zone A"
+                value={assignBoothModal.boothName}
+                onChange={(e) =>
+                  setAssignBoothModal({ ...assignBoothModal, boothName: e.target.value })
+                }
+                required
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Lokasi Booth (Opsional)</label>
+              <input
+                type="text"
+                placeholder="Contoh: Hall 1 Dekat Pintu Utama, Zona Kuliner"
+                value={assignBoothModal.boothLocation}
+                onChange={(e) =>
+                  setAssignBoothModal({ ...assignBoothModal, boothLocation: e.target.value })
+                }
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={assignBoothMutation.isPending}
+              className="w-full rounded-xl bg-gradient-to-r from-red-600 to-rose-600 py-3 text-xs font-black text-white hover:from-red-700 hover:to-rose-700 transition disabled:opacity-50"
+            >
+              {assignBoothMutation.isPending ? 'Menyimpan Booth...' : 'Simpan Penugasan Booth →'}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Modal: Invite Vendor */}
+      {inviteVendorModal?.isOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              inviteVendorMutation.mutate(
+                {
+                  eventId: activeEventId,
+                  vendorId: inviteVendorModal.vendorId,
+                  notes: inviteVendorModal.notes.trim(),
+                },
+                {
+                  onSuccess: () => {
+                    setInviteVendorModal(null);
+                    setVendorSubTab('invitations');
+                  },
+                }
+              );
+            }}
+            className="relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4"
+          >
+            <button
+              type="button"
+              onClick={() => setInviteVendorModal(null)}
+              className="absolute right-4 top-4 rounded-full p-1 text-[#7a5c48] hover:bg-amber-50 dark:hover:bg-amber-950"
+            >
+              <X className="h-5 w-5" />
+            </button>
+
+            <div className="space-y-1">
+              <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Undang Vendor ke Event</h3>
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                Kirimkan undangan resmi kepada <strong>{inviteVendorModal.vendorName}</strong> untuk bergabung di event <strong>{activeEvent?.title}</strong>.
+              </p>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Pesan / Catatan Undangan (Opsional)</label>
+              <textarea
+                rows={3}
+                placeholder="Contoh: Kami mengundang tenant Anda dengan paket penempatan booth strategis..."
+                value={inviteVendorModal.notes}
+                onChange={(e) =>
+                  setInviteVendorModal({ ...inviteVendorModal, notes: e.target.value })
+                }
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={inviteVendorMutation.isPending}
+              className="w-full rounded-xl bg-purple-600 py-3 text-xs font-black text-white hover:bg-purple-700 transition disabled:opacity-50 flex items-center justify-center space-x-2"
+            >
+              <Send className="h-4 w-4" />
+              <span>{inviteVendorMutation.isPending ? 'Mengirim Undangan...' : 'Kirim Undangan Resmi →'}</span>
+            </button>
+          </form>
+        </div>
+      )}
+
     </div>
   );
 };

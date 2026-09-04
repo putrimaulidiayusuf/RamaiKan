@@ -228,6 +228,11 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			// Vendor Registration & Listing
 			orgGroup.POST("/vendors", vendorHandler.RegisterVendor)
 			orgGroup.GET("/vendors", vendorHandler.ListOrganizerVendors)
+			orgGroup.GET("/vendor-directory", vendorHandler.SearchVendorDirectory)
+			orgGroup.POST("/events/:id/vendor-invitations", vendorHandler.InviteVendorToEvent)
+			orgGroup.GET("/events/:id/vendors", vendorHandler.ListEventVendorsForOrganizer)
+			orgGroup.POST("/events/:id/vendor-applications/:appId/review", vendorHandler.ReviewVendorApplication)
+			orgGroup.POST("/events/:id/vendors/:vendorId/booths", vendorHandler.AssignBooth)
 
 			// Payouts
 			orgGroup.POST("/payouts", eventHandler.CreateEventPayout)
@@ -242,6 +247,14 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		vendorGroup.Use(middleware.AuthMiddleware(authSvc))
 		vendorGroup.Use(middleware.RequireRoles(model.RoleVendor, model.RoleOrganizer))
 		{
+			vendorGroup.GET("/profile", vendorHandler.GetVendorProfile)
+			vendorGroup.GET("/overview", vendorHandler.GetVendorOverview)
+			vendorGroup.GET("/available-events", vendorHandler.ListAvailableEvents)
+			vendorGroup.POST("/events/:id/apply", vendorHandler.ApplyToEvent)
+			vendorGroup.GET("/applications", vendorHandler.ListMyApplications)
+			vendorGroup.GET("/invitations", vendorHandler.ListMyInvitations)
+			vendorGroup.POST("/invitations/:id/respond", vendorHandler.RespondToInvitation)
+			vendorGroup.GET("/booths", vendorHandler.ListMyBooths)
 			vendorGroup.GET("/sales", vendorHandler.ListBoothSales)
 			vendorGroup.POST("/refunds", vendorHandler.RefundBoothTransaction)
 		}

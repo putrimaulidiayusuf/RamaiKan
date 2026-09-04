@@ -9,11 +9,11 @@ import type {
   RefundBoothPayload,
 } from '../types';
 
-// Wallet hooks
-export const useWallet = () =>
+export const useWallet = (options?: { enabled?: boolean }) =>
   useQuery({
     queryKey: ['wallet'],
     queryFn: () => cashlessService.getWallet(),
+    enabled: options?.enabled,
   });
 
 export const useWalletTransactions = (page = 1, limit = 10) =>

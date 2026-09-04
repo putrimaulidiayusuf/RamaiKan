@@ -28,6 +28,21 @@ type VendorService interface {
 	ProcessBoothPayment(callerUserID string, boothID string, qrToken string, amount float64) (*model.BoothTransaction, error)
 	ListBoothSales(callerUserID string, page, limit int) ([]model.BoothTransaction, int64, error)
 	RefundBoothTransaction(callerUserID string, txID string, reason string) (*model.BoothTransaction, error)
+
+	// Vendor Ecosystem & Application / Invitation flows
+	ApplyToEvent(vendorUserID string, eventID string, notes string) (*model.EventVendor, error)
+	InviteVendorToEvent(organizerUserID string, eventID string, vendorID string, notes string) (*model.EventVendor, error)
+	ReviewApplication(organizerUserID string, eventID string, applicationID string, approve bool) (*model.EventVendor, error)
+	RespondToInvitation(vendorUserID string, invitationID string, accept bool) (*model.EventVendor, error)
+	AssignBooth(organizerUserID string, eventID string, vendorID string, boothName string, boothLocation string) (*model.Booth, error)
+	ListEventVendorsForOrganizer(organizerUserID string, eventID string, status string) ([]model.EventVendor, error)
+	ListVendorApplications(vendorUserID string) ([]model.EventVendor, error)
+	ListVendorInvitations(vendorUserID string) ([]model.EventVendor, error)
+	ListVendorAssignedBooths(vendorUserID string) ([]model.Booth, error)
+	GetVendorOverview(vendorUserID string) (map[string]any, error)
+	ListAvailableEventsForVendor(vendorUserID string) ([]map[string]any, error)
+	SearchVendorsForOrganizer(organizerUserID string, search string) ([]model.Vendor, error)
+	GetVendorProfile(vendorUserID string) (*model.Vendor, error)
 }
 
 type vendorService struct {
@@ -140,6 +155,13 @@ func (s *vendorService) ProcessBoothPayment(callerUserID string, boothID string,
 	if caller.Role != model.RoleSuperAdmin {
 		if caller.TenantID == nil || *caller.TenantID != vendor.TenantID {
 			return nil, ErrTenantMismatch
+		}
+	}
+
+	// Vendor role can only process payments on booths belonging to their vendor
+	if caller.Role == model.RoleVendor {
+		if vendor.OwnerID == nil || *vendor.OwnerID != caller.ID {
+			return nil, errors.New("unauthorized: booth does not belong to your vendor account")
 		}
 	}
 
@@ -380,4 +402,369 @@ func (s *vendorService) generateWalletTOTP(walletID string, timeWindow int64) st
 	h := hmac.New(sha256.New, []byte(s.cfg.JWTSecret))
 	h.Write(fmt.Appendf(nil, "%s:%d", walletID, timeWindow))
 	return fmt.Sprintf("%x", h.Sum(nil))
+}
+
+func (s *vendorService) ApplyToEvent(vendorUserID string, eventID string, notes string) (*model.EventVendor, error) {
+	vendor, err := s.vendorRepo.FindVendorByOwnerID(vendorUserID)
+	if err != nil {
+		return nil, err
+	}
+	if vendor == nil {
+		return nil, ErrVendorNotFound
+	}
+
+	existing, err := s.vendorRepo.FindEventVendorByEventAndVendor(eventID, vendor.ID)
+	if err != nil {
+		return nil, err
+	}
+	if existing != nil {
+		return nil, errors.New("vendor has already applied or been invited to this event")
+	}
+
+	var notesPtr *string
+	if strings.TrimSpace(notes) != "" {
+		trimmed := strings.TrimSpace(notes)
+		notesPtr = &trimmed
+	}
+
+	ev := &model.EventVendor{
+		ID:          uuid.NewString(),
+		EventID:     eventID,
+		VendorID:    vendor.ID,
+		Type:        model.EventVendorTypeApplication,
+		Status:      model.EventVendorStatusPending,
+		Notes:       notesPtr,
+		RequestedAt: time.Now(),
+	}
+
+	if err := s.vendorRepo.CreateEventVendor(ev); err != nil {
+		return nil, err
+	}
+
+	return ev, nil
+}
+
+func (s *vendorService) InviteVendorToEvent(organizerUserID string, eventID string, vendorID string, notes string) (*model.EventVendor, error) {
+	org, err := s.organizerRepo.FindContextByUserID(organizerUserID)
+	if err != nil {
+		return nil, err
+	}
+	if org == nil {
+		return nil, errors.New("organizer profile not found")
+	}
+
+	targetVendor, err := s.vendorRepo.FindVendorByID(vendorID)
+	if err != nil {
+		return nil, err
+	}
+	if targetVendor == nil {
+		return nil, ErrVendorNotFound
+	}
+
+	if targetVendor.TenantID != org.TenantID {
+		return nil, ErrTenantMismatch
+	}
+
+	existing, err := s.vendorRepo.FindEventVendorByEventAndVendor(eventID, vendorID)
+	if err != nil {
+		return nil, err
+	}
+	if existing != nil {
+		return nil, errors.New("vendor is already associated with this event")
+	}
+
+	var notesPtr *string
+	if strings.TrimSpace(notes) != "" {
+		trimmed := strings.TrimSpace(notes)
+		notesPtr = &trimmed
+	}
+
+	ev := &model.EventVendor{
+		ID:          uuid.NewString(),
+		EventID:     eventID,
+		VendorID:    vendorID,
+		Type:        model.EventVendorTypeInvitation,
+		Status:      model.EventVendorStatusPending,
+		Notes:       notesPtr,
+		RequestedAt: time.Now(),
+	}
+
+	if err := s.vendorRepo.CreateEventVendor(ev); err != nil {
+		return nil, err
+	}
+
+	return ev, nil
+}
+
+func (s *vendorService) ReviewApplication(organizerUserID string, eventID string, applicationID string, approve bool) (*model.EventVendor, error) {
+	org, err := s.organizerRepo.FindContextByUserID(organizerUserID)
+	if err != nil {
+		return nil, err
+	}
+	if org == nil {
+		return nil, errors.New("organizer profile not found")
+	}
+
+	ev, err := s.vendorRepo.FindEventVendorByID(applicationID)
+	if err != nil {
+		return nil, err
+	}
+	if ev == nil {
+		return nil, errors.New("application not found")
+	}
+
+	if ev.EventID != eventID {
+		return nil, errors.New("event ID mismatch")
+	}
+
+	if ev.Status != model.EventVendorStatusPending {
+		return nil, errors.New("application is not pending")
+	}
+
+	now := time.Now()
+	ev.ReviewedAt = &now
+	if approve {
+		ev.Status = model.EventVendorStatusApproved
+	} else {
+		ev.Status = model.EventVendorStatusRejected
+	}
+
+	if err := s.vendorRepo.UpdateEventVendor(ev); err != nil {
+		return nil, err
+	}
+
+	return ev, nil
+}
+
+func (s *vendorService) RespondToInvitation(vendorUserID string, invitationID string, accept bool) (*model.EventVendor, error) {
+	vendor, err := s.vendorRepo.FindVendorByOwnerID(vendorUserID)
+	if err != nil {
+		return nil, err
+	}
+	if vendor == nil {
+		return nil, ErrVendorNotFound
+	}
+
+	ev, err := s.vendorRepo.FindEventVendorByID(invitationID)
+	if err != nil {
+		return nil, err
+	}
+	if ev == nil {
+		return nil, errors.New("invitation not found")
+	}
+
+	if ev.VendorID != vendor.ID {
+		return nil, errors.New("unauthorized: invitation is for another vendor")
+	}
+
+	if ev.Type != model.EventVendorTypeInvitation {
+		return nil, errors.New("record is not an invitation")
+	}
+
+	if ev.Status != model.EventVendorStatusPending {
+		return nil, errors.New("invitation is not pending")
+	}
+
+	now := time.Now()
+	ev.ReviewedAt = &now
+	if accept {
+		ev.Status = model.EventVendorStatusApproved
+	} else {
+		ev.Status = model.EventVendorStatusCancelled
+	}
+
+	if err := s.vendorRepo.UpdateEventVendor(ev); err != nil {
+		return nil, err
+	}
+
+	return ev, nil
+}
+
+func (s *vendorService) AssignBooth(organizerUserID string, eventID string, vendorID string, boothName string, boothLocation string) (*model.Booth, error) {
+	org, err := s.organizerRepo.FindContextByUserID(organizerUserID)
+	if err != nil {
+		return nil, err
+	}
+	if org == nil {
+		return nil, errors.New("organizer profile not found")
+	}
+
+	ev, err := s.vendorRepo.FindEventVendorByEventAndVendor(eventID, vendorID)
+	if err != nil {
+		return nil, err
+	}
+	if ev == nil || ev.Status != model.EventVendorStatusApproved {
+		return nil, errors.New("vendor is not approved for this event")
+	}
+
+	var locPtr *string
+	if strings.TrimSpace(boothLocation) != "" {
+		trimmed := strings.TrimSpace(boothLocation)
+		locPtr = &trimmed
+	}
+
+	booth := &model.Booth{
+		ID:            uuid.NewString(),
+		VendorID:      vendorID,
+		EventID:       eventID,
+		BoothName:     boothName,
+		BoothLocation: locPtr,
+		Status:        model.BoothStatusActive,
+	}
+
+	if err := s.vendorRepo.CreateBooth(booth); err != nil {
+		return nil, err
+	}
+
+	ev.BoothID = &booth.ID
+	if err := s.vendorRepo.UpdateEventVendor(ev); err != nil {
+		return nil, err
+	}
+
+	return booth, nil
+}
+
+func (s *vendorService) ListEventVendorsForOrganizer(organizerUserID string, eventID string, status string) ([]model.EventVendor, error) {
+	org, err := s.organizerRepo.FindContextByUserID(organizerUserID)
+	if err != nil {
+		return nil, err
+	}
+	if org == nil {
+		return nil, errors.New("organizer profile not found")
+	}
+
+	return s.vendorRepo.ListEventVendorsByEventID(eventID, status)
+}
+
+func (s *vendorService) ListVendorApplications(vendorUserID string) ([]model.EventVendor, error) {
+	vendor, err := s.vendorRepo.FindVendorByOwnerID(vendorUserID)
+	if err != nil {
+		return nil, err
+	}
+	if vendor == nil {
+		return nil, ErrVendorNotFound
+	}
+
+	return s.vendorRepo.ListEventVendorsByVendorID(vendor.ID, model.EventVendorTypeApplication)
+}
+
+func (s *vendorService) ListVendorInvitations(vendorUserID string) ([]model.EventVendor, error) {
+	vendor, err := s.vendorRepo.FindVendorByOwnerID(vendorUserID)
+	if err != nil {
+		return nil, err
+	}
+	if vendor == nil {
+		return nil, ErrVendorNotFound
+	}
+
+	return s.vendorRepo.ListEventVendorsByVendorID(vendor.ID, model.EventVendorTypeInvitation)
+}
+
+func (s *vendorService) ListVendorAssignedBooths(vendorUserID string) ([]model.Booth, error) {
+	vendor, err := s.vendorRepo.FindVendorByOwnerID(vendorUserID)
+	if err != nil {
+		return nil, err
+	}
+	if vendor == nil {
+		return nil, ErrVendorNotFound
+	}
+
+	return s.vendorRepo.FindBoothsWithEventByVendorID(vendor.ID)
+}
+
+func (s *vendorService) GetVendorOverview(vendorUserID string) (map[string]any, error) {
+	vendor, err := s.vendorRepo.FindVendorByOwnerID(vendorUserID)
+	if err != nil {
+		return nil, err
+	}
+	if vendor == nil {
+		return nil, ErrVendorNotFound
+	}
+
+	booths, err := s.vendorRepo.FindBoothsByVendorID(vendor.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	var boothIDs []string
+	for _, b := range booths {
+		boothIDs = append(boothIDs, b.ID)
+	}
+
+	todaySales, totalTx, successTx, refundTx, err := s.vendorRepo.GetVendorOverviewMetrics(boothIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	return map[string]any{
+		"vendor":                  vendor,
+		"today_sales":             todaySales,
+		"total_transactions":      totalTx,
+		"successful_transactions": successTx,
+		"refunded_transactions":   refundTx,
+		"booths_count":            len(booths),
+	}, nil
+}
+
+func (s *vendorService) ListAvailableEventsForVendor(vendorUserID string) ([]map[string]any, error) {
+	vendor, err := s.vendorRepo.FindVendorByOwnerID(vendorUserID)
+	if err != nil {
+		return nil, err
+	}
+	if vendor == nil {
+		return nil, ErrVendorNotFound
+	}
+
+	events, err := s.vendorRepo.ListPublishedEventsInTenant(vendor.TenantID)
+	if err != nil {
+		return nil, err
+	}
+
+	evs, err := s.vendorRepo.ListEventVendorsByVendorID(vendor.ID, "")
+	if err != nil {
+		return nil, err
+	}
+
+	evMap := make(map[string]model.EventVendor)
+	for _, ev := range evs {
+		evMap[ev.EventID] = ev
+	}
+
+	var result []map[string]any
+	for _, event := range events {
+		item := map[string]any{
+			"event": event,
+		}
+		if ev, exists := evMap[event.ID]; exists {
+			item["participation"] = ev
+		} else {
+			item["participation"] = nil
+		}
+		result = append(result, item)
+	}
+
+	return result, nil
+}
+
+func (s *vendorService) SearchVendorsForOrganizer(organizerUserID string, search string) ([]model.Vendor, error) {
+	org, err := s.organizerRepo.FindContextByUserID(organizerUserID)
+	if err != nil {
+		return nil, err
+	}
+	if org == nil {
+		return nil, errors.New("organizer profile not found")
+	}
+
+	return s.vendorRepo.SearchVendorsInTenant(org.TenantID, search)
+}
+
+func (s *vendorService) GetVendorProfile(vendorUserID string) (*model.Vendor, error) {
+	vendor, err := s.vendorRepo.FindVendorByOwnerID(vendorUserID)
+	if err != nil {
+		return nil, err
+	}
+	if vendor == nil {
+		return nil, ErrVendorNotFound
+	}
+	return vendor, nil
 }

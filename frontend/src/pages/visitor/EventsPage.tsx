@@ -4,7 +4,7 @@ import { useEvents } from '../../hooks/useEvents';
 import useAuthStore from '../../stores/useAuthStore';
 import useFavoriteStore from '../../stores/useFavoriteStore';
 import {
-  Calendar, MapPin, Clock, ChevronLeft, ChevronRight,
+  Calendar, MapPin, Clock, ChevronLeft, ChevronRight, ChevronDown,
   AlertCircle, Search, Filter, Sparkles, ArrowRight,
   Music, UtensilsCrossed, BookOpen, Palette, Trophy,
   X, LayoutGrid, Heart, CheckCircle2
@@ -216,61 +216,57 @@ export const EventsPage = () => {
       </div>
 
       {/* Search & Filter Bar Container */}
-      <div className="glass-card rounded-3xl p-5 space-y-5 border border-[#ebdcc4]/80 dark:border-[#381015]/80">
+      <div className="glass-card rounded-3xl p-3.5 sm:p-5 space-y-3.5 sm:space-y-5 border border-[#ebdcc4]/80 dark:border-[#381015]/80">
         {/* Top Search & Filter Controls */}
-        <div className="grid gap-3 md:grid-cols-12">
+        <div className="grid grid-cols-2 md:grid-cols-12 gap-2.5 sm:gap-3">
           {/* Main Search Input */}
-          <div className="relative md:col-span-6">
-            <Search className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[#a88d7b]" />
+          <div className="relative col-span-2 md:col-span-6">
+            <Search className="absolute left-3.5 sm:left-4 top-1/2 h-4 sm:h-5 w-4 sm:w-5 -translate-y-1/2 text-[#a88d7b]" />
             <input
               type="text"
-              placeholder="Cari berdasarkan judul event, nama venue, alamat, atau tanggal..."
+              placeholder="Cari berdasarkan judul event, nama venue, alamat..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full rounded-2xl border border-[#ebdcc4]/90 bg-[#fffdfa]/80 pl-11 pr-4 py-3 text-sm font-medium text-[#2c1710] placeholder:text-[#a88d7b] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 dark:border-[#45141b]/90 dark:bg-[#200c10]/80 dark:text-white dark:placeholder:text-[#8c715e]"
+              className="w-full rounded-2xl border border-[#ebdcc4]/90 bg-[#fffdfa]/80 pl-10 sm:pl-11 pr-4 py-2.5 sm:py-3 text-xs sm:text-sm font-medium text-[#2c1710] placeholder:text-[#a88d7b] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 dark:border-[#45141b]/90 dark:bg-[#200c10]/80 dark:text-white dark:placeholder:text-[#8c715e]"
             />
           </div>
 
           {/* Date Filter Button with Calendar Popup */}
-          <div className="md:col-span-3">
+          <div className="col-span-1 md:col-span-3">
             <button
               type="button"
               onClick={() => setIsCalendarOpen(true)}
-              className="flex w-full items-center justify-between rounded-2xl border border-[#ebdcc4]/90 bg-[#fffdfa]/80 px-4 py-3 text-xs sm:text-sm font-medium text-[#2c1710] dark:border-[#45141b]/90 dark:bg-[#200c10]/80 dark:text-white hover:border-red-500 transition"
+              className="flex w-full items-center justify-between rounded-2xl border border-[#ebdcc4]/90 bg-[#fffdfa]/80 px-3 sm:px-4 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold text-[#2c1710] dark:border-[#45141b]/90 dark:bg-[#200c10]/80 dark:text-white hover:border-red-500 transition active:scale-95 shadow-2xs group"
             >
-              <div className="flex items-center space-x-2 truncate">
-                <Calendar className="h-4 w-4 text-red-500 shrink-0" />
-                <span className="truncate">
-                  {selectedDateFilter === 'ALL'
-                    ? 'Semua Waktu Acara'
-                    : selectedDateFilter === 'WEEKEND'
-                    ? 'Akhir Pekan'
-                    : selectedDateFilter === 'MONTH'
-                    ? 'Bulan Ini'
-                    : selectedSpecificDate
-                    ? new Date(selectedSpecificDate).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
-                    : 'Pilih Tanggal'}
-                </span>
-              </div>
-              <span className="rounded-md bg-amber-100 dark:bg-amber-950 px-1.5 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300 shrink-0">
-                Kalender 📅
+              <span className="truncate text-left text-[#422006] dark:text-[#fdf0cf]">
+                {selectedDateFilter === 'ALL'
+                  ? 'Semua Waktu'
+                  : selectedDateFilter === 'WEEKEND'
+                  ? 'Akhir Pekan'
+                  : selectedDateFilter === 'MONTH'
+                  ? 'Bulan Ini'
+                  : selectedSpecificDate
+                  ? new Date(selectedSpecificDate).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' })
+                  : 'Pilih Tanggal'}
               </span>
+              <Calendar className="h-4 w-4 text-red-500 shrink-0 ml-1.5 transition-transform group-hover:scale-110" />
             </button>
           </div>
 
-          {/* Sort Filter */}
-          <div className="md:col-span-3">
+          {/* Sort / Filter Select */}
+          <div className="col-span-1 md:col-span-3">
             <div className="relative">
-              <Filter className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#a88d7b]" />
+              <Filter className="absolute left-2.5 sm:left-3.5 top-1/2 h-3.5 sm:h-4 w-3.5 sm:w-4 -translate-y-1/2 text-[#a88d7b] pointer-events-none" />
               <select
                 value={sortBy}
                 onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                className="w-full appearance-none rounded-2xl border border-[#ebdcc4]/90 bg-[#fffdfa]/80 pl-10 pr-8 py-3 text-xs sm:text-sm font-medium text-[#2c1710] dark:border-[#45141b]/90 dark:bg-[#200c10]/80 dark:text-white"
+                className="w-full appearance-none rounded-2xl border border-[#ebdcc4]/90 bg-[#fffdfa]/80 pl-7 sm:pl-9 pr-7 sm:pr-8 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold text-[#422006] dark:border-[#45141b]/90 dark:bg-[#200c10]/80 dark:text-[#fdf0cf] shadow-2xs truncate cursor-pointer hover:border-red-500 transition"
               >
-                <option value="SOONEST">Urutkan: Tanggal Terdekat</option>
-                <option value="NEWEST">Urutkan: Terbaru</option>
-                <option value="TITLE_ASC">Urutkan: Judul (A – Z)</option>
+                <option value="SOONEST">Filter: Terdekat</option>
+                <option value="NEWEST">Filter: Terbaru</option>
+                <option value="TITLE_ASC">Filter: A – Z</option>
               </select>
+              <ChevronDown className="absolute right-2.5 sm:right-3 top-1/2 h-3.5 sm:h-4 w-3.5 sm:w-4 -translate-y-1/2 text-[#a88d7b] pointer-events-none" />
             </div>
           </div>
         </div>
