@@ -175,6 +175,10 @@ func (s *seatService) ListEventSeats(eventID string, scheduleID string) ([]model
 		return nil, fmt.Errorf("failed to query seats: %w", err)
 	}
 
+	if scheduleID == "" {
+		return seats, nil
+	}
+
 	// Fetch active holds for this schedule
 	holds, err := s.seatRepo.FindActiveHoldsForSchedule(scheduleID)
 	if err != nil {

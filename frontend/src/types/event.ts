@@ -4,6 +4,7 @@ export interface Venue {
   id: string;
   name: string;
   address: string;
+  city?: string;
   latitude?: number | null;
   longitude?: number | null;
   capacity: number;

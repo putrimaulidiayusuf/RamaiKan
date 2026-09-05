@@ -40,5 +40,5 @@ export const useEventSeats = (eventId: string, scheduleId?: string) =>
   useQuery({
     queryKey: ['event-seats', eventId, scheduleId],
     queryFn: () => eventService.getEventSeats(eventId, scheduleId),
-    enabled: !!eventId && !!scheduleId,
+    enabled: !!eventId,
   });

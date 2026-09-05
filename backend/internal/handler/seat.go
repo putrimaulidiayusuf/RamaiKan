@@ -66,11 +66,6 @@ func (h *SeatHandler) ListEventSeats(c *gin.Context) {
 	eventID := c.Param("id")
 	scheduleID := c.Query("scheduleId")
 
-	if scheduleID == "" {
-		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", "Query parameter 'scheduleId' is required")
-		return
-	}
-
 	seats, err := h.seatSvc.ListEventSeats(eventID, scheduleID)
 	if err != nil {
 		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
