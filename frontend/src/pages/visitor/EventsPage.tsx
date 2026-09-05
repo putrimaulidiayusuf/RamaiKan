@@ -296,29 +296,32 @@ export const EventsPage = () => {
         </div>
       </div>
 
-      {/* Filter Stats & Grid Multiplier Controls - Sejajar langsung di samping teks */}
-      <div className="flex items-center gap-2.5 sm:gap-3 text-xs font-bold text-[#7a5c48] dark:text-[#decbaa] px-1 py-1">
-        <span>Menampilkan {filteredEvents.length} event pilihan</span>
+      {/* Filter Stats & Grid Multiplier Controls - Space between: Teks di kiri, Tombol Grid di ujung kanan */}
+      <div className="flex items-center justify-between gap-2.5 sm:gap-3 text-xs font-bold text-[#7a5c48] dark:text-[#decbaa] px-1 py-1">
+        <div className="flex items-center gap-2.5 sm:gap-3 flex-wrap">
+          <span>Menampilkan {filteredEvents.length} event pilihan</span>
 
-        {(searchQuery || selectedCategory !== 'ALL' || selectedDateFilter !== 'ALL') && (
-          <button
-            onClick={() => {
-              setSearchQuery('');
-              setSelectedCategory('ALL');
-              setSelectedDateFilter('ALL');
-              setSelectedSpecificDate(null);
-            }}
-            className="text-red-600 hover:underline dark:text-amber-400 font-bold"
-          >
-            Reset Semua Filter
-          </button>
-        )}
+          {(searchQuery || selectedCategory !== 'ALL' || selectedDateFilter !== 'ALL') && (
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setSelectedCategory('ALL');
+                setSelectedDateFilter('ALL');
+                setSelectedSpecificDate(null);
+              }}
+              className="text-red-600 hover:underline dark:text-amber-400 font-bold cursor-pointer"
+            >
+              Reset Semua Filter
+            </button>
+          )}
+        </div>
 
-        {/* Single Grid Toggle Button: Langsung di pinggir teks agar sejajar */}
+        {/* Single Grid Toggle Button: Diposisikan di ujung kanan */}
         <button
           type="button"
           onClick={() => handleSetGridMultiplier(gridMultiplier === 1 ? 2 : 1)}
-          className={`flex h-8 w-8 items-center justify-center rounded-xl border transition-all duration-300 active:scale-95 shrink-0 ${
+          className={`flex h-8 w-8 items-center justify-center rounded-xl border transition-all duration-300 active:scale-95 shrink-0 cursor-pointer ${
             gridMultiplier === 2
               ? 'bg-gradient-to-r from-red-600 to-amber-500 text-white border-red-500/40 shadow-md shadow-red-500/25'
               : 'bg-white text-[#5a3825] border-[#ebdcc4] shadow-xs hover:border-red-400 hover:text-red-600 dark:bg-[#200c10] dark:text-[#decbaa] dark:border-[#45141b] dark:hover:border-red-500/60'
