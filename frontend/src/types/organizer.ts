@@ -5,7 +5,7 @@ import { z } from 'zod';
 export const createEventSchema = z.object({
   title: z.string().min(3, 'Judul event minimal 3 karakter'),
   description: z.string().optional(),
-  bannerUrl: z.string().url('URL banner tidak valid').optional().or(z.literal('')),
+  bannerUrl: z.string().optional().or(z.literal('')),
   venueId: z.string().min(1, 'Pilih venue event'),
   startAt: z.string().min(1, 'Waktu mulai wajib diisi'),
   endAt: z.string().min(1, 'Waktu selesai wajib diisi'),
@@ -17,6 +17,7 @@ export type CreateEventFormValues = z.infer<typeof createEventSchema>;
 export const createVenueSchema = z.object({
   name: z.string().min(2, 'Nama venue minimal 2 karakter'),
   address: z.string().min(5, 'Alamat venue minimal 5 karakter'),
+  city: z.string().min(2, 'Kota venue minimal 2 karakter'),
   capacity: z.coerce.number().min(1, 'Kapasitas minimal 1 orang'),
   latitude: z.coerce.number().optional(),
   longitude: z.coerce.number().optional(),

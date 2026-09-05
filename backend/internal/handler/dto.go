@@ -154,22 +154,24 @@ func mapSeatMapDTOs(seatMaps []model.SeatMap, eventID string) []SeatMapDTO {
 
 // SeatDTO matches OpenAPI Seat schema
 type SeatDTO struct {
-	ID        string  `json:"id"`
-	SeatMapID string  `json:"seatMapId"`
-	Row       string  `json:"row"`
-	Number    int     `json:"number"`
-	Category  string  `json:"category"`
-	Status    string  `json:"status"`
-	Price     float64 `json:"price"`
+	ID               string  `json:"id"`
+	SeatMapID        string  `json:"seatMapId"`
+	TicketCategoryID string  `json:"ticketCategoryId,omitempty"`
+	Row              string  `json:"row"`
+	Number           int     `json:"number"`
+	Category         string  `json:"category"`
+	Status           string  `json:"status"`
+	Price            float64 `json:"price"`
 }
 
 func mapSeatDTO(s *model.Seat) SeatDTO {
 	dto := SeatDTO{
-		ID:        s.ID,
-		SeatMapID: s.SeatMapID,
-		Row:       s.RowLabel,
-		Number:    s.SeatNumber,
-		Status:    s.Status,
+		ID:               s.ID,
+		SeatMapID:        s.SeatMapID,
+		TicketCategoryID: s.TicketCategoryID,
+		Row:              s.RowLabel,
+		Number:           s.SeatNumber,
+		Status:           s.Status,
 	}
 	if s.TicketCategory != nil {
 		dto.Category = s.TicketCategory.Name

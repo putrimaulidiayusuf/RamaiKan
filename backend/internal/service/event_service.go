@@ -38,7 +38,7 @@ type PayoutResponse struct {
 type CreateEventRequest struct {
 	Title       string    `json:"title" binding:"required"`
 	Description *string   `json:"description"`
-	BannerURL   *string   `json:"bannerUrl" binding:"omitempty,uri"`
+	BannerURL   *string   `json:"bannerUrl"`
 	VenueID     string    `json:"venueId" binding:"required,uuid"`
 	StartAt     time.Time `json:"startAt" binding:"required"`
 	EndAt       time.Time `json:"endAt" binding:"required"`
@@ -49,19 +49,19 @@ type CreateEventRequest struct {
 type UpdateEventRequest struct {
 	Title       *string    `json:"title"`
 	Description *string    `json:"description"`
-	BannerURL   *string    `json:"bannerUrl" binding:"omitempty,uri"`
+	BannerURL   *string    `json:"bannerUrl"`
 	StartAt     *time.Time `json:"startAt"`
 	EndAt       *time.Time `json:"endAt"`
 	Status      *string    `json:"status" binding:"omitempty,oneof=DRAFT PUBLISHED CANCELLED COMPLETED"`
 }
 
 type CreateTicketCategoryRequest struct {
-	Name        string    `json:"name" binding:"required"`
-	Description *string   `json:"description"`
-	Price       float64   `json:"price" binding:"required,gte=0"`
-	Capacity    int       `json:"capacity" binding:"required,gt=0"`
-	SaleStartAt time.Time `json:"saleStartAt" binding:"required"`
-	SaleEndAt   time.Time `json:"saleEndAt" binding:"required"`
+	Name        string     `json:"name" binding:"required"`
+	Description *string    `json:"description"`
+	Price       float64    `json:"price" binding:"required,gte=0"`
+	Capacity    int        `json:"capacity" binding:"required,gt=0"`
+	SaleStartAt *time.Time `json:"saleStartAt"`
+	SaleEndAt   *time.Time `json:"saleEndAt"`
 }
 
 type UpdateTicketCategoryRequest struct {
@@ -429,7 +429,17 @@ func (s *eventService) CreateTicketCategory(userID string, eventID string, req *
 	if err := s.verifyEventOwnership(userID, eventID); err != nil {
 		return nil, err
 	}
-	if req.SaleStartAt.After(req.SaleEndAt) {
+
+	saleStart := time.Now()
+	if req.SaleStartAt != nil && !req.SaleStartAt.IsZero() {
+		saleStart = *req.SaleStartAt
+	}
+	saleEnd := saleStart.Add(30 * 24 * time.Hour)
+	if req.SaleEndAt != nil && !req.SaleEndAt.IsZero() {
+		saleEnd = *req.SaleEndAt
+	}
+
+	if saleStart.After(saleEnd) {
 		return nil, errors.New("sale start time must be before sale end time")
 	}
 
@@ -441,8 +451,8 @@ func (s *eventService) CreateTicketCategory(userID string, eventID string, req *
 		Price:       req.Price,
 		Capacity:    req.Capacity,
 		Available:   req.Capacity,
-		SaleStartAt: req.SaleStartAt,
-		SaleEndAt:   req.SaleEndAt,
+		SaleStartAt: saleStart,
+		SaleEndAt:   saleEnd,
 	}
 
 	if err := s.ticketCategoryRepo.Create(cat); err != nil {

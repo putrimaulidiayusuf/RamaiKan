@@ -47,12 +47,13 @@ import {
   type CreateSeatMapFormValues,
 } from '../../types';
 import { formatCurrency } from '../../utils';
+import { useEventSeats } from '../../hooks/useEvents';
 import {
   Calendar, Plus, DollarSign, Users,
   Building2, Shield, Store, Grid3X3, AlertCircle, X,
   ChevronLeft, ChevronRight, LayoutDashboard, Ticket, Clock,
   Trash2, Menu, Sparkles, Sun, Moon, LogOut,
-  Search, Check, CheckCircle2, XCircle, Send, Inbox, MapPin
+  Search, Check, CheckCircle2, XCircle, Send, Inbox, MapPin, Maximize2
 } from 'lucide-react';
 
 const getDefaultStartAt = () => new Date(Date.now() + 86400000).toISOString().slice(0, 16);
@@ -105,6 +106,8 @@ export const OrganizerDashboardPage = () => {
   const [showCreateCategoryModal, setShowCreateCategoryModal] = useState(false);
   const [showCreateScheduleModal, setShowCreateScheduleModal] = useState(false);
   const [showBulkSeatsModal, setShowBulkSeatsModal] = useState(false);
+  const [showLayoutImageModal, setShowLayoutImageModal] = useState(false);
+  const [selectedSeatRow, setSelectedSeatRow] = useState<string>('ALL');
 
   // Queries
   const { data: eventsData, isLoading: isEventsLoading } = useOrganizerEvents(eventPage, 10);
@@ -122,6 +125,7 @@ export const OrganizerDashboardPage = () => {
   const { data: analytics } = useEventAnalytics(activeEventId);
   const { data: attendeesData, isLoading: isAttendeesLoading } = useEventAttendees(activeEventId, attendeesPage, 15);
   const { data: categoriesData, isLoading: isCategoriesLoading } = useEventCategories(activeEventId);
+  const { data: eventSeats, isLoading: isSeatsLoading } = useEventSeats(activeEventId);
   const { data: schedulesData, isLoading: isSchedulesLoading } = useEventSchedules(activeEventId);
   const { data: gatesData, isLoading: isGatesLoading } = useEventGates(activeEventId);
   const { data: vendorsData, isLoading: isVendorsLoading } = useOrganizerVendors();
@@ -188,6 +192,7 @@ export const OrganizerDashboardPage = () => {
     defaultValues: {
       name: '',
       address: '',
+      city: 'Jakarta',
       capacity: 1000,
     },
   });
@@ -208,20 +213,13 @@ export const OrganizerDashboardPage = () => {
     }
   }, [activeEventId, payoutForm]);
 
-  const seatMapForm = useForm<CreateSeatMapFormValues>({
-    resolver: zodResolver(createSeatMapSchema) as any,
-    defaultValues: {
-      venueId: venues.length > 0 ? venues[0].id : '',
-      rows: 10,
-      cols: 10,
-    },
-  });
-
   // Ticket category form state
   const [catName, setCatName] = useState('VIP Seated');
   const [catDesc, setCatDesc] = useState('Akses baris depan panggung');
   const [catPrice, setCatPrice] = useState(500000);
   const [catCapacity, setCatCapacity] = useState(100);
+  const [catSaleStart, setCatSaleStart] = useState(getDefaultStartAt());
+  const [catSaleEnd, setCatSaleEnd] = useState(getDefaultEndAt());
 
   // Schedule form state
   const [schedName, setSchedName] = useState('Opening Ceremony');
@@ -234,6 +232,33 @@ export const OrganizerDashboardPage = () => {
   const [bulkCount, setBulkCount] = useState(10);
   const [bulkCatId, setBulkCatId] = useState('');
 
+  useEffect(() => {
+    if (venues.length > 0 && !eventForm.getValues('venueId')) {
+      eventForm.setValue('venueId', venues[0].id);
+    }
+  }, [venues, eventForm]);
+
+  useEffect(() => {
+    if (venueSeatMaps && venueSeatMaps.length > 0 && !bulkSeatMapId) {
+      setBulkSeatMapId(venueSeatMaps[0].id);
+    }
+  }, [venueSeatMaps, bulkSeatMapId]);
+
+  useEffect(() => {
+    if (categoriesData && categoriesData.length > 0 && !bulkCatId) {
+      setBulkCatId(categoriesData[0].id);
+    }
+  }, [categoriesData, bulkCatId]);
+
+  const seatMapForm = useForm<CreateSeatMapFormValues>({
+    resolver: zodResolver(createSeatMapSchema) as any,
+    defaultValues: {
+      venueId: venues.length > 0 ? venues[0].id : '',
+      rows: 10,
+      cols: 10,
+    },
+  });
+
   // Gate state
   const [gateName, setGateName] = useState('Gate 1 - Pintu Utama');
 
@@ -243,7 +268,23 @@ export const OrganizerDashboardPage = () => {
 
   // Handlers
   const handleCreateEventSubmit = (values: CreateEventFormValues) => {
-    createEventMutation.mutate(values, {
+    if (!values.venueId) {
+      alert('Silakan pilih master venue terlebih dahulu.');
+      return;
+    }
+    const payload: any = {
+      title: values.title.trim(),
+      description: values.description?.trim() || '',
+      venueId: values.venueId,
+      startAt: new Date(values.startAt).toISOString(),
+      endAt: new Date(values.endAt).toISOString(),
+      status: values.status || 'PUBLISHED',
+    };
+    if (values.bannerUrl && values.bannerUrl.trim()) {
+      payload.bannerUrl = values.bannerUrl.trim();
+    }
+
+    createEventMutation.mutate(payload, {
       onSuccess: () => {
         setShowCreateEventModal(false);
         eventForm.reset();
@@ -289,6 +330,8 @@ export const OrganizerDashboardPage = () => {
         description: catDesc.trim(),
         price: Number(catPrice),
         capacity: Number(catCapacity),
+        saleStartAt: new Date(catSaleStart).toISOString(),
+        saleEndAt: new Date(catSaleEnd).toISOString(),
       },
     }, {
       onSuccess: () => {
@@ -320,13 +363,24 @@ export const OrganizerDashboardPage = () => {
 
   const handleBulkCreateSeats = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeEventId || !bulkSeatMapId) return;
+    if (!activeEventId) {
+      alert('Silakan pilih event terlebih dahulu.');
+      return;
+    }
+    if (!bulkSeatMapId) {
+      alert('Silakan pilih Denah Venue. Jika belum ada denah venue, buat template denah di menu Master Venue.');
+      return;
+    }
+    if (!bulkCatId) {
+      alert('Silakan pilih Kategori Tiket untuk dihubungkan ke kursi penonton.');
+      return;
+    }
 
     const seats = Array.from({ length: Number(bulkCount) }, (_, i) => ({
       row: bulkRow.toUpperCase().trim(),
       number: i + 1,
-      categoryId: bulkCatId || undefined,
-      status: 'AVAILABLE',
+      categoryId: bulkCatId,
+      status: 'AVAILABLE' as const,
     }));
 
     bulkCreateSeatsMutation.mutate({
@@ -1243,6 +1297,12 @@ export const OrganizerDashboardPage = () => {
                         <span>Kapasitas: {cat.capacity}</span>
                         <span>Tersedia: {cat.available}</span>
                       </div>
+                      <div className="flex items-center justify-between text-[11px] pt-1 font-semibold text-red-600 dark:text-red-400">
+                        <span>Alokasi Kursi:</span>
+                        <span className="rounded-md bg-red-100 px-2 py-0.5 font-bold dark:bg-red-950/40">
+                          {(eventSeats || []).filter((s: any) => s.ticketCategoryId === cat.id).length} Kursi Terhubung
+                        </span>
+                      </div>
                       {cat.description && (
                         <p className="text-xs text-[#5a3825] dark:text-[#d3bca0]">{cat.description}</p>
                       )}
@@ -1400,38 +1460,308 @@ export const OrganizerDashboardPage = () => {
         </div>
       )}
 
-      {/* TAB 5: SEAT ALLOCATION */}
-      {activeTab === 'seats' && (
-        <div className="space-y-6">
-          <div className="flex items-center justify-between">
-            <div>
-              <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">
-                Pengaturan Kursi Event: {activeEvent?.title}
-              </h3>
-              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                Generate kursi (misal baris A nomor 1 s/d 10) dan pasangkan dengan Kategori Tiket untuk event ini.
-              </p>
-            </div>
-            <button
-              onClick={() => setShowBulkSeatsModal(true)}
-              className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Bulk Generate Kursi</span>
-            </button>
-          </div>
+      {/* TAB 5: SEAT ALLOCATION & 3:4 BLUEPRINT LAYOUT */}
+      {activeTab === 'seats' && (() => {
+        const seats = eventSeats || [];
+        const availableSeats = seats.filter((s: any) => s.status === 'AVAILABLE');
+        const bookedSeats = seats.filter((s: any) => s.status === 'BOOKED' || s.status === 'HELD');
+        const rowsList = Array.from(new Set(seats.map((s: any) => s.row))).sort();
+        const filteredSeats = selectedSeatRow === 'ALL' 
+          ? seats 
+          : seats.filter((s: any) => s.row === selectedSeatRow);
 
-          <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4">
-            <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">Struktur Penomoran Kursi</h4>
-            <div className="rounded-2xl bg-amber-500/10 p-4 text-xs text-[#5a3825] dark:text-[#decbaa] leading-relaxed">
-              <p className="font-bold mb-1">Panduan Pengaturan Kursi Penonton:</p>
-              <p>1. Kursi diatur per baris huruf (A, B, C...) dan nomor berurutan (1, 2, 3...).</p>
-              <p>2. Hubungkan baris kursi dengan Kategori Tiket (contoh Baris A = VIP, Baris B = Regular).</p>
-              <p>3. Visitor nantinya akan memilih kursi ini pada layar denah saat memesan tiket.</p>
+        // Group filtered seats by row
+        const groupedByRow: Record<string, any[]> = {};
+        filteredSeats.forEach((s: any) => {
+          if (!groupedByRow[s.row]) groupedByRow[s.row] = [];
+          groupedByRow[s.row].push(s);
+        });
+
+        return (
+          <div className="space-y-6">
+            {/* Header */}
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-[#ebdcc4] pb-5 dark:border-[#381015]">
+              <div>
+                <div className="flex items-center space-x-2">
+                  <Grid3X3 className="h-6 w-6 text-red-600" />
+                  <h3 className="text-xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                    Manajemen Kursi & Layout Denah Arena
+                  </h3>
+                </div>
+                <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] mt-1">
+                  Event: <span className="font-bold text-[#2c1710] dark:text-white">{activeEvent?.title || 'Pilih Event'}</span> • Bangun kursi terhubung ke tier tiket pengunjung dengan visualisasi layout rasio 3:4.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowLayoutImageModal(true)}
+                  className="flex items-center space-x-1.5 rounded-xl border border-[#ebdcc4] bg-white px-3.5 py-2.5 text-xs font-bold text-[#5a3825] shadow-xs hover:bg-amber-50 dark:border-[#381015] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:bg-[#2a1015]"
+                >
+                  <Maximize2 className="h-4 w-4 text-amber-600" />
+                  <span>Lihat Full Blueprint (3:4)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowBulkSeatsModal(true)}
+                  className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 transition"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Bulk Generate Kursi</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Top Grid: 3:4 Layout Blueprint + Stats & Ticket Relationship */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              {/* Left: 3:4 Blueprint Card */}
+              <div className="lg:col-span-5 rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb] flex items-center gap-1.5">
+                      <Sparkles className="h-4 w-4 text-red-600" />
+                      Gambaran Layout Kursi Arena
+                    </h4>
+                    <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+                      Denah standar resmi arena konser rasio 3:4
+                    </p>
+                  </div>
+                  <span className="rounded-md bg-red-100 px-2 py-0.5 font-mono text-[10px] font-black text-red-700 dark:bg-red-950/60 dark:text-red-300">
+                    RASIO 3:4
+                  </span>
+                </div>
+
+                {/* The 3:4 aspect-ratio container */}
+                <div
+                  onClick={() => setShowLayoutImageModal(true)}
+                  className="group relative aspect-[3/4] w-full max-w-[280px] mx-auto overflow-hidden rounded-2xl border-2 border-red-500/20 bg-black/90 shadow-xl cursor-pointer"
+                  title="Klik untuk memperbesar denah layout 3:4"
+                >
+                  <img
+                    src="/images/seating_layout_3_4.jpg"
+                    alt="Gambaran Layout Kursi Arena Rasio 3:4"
+                    className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-between p-3">
+                    <span className="self-end rounded-lg bg-black/60 px-2 py-1 text-[10px] font-bold text-white backdrop-blur-xs flex items-center gap-1">
+                      <Maximize2 className="h-3 w-3" /> Perbesar
+                    </span>
+                    <div className="text-white text-center text-xs font-bold">
+                      Klik untuk Zoom Blueprint (3:4)
+                    </div>
+                  </div>
+                </div>
+
+                {/* Blueprint Legend */}
+                <div className="grid grid-cols-2 gap-2 rounded-2xl bg-amber-500/10 p-3 text-[11px] text-[#5a3825] dark:text-[#decbaa]">
+                  <div className="flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-full bg-red-500"></span>
+                    <span>Panggung & VIP Depan</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-full bg-blue-500"></span>
+                    <span>Kursi Tier Regular</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-full bg-amber-400"></span>
+                    <span>Lorong Aisle Akses</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-full bg-emerald-500"></span>
+                    <span>Pintu Masuk Gates 1-7</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right: Summary Stats & Connected Ticket Categories */}
+              <div className="lg:col-span-7 space-y-6">
+                {/* Stats Grid */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#381015] dark:bg-[#1a0a0d]">
+                    <p className="text-[11px] font-bold text-[#7a5c48] dark:text-[#decbaa]">Total Kursi</p>
+                    <p className="text-2xl font-black text-[#2c1710] dark:text-white mt-1">{seats.length}</p>
+                    <p className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] mt-0.5">{rowsList.length} Baris Terdaftar</p>
+                  </div>
+                  <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#381015] dark:bg-[#1a0a0d]">
+                    <p className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">Tersedia</p>
+                    <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1">{availableSeats.length}</p>
+                    <p className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] mt-0.5">Siap Dipesan</p>
+                  </div>
+                  <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#381015] dark:bg-[#1a0a0d]">
+                    <p className="text-[11px] font-bold text-red-600 dark:text-red-400">Terisi / Booked</p>
+                    <p className="text-2xl font-black text-red-600 dark:text-red-400 mt-1">{bookedSeats.length}</p>
+                    <p className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] mt-0.5">Hold / Terjual</p>
+                  </div>
+                  <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#381015] dark:bg-[#1a0a0d]">
+                    <p className="text-[11px] font-bold text-amber-600 dark:text-amber-400">Tier Tiket</p>
+                    <p className="text-2xl font-black text-amber-600 dark:text-amber-400 mt-1">{categoriesData?.length ?? 0}</p>
+                    <p className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] mt-0.5">Kategori Aktif</p>
+                  </div>
+                </div>
+
+                {/* Ticket Relationship Connection Card */}
+                <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb] flex items-center gap-1.5">
+                      <Ticket className="h-4 w-4 text-red-600" />
+                      Keterhubungan Kursi dengan Tier Tiket
+                    </h4>
+                    <button
+                      type="button"
+                      onClick={() => setShowCreateCategoryModal(true)}
+                      className="text-[11px] font-bold text-red-600 hover:text-red-700 dark:text-red-400"
+                    >
+                      + Tambah Tier
+                    </button>
+                  </div>
+                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                    Setiap kursi penonton harus terhubung ke salah satu Kategori Tiket untuk menentukan tier harga dan status tiket penonton.
+                  </p>
+
+                  {(!categoriesData || categoriesData.length === 0) ? (
+                    <div className="rounded-2xl border border-dashed border-red-300 p-4 text-center text-xs text-red-600 dark:border-red-900/60 dark:text-red-400">
+                      Belum ada Kategori Tiket untuk event ini. Harap tambahkan Kategori Tiket sebelum generate kursi penonton!
+                    </div>
+                  ) : (
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {categoriesData.map((cat: any) => {
+                        const linkedCount = seats.filter((s: any) => s.ticketCategoryId === cat.id).length;
+                        return (
+                          <div
+                            key={cat.id}
+                            className="flex items-center justify-between rounded-xl border border-[#ebdcc4] bg-white/60 p-3 dark:border-[#381015] dark:bg-[#200c10]"
+                          >
+                            <div className="min-w-0 pr-2">
+                              <p className="text-xs font-bold text-[#2c1710] dark:text-white truncate">{cat.name}</p>
+                              <p className="text-[11px] font-black text-emerald-600 dark:text-emerald-400">{formatCurrency(cat.price)}</p>
+                            </div>
+                            <span className="shrink-0 rounded-lg bg-red-100 px-2 py-1 text-[10px] font-bold text-red-700 dark:bg-red-950/60 dark:text-red-300">
+                              {linkedCount} Kursi Terhubung
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Bottom Section: Kursi Grid List with Row Filter */}
+            <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-[#ebdcc4]/60 pb-4 dark:border-[#381015]">
+                <div>
+                  <h4 className="font-black text-base text-[#2c1710] dark:text-[#fff8eb]">
+                    Daftar Kursi Penonton ({filteredSeats.length} Kursi)
+                  </h4>
+                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                    Kelompok nomor kursi per baris dan status tier tiket masing-masing
+                  </p>
+                </div>
+
+                {/* Filter Baris */}
+                {rowsList.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-bold text-[#7a5c48] dark:text-[#decbaa] mr-1">Filter Baris:</span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSeatRow('ALL')}
+                      className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                        selectedSeatRow === 'ALL'
+                          ? 'bg-red-600 text-white shadow-xs'
+                          : 'bg-amber-500/10 text-[#5a3825] hover:bg-amber-500/20 dark:text-[#decbaa]'
+                      }`}
+                    >
+                      Semua
+                    </button>
+                    {rowsList.map((row) => (
+                      <button
+                        key={row}
+                        type="button"
+                        onClick={() => setSelectedSeatRow(row)}
+                        className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                          selectedSeatRow === row
+                            ? 'bg-red-600 text-white shadow-xs'
+                            : 'bg-amber-500/10 text-[#5a3825] hover:bg-amber-500/20 dark:text-[#decbaa]'
+                        }`}
+                      >
+                        Baris {row}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {isSeatsLoading ? (
+                <div className="h-32 animate-pulse rounded-2xl bg-[#ebdcc4]/40" />
+              ) : seats.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-[#ebdcc4] p-10 text-center space-y-3 dark:border-[#381015]">
+                  <Grid3X3 className="mx-auto h-10 w-10 text-[#7a5c48]/50 dark:text-[#decbaa]/50" />
+                  <div>
+                    <h5 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">Belum Ada Kursi yang Digenerate</h5>
+                    <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] max-w-md mx-auto mt-1">
+                      Event ini belum memiliki data alokasi kursi penonton. Klik tombol di bawah untuk membuat kursi baris A, B, C dan menghubungkannya dengan Tier Tiket.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowBulkSeatsModal(true)}
+                    className="inline-flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Mulai Generate Kursi Event</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-6">
+                  {Object.keys(groupedByRow).sort().slice(0, 15).map((row) => {
+                    const rowSeats = groupedByRow[row];
+                    return (
+                      <div key={row} className="space-y-2 rounded-2xl border border-[#ebdcc4]/80 bg-white/40 p-4 dark:border-[#381015] dark:bg-[#200c10]/50">
+                        <div className="flex items-center justify-between">
+                          <span className="font-mono text-sm font-black text-[#2c1710] dark:text-white">
+                            Baris {row} ({rowSeats.length} Kursi)
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 xl:grid-cols-10 gap-2">
+                          {rowSeats.map((seat: any) => {
+                            const linkedCat = (categoriesData || []).find((c: any) => c.id === seat.ticketCategoryId);
+                            const isAvailable = seat.status === 'AVAILABLE';
+                            return (
+                              <div
+                                key={seat.id}
+                                className={`rounded-xl border p-2 text-center transition ${
+                                  isAvailable
+                                    ? 'border-emerald-200 bg-emerald-500/5 dark:border-emerald-900/60 dark:bg-emerald-950/20'
+                                    : 'border-red-200 bg-red-500/5 dark:border-red-900/60 dark:bg-red-950/20'
+                                }`}
+                              >
+                                <p className="font-mono text-xs font-black text-[#2c1710] dark:text-white">
+                                  {seat.row}-{seat.number}
+                                </p>
+                                <p className="text-[10px] font-semibold text-red-600 dark:text-red-400 truncate" title={linkedCat?.name || 'Kategori'}>
+                                  {linkedCat?.name || 'Tiket'}
+                                </p>
+                                <span className={`inline-block mt-1 rounded-sm px-1 py-0.5 text-[9px] font-bold ${
+                                  isAvailable
+                                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                    : 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300'
+                                }`}>
+                                  {isAvailable ? 'TERSEDIA' : 'TERISI'}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* TAB 6: GATES MANAGEMENT */}
       {activeTab === 'gates' && (
@@ -2199,20 +2529,46 @@ export const OrganizerDashboardPage = () => {
               />
             </div>
 
+            {venues.length === 0 ? (
+              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300 flex items-center justify-between">
+                <span>Belum ada master venue. Buat venue terlebih dahulu.</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowCreateEventModal(false);
+                    setShowCreateVenueModal(true);
+                  }}
+                  className="rounded-lg bg-amber-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-amber-700"
+                >
+                  + Tambah Venue
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Pilih Venue</label>
+                <select
+                  {...eventForm.register('venueId')}
+                  className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                >
+                  <option value="">-- Pilih Venue --</option>
+                  {venues.map((v) => (
+                    <option key={v.id} value={v.id}>{v.name} ({v.city || 'Indonesia'} - Kapasitas: {v.capacity})</option>
+                  ))}
+                </select>
+                {eventForm.formState.errors.venueId && (
+                  <p className="text-[11px] text-red-500">{eventForm.formState.errors.venueId.message}</p>
+                )}
+              </div>
+            )}
+
             <div className="space-y-1">
-              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Pilih Venue</label>
-              <select
-                {...eventForm.register('venueId')}
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Banner URL (Opsional)</label>
+              <input
+                {...eventForm.register('bannerUrl')}
+                type="text"
+                placeholder="https://images.unsplash.com/... atau kosongkan"
                 className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-              >
-                <option value="">-- Pilih Venue --</option>
-                {venues.map((v) => (
-                  <option key={v.id} value={v.id}>{v.name} (Kapasitas: {v.capacity})</option>
-                ))}
-              </select>
-              {eventForm.formState.errors.venueId && (
-                <p className="text-[11px] text-red-500">{eventForm.formState.errors.venueId.message}</p>
-              )}
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
@@ -2307,6 +2663,29 @@ export const OrganizerDashboardPage = () => {
               />
             </div>
 
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Mulai Penjualan</label>
+                <input
+                  type="datetime-local"
+                  value={catSaleStart}
+                  onChange={(e) => setCatSaleStart(e.target.value)}
+                  required
+                  className="mt-1 w-full rounded-xl border border-[#ebdcc4] p-2 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Selesai Penjualan</label>
+                <input
+                  type="datetime-local"
+                  value={catSaleEnd}
+                  onChange={(e) => setCatSaleEnd(e.target.value)}
+                  required
+                  className="mt-1 w-full rounded-xl border border-[#ebdcc4] p-2 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                />
+              </div>
+            </div>
+
             <button
               type="submit"
               disabled={createCategoryMutation.isPending}
@@ -2398,20 +2777,70 @@ export const OrganizerDashboardPage = () => {
 
             <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Bulk Generate Kursi Event</h3>
 
-            <div className="space-y-1">
-              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Pilih Template Denah</label>
-              <select
-                value={bulkSeatMapId}
-                onChange={(e) => setBulkSeatMapId(e.target.value)}
-                required
-                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-              >
-                <option value="">-- Pilih Denah Venue --</option>
-                {(venueSeatMaps || []).map((sm: any) => (
-                  <option key={sm.id} value={sm.id}>Denah ({sm.rows} Baris × {sm.cols} Kolom)</option>
-                ))}
-              </select>
-            </div>
+            {(!venueSeatMaps || venueSeatMaps.length === 0) ? (
+              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300 space-y-2">
+                <p>Venue ini belum memiliki template denah kursi.</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowBulkSeatsModal(false);
+                    setShowSeatMapModal(true);
+                  }}
+                  className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-700"
+                >
+                  + Buat Template Denah Venue
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Pilih Template Denah</label>
+                <select
+                  value={bulkSeatMapId}
+                  onChange={(e) => setBulkSeatMapId(e.target.value)}
+                  required
+                  className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                >
+                  <option value="">-- Pilih Denah Venue --</option>
+                  {(venueSeatMaps || []).map((sm: any) => (
+                    <option key={sm.id} value={sm.id}>Denah ({sm.rows} Baris × {sm.cols} Kolom)</option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {(!categoriesData || categoriesData.length === 0) ? (
+              <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-800 dark:text-red-300 space-y-2">
+                <p className="font-bold">Belum ada Kategori Tiket untuk event ini!</p>
+                <p>Kursi wajib terhubung dengan kategori tiket (VIP, Regular, dsb). Silakan buat kategori tiket terlebih dahulu.</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowBulkSeatsModal(false);
+                    setShowCreateCategoryModal(true);
+                  }}
+                  className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-700"
+                >
+                  + Buat Kategori Tiket
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                  Kaitkan ke Tier Tiket <span className="text-red-500">* (Wajib Terhubung)</span>
+                </label>
+                <select
+                  value={bulkCatId}
+                  onChange={(e) => setBulkCatId(e.target.value)}
+                  required
+                  className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                >
+                  <option value="">-- Pilih Tier Tiket Terhubung --</option>
+                  {(categoriesData || []).map((c: any) => (
+                    <option key={c.id} value={c.id}>{c.name} ({formatCurrency(c.price)})</option>
+                  ))}
+                </select>
+              </div>
+            )}
 
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -2441,26 +2870,20 @@ export const OrganizerDashboardPage = () => {
               </div>
             </div>
 
-            <div className="space-y-1">
-              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Kaitkan ke Tier Tiket</label>
-              <select
-                value={bulkCatId}
-                onChange={(e) => setBulkCatId(e.target.value)}
-                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-              >
-                <option value="">-- Tanpa Kategori Tertentu --</option>
-                {(categoriesData || []).map((c: any) => (
-                  <option key={c.id} value={c.id}>{c.name} ({formatCurrency(c.price)})</option>
-                ))}
-              </select>
-            </div>
+            {bulkCatId && (
+              <div className="rounded-xl bg-amber-500/10 p-3 text-xs text-[#5a3825] dark:text-[#decbaa]">
+                <p className="font-semibold">
+                  Akan membuat {bulkCount} kursi di Baris {bulkRow.toUpperCase()} (Nomor 1 s/d {bulkCount}) terhubung ke tier: <span className="font-bold text-red-600 dark:text-red-400">{(categoriesData || []).find((c: any) => c.id === bulkCatId)?.name}</span>.
+                </p>
+              </div>
+            )}
 
             <button
               type="submit"
-              disabled={bulkCreateSeatsMutation.isPending}
+              disabled={bulkCreateSeatsMutation.isPending || !bulkCatId || !bulkSeatMapId}
               className="w-full rounded-xl bg-red-600 py-3 text-xs font-black text-white hover:bg-red-700 transition disabled:opacity-50"
             >
-              {bulkCreateSeatsMutation.isPending ? 'Membuat Kursi...' : 'Generate Kursi Penonton →'}
+              {bulkCreateSeatsMutation.isPending ? 'Membuat Kursi...' : 'Generate Kursi Terhubung →'}
             </button>
           </form>
         </div>
@@ -2491,6 +2914,9 @@ export const OrganizerDashboardPage = () => {
                 placeholder="Contoh: Jakarta International Expo"
                 className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
               />
+              {venueForm.formState.errors.name && (
+                <p className="text-[11px] text-red-500">{venueForm.formState.errors.name.message}</p>
+              )}
             </div>
 
             <div className="space-y-1">
@@ -2501,6 +2927,22 @@ export const OrganizerDashboardPage = () => {
                 placeholder="Jl. Benyamin Sueb, Kemayoran..."
                 className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
               />
+              {venueForm.formState.errors.address && (
+                <p className="text-[11px] text-red-500">{venueForm.formState.errors.address.message}</p>
+              )}
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Kota / Daerah Venue</label>
+              <input
+                {...venueForm.register('city')}
+                type="text"
+                placeholder="Contoh: Jakarta / Surabaya / Bandung"
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              />
+              {venueForm.formState.errors.city && (
+                <p className="text-[11px] text-red-500">{venueForm.formState.errors.city.message}</p>
+              )}
             </div>
 
             <div className="space-y-1">
@@ -2511,6 +2953,9 @@ export const OrganizerDashboardPage = () => {
                 placeholder="5000"
                 className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
               />
+              {venueForm.formState.errors.capacity && (
+                <p className="text-[11px] text-red-500">{venueForm.formState.errors.capacity.message}</p>
+              )}
             </div>
 
             <button
@@ -2521,6 +2966,44 @@ export const OrganizerDashboardPage = () => {
               {createVenueMutation.isPending ? 'Menyimpan Venue...' : 'Simpan Master Venue →'}
             </button>
           </form>
+        </div>
+      )}
+
+      {/* Modal: Full Preview 3:4 Layout Blueprint */}
+      {showLayoutImageModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md">
+          <div className="relative w-full max-w-lg rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center space-x-2">
+                <Sparkles className="h-5 w-5 text-red-600" />
+                <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">
+                  Denah Layout Arena (Rasio 3:4)
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowLayoutImageModal(false)}
+                className="rounded-full p-1 text-[#7a5c48] hover:bg-amber-50 dark:hover:bg-amber-950"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="relative aspect-[3/4] w-full overflow-hidden rounded-2xl border-2 border-red-500/30 bg-black/90 shadow-lg">
+              <img
+                src="/images/seating_layout_3_4.jpg"
+                alt="Full Seating Layout 3:4"
+                className="h-full w-full object-contain"
+              />
+            </div>
+
+            <div className="rounded-xl bg-amber-500/10 p-3 text-xs text-[#5a3825] dark:text-[#decbaa] space-y-1">
+              <p className="font-bold">Panduan Zona Denah (Rasio 3:4):</p>
+              <p>• Area Merah: Panggung Utama & Baris Kursi VIP Depan (Baris A-C)</p>
+              <p>• Area Biru: Zona Kursi Regular / Seated Penonton (Baris D-H)</p>
+              <p>• Area Hijau/Kuning: Jalur Lorong Aisle & Akses Pintu Gate 1 s/d 7</p>
+            </div>
+          </div>
         </div>
       )}
 
