@@ -36,23 +36,30 @@ type PayoutResponse struct {
 
 // CreateEventRequest holds payload for creating an event.
 type CreateEventRequest struct {
-	Title       string    `json:"title" binding:"required"`
-	Description *string   `json:"description"`
-	BannerURL   *string   `json:"bannerUrl"`
-	VenueID     string    `json:"venueId" binding:"required,uuid"`
-	StartAt     time.Time `json:"startAt" binding:"required"`
-	EndAt       time.Time `json:"endAt" binding:"required"`
-	Status      string    `json:"status" binding:"omitempty,oneof=DRAFT PUBLISHED"`
+	Title               string    `json:"title" binding:"required"`
+	Description         *string   `json:"description"`
+	BannerURL           *string   `json:"bannerUrl"`
+	VenueID             string    `json:"venueId" binding:"required,uuid"`
+	Scale               string    `json:"scale"`
+	Category            string    `json:"category"`
+	ComplianceChecklist *string   `json:"complianceChecklist"`
+	StartAt             time.Time `json:"startAt" binding:"required"`
+	EndAt               time.Time `json:"endAt" binding:"required"`
+	Status              string    `json:"status" binding:"omitempty,oneof=DRAFT PUBLISHED"`
 }
 
 // UpdateEventRequest holds payload for updating event details.
 type UpdateEventRequest struct {
-	Title       *string    `json:"title"`
-	Description *string    `json:"description"`
-	BannerURL   *string    `json:"bannerUrl"`
-	StartAt     *time.Time `json:"startAt"`
-	EndAt       *time.Time `json:"endAt"`
-	Status      *string    `json:"status" binding:"omitempty,oneof=DRAFT PUBLISHED CANCELLED COMPLETED"`
+	Title               *string    `json:"title"`
+	Description         *string    `json:"description"`
+	BannerURL           *string    `json:"bannerUrl"`
+	VenueID             *string    `json:"venueId"`
+	Scale               *string    `json:"scale"`
+	Category            *string    `json:"category"`
+	ComplianceChecklist *string    `json:"complianceChecklist"`
+	StartAt             *time.Time `json:"startAt"`
+	EndAt               *time.Time `json:"endAt"`
+	Status              *string    `json:"status" binding:"omitempty,oneof=DRAFT PUBLISHED CANCELLED COMPLETED"`
 }
 
 type CreateTicketCategoryRequest struct {
@@ -179,17 +186,29 @@ func (s *eventService) CreateEvent(userID string, req *CreateEventRequest) (*mod
 		status = req.Status
 	}
 
+	scale := "LARGE_COMMERCIAL"
+	if req.Scale != "" {
+		scale = req.Scale
+	}
+	category := "CONCERT_MUSIC"
+	if req.Category != "" {
+		category = req.Category
+	}
+
 	event := &model.Event{
-		ID:          uuid.New().String(),
-		TenantID:    org.TenantID,
-		OrganizerID: org.ID,
-		VenueID:     req.VenueID,
-		Title:       req.Title,
-		Description: req.Description,
-		BannerURL:   req.BannerURL,
-		StartAt:     req.StartAt,
-		EndAt:       req.EndAt,
-		Status:      status,
+		ID:                  uuid.New().String(),
+		TenantID:            org.TenantID,
+		OrganizerID:         org.ID,
+		VenueID:             req.VenueID,
+		Title:               req.Title,
+		Description:         req.Description,
+		BannerURL:           req.BannerURL,
+		Scale:               scale,
+		Category:            category,
+		ComplianceChecklist: req.ComplianceChecklist,
+		StartAt:             req.StartAt,
+		EndAt:               req.EndAt,
+		Status:              status,
 	}
 
 	if err := s.eventRepo.Create(event); err != nil {
@@ -284,6 +303,19 @@ func (s *eventService) UpdateEvent(userID string, id string, req *UpdateEventReq
 	}
 	if event.StartAt.After(event.EndAt) || event.StartAt.Equal(event.EndAt) {
 		return nil, ErrInvalidDates
+	}
+
+	if req.VenueID != nil && *req.VenueID != "" {
+		event.VenueID = *req.VenueID
+	}
+	if req.Scale != nil && *req.Scale != "" {
+		event.Scale = *req.Scale
+	}
+	if req.Category != nil && *req.Category != "" {
+		event.Category = *req.Category
+	}
+	if req.ComplianceChecklist != nil {
+		event.ComplianceChecklist = req.ComplianceChecklist
 	}
 
 	if req.Status != nil {

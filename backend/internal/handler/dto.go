@@ -82,31 +82,45 @@ func mapVenueDTOs(venues []model.Venue) []VenueDTO {
 
 // EventDTO matches OpenAPI Event schema
 type EventDTO struct {
-	ID          string    `json:"id"`
-	Title       string    `json:"title"`
-	Description *string   `json:"description"`
-	BannerURL   *string   `json:"bannerUrl"`
-	Status      string    `json:"status"`
-	VenueID     string    `json:"venueId"`
-	Venue       *VenueDTO `json:"venue,omitempty"`
-	StartAt     time.Time `json:"startAt"`
-	EndAt       time.Time `json:"endAt"`
-	CreatedAt   time.Time `json:"createdAt"`
-	UpdatedAt   time.Time `json:"updatedAt"`
+	ID                  string    `json:"id"`
+	Title               string    `json:"title"`
+	Description         *string   `json:"description"`
+	BannerURL           *string   `json:"bannerUrl"`
+	Status              string    `json:"status"`
+	Scale               string    `json:"scale"`
+	Category            string    `json:"category"`
+	ComplianceChecklist *string   `json:"complianceChecklist,omitempty"`
+	VenueID             string    `json:"venueId"`
+	Venue               *VenueDTO `json:"venue,omitempty"`
+	StartAt             time.Time `json:"startAt"`
+	EndAt               time.Time `json:"endAt"`
+	CreatedAt           time.Time `json:"createdAt"`
+	UpdatedAt           time.Time `json:"updatedAt"`
 }
 
 func mapEventDTO(e *model.Event) EventDTO {
+	scale := e.Scale
+	if scale == "" {
+		scale = "LARGE_COMMERCIAL"
+	}
+	category := e.Category
+	if category == "" {
+		category = "CONCERT_MUSIC"
+	}
 	dto := EventDTO{
-		ID:          e.ID,
-		Title:       e.Title,
-		Description: e.Description,
-		BannerURL:   e.BannerURL,
-		Status:      e.Status,
-		VenueID:     e.VenueID,
-		StartAt:     e.StartAt,
-		EndAt:       e.EndAt,
-		CreatedAt:   e.CreatedAt,
-		UpdatedAt:   e.UpdatedAt,
+		ID:                  e.ID,
+		Title:               e.Title,
+		Description:         e.Description,
+		BannerURL:           e.BannerURL,
+		Status:              e.Status,
+		Scale:               scale,
+		Category:            category,
+		ComplianceChecklist: e.ComplianceChecklist,
+		VenueID:             e.VenueID,
+		StartAt:             e.StartAt,
+		EndAt:               e.EndAt,
+		CreatedAt:           e.CreatedAt,
+		UpdatedAt:           e.UpdatedAt,
 	}
 	if e.Venue != nil {
 		v := mapVenueDTO(e.Venue)
@@ -416,18 +430,48 @@ func mapEventScheduleDTOs(schedules []model.EventSchedule) []EventScheduleDTO {
 }
 
 type AttendeeDTO struct {
-	TicketID    string     `json:"ticketId"`
-	HolderName  string     `json:"holderName"`
-	Status      string     `json:"status"`
-	ValidatedAt *time.Time `json:"validatedAt"`
+	TicketID         string     `json:"ticketId"`
+	TicketCode       string     `json:"ticketCode"`
+	HolderName       string     `json:"holderName"`
+	HolderNIK        *string    `json:"holderNIK,omitempty"`
+	HolderEmail      string     `json:"holderEmail"`
+	HolderPhone      *string    `json:"holderPhone,omitempty"`
+	EmergencyContact *string    `json:"emergencyContact,omitempty"`
+	Status           string     `json:"status"`
+	PurchasedAt      time.Time  `json:"purchasedAt"`
+	ValidatedAt      *time.Time `json:"validatedAt,omitempty"`
+	ScannedBy        *string    `json:"scannedBy,omitempty"`
+	GateName         *string    `json:"gateName,omitempty"`
+	SessionName      *string    `json:"sessionName,omitempty"`
+	CategoryName     string     `json:"categoryName,omitempty"`
+	SeatLabel        string     `json:"seatLabel,omitempty"`
 }
 
 func mapAttendeeDTO(t *model.Ticket) AttendeeDTO {
+	catName := t.CategoryName
+	if catName == "" {
+		catName = "General / Regular"
+	}
+	seatLabel := "Festival Standing"
+	if t.SeatRow != nil && t.SeatNumber != nil {
+		seatLabel = fmt.Sprintf("Row %s - Seat %d", *t.SeatRow, *t.SeatNumber)
+	}
 	return AttendeeDTO{
-		TicketID:    t.ID,
-		HolderName:  t.HolderName,
-		Status:      t.Status,
-		ValidatedAt: t.UsedAt,
+		TicketID:         t.ID,
+		TicketCode:       t.TicketCode,
+		HolderName:       t.HolderName,
+		HolderNIK:        t.HolderNIK,
+		HolderEmail:      t.HolderEmail,
+		HolderPhone:      t.HolderPhone,
+		EmergencyContact: t.EmergencyContact,
+		Status:           t.Status,
+		PurchasedAt:      t.CreatedAt,
+		ValidatedAt:      t.UsedAt,
+		ScannedBy:        t.ScannedBy,
+		GateName:         t.GateName,
+		SessionName:      t.SessionName,
+		CategoryName:     catName,
+		SeatLabel:        seatLabel,
 	}
 }
 

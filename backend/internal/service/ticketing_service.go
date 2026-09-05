@@ -35,9 +35,16 @@ type CreateHoldRequest struct {
 	Quantity         int     `json:"quantity,omitempty"`
 }
 
+type AttendeeInfo struct {
+	HolderName  string `json:"holderName"`
+	HolderNIK   string `json:"holderNik"`
+	HolderPhone string `json:"holderPhone"`
+}
+
 type CreateOrderRequest struct {
-	HoldID        string `json:"holdId" binding:"required,uuid"`
-	PaymentMethod string `json:"paymentMethod" binding:"required,oneof=VIRTUAL_ACCOUNT CREDIT_CARD QRIS"`
+	HoldID        string         `json:"holdId" binding:"required,uuid"`
+	PaymentMethod string         `json:"paymentMethod" binding:"required,oneof=VIRTUAL_ACCOUNT CREDIT_CARD QRIS"`
+	Attendees     []AttendeeInfo `json:"attendees,omitempty"`
 }
 
 type InitiatePaymentRequest struct {
@@ -398,6 +405,22 @@ func (s *ticketingService) CreateOrder(userID string, req *CreateOrderRequest, i
 
 	items := make([]model.OrderItem, totalQty)
 	for i, h := range allHolds {
+		var hName, hNIK, hPhone *string
+		if i < len(req.Attendees) {
+			if req.Attendees[i].HolderName != "" {
+				name := req.Attendees[i].HolderName
+				hName = &name
+			}
+			if req.Attendees[i].HolderNIK != "" {
+				nik := req.Attendees[i].HolderNIK
+				hNIK = &nik
+			}
+			if req.Attendees[i].HolderPhone != "" {
+				phone := req.Attendees[i].HolderPhone
+				hPhone = &phone
+			}
+		}
+
 		items[i] = model.OrderItem{
 			ID:               uuid.NewString(),
 			OrderID:          orderID,
@@ -406,6 +429,9 @@ func (s *ticketingService) CreateOrder(userID string, req *CreateOrderRequest, i
 			Price:            cat.Price,
 			Quantity:         1,
 			Subtotal:         cat.Price,
+			HolderName:       hName,
+			HolderNIK:        hNIK,
+			HolderPhone:      hPhone,
 		}
 	}
 
@@ -633,6 +659,10 @@ func (s *ticketingService) ProcessPaymentCallback(req *PaymentCallbackRequest, s
 		// Generate tickets
 		var tickets []model.Ticket
 		for _, item := range order.Items {
+			hName := user.Name
+			if item.HolderName != nil && *item.HolderName != "" {
+				hName = *item.HolderName
+			}
 			ticket := model.Ticket{
 				ID:               uuid.NewString(),
 				OrderID:          order.ID,
@@ -641,8 +671,10 @@ func (s *ticketingService) ProcessPaymentCallback(req *PaymentCallbackRequest, s
 				SeatID:           item.SeatID,
 				TicketCode:       generateTicketCode(),
 				Status:           model.TicketStatusUnused,
-				HolderName:       user.Name,
+				HolderName:       hName,
 				HolderEmail:      user.Email,
+				HolderNIK:        item.HolderNIK,
+				HolderPhone:      item.HolderPhone,
 				CreatedAt:        now,
 				UpdatedAt:        now,
 			}

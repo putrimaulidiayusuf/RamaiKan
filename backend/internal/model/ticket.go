@@ -23,8 +23,14 @@ type Ticket struct {
 	ExpiresAt        *time.Time `gorm:"column:expires_at;type:datetime" json:"expiresAt,omitempty"`
 	Status           string     `gorm:"type:enum('UNUSED','USED','VOID','CANCELLED','REFUNDED');default:'UNUSED';not null" json:"status"`
 	HolderName       string     `gorm:"column:holder_name;type:varchar(100);not null" json:"holderName"`
+	HolderNIK        *string    `gorm:"column:holder_nik;type:varchar(30)" json:"holderNIK,omitempty"`
 	HolderEmail      string     `gorm:"column:holder_email;type:varchar(100);not null" json:"holderEmail"`
+	HolderPhone      *string    `gorm:"column:holder_phone;type:varchar(30)" json:"holderPhone,omitempty"`
+	EmergencyContact *string    `gorm:"column:emergency_contact;type:varchar(30)" json:"emergencyContact,omitempty"`
 	UsedAt           *time.Time `gorm:"column:used_at;type:datetime" json:"usedAt,omitempty"`
+	ScannedBy        *string    `gorm:"column:scanned_by;type:varchar(100)" json:"scannedBy,omitempty"`
+	GateName         *string    `gorm:"column:gate_name;type:varchar(100)" json:"gateName,omitempty"`
+	SessionName      *string    `gorm:"column:session_name;type:varchar(100)" json:"sessionName,omitempty"`
 	CreatedAt        time.Time  `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
 	UpdatedAt        time.Time  `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
 

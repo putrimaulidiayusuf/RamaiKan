@@ -22,8 +22,11 @@ type Event struct {
 	BannerURL   *string    `gorm:"column:banner_url;type:varchar(255)" json:"bannerUrl,omitempty"`
 	StartAt     time.Time  `gorm:"column:start_at;type:datetime;not null" json:"startAt"`
 	EndAt       time.Time  `gorm:"column:end_at;type:datetime;not null" json:"endAt"`
-	Status      string     `gorm:"type:enum('DRAFT','PUBLISHED','CANCELLED','COMPLETED');default:'DRAFT';not null" json:"status"`
-	CreatedAt   time.Time  `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
+	Status              string     `gorm:"type:enum('DRAFT','PUBLISHED','CANCELLED','COMPLETED');default:'DRAFT';not null" json:"status"`
+	Scale               string     `gorm:"type:varchar(30);default:'LARGE_COMMERCIAL';not null" json:"scale"`
+	Category            string     `gorm:"type:varchar(50);default:'CONCERT_MUSIC';not null" json:"category"`
+	ComplianceChecklist *string    `gorm:"column:compliance_checklist;type:text" json:"complianceChecklist,omitempty"`
+	CreatedAt           time.Time  `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
 	UpdatedAt   time.Time  `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
 	Venue       *Venue     `gorm:"foreignKey:VenueID" json:"venue,omitempty"`
 }

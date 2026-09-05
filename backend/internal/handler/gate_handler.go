@@ -62,11 +62,7 @@ func (h *GateHandler) RegisterGate(c *gin.Context) {
 
 	c.JSON(http.StatusCreated, gin.H{
 		"success": true,
-		"data": gin.H{
-			"id":      gate.ID,
-			"eventId": gate.EventID,
-			"name":    gate.Name,
-		},
+		"data":    gate,
 	})
 }
 
