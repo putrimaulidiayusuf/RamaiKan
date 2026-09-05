@@ -679,3 +679,158 @@ func (h *VendorHandler) DeleteGate(c *gin.Context) {
 	})
 }
 
+// =========================================================
+// Vendor Products & Stock Inventory Handlers
+// =========================================================
+
+// POST /vendors/products - Create a new booth product
+func (h *VendorHandler) CreateProduct(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+
+	var req service.CreateProductRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	product, err := h.vendorSvc.CreateProduct(userID, &req)
+	if err != nil {
+		if errors.Is(err, service.ErrVendorNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusBadRequest, "CREATE_PRODUCT_FAILED", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"success": true,
+		"data":    product,
+	})
+}
+
+// GET /vendors/products - List products with optional category/status filter
+func (h *VendorHandler) ListProducts(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+
+	category := c.Query("category")
+	status := c.Query("status")
+
+	products, err := h.vendorSvc.ListProducts(userID, category, status)
+	if err != nil {
+		if errors.Is(err, service.ErrVendorNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    products,
+	})
+}
+
+// GET /vendors/products/:id - Get a product by ID
+func (h *VendorHandler) GetProduct(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	productID := c.Param("id")
+
+	product, err := h.vendorSvc.GetProduct(userID, productID)
+	if err != nil {
+		if errors.Is(err, service.ErrVendorNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusNotFound, "PRODUCT_NOT_FOUND", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    product,
+	})
+}
+
+// PATCH /vendors/products/:id - Update product details or stock
+func (h *VendorHandler) UpdateProduct(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	productID := c.Param("id")
+
+	var req service.UpdateProductRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	product, err := h.vendorSvc.UpdateProduct(userID, productID, &req)
+	if err != nil {
+		if errors.Is(err, service.ErrVendorNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusBadRequest, "UPDATE_PRODUCT_FAILED", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    product,
+	})
+}
+
+// DELETE /vendors/products/:id - Delete a product
+func (h *VendorHandler) DeleteProduct(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	productID := c.Param("id")
+
+	if err := h.vendorSvc.DeleteProduct(userID, productID); err != nil {
+		if errors.Is(err, service.ErrVendorNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusBadRequest, "DELETE_PRODUCT_FAILED", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "Product successfully deleted",
+	})
+}
+
+// POST /vendors/products/:id/adjust-stock - Quick adjust/restock product
+func (h *VendorHandler) AdjustStock(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	productID := c.Param("id")
+
+	var req service.AdjustStockRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	product, err := h.vendorSvc.AdjustStock(userID, productID, &req)
+	if err != nil {
+		if errors.Is(err, service.ErrVendorNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusBadRequest, "ADJUST_STOCK_FAILED", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    product,
+	})
+}
+
+

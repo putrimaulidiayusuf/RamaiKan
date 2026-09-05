@@ -7,6 +7,7 @@ export * from './cashless';
 export * from './organizer';
 export * from './admin';
 export * from './favorite';
+export * from './product';
 
 export interface ApiResponse<T> {
   success: boolean;

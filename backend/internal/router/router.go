@@ -263,6 +263,14 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			vendorGroup.GET("/gates", vendorHandler.ListGates)
 			vendorGroup.GET("/gates/connected", vendorHandler.ListConnectedEventGates)
 			vendorGroup.DELETE("/gates/:id", vendorHandler.DeleteGate)
+
+			// Vendor Products & Stock Inventory Management
+			vendorGroup.POST("/products", vendorHandler.CreateProduct)
+			vendorGroup.GET("/products", vendorHandler.ListProducts)
+			vendorGroup.GET("/products/:id", vendorHandler.GetProduct)
+			vendorGroup.PATCH("/products/:id", vendorHandler.UpdateProduct)
+			vendorGroup.DELETE("/products/:id", vendorHandler.DeleteProduct)
+			vendorGroup.POST("/products/:id/adjust-stock", vendorHandler.AdjustStock)
 		}
 
 		// Gate Staff Routes (JWT + GATE_STAFF role only for scanning and syncing)

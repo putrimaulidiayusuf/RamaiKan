@@ -174,3 +174,64 @@ export const useDeleteVendorGate = () => {
   });
 };
 
+// ==========================================
+// Vendor Product & Stock Management Hooks
+// ==========================================
+
+export const useVendorProducts = (params?: { boothId?: string; category?: string; status?: string }) => {
+  return useQuery({
+    queryKey: ['vendor', 'products', params],
+    queryFn: () => vendorService.listProducts(params),
+  });
+};
+
+export const useVendorProduct = (productId: string) => {
+  return useQuery({
+    queryKey: ['vendor', 'products', productId],
+    queryFn: () => vendorService.getProduct(productId),
+    enabled: !!productId,
+  });
+};
+
+export const useCreateProduct = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: vendorService.createProduct,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['vendor', 'products'] });
+    },
+  });
+};
+
+export const useUpdateProduct = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ productId, payload }: { productId: string; payload: import('../types/product').UpdateProductPayload }) =>
+      vendorService.updateProduct(productId, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['vendor', 'products'] });
+    },
+  });
+};
+
+export const useDeleteProduct = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: vendorService.deleteProduct,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['vendor', 'products'] });
+    },
+  });
+};
+
+export const useAdjustStock = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ productId, payload }: { productId: string; payload: import('../types/product').AdjustStockPayload }) =>
+      vendorService.adjustProductStock(productId, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['vendor', 'products'] });
+    },
+  });
+};
+

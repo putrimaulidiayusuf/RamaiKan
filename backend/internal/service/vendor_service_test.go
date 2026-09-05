@@ -22,6 +22,7 @@ type MockVendorRepository struct {
 	eventVendors map[string]*model.EventVendor
 	events       map[string]*model.Event
 	gates        map[string]*model.Gate
+	products     map[string]*model.Product
 }
 
 func NewMockVendorRepository() *MockVendorRepository {
@@ -33,6 +34,7 @@ func NewMockVendorRepository() *MockVendorRepository {
 		eventVendors: make(map[string]*model.EventVendor),
 		events:       make(map[string]*model.Event),
 		gates:        make(map[string]*model.Gate),
+		products:     make(map[string]*model.Product),
 	}
 }
 
@@ -281,6 +283,56 @@ func (m *MockVendorRepository) FindEventByID(id string) (*model.Event, error) {
 
 func (m *MockVendorRepository) DeleteGate(id string) error {
 	delete(m.gates, id)
+	return nil
+}
+
+func (m *MockVendorRepository) CreateProduct(product *model.Product) error {
+	m.products[product.ID] = product
+	return nil
+}
+
+func (m *MockVendorRepository) FindProductByID(id string) (*model.Product, error) {
+	p, ok := m.products[id]
+	if !ok {
+		return nil, nil
+	}
+	return p, nil
+}
+
+func (m *MockVendorRepository) FindProductsByVendorID(vendorID string, category, status string) ([]model.Product, error) {
+	var result []model.Product
+	for _, p := range m.products {
+		if p.VendorID == vendorID {
+			if category != "" && category != "ALL" && p.Category != category {
+				continue
+			}
+			if status != "" && status != "ALL" && p.Status != status {
+				continue
+			}
+			result = append(result, *p)
+		}
+	}
+	return result, nil
+}
+
+func (m *MockVendorRepository) UpdateProduct(product *model.Product) error {
+	m.products[product.ID] = product
+	return nil
+}
+
+func (m *MockVendorRepository) DeleteProduct(id string) error {
+	delete(m.products, id)
+	return nil
+}
+
+func (m *MockVendorRepository) AdjustProductStock(productID string, adjustment int) error {
+	p, ok := m.products[productID]
+	if ok {
+		p.Stock += adjustment
+		if p.Stock < 0 {
+			p.Stock = 0
+		}
+	}
 	return nil
 }
 
@@ -885,4 +937,108 @@ func TestVendorGateManagement(t *testing.T) {
 		t.Errorf("Expected 0 gates after deletion, got %d", len(remainingGates))
 	}
 }
+
+func TestVendorProductManagement(t *testing.T) {
+	vendorRepo, walletRepo, userRepo, orgRepo, svc := setupVendorTestContext()
+	seedOrganizerAndVendor(vendorRepo, walletRepo, userRepo, orgRepo)
+
+	// 1. Create a Product with stock
+	desc := "Kopi susu espresso blend dengan gula aren murni"
+	costPrice := 12000.0
+	minAlert := 10
+	createReq := &CreateProductRequest{
+		Name:          "Kopi Susu Gula Aren",
+		Category:      model.ProductCategoryBeverage,
+		Description:   &desc,
+		Price:         25000.0,
+		CostPrice:     &costPrice,
+		Stock:         30,
+		MinStockAlert: &minAlert,
+	}
+
+	prod, err := svc.CreateProduct("vendor-user-1", createReq)
+	if err != nil {
+		t.Fatalf("Failed to create product: %v", err)
+	}
+
+	if prod.ID == "" {
+		t.Errorf("Expected product ID to be generated")
+	}
+	if prod.Stock != 30 {
+		t.Errorf("Expected stock 30, got %d", prod.Stock)
+	}
+	if prod.Status != model.ProductStatusActive {
+		t.Errorf("Expected status ACTIVE, got %s", prod.Status)
+	}
+	if prod.SKU == nil || !strings.HasPrefix(*prod.SKU, "PRD-") {
+		t.Errorf("Expected auto generated SKU with PRD- prefix, got %v", prod.SKU)
+	}
+
+	// 2. List products
+	prods, err := svc.ListProducts("vendor-user-1", "", "")
+	if err != nil {
+		t.Fatalf("Failed to list products: %v", err)
+	}
+	if len(prods) != 1 {
+		t.Fatalf("Expected 1 product, got %d", len(prods))
+	}
+
+	// 3. Update product
+	newPrice := 28000.0
+	updateReq := &UpdateProductRequest{
+		Price: &newPrice,
+	}
+	updated, err := svc.UpdateProduct("vendor-user-1", prod.ID, updateReq)
+	if err != nil {
+		t.Fatalf("Failed to update product: %v", err)
+	}
+	if updated.Price != newPrice {
+		t.Errorf("Expected price %f, got %f", newPrice, updated.Price)
+	}
+
+	// 4. Adjust stock (-30 -> should become OUT_OF_STOCK)
+	adjustReq := &AdjustStockRequest{
+		Adjustment: -30,
+		Reason:     "Sold out at peak hour",
+	}
+	adjusted, err := svc.AdjustStock("vendor-user-1", prod.ID, adjustReq)
+	if err != nil {
+		t.Fatalf("Failed to adjust stock: %v", err)
+	}
+	if adjusted.Stock != 0 {
+		t.Errorf("Expected stock 0, got %d", adjusted.Stock)
+	}
+	if adjusted.Status != model.ProductStatusOutOfStock {
+		t.Errorf("Expected status OUT_OF_STOCK, got %s", adjusted.Status)
+	}
+
+	// 5. Restock using newStock override (+50)
+	newStockVal := 50
+	restockReq := &AdjustStockRequest{
+		NewStock: &newStockVal,
+		Reason:   "Restocked from kitchen warehouse",
+	}
+	restocked, err := svc.AdjustStock("vendor-user-1", prod.ID, restockReq)
+	if err != nil {
+		t.Fatalf("Failed to restock: %v", err)
+	}
+	if restocked.Stock != 50 {
+		t.Errorf("Expected stock 50, got %d", restocked.Stock)
+	}
+	if restocked.Status != model.ProductStatusActive {
+		t.Errorf("Expected status to become ACTIVE, got %s", restocked.Status)
+	}
+
+	// 6. Delete product
+	err = svc.DeleteProduct("vendor-user-1", prod.ID)
+	if err != nil {
+		t.Fatalf("Failed to delete product: %v", err)
+	}
+
+	remainingProds, _ := svc.ListProducts("vendor-user-1", "", "")
+	if len(remainingProds) != 0 {
+		t.Errorf("Expected 0 products after deletion, got %d", len(remainingProds))
+	}
+}
+
 
