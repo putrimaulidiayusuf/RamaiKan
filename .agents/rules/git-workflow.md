@@ -1,14 +1,18 @@
 # Aturan Workflow Git RamaiKan
 
-1. **Setiap Perubahan Wajib Commit**:
-   - Jangan biarkan perubahan kode menumpuk tanpa dicommit.
-   - Gunakan format conventional commits yang deskriptif (misal: `feat(...)`, `fix(...)`, `refactor(...)`).
+1. **DILARANG KERAS PUSH LANGSUNG KE `main`**:
+   - **JANGAN PERNAH** melakukan `git push origin main` secara langsung dalam kondisi apapun.
+   - Branch `main` hanya boleh menerima perubahan melalui merge Pull Request (PR).
 
-2. **Branch Sekali Pakai (Disposable Feature Branch)**:
-   - Selalu buat branch baru sekali pakai untuk setiap fitur/perubahan (misal: `feature/<nama-fitur>` atau `fix/<nama-bug>`).
-   - Push branch tersebut ke remote origin.
+2. **Branch Baru Sekali Pakai untuk Setiap Perubahan**:
+   - Untuk SETIAP perubahan atau perbaikan, **wajib membuat branch baru** (misal: `feature/<nama-fitur>` atau `fix/<nama-perubahan>`).
+   - Setiap commit dilakukan di branch khusus tersebut.
+   - Push hanya dilakukan ke branch baru tersebut: `git push -u origin <nama-branch-baru>`.
 
-3. **Wajib Buat Pull Request (PR)**:
-   - Setelah branch di-push, selalu buat Pull Request ke branch target (`main`) via GitHub API.
-   - Cantumkan ringkasan perubahan pada body PR.
+3. **Format Commit Deskriptif**:
+   - Gunakan format conventional commits yang jelas (misal: `feat(...)`, `fix(...)`, `refactor(...)`).
+
+4. **Wajib Buat Pull Request (PR) ke `main`**:
+   - Setelah branch baru di-push ke origin, buat Pull Request yang menargetkan branch `main` via GitHub API.
+   - Cantumkan deskripsi jelas mengenai perubahan yang dilakukan.
    - Aturan ini **wajib dilakukan setiap ada perubahan**, baik saat diminta secara eksplisit maupun tanpa diminta.
