@@ -1,16 +1,17 @@
 import { useEffect } from 'react';
-import { Link, Outlet, useNavigate } from 'react-router-dom';
+import { Link, Outlet, useNavigate, useLocation } from 'react-router-dom';
 import useAuthStore from '../stores/useAuthStore';
 import useThemeStore from '../stores/useThemeStore';
 import useFavoriteStore from '../stores/useFavoriteStore';
 import FloatingNavbar from '../components/FloatingNavbar';
-import { LogOut, User as UserIcon, Sun, Moon, Sparkles, Heart, Store } from 'lucide-react';
+import { LogOut, User as UserIcon, Sun, Moon, Sparkles, Heart, Store, ShieldCheck, QrCode } from 'lucide-react';
 
 export const RootLayout = () => {
   const { isAuthenticated, user, logout } = useAuthStore();
   const { theme, toggleTheme } = useThemeStore();
   const { favoriteIds, fetchFavoriteIds } = useFavoriteStore();
   const navigate = useNavigate();
+  const location = useLocation();
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -106,6 +107,28 @@ export const RootLayout = () => {
                 </Link>
               )}
 
+              {/* Super Admin Dashboard Quick Nav */}
+              {user?.role === 'SUPER_ADMIN' && !location.pathname.startsWith('/admin') && (
+                <Link
+                  to="/admin"
+                  className="flex items-center space-x-1.5 rounded-xl border border-red-300 bg-red-50 px-3 py-1.5 text-xs font-black text-red-900 shadow-xs hover:bg-red-100 dark:border-red-800 dark:bg-red-950/60 dark:text-red-300"
+                >
+                  <ShieldCheck className="h-3.5 w-3.5 text-red-600 dark:text-red-400" />
+                  <span>🛡️ Portal Admin</span>
+                </Link>
+              )}
+
+              {/* Gate Staff Dashboard Quick Nav */}
+              {user?.role === 'GATE_STAFF' && !location.pathname.startsWith('/gate') && (
+                <Link
+                  to="/gate"
+                  className="flex items-center space-x-1.5 rounded-xl border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-black text-rose-900 shadow-xs hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300"
+                >
+                  <QrCode className="h-3.5 w-3.5 text-rose-600 dark:text-rose-400" />
+                  <span>🎟️ Scanner Gate</span>
+                </Link>
+              )}
+
               {/* Organizer Dashboard Quick Nav */}
               {user?.role === 'ORGANIZER' && !location.pathname.startsWith('/organizer') && (
                 <Link
@@ -181,10 +204,15 @@ export const RootLayout = () => {
         <Outlet />
       </main>
 
-      {/* Floating Bottom Navigation Dock (Hidden on Organizer & Vendor dashboards) */}
-      {!location.pathname.startsWith('/organizer') && !location.pathname.startsWith('/vendor') && user?.role !== 'VENDOR' && (
-        <FloatingNavbar />
-      )}
+      {/* Floating Bottom Navigation Dock (Hidden on Organizer, Vendor, Admin, Gate dashboards) */}
+      {!location.pathname.startsWith('/organizer') &&
+        !location.pathname.startsWith('/vendor') &&
+        !location.pathname.startsWith('/admin') &&
+        !location.pathname.startsWith('/gate') &&
+        user?.role !== 'VENDOR' &&
+        user?.role !== 'GATE_STAFF' && (
+          <FloatingNavbar />
+        )}
 
       {/* Footer (Hidden on Organizer & Vendor dashboards) */}
       {!location.pathname.startsWith('/organizer') && !location.pathname.startsWith('/vendor') && (

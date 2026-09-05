@@ -12,7 +12,7 @@ export const createEventSchema = z.object({
   venueId: z.string().min(1, 'Pilih venue event'),
   startAt: z.string().min(1, 'Waktu mulai wajib diisi'),
   endAt: z.string().min(1, 'Waktu selesai wajib diisi'),
-  status: z.enum(['DRAFT', 'PUBLISHED', 'COMPLETED', 'CANCELLED']),
+  status: z.enum(['DRAFT', 'PENDING_REVIEW', 'PUBLISHED', 'COMPLETED', 'CANCELLED']),
 });
 
 export type CreateEventFormValues = z.infer<typeof createEventSchema>;
