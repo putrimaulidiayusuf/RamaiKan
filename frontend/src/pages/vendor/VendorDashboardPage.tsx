@@ -32,7 +32,7 @@ import {
   Check, XCircle, ShieldCheck, LayoutDashboard, Menu,
   Sparkles, Sun, Moon, LogOut, Shield, Plus, Trash2, Phone,
   Package, Search, Edit3, SlidersHorizontal,
-  AlertTriangle, Layers, Eye, Info, Clock, Building2, Users
+  AlertTriangle, Layers, Eye, Info, Clock, Building2
 } from 'lucide-react';
 import type {
   BoothTransaction,

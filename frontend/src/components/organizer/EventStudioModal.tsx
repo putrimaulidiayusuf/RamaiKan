@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   X,
   CheckCircle2,
@@ -24,9 +24,6 @@ import {
   Image as ImageIcon,
   Link as LinkIcon,
   AlertTriangle,
-  Calendar,
-  AlertCircle,
-  Eye,
 } from 'lucide-react';
 import {
   EVENT_SCALES,
@@ -2268,7 +2265,6 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                 <ChevronRight className="h-4 w-4" />
               </button>
             ) : (
-              {/* Tombol Ajukan Review ke Superadmin (KANAN - DIBUAT BERJAUHAN DENGAN DRAFT) */}
               <button
                 type="button"
                 onClick={() => setShowPublishConfirm(true)}
