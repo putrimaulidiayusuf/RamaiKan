@@ -58,120 +58,138 @@ export const RootLayout = () => {
         <div className="absolute inset-0 bg-[linear-gradient(to_right,#b91c1c0a_1px,transparent_1px),linear-gradient(to_bottom,#b91c1c0a_1px,transparent_1px)] bg-[size:32px_32px] dark:bg-[linear-gradient(to_right,#ffffff05_1px,transparent_1px),linear-gradient(to_bottom,#ffffff05_1px,transparent_1px)]" />
       </div>
 
-      {/* Top Header Navbar */}
-      <header className="sticky top-0 z-40 border-b border-[#ebdcc4]/80 bg-[#fffdfa]/80 backdrop-blur-xl transition-colors duration-300 dark:border-[#381015]/80 dark:bg-[#1a0a0d]/80 shadow-xs relative">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
-          {/* Brand Logo with Popcorn Box Red-to-Caramel Accent */}
-          <Link to="/" className="group flex items-center space-x-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-tr from-red-600 via-rose-600 to-amber-400 font-black text-white shadow-md shadow-red-500/25 transition-transform group-hover:scale-105">
-              <Sparkles className="h-5 w-5 animate-pulse text-[#fffdf0]" />
-            </div>
-            <span className="text-xl font-black tracking-tight text-[#2c1710] dark:text-[#fff8eb]">
-              Ramai<span className="rainbow-text">Kan</span>
-            </span>
-          </Link>
-
-          {/* Right Header Controls */}
-          <div className="flex items-center space-x-2 sm:space-x-3">
-            {/* Header Theme Switcher */}
-            <button
-              type="button"
-              onClick={toggleTheme}
-              title={theme === 'dark' ? 'Mode Terang' : 'Mode Gelap'}
-              aria-label="Toggle Theme"
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] shadow-xs transition hover:bg-[#f7edd9] hover:text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#fef08a] dark:hover:bg-[#2d1218] dark:hover:text-white"
-            >
-              {theme === 'dark' ? (
-                <Moon className="h-4 w-4 text-amber-300" />
-              ) : (
-                <Sun className="h-4 w-4 text-amber-500" />
-              )}
-            </button>
-
-            {/* Header Wishlist / Favorites Button */}
-            <Link
-              to={isAuthenticated ? '/wishlist' : '/login'}
-              title="Favorit & Wishlist Acara"
-              aria-label="Wishlist Acara"
-              className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] shadow-xs transition hover:bg-rose-50 hover:border-rose-300 hover:text-rose-600 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:bg-rose-950/40 dark:hover:border-rose-900 dark:hover:text-rose-400"
-            >
-              <Heart className={`h-4 w-4 transition-transform hover:scale-110 ${favoriteIds.length > 0 ? 'fill-rose-500 text-rose-500' : ''}`} />
-              {favoriteIds.length > 0 && (
-                <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-[9px] font-black text-white shadow-xs animate-pulse">
-                  {favoriteIds.length}
-                </span>
-              )}
+      {/* Top Header Navbar (Hidden on Organizer dashboard to allow full-height edge-to-edge sidebar) */}
+      {!location.pathname.startsWith('/organizer') && (
+        <header className="sticky top-0 z-40 border-b border-[#ebdcc4]/80 bg-[#fffdfa]/80 backdrop-blur-xl transition-colors duration-300 dark:border-[#381015]/80 dark:bg-[#1a0a0d]/80 shadow-xs relative">
+          <div className="mx-auto flex h-16 max-w-7xl px-4 sm:px-6 lg:px-8 items-center justify-between">
+            {/* Brand Logo with Popcorn Box Red-to-Caramel Accent */}
+            <Link to="/" className="group flex items-center space-x-2.5">
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-tr from-red-600 via-rose-600 to-amber-400 font-black text-white shadow-md shadow-red-500/25 transition-transform group-hover:scale-105">
+                <Sparkles className="h-5 w-5 animate-pulse text-[#fffdf0]" />
+              </div>
+              <span className="text-xl font-black tracking-tight text-[#2c1710] dark:text-[#fff8eb]">
+                Ramai<span className="rainbow-text">Kan</span>
+              </span>
             </Link>
 
-            {/* Auth State in Header */}
-            {isAuthenticated && user ? (
-              <div className="flex items-center space-x-3 pl-1">
-                {/* User Mini Profile */}
-                <div className="hidden flex-col items-end sm:flex text-right">
-                  <span className="text-sm font-bold text-[#2c1710] dark:text-[#fff8eb] leading-tight">
-                    {user.name}
-                  </span>
-                  <span className={`mt-0.5 rounded-full px-2 py-0.2 text-[9px] font-black uppercase tracking-wider ${getRoleBadge(user.role)}`}>
-                    {user.role}
-                  </span>
+            {/* Right Header Controls */}
+            <div className="flex items-center space-x-2 sm:space-x-3">
+              {/* Header Theme Switcher */}
+              <button
+                type="button"
+                onClick={toggleTheme}
+                title={theme === 'dark' ? 'Mode Terang' : 'Mode Gelap'}
+                aria-label="Toggle Theme"
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] shadow-xs transition hover:bg-[#f7edd9] hover:text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#fef08a] dark:hover:bg-[#2d1218] dark:hover:text-white"
+              >
+                {theme === 'dark' ? (
+                  <Moon className="h-4 w-4 text-amber-300" />
+                ) : (
+                  <Sun className="h-4 w-4 text-amber-500" />
+                )}
+              </button>
+
+              {/* Header Wishlist / Favorites Button (Visitor Only) */}
+              {(!user || user.role === 'VISITOR') && (
+                <Link
+                  to="/wishlist"
+                  title="Favorit & Wishlist Acara"
+                  aria-label="Wishlist Acara"
+                  className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] shadow-xs transition hover:bg-rose-50 hover:border-rose-300 hover:text-rose-600 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:bg-rose-950/40 dark:hover:border-rose-900 dark:hover:text-rose-400"
+                >
+                  <Heart className={`h-4 w-4 transition-transform hover:scale-110 ${favoriteIds.length > 0 ? 'fill-rose-500 text-rose-500' : ''}`} />
+                  {favoriteIds.length > 0 && (
+                    <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-[9px] font-black text-white shadow-xs animate-pulse">
+                      {favoriteIds.length}
+                    </span>
+                  )}
+                </Link>
+              )}
+
+              {/* Organizer Dashboard Quick Nav */}
+              {user?.role === 'ORGANIZER' && (
+                <Link
+                  to="/organizer"
+                  className="flex items-center space-x-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-black text-amber-900 shadow-xs hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                >
+                  <span>🏢 Portal Organizer</span>
+                </Link>
+              )}
+
+              {/* Auth State in Header */}
+              {isAuthenticated && user ? (
+                <div className="flex items-center space-x-3 pl-1">
+                  {/* User Mini Profile */}
+                  <div className="hidden flex-col items-end sm:flex text-right">
+                    <span className="text-sm font-bold text-[#2c1710] dark:text-[#fff8eb] leading-tight">
+                      {user.name}
+                    </span>
+                    <span className={`mt-0.5 rounded-full px-2 py-0.2 text-[9px] font-black uppercase tracking-wider ${getRoleBadge(user.role)}`}>
+                      {user.role}
+                    </span>
+                  </div>
+
+                  {/* Logout Button */}
+                  <button
+                    onClick={handleLogout}
+                    title="Keluar Akun"
+                    aria-label="Logout"
+                    className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-[#7a5c48] shadow-xs transition-colors hover:bg-red-50 hover:border-red-300 hover:text-red-600 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:bg-red-950/40 dark:hover:border-red-900 dark:hover:text-red-400"
+                  >
+                    <LogOut className="h-4 w-4" />
+                  </button>
                 </div>
-
-                {/* Logout Button */}
-                <button
-                  onClick={handleLogout}
-                  title="Keluar Akun"
-                  aria-label="Logout"
-                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-[#7a5c48] shadow-xs transition-colors hover:bg-red-50 hover:border-red-300 hover:text-red-600 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:bg-red-950/40 dark:hover:border-red-900 dark:hover:text-red-400"
-                >
-                  <LogOut className="h-4 w-4" />
-                </button>
-              </div>
-            ) : (
-              <div className="flex items-center space-x-2">
-                <Link
-                  to="/login"
-                  className="flex items-center space-x-1.5 rounded-xl border border-[#ebdcc4] bg-[#fffdf8]/90 px-3.5 py-1.5 text-xs sm:text-sm font-bold text-[#3b1e15] shadow-xs hover:bg-[#f7edd9] dark:border-[#45141b] dark:bg-[#200c10]/90 dark:text-[#fdf2d0] dark:hover:bg-[#2e1218]"
-                >
-                  <UserIcon className="h-4 w-4 text-red-500" />
-                  <span>Masuk</span>
-                </Link>
-                <Link
-                  to="/register"
-                  className="hidden sm:inline-flex rounded-xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 px-4 py-1.5 text-xs sm:text-sm font-bold text-white shadow-md shadow-red-500/25 hover:opacity-95 transition"
-                >
-                  Daftar
-                </Link>
-              </div>
-            )}
+              ) : (
+                <div className="flex items-center space-x-2">
+                  <Link
+                    to="/login"
+                    className="flex items-center space-x-1.5 rounded-xl border border-[#ebdcc4] bg-[#fffdf8]/90 px-3.5 py-1.5 text-xs sm:text-sm font-bold text-[#3b1e15] shadow-xs hover:bg-[#f7edd9] dark:border-[#45141b] dark:bg-[#200c10]/90 dark:text-[#fdf2d0] dark:hover:bg-[#2e1218]"
+                  >
+                    <UserIcon className="h-4 w-4 text-red-500" />
+                    <span>Masuk</span>
+                  </Link>
+                  <Link
+                    to="/register"
+                    className="hidden sm:inline-flex rounded-xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 px-4 py-1.5 text-xs sm:text-sm font-bold text-white shadow-md shadow-red-500/25 hover:opacity-95 transition"
+                  >
+                    Daftar
+                  </Link>
+                </div>
+              )}
+            </div>
           </div>
-        </div>
-      </header>
+        </header>
+      )}
 
-      {/* Main Content Area (with safe bottom padding for floating dock) */}
-      <main className="relative z-10 mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 sm:py-8 lg:px-8 pb-32">
+      {/* Main Content Area */}
+      <main className={`relative z-10 w-full flex-1 ${
+        location.pathname.startsWith('/organizer') ? 'p-0' : 'mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8 pb-32'
+      }`}>
         <Outlet />
       </main>
 
       {/* Floating Bottom Navigation Dock */}
-      <FloatingNavbar />
+      {!location.pathname.startsWith('/organizer') && <FloatingNavbar />}
 
-      {/* Footer */}
-      <footer className="relative z-10 border-t border-[#ebdcc4]/80 bg-[#fffdf8]/75 py-6 backdrop-blur-md dark:border-[#381015]/80 dark:bg-[#1a0a0d]/75 pb-28 sm:pb-24">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between px-4 text-xs text-[#7a5c48] sm:flex-row sm:px-6 dark:text-[#decbaa]">
-          <p>© 2026 RamaiKan SaaS Platform. All rights reserved.</p>
-          <div className="mt-3 flex space-x-6 sm:mt-0">
-            <Link to="/terms" className="transition hover:text-red-600 dark:hover:text-amber-400 hover:underline">
-              Terms of Service
-            </Link>
-            <Link to="/privacy" className="transition hover:text-red-600 dark:hover:text-amber-400 hover:underline">
-              Privacy Policy
-            </Link>
-            <a href="mailto:support@ramaikan.com" className="transition hover:text-red-600 dark:hover:text-amber-400 hover:underline">
-              Support
-            </a>
+      {/* Footer (Hidden on Organizer dashboard) */}
+      {!location.pathname.startsWith('/organizer') && (
+        <footer className="relative z-10 border-t border-[#ebdcc4]/80 bg-[#fffdf8]/75 py-6 backdrop-blur-md dark:border-[#381015]/80 dark:bg-[#1a0a0d]/75 pb-28 sm:pb-24">
+          <div className="mx-auto flex max-w-7xl flex-col items-center justify-between px-4 text-xs text-[#7a5c48] sm:flex-row sm:px-6 dark:text-[#decbaa]">
+            <p>© 2026 RamaiKan SaaS Platform. All rights reserved.</p>
+            <div className="mt-3 flex space-x-6 sm:mt-0">
+              <Link to="/terms" className="transition hover:text-red-600 dark:hover:text-amber-400 hover:underline">
+                Terms of Service
+              </Link>
+              <Link to="/privacy" className="transition hover:text-red-600 dark:hover:text-amber-400 hover:underline">
+                Privacy Policy
+              </Link>
+              <a href="mailto:support@ramaikan.com" className="transition hover:text-red-600 dark:hover:text-amber-400 hover:underline">
+                Support
+              </a>
+            </div>
           </div>
-        </div>
-      </footer>
+        </footer>
+      )}
     </div>
   );
 };

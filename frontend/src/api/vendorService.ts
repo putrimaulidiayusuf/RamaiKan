@@ -1,0 +1,98 @@
+import apiClient from './client';
+import type { ApiResponse } from '../types';
+import type {
+  Vendor,
+  Booth,
+  EventVendor,
+  VendorOverview,
+  AvailableEventItem,
+} from '../types/vendor';
+
+export const vendorService = {
+  // Vendor-side endpoints
+  getOverview: async (): Promise<VendorOverview> => {
+    const res = await apiClient.get<ApiResponse<VendorOverview>>('/vendors/overview');
+    return res.data.data;
+  },
+
+  getProfile: async (): Promise<Vendor> => {
+    const res = await apiClient.get<ApiResponse<Vendor>>('/vendors/profile');
+    return res.data.data;
+  },
+
+  getAvailableEvents: async (): Promise<AvailableEventItem[]> => {
+    const res = await apiClient.get<ApiResponse<AvailableEventItem[]>>('/vendors/available-events');
+    return res.data.data;
+  },
+
+  applyToEvent: async (eventId: string, notes?: string): Promise<EventVendor> => {
+    const res = await apiClient.post<ApiResponse<EventVendor>>(`/vendors/events/${eventId}/apply`, { notes });
+    return res.data.data;
+  },
+
+  getApplications: async (): Promise<EventVendor[]> => {
+    const res = await apiClient.get<ApiResponse<EventVendor[]>>('/vendors/applications');
+    return res.data.data;
+  },
+
+  getInvitations: async (): Promise<EventVendor[]> => {
+    const res = await apiClient.get<ApiResponse<EventVendor[]>>('/vendors/invitations');
+    return res.data.data;
+  },
+
+  respondToInvitation: async (invitationId: string, accept: boolean): Promise<EventVendor> => {
+    const res = await apiClient.post<ApiResponse<EventVendor>>(`/vendors/invitations/${invitationId}/respond`, { accept });
+    return res.data.data;
+  },
+
+  getMyBooths: async (): Promise<Booth[]> => {
+    const res = await apiClient.get<ApiResponse<Booth[]>>('/vendors/booths');
+    return res.data.data;
+  },
+
+  // Organizer-side vendor management endpoints
+  searchVendorDirectory: async (query = ''): Promise<Vendor[]> => {
+    const res = await apiClient.get<ApiResponse<Vendor[]>>('/organizer/vendor-directory', {
+      params: { q: query },
+    });
+    return res.data.data;
+  },
+
+  inviteVendorToEvent: async (eventId: string, vendorId: string, notes?: string): Promise<EventVendor> => {
+    const res = await apiClient.post<ApiResponse<EventVendor>>(`/organizer/events/${eventId}/vendor-invitations`, {
+      vendorId,
+      notes,
+    });
+    return res.data.data;
+  },
+
+  listEventVendors: async (eventId: string, status?: string): Promise<EventVendor[]> => {
+    const res = await apiClient.get<ApiResponse<EventVendor[]>>(`/organizer/events/${eventId}/vendors`, {
+      params: status ? { status } : {},
+    });
+    return res.data.data;
+  },
+
+  reviewApplication: async (eventId: string, applicationId: string, approve: boolean): Promise<EventVendor> => {
+    const res = await apiClient.post<ApiResponse<EventVendor>>(
+      `/organizer/events/${eventId}/vendor-applications/${applicationId}/review`,
+      { approve }
+    );
+    return res.data.data;
+  },
+
+  assignBooth: async (
+    eventId: string,
+    vendorId: string,
+    boothName: string,
+    boothLocation?: string
+  ): Promise<Booth> => {
+    const res = await apiClient.post<ApiResponse<Booth>>(`/organizer/events/${eventId}/vendors/${vendorId}/booths`, {
+      boothName,
+      boothLocation,
+    });
+    return res.data.data;
+  },
+};
+
+export default vendorService;

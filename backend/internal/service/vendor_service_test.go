@@ -18,14 +18,18 @@ type MockVendorRepository struct {
 	booths       map[string]*model.Booth
 	boothTxs     map[string]*model.BoothTransaction
 	boothTxList  []model.BoothTransaction
+	eventVendors map[string]*model.EventVendor
+	events       map[string]*model.Event
 }
 
 func NewMockVendorRepository() *MockVendorRepository {
 	return &MockVendorRepository{
-		vendors:     make(map[string]*model.Vendor),
-		booths:      make(map[string]*model.Booth),
-		boothTxs:    make(map[string]*model.BoothTransaction),
-		boothTxList: make([]model.BoothTransaction, 0),
+		vendors:      make(map[string]*model.Vendor),
+		booths:       make(map[string]*model.Booth),
+		boothTxs:     make(map[string]*model.BoothTransaction),
+		boothTxList:  make([]model.BoothTransaction, 0),
+		eventVendors: make(map[string]*model.EventVendor),
+		events:       make(map[string]*model.Event),
 	}
 }
 
@@ -115,6 +119,117 @@ func (m *MockVendorRepository) FindBoothsByVendorID(vendorID string) ([]model.Bo
 	for _, b := range m.booths {
 		if b.VendorID == vendorID {
 			result = append(result, *b)
+		}
+	}
+	return result, nil
+}
+
+func (m *MockVendorRepository) CreateEventVendor(ev *model.EventVendor) error {
+	m.eventVendors[ev.ID] = ev
+	return nil
+}
+
+func (m *MockVendorRepository) UpdateEventVendor(ev *model.EventVendor) error {
+	m.eventVendors[ev.ID] = ev
+	return nil
+}
+
+func (m *MockVendorRepository) FindEventVendorByID(id string) (*model.EventVendor, error) {
+	return m.eventVendors[id], nil
+}
+
+func (m *MockVendorRepository) FindEventVendorByEventAndVendor(eventID, vendorID string) (*model.EventVendor, error) {
+	for _, ev := range m.eventVendors {
+		if ev.EventID == eventID && ev.VendorID == vendorID {
+			return ev, nil
+		}
+	}
+	return nil, nil
+}
+
+func (m *MockVendorRepository) ListEventVendorsByEventID(eventID string, status string) ([]model.EventVendor, error) {
+	var result []model.EventVendor
+	for _, ev := range m.eventVendors {
+		if ev.EventID == eventID {
+			if status == "" || ev.Status == status {
+				result = append(result, *ev)
+			}
+		}
+	}
+	return result, nil
+}
+
+func (m *MockVendorRepository) ListEventVendorsByVendorID(vendorID string, evType string) ([]model.EventVendor, error) {
+	var result []model.EventVendor
+	for _, ev := range m.eventVendors {
+		if ev.VendorID == vendorID {
+			if evType == "" || ev.Type == evType {
+				result = append(result, *ev)
+			}
+		}
+	}
+	return result, nil
+}
+
+func (m *MockVendorRepository) CreateBooth(booth *model.Booth) error {
+	m.booths[booth.ID] = booth
+	return nil
+}
+
+func (m *MockVendorRepository) FindBoothsByEventID(eventID string) ([]model.Booth, error) {
+	var result []model.Booth
+	for _, b := range m.booths {
+		if b.EventID == eventID {
+			result = append(result, *b)
+		}
+	}
+	return result, nil
+}
+
+func (m *MockVendorRepository) FindBoothsWithEventByVendorID(vendorID string) ([]model.Booth, error) {
+	var result []model.Booth
+	for _, b := range m.booths {
+		if b.VendorID == vendorID {
+			result = append(result, *b)
+		}
+	}
+	return result, nil
+}
+
+func (m *MockVendorRepository) GetVendorOverviewMetrics(boothIDs []string) (todaySales float64, totalTx int64, successTx int64, refundTx int64, err error) {
+	idSet := make(map[string]bool)
+	for _, id := range boothIDs {
+		idSet[id] = true
+	}
+	for _, tx := range m.boothTxList {
+		if idSet[tx.BoothID] {
+			totalTx++
+			if tx.Status == model.BoothTxStatusCompleted {
+				todaySales += tx.Amount
+				successTx++
+			} else if tx.Status == model.BoothTxStatusCancelled {
+				refundTx++
+			}
+		}
+	}
+	return todaySales, totalTx, successTx, refundTx, nil
+}
+
+func (m *MockVendorRepository) SearchVendorsInTenant(tenantID string, query string) ([]model.Vendor, error) {
+	var result []model.Vendor
+	for _, v := range m.vendors {
+		if v.TenantID == tenantID {
+			result = append(result, *v)
+		}
+	}
+	return result, nil
+}
+
+func (m *MockVendorRepository) ListPublishedEventsInTenant(tenantID string) ([]model.Event, error) {
+	var result []model.Event
+	for _, e := range m.events {
+		if e.TenantID == tenantID {
+			result = append(result, *e)
 		}
 	}
 	return result, nil
@@ -450,5 +565,198 @@ func TestVendorService_ListBoothSales_Unauthorized(t *testing.T) {
 	_, _, err := svc.ListBoothSales("visitor-random", 1, 10)
 	if err == nil {
 		t.Error("Expected error for unauthorized visitor role")
+	}
+}
+
+func TestVendorService_ApplyToEvent(t *testing.T) {
+	vendorRepo, walletRepo, userRepo, orgRepo, svc := setupVendorTestContext()
+	seedOrganizerAndVendor(vendorRepo, walletRepo, userRepo, orgRepo)
+
+	eventID := "event-1"
+
+	// 1. Vendor applies to event
+	ev, err := svc.ApplyToEvent("vendor-user-1", eventID, "Looking forward to serving delicious food")
+	if err != nil {
+		t.Fatalf("Expected no error applying to event, got %v", err)
+	}
+	if ev.Status != model.EventVendorStatusPending {
+		t.Errorf("Expected status PENDING, got %s", ev.Status)
+	}
+	if ev.Type != model.EventVendorTypeApplication {
+		t.Errorf("Expected type APPLICATION, got %s", ev.Type)
+	}
+
+	// 2. Applying again should be rejected
+	_, err = svc.ApplyToEvent("vendor-user-1", eventID, "Duplicate attempt")
+	if err == nil {
+		t.Error("Expected duplicate application to be rejected with error")
+	}
+}
+
+func TestVendorService_InviteVendorToEvent(t *testing.T) {
+	vendorRepo, walletRepo, userRepo, orgRepo, svc := setupVendorTestContext()
+	seedOrganizerAndVendor(vendorRepo, walletRepo, userRepo, orgRepo)
+
+	eventID := "event-2"
+
+	// 1. Organizer invites vendor
+	ev, err := svc.InviteVendorToEvent("org-user-1", eventID, "vendor-1", "Exclusive VIP vendor invitation")
+	if err != nil {
+		t.Fatalf("Expected no error inviting vendor, got %v", err)
+	}
+	if ev.Status != model.EventVendorStatusPending {
+		t.Errorf("Expected status PENDING, got %s", ev.Status)
+	}
+	if ev.Type != model.EventVendorTypeInvitation {
+		t.Errorf("Expected type INVITATION, got %s", ev.Type)
+	}
+
+	// 2. Inviting again should be rejected
+	_, err = svc.InviteVendorToEvent("org-user-1", eventID, "vendor-1", "Duplicate invite")
+	if err == nil {
+		t.Error("Expected duplicate invitation to be rejected with error")
+	}
+}
+
+func TestVendorService_ReviewApplication_ApproveAndReject(t *testing.T) {
+	vendorRepo, walletRepo, userRepo, orgRepo, svc := setupVendorTestContext()
+	seedOrganizerAndVendor(vendorRepo, walletRepo, userRepo, orgRepo)
+
+	eventID := "event-3"
+	ev, err := svc.ApplyToEvent("vendor-user-1", eventID, "Need space for booth")
+	if err != nil {
+		t.Fatalf("Apply failed: %v", err)
+	}
+
+	// Organizer reviews and approves
+	approved, err := svc.ReviewApplication("org-user-1", eventID, ev.ID, true)
+	if err != nil {
+		t.Fatalf("Expected no error on review approval, got %v", err)
+	}
+	if approved.Status != model.EventVendorStatusApproved {
+		t.Errorf("Expected status APPROVED, got %s", approved.Status)
+	}
+	if approved.ReviewedAt == nil {
+		t.Error("Expected reviewed_at timestamp to be set")
+	}
+
+	// Reviewing non-pending should fail
+	_, err = svc.ReviewApplication("org-user-1", eventID, ev.ID, false)
+	if err == nil {
+		t.Error("Expected error reviewing already processed application")
+	}
+}
+
+func TestVendorService_RespondToInvitation_AcceptAndDecline(t *testing.T) {
+	vendorRepo, walletRepo, userRepo, orgRepo, svc := setupVendorTestContext()
+	seedOrganizerAndVendor(vendorRepo, walletRepo, userRepo, orgRepo)
+
+	eventID := "event-4"
+	ev, err := svc.InviteVendorToEvent("org-user-1", eventID, "vendor-1", "Please join us")
+	if err != nil {
+		t.Fatalf("Invite failed: %v", err)
+	}
+
+	// Vendor accepts invitation
+	accepted, err := svc.RespondToInvitation("vendor-user-1", ev.ID, true)
+	if err != nil {
+		t.Fatalf("Expected no error on accept, got %v", err)
+	}
+	if accepted.Status != model.EventVendorStatusApproved {
+		t.Errorf("Expected status APPROVED, got %s", accepted.Status)
+	}
+
+	// Another invite to decline
+	eventID2 := "event-5"
+	ev2, err := svc.InviteVendorToEvent("org-user-1", eventID2, "vendor-1", "Join event 5")
+	if err != nil {
+		t.Fatalf("Invite 2 failed: %v", err)
+	}
+
+	declined, err := svc.RespondToInvitation("vendor-user-1", ev2.ID, false)
+	if err != nil {
+		t.Fatalf("Expected no error on decline, got %v", err)
+	}
+	if declined.Status != model.EventVendorStatusCancelled {
+		t.Errorf("Expected status CANCELLED, got %s", declined.Status)
+	}
+}
+
+func TestVendorService_AssignBooth(t *testing.T) {
+	vendorRepo, walletRepo, userRepo, orgRepo, svc := setupVendorTestContext()
+	seedOrganizerAndVendor(vendorRepo, walletRepo, userRepo, orgRepo)
+
+	eventID := "event-6"
+
+	// Cannot assign booth before approval
+	_, err := svc.AssignBooth("org-user-1", eventID, "vendor-1", "Booth A01", "Hall A")
+	if err == nil {
+		t.Error("Expected error assigning booth to non-approved vendor")
+	}
+
+	// Apply and approve
+	ev, err := svc.ApplyToEvent("vendor-user-1", eventID, "Apply for event 6")
+	if err != nil {
+		t.Fatalf("Apply failed: %v", err)
+	}
+	_, err = svc.ReviewApplication("org-user-1", eventID, ev.ID, true)
+	if err != nil {
+		t.Fatalf("Approve failed: %v", err)
+	}
+
+	// Now assign booth
+	booth, err := svc.AssignBooth("org-user-1", eventID, "vendor-1", "Booth A01", "Hall A")
+	if err != nil {
+		t.Fatalf("Expected booth assignment to succeed, got %v", err)
+	}
+	if booth.BoothName != "Booth A01" {
+		t.Errorf("Expected booth name 'Booth A01', got %s", booth.BoothName)
+	}
+
+	// Check that event_vendor has booth_id linked
+	updatedEV, _ := vendorRepo.FindEventVendorByID(ev.ID)
+	if updatedEV.BoothID == nil || *updatedEV.BoothID != booth.ID {
+		t.Errorf("Expected event_vendor to link booth ID %s, got %v", booth.ID, updatedEV.BoothID)
+	}
+}
+
+func TestVendorService_ProcessBoothPayment_VendorRoleCannotChargeOtherVendorBooth(t *testing.T) {
+	vendorRepo, walletRepo, userRepo, orgRepo, svc := setupVendorTestContext()
+	seedOrganizerAndVendor(vendorRepo, walletRepo, userRepo, orgRepo)
+
+	tenantID := "tenant-1"
+	vendorUser2 := &model.User{
+		ID:       "vendor-user-2",
+		TenantID: &tenantID,
+		Role:     model.RoleVendor,
+		Email:    "vendor2@test.com",
+		Name:     "Vendor Two",
+	}
+	userRepo.Create(vendorUser2)
+
+	vendor2 := &model.Vendor{
+		ID:          "vendor-2",
+		TenantID:    tenantID,
+		OrganizerID: "org-1",
+		OwnerID:     &vendorUser2.ID,
+		Name:        "Second Vendor",
+		Type:        model.VendorTypeFood,
+		Status:      model.VendorStatusActive,
+	}
+	vendorRepo.CreateVendor(vendor2)
+
+	booth2 := &model.Booth{
+		ID:        "booth-2",
+		VendorID:  vendor2.ID,
+		EventID:   "event-1",
+		BoothName: "Booth 2",
+		Status:    model.BoothStatusActive,
+	}
+	vendorRepo.booths[booth2.ID] = booth2
+
+	// vendor-user-1 attempts to process payment on booth-2 (which belongs to vendor-2)
+	_, err := svc.ProcessBoothPayment("vendor-user-1", "booth-2", "wallet-visitor-1", 10000)
+	if err == nil {
+		t.Error("Expected error when vendor attempts to process payment through a booth they do not own")
 	}
 }

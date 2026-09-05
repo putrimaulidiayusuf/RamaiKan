@@ -1,6 +1,9 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
+import useAuthStore from '../../stores/useAuthStore';
+import useThemeStore from '../../stores/useThemeStore';
 import {
   useOrganizerEvents,
   useCreateEvent,
@@ -9,11 +12,30 @@ import {
   useCreateVenue,
   useEventSalesReport,
   useEventAnalytics,
+  useEventAttendees,
   useCreatePayout,
+  useOrganizerPayouts,
   useRegisterGate,
+  useEventGates,
   useRegisterVendor,
+  useOrganizerVendors,
   useCreateSeatMap,
+  useVenueSeatMaps,
+  useBulkCreateSeats,
+  useEventCategories,
+  useCreateTicketCategory,
+  useDeleteTicketCategory,
+  useEventSchedules,
+  useCreateEventSchedule,
+  useDeleteEventSchedule,
 } from '../../hooks/useOrganizer';
+import {
+  useOrganizerEventVendors,
+  useVendorDirectory,
+  useInviteVendorToEvent,
+  useReviewVendorApplication,
+  useAssignVendorBooth,
+} from '../../hooks/useVendor';
 import {
   createEventSchema,
   createVenueSchema,
@@ -26,20 +48,52 @@ import {
 } from '../../types';
 import { formatCurrency } from '../../utils';
 import {
-  Calendar, Plus, DollarSign, Users, TrendingUp,
+  Calendar, Plus, DollarSign, Users,
   Building2, Shield, Store, Grid3X3, AlertCircle, X,
-  ChevronLeft, ChevronRight, LayoutDashboard
+  ChevronLeft, ChevronRight, LayoutDashboard, Ticket, Clock,
+  Trash2, Menu, Sparkles, Sun, Moon, LogOut,
+  Search, Check, CheckCircle2, XCircle, Send, Inbox, MapPin
 } from 'lucide-react';
 
 const getDefaultStartAt = () => new Date(Date.now() + 86400000).toISOString().slice(0, 16);
 const getDefaultEndAt = () => new Date(Date.now() + 172800000).toISOString().slice(0, 16);
 
-export const OrganizerDashboardPage = () => {
-  const [activeTab, setActiveTab] = useState<'overview' | 'events' | 'venues' | 'seats' | 'gates'>('overview');
+type OrganizerTab = 'overview' | 'events' | 'tickets' | 'venues' | 'seats' | 'gates' | 'vendors' | 'attendees' | 'payouts';
 
-  // Events pagination
+export const OrganizerDashboardPage = () => {
+  const navigate = useNavigate();
+  const { user, logout } = useAuthStore();
+  const { theme, toggleTheme } = useThemeStore();
+
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login');
+  };
+
+  const [searchParams, setSearchParams] = useSearchParams();
+  const rawTab = searchParams.get('tab') as OrganizerTab | null;
+  const activeTab: OrganizerTab = (rawTab && [
+    'overview', 'events', 'tickets', 'venues', 'seats', 'gates', 'vendors', 'attendees', 'payouts'
+  ].includes(rawTab)) ? rawTab : 'overview';
+
+  const setActiveTab = (tab: OrganizerTab) => {
+    if (tab === 'overview') {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('tab');
+      setSearchParams(nextParams);
+    } else {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.set('tab', tab);
+      setSearchParams(nextParams);
+    }
+  };
+
+  // Events pagination & selection
   const [eventPage, setEventPage] = useState(1);
+  const [attendeesPage] = useState(1);
+  const [payoutPage] = useState(1);
   const [selectedEventId, setSelectedEventId] = useState<string>('');
+  const [isSidebarExpanded, setIsSidebarExpanded] = useState(false);
 
   // Modals state
   const [showCreateEventModal, setShowCreateEventModal] = useState(false);
@@ -48,6 +102,9 @@ export const OrganizerDashboardPage = () => {
   const [showSeatMapModal, setShowSeatMapModal] = useState(false);
   const [showGateModal, setShowGateModal] = useState(false);
   const [showVendorModal, setShowVendorModal] = useState(false);
+  const [showCreateCategoryModal, setShowCreateCategoryModal] = useState(false);
+  const [showCreateScheduleModal, setShowCreateScheduleModal] = useState(false);
+  const [showBulkSeatsModal, setShowBulkSeatsModal] = useState(false);
 
   // Queries
   const { data: eventsData, isLoading: isEventsLoading } = useOrganizerEvents(eventPage, 10);
@@ -59,9 +116,41 @@ export const OrganizerDashboardPage = () => {
 
   // Active event ID selection for Analytics & Sales
   const activeEventId = selectedEventId || (events.length > 0 ? events[0].id : '');
+  const activeEvent = events.find((e) => e.id === activeEventId) || (events.length > 0 ? events[0] : null);
 
   const { data: salesReport } = useEventSalesReport(activeEventId);
   const { data: analytics } = useEventAnalytics(activeEventId);
+  const { data: attendeesData, isLoading: isAttendeesLoading } = useEventAttendees(activeEventId, attendeesPage, 15);
+  const { data: categoriesData, isLoading: isCategoriesLoading } = useEventCategories(activeEventId);
+  const { data: schedulesData, isLoading: isSchedulesLoading } = useEventSchedules(activeEventId);
+  const { data: gatesData, isLoading: isGatesLoading } = useEventGates(activeEventId);
+  const { data: vendorsData, isLoading: isVendorsLoading } = useOrganizerVendors();
+  const { data: payoutsData, isLoading: isPayoutsLoading } = useOrganizerPayouts(payoutPage, 10);
+  const { data: venueSeatMaps } = useVenueSeatMaps(activeEvent?.venueId || (venues.length > 0 ? venues[0].id : ''));
+
+  // Vendor Ecosystem Subtabs & Modals
+  const [vendorSubTab, setVendorSubTab] = useState<'approved' | 'applications' | 'invitations' | 'directory' | 'all'>('approved');
+  const [assignBoothModal, setAssignBoothModal] = useState<{
+    isOpen: boolean;
+    vendorId: string;
+    vendorName: string;
+    boothName: string;
+    boothLocation: string;
+  } | null>(null);
+  const [inviteVendorModal, setInviteVendorModal] = useState<{
+    isOpen: boolean;
+    vendorId: string;
+    vendorName: string;
+    notes: string;
+  } | null>(null);
+  const [vendorDirectorySearch, setVendorDirectorySearch] = useState('');
+
+  // Vendor participation queries & mutations for Organizer
+  const { data: eventVendorsData, isLoading: isEventVendorsLoading } = useOrganizerEventVendors(activeEventId);
+  const { data: vendorDirectoryData, isLoading: isDirectoryLoading } = useVendorDirectory(vendorDirectorySearch);
+  const reviewAppMutation = useReviewVendorApplication();
+  const assignBoothMutation = useAssignVendorBooth();
+  const inviteVendorMutation = useInviteVendorToEvent();
 
   // Mutations
   const createEventMutation = useCreateEvent();
@@ -71,6 +160,11 @@ export const OrganizerDashboardPage = () => {
   const createSeatMapMutation = useCreateSeatMap();
   const registerGateMutation = useRegisterGate();
   const registerVendorMutation = useRegisterVendor();
+  const createCategoryMutation = useCreateTicketCategory();
+  const deleteCategoryMutation = useDeleteTicketCategory();
+  const createScheduleMutation = useCreateEventSchedule();
+  const deleteScheduleMutation = useDeleteEventSchedule();
+  const bulkCreateSeatsMutation = useBulkCreateSeats();
 
   // Forms with Zod
   const eventForm = useForm<CreateEventFormValues>({
@@ -101,9 +195,15 @@ export const OrganizerDashboardPage = () => {
       eventId: activeEventId,
       bankCode: 'BCA',
       bankAccountNumber: '',
-      amount: 1000000,
+      amount: 100000,
     },
   });
+
+  useEffect(() => {
+    if (activeEventId) {
+      payoutForm.setValue('eventId', activeEventId);
+    }
+  }, [activeEventId, payoutForm]);
 
   const seatMapForm = useForm<CreateSeatMapFormValues>({
     resolver: zodResolver(createSeatMapSchema) as any,
@@ -113,6 +213,30 @@ export const OrganizerDashboardPage = () => {
       cols: 10,
     },
   });
+
+  // Ticket category form state
+  const [catName, setCatName] = useState('VIP Seated');
+  const [catDesc, setCatDesc] = useState('Akses baris depan panggung');
+  const [catPrice, setCatPrice] = useState(500000);
+  const [catCapacity, setCatCapacity] = useState(100);
+
+  // Schedule form state
+  const [schedName, setSchedName] = useState('Opening Ceremony');
+  const [schedStart, setSchedStart] = useState(getDefaultStartAt());
+  const [schedEnd, setSchedEnd] = useState(getDefaultEndAt());
+
+  // Bulk seats state
+  const [bulkSeatMapId, setBulkSeatMapId] = useState('');
+  const [bulkRow, setBulkRow] = useState('A');
+  const [bulkCount, setBulkCount] = useState(10);
+  const [bulkCatId, setBulkCatId] = useState('');
+
+  // Gate state
+  const [gateName, setGateName] = useState('Gate 1 - Pintu Utama');
+
+  // Vendor state
+  const [vendorName, setVendorName] = useState('Food Stall Alpha');
+  const [vendorEmail, setVendorEmail] = useState('');
 
   // Handlers
   const handleCreateEventSubmit = (values: CreateEventFormValues) => {
@@ -151,8 +275,70 @@ export const OrganizerDashboardPage = () => {
     });
   };
 
-  // Gate state
-  const [gateName, setGateName] = useState('Gate Utama A');
+  const handleCreateCategory = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeEventId || !catName.trim()) return;
+
+    createCategoryMutation.mutate({
+      eventId: activeEventId,
+      payload: {
+        name: catName.trim(),
+        description: catDesc.trim(),
+        price: Number(catPrice),
+        capacity: Number(catCapacity),
+      },
+    }, {
+      onSuccess: () => {
+        setShowCreateCategoryModal(false);
+        setCatName('');
+        setCatDesc('');
+      },
+    });
+  };
+
+  const handleCreateSchedule = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeEventId || !schedName.trim()) return;
+
+    createScheduleMutation.mutate({
+      eventId: activeEventId,
+      payload: {
+        name: schedName.trim(),
+        startTime: new Date(schedStart).toISOString(),
+        endTime: new Date(schedEnd).toISOString(),
+      },
+    }, {
+      onSuccess: () => {
+        setShowCreateScheduleModal(false);
+        setSchedName('');
+      },
+    });
+  };
+
+  const handleBulkCreateSeats = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeEventId || !bulkSeatMapId) return;
+
+    const seats = Array.from({ length: Number(bulkCount) }, (_, i) => ({
+      row: bulkRow.toUpperCase().trim(),
+      number: i + 1,
+      categoryId: bulkCatId || undefined,
+      status: 'AVAILABLE',
+    }));
+
+    bulkCreateSeatsMutation.mutate({
+      eventId: activeEventId,
+      payload: {
+        seatMapId: bulkSeatMapId,
+        seats,
+      },
+    }, {
+      onSuccess: () => {
+        setShowBulkSeatsModal(false);
+      },
+    });
+  };
+
   const handleGateSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeEventId || !gateName.trim()) return;
@@ -168,9 +354,6 @@ export const OrganizerDashboardPage = () => {
     );
   };
 
-  // Vendor state
-  const [vendorName, setVendorName] = useState('Food Vendor Merchant');
-  const [vendorEmail, setVendorEmail] = useState('');
   const handleVendorSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!vendorName.trim() || !vendorEmail.trim()) return;
@@ -187,58 +370,385 @@ export const OrganizerDashboardPage = () => {
     );
   };
 
+  // Calculate overall metrics
+  const totalSalesOverall = salesReport?.totalSales ?? 0;
+  const ticketsSoldOverall = salesReport?.ticketsSold ?? 0;
+  const totalAttendeesOverall = analytics?.checkInCount ?? 0;
+  const targetCapacityOverall = salesReport?.targetCapacity ?? 0;
+
+  // Navigation Items for the unified Organizer Sidebar
+  const organizerNavItems = [
+    { id: 'overview', label: 'Ringkasan', icon: LayoutDashboard },
+    { id: 'events', label: 'Event', icon: Calendar, count: events.length },
+    { id: 'tickets', label: 'Tiket & Jadwal', icon: Ticket, count: (categoriesData || []).length },
+    { id: 'venues', label: 'Venue & Denah', icon: Building2, count: venues.length },
+    { id: 'seats', label: 'Atur Kursi', icon: Grid3X3 },
+    { id: 'gates', label: 'Pintu Gate', icon: Shield, count: (gatesData || []).length },
+    { id: 'vendors', label: 'Tenant Vendor', icon: Store, count: (vendorsData || []).length },
+    { id: 'attendees', label: 'Pengunjung', icon: Users, count: attendeesData?.pagination?.totalItems },
+    { id: 'payouts', label: 'Pencairan Dana', icon: DollarSign },
+  ];
+
   return (
-    <div className="space-y-8">
-      {/* Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white sm:text-3xl">Portal Manajemen Organizer</h1>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Kelola event, venue, denah kursi, gate staff, vendor tenant, & rekap keuangan sales.
-          </p>
-        </div>
-        <span className="rounded-full bg-purple-100 px-3.5 py-1 text-xs font-bold text-purple-700 dark:bg-purple-950 dark:text-purple-300">
-          ROLE: ORGANIZER
-        </span>
-      </div>
-
-      {/* Tabs */}
-      <div className="flex space-x-1 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        {[
-          { id: 'overview', label: 'Ringkasan Analytics', icon: LayoutDashboard },
-          { id: 'events', label: 'Daftar Event', icon: Calendar },
-          { id: 'venues', label: 'Master Venue', icon: Building2 },
-          { id: 'seats', label: 'Denah Kursi', icon: Grid3X3 },
-          { id: 'gates', label: 'Gates & Vendors', icon: Shield },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          return (
+    <div className="flex min-h-screen w-full relative bg-[#faf6ee] text-[#2c1710] dark:bg-[#140709] dark:text-[#fff8eb]">
+      {/* Left Full-Height Sidebar: Straight edge from bottom to top (lurus dari bawah sampe atas) */}
+      <aside
+        className={`h-screen sticky top-0 z-30 shrink-0 border-r border-[#ebdcc4] dark:border-[#381015] bg-[#fffdfa]/95 dark:bg-[#1a0a0d]/95 backdrop-blur-xl transition-all duration-300 flex flex-col justify-between ${
+          isSidebarExpanded ? 'w-64 sm:w-72' : 'w-16 sm:w-20'
+        }`}
+      >
+        {/* Top Branding Section (h-16 to match the top bar perfectly) */}
+        <div className="h-16 shrink-0 border-b border-[#ebdcc4]/80 dark:border-[#381015] flex items-center justify-between px-3 sm:px-4">
+          {isSidebarExpanded ? (
+            <>
+              <Link to="/" className="group flex items-center space-x-2.5 truncate">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-red-600 via-rose-600 to-amber-400 font-black text-white shadow-md shadow-red-500/25 transition-transform group-hover:scale-105">
+                  <Sparkles className="h-5 w-5 animate-pulse text-[#fffdf0]" />
+                </div>
+                <span className="text-xl font-black tracking-tight text-[#2c1710] dark:text-[#fff8eb] truncate">
+                  Ramai<span className="rainbow-text">Kan</span>
+                </span>
+              </Link>
+              <button
+                type="button"
+                onClick={() => setIsSidebarExpanded(false)}
+                title="Ciutkan Menu (Tampilkan Ikon Saja)"
+                aria-label="Ciutkan Menu"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-black/5 hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10 text-[#7a5c48] dark:text-[#decbaa] transition active:scale-95 cursor-pointer"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+            </>
+          ) : (
             <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id as any)}
-              className={`flex items-center space-x-2 whitespace-nowrap rounded-xl px-4 py-2.5 text-xs font-bold transition-all ${
-                activeTab === tab.id
-                  ? 'bg-purple-600 text-white shadow-sm'
-                  : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
-              }`}
+              type="button"
+              onClick={() => setIsSidebarExpanded(true)}
+              title="Perluas Menu (Tampilkan Teks)"
+              aria-label="Perluas Menu"
+              className="mx-auto flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-tr from-red-600 via-rose-600 to-amber-400 font-black text-white shadow-md shadow-red-500/25 transition-transform hover:scale-105 active:scale-95 cursor-pointer"
             >
-              <Icon className="h-4 w-4" />
-              <span>{tab.label}</span>
+              <Sparkles className="h-5 w-5 animate-pulse text-[#fffdf0]" />
             </button>
-          );
-        })}
-      </div>
+          )}
+        </div>
 
-      {/* TAB 1: OVERVIEW & ANALYTICS */}
-      {activeTab === 'overview' && (
-        <div className="space-y-6">
-          {/* Event Selector for Analytics */}
-          <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-            <label className="text-sm font-bold text-slate-900 dark:text-white">Pilih Event Untuk Analytics:</label>
+        {/* Middle Navigation List */}
+        <div className="flex-1 overflow-y-auto p-2 sm:p-2.5 space-y-1.5 no-scrollbar">
+          {isSidebarExpanded && (
+            <div className="px-2 py-1 mb-1 flex items-center justify-between">
+              <span className="text-[10px] font-black uppercase tracking-wider text-[#7a5c48] dark:text-[#decbaa]">
+                Menu Operasional
+              </span>
+              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[9px] font-black text-amber-700 dark:text-amber-300">
+                {organizerNavItems.length} Modul
+              </span>
+            </div>
+          )}
+          <nav className="space-y-1" aria-label="Organizer Sidebar">
+            {organizerNavItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id as OrganizerTab)}
+                  title={item.label}
+                  className={`group relative flex w-full items-center ${
+                    isSidebarExpanded ? 'justify-between px-3.5 py-2.5' : 'justify-center p-2.5 sm:p-3'
+                  } rounded-2xl text-xs font-bold transition-all duration-200 cursor-pointer ${
+                    isActive
+                      ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white font-black shadow-md shadow-red-500/25 scale-[1.02]'
+                      : 'text-[#5a3825] hover:bg-amber-500/10 hover:text-red-600 dark:text-[#decbaa] dark:hover:bg-white/5 dark:hover:text-white'
+                  }`}
+                >
+                  <div className="flex items-center space-x-3 truncate">
+                    <Icon className={`h-4.5 w-4.5 shrink-0 transition-transform ${isActive ? 'scale-110' : 'group-hover:scale-110'}`} />
+                    {isSidebarExpanded && (
+                      <span className="truncate font-bold text-xs">{item.label}</span>
+                    )}
+                  </div>
+
+                  {/* Badge */}
+                  {item.count !== undefined && item.count > 0 && (
+                    isSidebarExpanded ? (
+                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                        isActive
+                          ? 'bg-white/20 text-white'
+                          : 'bg-[#ebdcc4]/60 text-[#5a3825] dark:bg-[#381015] dark:text-[#decbaa]'
+                      }`}>
+                        {item.count}
+                      </span>
+                    ) : (
+                      <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-gradient-to-r from-red-600 to-amber-500 text-[9px] font-black text-white shadow-xs">
+                        {item.count > 99 ? '99+' : item.count}
+                      </span>
+                    )
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Quick Actions at Bottom */}
+        <div className="p-2 sm:p-2.5 border-t border-[#ebdcc4]/80 dark:border-[#381015] space-y-1.5 shrink-0 bg-[#fffdfa]/60 dark:bg-[#1a0a0d]/60">
+          <button
+            type="button"
+            onClick={() => setShowCreateEventModal(true)}
+            title="Buat Event Baru"
+            className={`flex w-full items-center ${
+              isSidebarExpanded ? 'justify-center space-x-1.5 px-3.5 py-2.5' : 'justify-center p-2.5'
+            } rounded-xl bg-gradient-to-r from-red-600 to-rose-600 text-xs font-black text-white shadow-xs transition hover:brightness-105 active:scale-95 cursor-pointer`}
+          >
+            <Plus className="h-4 w-4 shrink-0" />
+            {isSidebarExpanded && <span>Buat Event Baru</span>}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowPayoutModal(true)}
+            title="Tarik Saldo (Payout)"
+            className={`flex w-full items-center ${
+              isSidebarExpanded ? 'justify-center space-x-1.5 px-3.5 py-2' : 'justify-center p-2'
+            } rounded-xl border border-emerald-300 bg-emerald-50 text-xs font-black text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 active:scale-95 cursor-pointer`}
+          >
+            <DollarSign className="h-4 w-4 shrink-0" />
+            {isSidebarExpanded && <span>Tarik Saldo</span>}
+          </button>
+        </div>
+      </aside>
+
+      {/* Frosted Glass Backdrop Overlay (Mobile View: Efek Kaca Menutup Kotak-Kotak di Belakang) */}
+      {isSidebarExpanded && (
+        <div
+          onClick={() => setIsSidebarExpanded(false)}
+          className="fixed inset-0 z-40 bg-[#140709]/35 dark:bg-black/55 backdrop-blur-md transition-all duration-300 animate-fadeIn cursor-pointer lg:hidden"
+          aria-label="Tutup Menu Keterangan"
+        />
+      )}
+
+      {/* Slide-Out Glass Drawer Panel (Mobile View) */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 w-72 sm:w-80 p-5 glass-card bg-[#fffdfa]/98 dark:bg-[#1a0a0d]/98 backdrop-blur-2xl shadow-2xl border-r border-[#ebdcc4] dark:border-[#381015] overflow-y-auto flex flex-col justify-between transition-transform duration-300 ease-in-out lg:hidden ${
+          isSidebarExpanded ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        <div className="space-y-4">
+          <div className="flex items-center justify-between border-b border-[#ebdcc4]/80 dark:border-[#381015] pb-3">
+            <Link to="/" className="flex items-center space-x-2.5">
+              <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-tr from-red-600 via-rose-600 to-amber-500 text-white shadow-md shadow-red-500/25">
+                <Sparkles className="h-4.5 w-4.5" />
+              </div>
+              <div>
+                <h3 className="text-xs font-black uppercase tracking-wider text-[#2c1710] dark:text-[#fff8eb]">
+                  Menu Operasional
+                </h3>
+                <span className="text-[10px] text-[#7a5c48] dark:text-[#decbaa]">
+                  {organizerNavItems.length} Modul Terpasang
+                </span>
+              </div>
+            </Link>
+            <button
+              type="button"
+              onClick={() => setIsSidebarExpanded(false)}
+              title="Tutup Menu"
+              aria-label="Tutup Menu"
+              className="flex h-8 w-8 items-center justify-center rounded-xl bg-black/5 hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10 text-[#7a5c48] dark:text-[#decbaa] transition active:scale-95"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <nav className="space-y-1.5" aria-label="Organizer Mobile Drawer Navigation">
+            {organizerNavItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(item.id as OrganizerTab);
+                    setIsSidebarExpanded(false);
+                  }}
+                  className={`flex w-full items-center justify-between rounded-2xl px-3.5 py-2.5 text-xs font-bold transition-all duration-200 cursor-pointer ${
+                    isActive
+                      ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white font-black shadow-md shadow-red-500/25 scale-[1.02]'
+                      : 'text-[#5a3825] hover:bg-amber-500/10 hover:text-red-600 dark:text-[#decbaa] dark:hover:bg-white/5 dark:hover:text-white'
+                  }`}
+                >
+                  <div className="flex items-center space-x-3">
+                    <Icon className={`h-4 w-4 shrink-0 ${isActive ? 'scale-110' : ''}`} />
+                    <span>{item.label}</span>
+                  </div>
+                  {item.count !== undefined && item.count > 0 && (
+                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                      isActive
+                        ? 'bg-white/20 text-white'
+                        : 'bg-[#ebdcc4]/60 text-[#5a3825] dark:bg-[#381015] dark:text-[#decbaa]'
+                    }`}>
+                      {item.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        <div className="pt-4 border-t border-[#ebdcc4]/80 dark:border-[#381015] space-y-2">
+          <button
+            type="button"
+            onClick={() => {
+              setShowCreateEventModal(true);
+              setIsSidebarExpanded(false);
+            }}
+            className="flex w-full items-center justify-center space-x-1.5 rounded-xl bg-red-600 px-3.5 py-2.5 text-xs font-black text-white shadow-xs transition hover:bg-red-700 active:scale-95 cursor-pointer"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Buat Event Baru</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShowPayoutModal(true);
+              setIsSidebarExpanded(false);
+            }}
+            className="flex w-full items-center justify-center space-x-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-black text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 active:scale-95 cursor-pointer"
+          >
+            <DollarSign className="h-4 w-4" />
+            <span>Tarik Saldo (Payout)</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Right Main Content Area */}
+      <div className="flex-1 min-w-0 flex flex-col min-h-screen">
+        {/* Organizer Top Bar Navigation */}
+        <header className="sticky top-0 z-20 h-16 border-b border-[#ebdcc4]/80 bg-[#fffdfa]/85 dark:border-[#381015]/80 dark:bg-[#1a0a0d]/85 backdrop-blur-xl flex items-center justify-between px-4 sm:px-6 lg:px-8">
+          <div className="flex items-center space-x-3 truncate">
+            {/* Mobile Hamburger to trigger Drawer */}
+            <button
+              type="button"
+              onClick={() => setIsSidebarExpanded(true)}
+              title="Buka Menu Operasional"
+              aria-label="Buka Menu"
+              className="lg:hidden flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] shadow-xs hover:bg-[#f7edd9] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] transition active:scale-95 cursor-pointer"
+            >
+              <Menu className="h-4.5 w-4.5" />
+            </button>
+            <div className="flex items-center space-x-2 truncate">
+              <span className="hidden sm:inline-flex rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-black text-amber-800 dark:text-amber-300">
+                🏢 Portal Organizer
+              </span>
+              <span className="text-xs sm:text-sm font-black text-[#2c1710] dark:text-[#fff8eb] truncate">
+                {activeEvent ? activeEvent.title : 'Semua Event'}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center space-x-2 sm:space-x-3">
+            {/* Theme Switcher */}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title={theme === 'dark' ? 'Mode Terang' : 'Mode Gelap'}
+              aria-label="Toggle Theme"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] shadow-xs transition hover:bg-[#f7edd9] hover:text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#fef08a] dark:hover:bg-[#2d1218] dark:hover:text-white cursor-pointer"
+            >
+              {theme === 'dark' ? (
+                <Moon className="h-4 w-4 text-amber-300" />
+              ) : (
+                <Sun className="h-4 w-4 text-amber-500" />
+              )}
+            </button>
+
+            {/* Organizer User Badge & Name */}
+            {user && (
+              <div className="hidden sm:flex flex-col items-end text-right">
+                <span className="text-xs font-bold text-[#2c1710] dark:text-[#fff8eb] leading-tight">
+                  {user.name || 'Organizer'}
+                </span>
+                <span className="mt-0.5 rounded-full bg-amber-100 dark:bg-amber-950/90 text-amber-900 dark:text-amber-300 border border-amber-200 dark:border-amber-900 px-1.5 py-0.2 text-[8px] font-black uppercase tracking-wider">
+                  ORGANIZER
+                </span>
+              </div>
+            )}
+
+            {/* Logout Button */}
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Keluar Akun"
+              aria-label="Logout"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-[#7a5c48] shadow-xs transition hover:bg-red-50 hover:border-red-300 hover:text-red-600 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:bg-red-950/40 dark:hover:border-red-900 dark:hover:text-red-400 cursor-pointer"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          </div>
+        </header>
+
+        {/* Dashboard Content */}
+        <div className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 space-y-6 overflow-x-hidden">
+        {/* Organizer Header Banner */}
+        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 p-6 sm:p-7 text-white shadow-xl shadow-red-500/10">
+          <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-1">
+              <div className="flex items-center space-x-2.5">
+                <span className="rounded-full bg-white/20 px-3 py-0.5 text-xs font-black uppercase tracking-wider backdrop-blur-md">
+                  🏢 Portal Pengelola Event
+                </span>
+                <span className="text-xs text-white/80">· Manajemen Terpadu RamaiKan</span>
+              </div>
+              <h1 className="text-2xl sm:text-3xl font-black tracking-tight">
+                Organizer Dashboard
+              </h1>
+              <p className="text-xs sm:text-sm text-white/90 max-w-2xl">
+                Pusat kendali operasional: atur event, kapasitas venue, denah kursi, kategori tiket, sesi rundown, scanner pintu gerbang, tenant vendor, hingga pencairan saldo.
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => setShowCreateEventModal(true)}
+                className="flex items-center space-x-1.5 rounded-2xl bg-white px-4 py-2.5 text-xs font-black text-red-600 shadow-md transition hover:bg-amber-50 cursor-pointer"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Buat Event Baru</span>
+              </button>
+              <button
+                onClick={() => setShowPayoutModal(true)}
+                className="flex items-center space-x-1.5 rounded-2xl bg-red-950/40 px-4 py-2.5 text-xs font-black text-amber-200 backdrop-blur-md transition hover:bg-red-950/60 cursor-pointer"
+              >
+                <DollarSign className="h-4 w-4" />
+                <span>Ajukan Payout</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+      {/* Global Event Selector (if event exists) */}
+      {events.length > 0 && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
+          <div className="flex items-center space-x-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/15 text-amber-700 dark:bg-amber-500/25 dark:text-amber-300">
+              <Calendar className="h-5 w-5" />
+            </div>
+            <div>
+              <span className="text-[11px] font-bold text-[#7a5c48] dark:text-[#decbaa] uppercase tracking-wider">
+                Event yang Sedang Dikelola:
+              </span>
+              <p className="text-sm font-black text-[#2c1710] dark:text-[#fff8eb]">
+                {activeEvent?.title}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center space-x-2">
             <select
               value={activeEventId}
               onChange={(e) => setSelectedEventId(e.target.value)}
-              className="rounded-xl border border-slate-300 bg-slate-50 p-2 text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+              className="rounded-xl border border-[#ebdcc4] bg-[#fffdf8] px-3 py-2 text-xs font-bold text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#fff8eb]"
             >
               {events.map((e) => (
                 <option key={e.id} value={e.id}>
@@ -246,70 +756,232 @@ export const OrganizerDashboardPage = () => {
                 </option>
               ))}
             </select>
+            <span className={`rounded-full px-2.5 py-1 text-[10px] font-black uppercase ${
+              activeEvent?.status === 'PUBLISHED'
+                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/90 dark:text-emerald-300'
+                : activeEvent?.status === 'COMPLETED'
+                ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/90 dark:text-blue-300'
+                : activeEvent?.status === 'CANCELLED'
+                ? 'bg-red-100 text-red-800 dark:bg-red-950/90 dark:text-red-300'
+                : 'bg-amber-100 text-amber-800 dark:bg-amber-950/90 dark:text-amber-300'
+            }`}>
+              {activeEvent?.status}
+            </span>
           </div>
+        </div>
+      )}
 
-          {/* Metric Cards */}
+      {/* TAB 1: OVERVIEW / RINGKASAN */}
+      {activeTab === 'overview' && (
+        <div className="space-y-6">
+          {/* 4 Metric Cards */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 space-y-2">
-              <div className="flex items-center justify-between text-slate-500">
-                <span className="text-xs font-semibold uppercase">Total Ticketing Sales</span>
+            <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-2">
+              <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa]">
+                <span className="text-xs font-bold uppercase tracking-wider">Total Event Saya</span>
+                <Calendar className="h-5 w-5 text-amber-500" />
+              </div>
+              <p className="text-3xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                {events.length}
+              </p>
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Event di bawah akun organizer</p>
+            </div>
+
+            <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-2">
+              <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa]">
+                <span className="text-xs font-bold uppercase tracking-wider">Tiket Terjual</span>
+                <Ticket className="h-5 w-5 text-rose-500" />
+              </div>
+              <p className="text-3xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                {ticketsSoldOverall.toLocaleString('id-ID')}
+              </p>
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                Kapasitas: {targetCapacityOverall.toLocaleString('id-ID')} kursi
+              </p>
+            </div>
+
+            <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-2">
+              <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa]">
+                <span className="text-xs font-bold uppercase tracking-wider">Total Pendapatan Tiket</span>
                 <DollarSign className="h-5 w-5 text-emerald-500" />
               </div>
-              <p className="text-2xl font-black text-slate-900 dark:text-white">
-                {formatCurrency(salesReport?.totalSales ?? 0)}
+              <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400">
+                {formatCurrency(totalSalesOverall)}
               </p>
-              <p className="text-xs text-slate-500">{salesReport?.ticketsSold ?? 0} tiket terjual</p>
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Gross revenue tiket lunas</p>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 space-y-2">
-              <div className="flex items-center justify-between text-slate-500">
-                <span className="text-xs font-semibold uppercase">Tingkat Check-In Gate</span>
-                <TrendingUp className="h-5 w-5 text-indigo-500" />
+            <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-2">
+              <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa]">
+                <span className="text-xs font-bold uppercase tracking-wider">Pengunjung Hadir</span>
+                <Users className="h-5 w-5 text-indigo-500" />
               </div>
-              <p className="text-2xl font-black text-slate-900 dark:text-white">
-                {(analytics?.checkInPercentage ?? 0).toFixed(1)}%
+              <p className="text-3xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                {totalAttendeesOverall.toLocaleString('id-ID')}
               </p>
-              <p className="text-xs text-slate-500">{analytics?.checkInCount ?? 0} pengunjung hadir</p>
-            </div>
-
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 space-y-2">
-              <div className="flex items-center justify-between text-slate-500">
-                <span className="text-xs font-semibold uppercase">Gross Revenue Vendor</span>
-                <Store className="h-5 w-5 text-purple-500" />
-              </div>
-              <p className="text-2xl font-black text-slate-900 dark:text-white">
-                {formatCurrency(analytics?.vendorGrossRevenue ?? 0)}
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                Check-in: {(analytics?.checkInPercentage ?? 0).toFixed(1)}%
               </p>
-              <p className="text-xs text-slate-500">Omset cashless booth</p>
-            </div>
-
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 space-y-2">
-              <div className="flex items-center justify-between text-slate-500">
-                <span className="text-xs font-semibold uppercase">Target Kapasitas</span>
-                <Users className="h-5 w-5 text-pink-500" />
-              </div>
-              <p className="text-2xl font-black text-slate-900 dark:text-white">
-                {salesReport?.targetCapacity ?? 0} Seat
-              </p>
-              <p className="text-xs text-slate-500">Kapasitas total venue</p>
             </div>
           </div>
 
-          {/* Quick Payout Section */}
-          <div className="flex items-center justify-between rounded-2xl border border-purple-200 bg-purple-50/50 p-6 dark:border-purple-900/40 dark:bg-purple-950/20">
-            <div>
-              <h3 className="font-bold text-purple-950 dark:text-purple-200">Penarikan Dana Payout Sales</h3>
-              <p className="mt-0.5 text-xs text-purple-700 dark:text-purple-300">
-                Cairkan saldo hasil penjualan tiket event ke rekening bank terdaftar Anda.
-              </p>
+          {/* Live Active Event Operational Command Panel */}
+          {activeEvent && (
+            <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-[#ebdcc4]/60 dark:border-[#381015] pb-4">
+                <div>
+                  <span className="text-[10px] font-black uppercase tracking-wider text-[#7a5c48] dark:text-[#decbaa]">
+                    Rapor Performa Event Aktif
+                  </span>
+                  <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">
+                    {activeEvent.title}
+                  </h3>
+                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                    Venue: {activeEvent.venue?.name || 'Belum dipilih'} · Mulai: {new Date(activeEvent.startAt).toLocaleString('id-ID')}
+                  </p>
+                </div>
+                <div className="flex items-center space-x-2">
+                  <span className={`rounded-full px-3 py-1 text-xs font-black uppercase ${
+                    activeEvent.status === 'PUBLISHED'
+                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                      : activeEvent.status === 'COMPLETED'
+                      ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
+                      : activeEvent.status === 'CANCELLED'
+                      ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300'
+                      : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                  }`}>
+                    Status: {activeEvent.status}
+                  </span>
+                </div>
+              </div>
+
+              {/* Progress Indicators */}
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2 rounded-2xl border border-[#ebdcc4]/80 bg-[#fffdf8] p-4 dark:border-[#45141b] dark:bg-[#200c10]">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-[#5a3825] dark:text-[#decbaa]">Keterisian Kursi Penonton</span>
+                    <span className="font-black text-rose-600 dark:text-rose-400">
+                      {targetCapacityOverall > 0 ? ((ticketsSoldOverall / targetCapacityOverall) * 100).toFixed(1) : 0}%
+                    </span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-[#ebdcc4]/60 dark:bg-[#381015]">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-red-600 to-rose-500 transition-all duration-500"
+                      style={{
+                        width: `${Math.min(targetCapacityOverall > 0 ? (ticketsSoldOverall / targetCapacityOverall) * 100 : 0, 100)}%`
+                      }}
+                    />
+                  </div>
+                  <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+                    {ticketsSoldOverall} dari {targetCapacityOverall} tiket telah dibeli oleh pengunjung.
+                  </p>
+                </div>
+
+                <div className="space-y-2 rounded-2xl border border-[#ebdcc4]/80 bg-[#fffdf8] p-4 dark:border-[#45141b] dark:bg-[#200c10]">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-bold text-[#5a3825] dark:text-[#decbaa]">Tingkat Check-in Pengunjung di Gate</span>
+                    <span className="font-black text-indigo-600 dark:text-indigo-400">
+                      {(analytics?.checkInPercentage ?? 0).toFixed(1)}%
+                    </span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-[#ebdcc4]/60 dark:bg-[#381015]">
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-indigo-600 to-blue-500 transition-all duration-500"
+                      style={{
+                        width: `${Math.min(analytics?.checkInPercentage ?? 0, 100)}%`
+                      }}
+                    />
+                  </div>
+                  <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+                    {totalAttendeesOverall} tiket telah divalidasi scanner QR di pintu masuk gate.
+                  </p>
+                </div>
+              </div>
+
+              {/* Sub-Operations Metrics */}
+              <div className="grid gap-3 sm:grid-cols-3 text-xs">
+                <div className="flex items-center space-x-3 rounded-2xl bg-amber-500/10 p-3.5 dark:bg-amber-500/15">
+                  <Store className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-[#7a5c48] dark:text-[#decbaa]">Omset Booth Tenant Vendor</span>
+                    <p className="font-black text-[#2c1710] dark:text-[#fff8eb]">{formatCurrency(analytics?.vendorGrossRevenue || 0)}</p>
+                  </div>
+                </div>
+                <div className="flex items-center space-x-3 rounded-2xl bg-rose-500/10 p-3.5 dark:bg-rose-500/15">
+                  <Shield className="h-5 w-5 text-rose-600 dark:text-rose-400 shrink-0" />
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-[#7a5c48] dark:text-[#decbaa]">Pintu Masuk (Gate)</span>
+                    <p className="font-black text-[#2c1710] dark:text-[#fff8eb]">{(gatesData || []).length} Pintu Terdaftar</p>
+                  </div>
+                </div>
+                <div className="flex items-center space-x-3 rounded-2xl bg-emerald-500/10 p-3.5 dark:bg-emerald-500/15">
+                  <Clock className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-[#7a5c48] dark:text-[#decbaa]">Jadwal Rundown Sesi</span>
+                    <p className="font-black text-[#2c1710] dark:text-[#fff8eb]">{(schedulesData || []).length} Sesi Terjadwal</p>
+                  </div>
+                </div>
+              </div>
             </div>
-            <button
-              onClick={() => setShowPayoutModal(true)}
-              className="flex items-center space-x-1.5 rounded-xl bg-purple-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-purple-700"
-            >
-              <DollarSign className="h-4 w-4" />
-              <span>Aju Penarikan Payout</span>
-            </button>
+          )}
+
+          {/* Recent Attendees Quick Activity Preview */}
+          <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
+                  Aktivitas Pengunjung Terbaru
+                </h4>
+                <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                  Daftar tiket yang telah dibeli atau divalidasi check-in pada event ini.
+                </p>
+              </div>
+              <button
+                onClick={() => setActiveTab('attendees')}
+                className="text-xs font-bold text-red-600 hover:text-red-700 dark:text-rose-400"
+              >
+                Lihat Semua Pengunjung →
+              </button>
+            </div>
+
+            {isAttendeesLoading ? (
+              <div className="h-24 animate-pulse rounded-2xl bg-[#ebdcc4]/40 dark:bg-[#381015]/40" />
+            ) : !attendeesData?.data || attendeesData.data.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[#ebdcc4] p-8 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa]">
+                Belum ada pengunjung terdaftar untuk event ini. Tiket yang terjual akan otomatis muncul di sini.
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-[#ebdcc4] text-[#5a3825] dark:border-[#381015] dark:text-[#decbaa]">
+                    <tr>
+                      <th className="pb-3 font-black">Kode Tiket</th>
+                      <th className="pb-3 font-black">Pengunjung</th>
+                      <th className="pb-3 font-black">Kategori</th>
+                      <th className="pb-3 font-black">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#ebdcc4]/50 dark:divide-[#381015]">
+                    {attendeesData.data.slice(0, 5).map((att: any) => (
+                      <tr key={att.id}>
+                        <td className="py-3 font-mono font-bold text-[#2c1710] dark:text-[#fff8eb]">{att.ticketCode}</td>
+                        <td className="py-3 font-bold">{att.user?.fullName || att.user?.email || 'Visitor'}</td>
+                        <td className="py-3 text-[#7a5c48] dark:text-[#decbaa]">{att.category?.name || '-'}</td>
+                        <td className="py-3">
+                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
+                            att.status === 'USED'
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                              : 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
+                          }`}>
+                            {att.status === 'USED' ? 'HADIR / CHECK-IN' : 'LUNAS / BELUM CHECK-IN'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -318,10 +990,13 @@ export const OrganizerDashboardPage = () => {
       {activeTab === 'events' && (
         <div className="space-y-6">
           <div className="flex items-center justify-between">
-            <h3 className="font-bold text-slate-900 dark:text-white">Daftar Event Acara ({events.length})</h3>
+            <div>
+              <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Daftar Event Milik Organizer</h3>
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Kelola status publikasi, venue, dan detail acara Anda.</p>
+            </div>
             <button
               onClick={() => setShowCreateEventModal(true)}
-              className="flex items-center space-x-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-indigo-700"
+              className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700"
             >
               <Plus className="h-4 w-4" />
               <span>Buat Event Baru</span>
@@ -331,50 +1006,87 @@ export const OrganizerDashboardPage = () => {
           {isEventsLoading ? (
             <div className="space-y-4">
               {Array.from({ length: 3 }).map((_, i) => (
-                <div key={i} className="h-28 animate-pulse rounded-2xl bg-slate-200 dark:bg-slate-800" />
+                <div key={i} className="h-28 animate-pulse rounded-3xl bg-[#ebdcc4]/40 dark:bg-[#381015]/40" />
               ))}
             </div>
           ) : events.length === 0 ? (
-            <div className="py-12 text-center text-sm text-slate-500">
-              Belum ada event yang dibuat. Klik tombol di atas untuk membuat event pertama Anda!
+            <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-12 text-center text-sm text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa]">
+              Belum ada event yang dibuat. Klik tombol "Buat Event Baru" di atas untuk mulai membuat konser/acara pertama Anda!
             </div>
           ) : (
             <div className="grid gap-4">
               {events.map((event) => (
                 <div
                   key={event.id}
-                  className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-center sm:justify-between dark:border-slate-800 dark:bg-slate-900"
+                  className={`flex flex-col gap-4 rounded-3xl border p-5 shadow-xs transition sm:flex-row sm:items-center sm:justify-between ${
+                    event.id === activeEventId
+                      ? 'border-red-400 bg-rose-50/40 dark:border-red-900 dark:bg-red-950/20'
+                      : 'border-[#ebdcc4] bg-[#fffdfa] dark:border-[#381015] dark:bg-[#1a0a0d]'
+                  }`}
                 >
                   <div className="space-y-1">
-                    <div className="flex items-center space-x-2">
-                      <h4 className="font-bold text-slate-900 dark:text-white">{event.title}</h4>
-                      <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                    <div className="flex items-center space-x-2.5">
+                      <h4 className="font-black text-base text-[#2c1710] dark:text-[#fff8eb]">{event.title}</h4>
+                      <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
                         event.status === 'PUBLISHED'
-                          ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
-                          : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                          : event.status === 'COMPLETED'
+                          ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
+                          : event.status === 'CANCELLED'
+                          ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300'
+                          : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
                       }`}>
                         {event.status}
                       </span>
+                      {event.id === activeEventId && (
+                        <span className="rounded-full bg-red-600 px-2 py-0.5 text-[9px] font-black text-white">
+                          AKTIF
+                        </span>
+                      )}
                     </div>
-                    <p className="text-xs text-slate-500">
-                      ID: {event.id} · Venue: {event.venue?.name || event.venueId}
+                    <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                      Venue: {event.venue?.name || event.venueId} · Mulai: {new Date(event.startAt).toLocaleDateString('id-ID')} {new Date(event.startAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+                    </p>
+                    <p className="text-xs text-[#5a3825] dark:text-[#d3bca0] line-clamp-1">
+                      {event.description}
                     </p>
                   </div>
 
-                  <div className="flex items-center space-x-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {/* Status Toggle Buttons */}
                     {event.status === 'DRAFT' && (
                       <button
                         onClick={() => updateEventMutation.mutate({ eventId: event.id, payload: { status: 'PUBLISHED' } })}
-                        className="rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-600 hover:bg-emerald-100"
+                        className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
                       >
-                        Publish Event
+                        Publikasikan
+                      </button>
+                    )}
+                    {event.status === 'PUBLISHED' && (
+                      <button
+                        onClick={() => updateEventMutation.mutate({ eventId: event.id, payload: { status: 'COMPLETED' } })}
+                        className="rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700"
+                      >
+                        Tandai Selesai
+                      </button>
+                    )}
+                    {event.status !== 'CANCELLED' && event.status !== 'COMPLETED' && (
+                      <button
+                        onClick={() => {
+                          if (confirm('Yakin ingin membatalkan event ini?')) {
+                            updateEventMutation.mutate({ eventId: event.id, payload: { status: 'CANCELLED' } });
+                          }
+                        }}
+                        className="rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
+                      >
+                        Batalkan
                       </button>
                     )}
                     <button
                       onClick={() => setSelectedEventId(event.id)}
-                      className="rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300"
+                      className="rounded-xl border border-[#ebdcc4] bg-[#fffdf8] px-3 py-1.5 text-xs font-bold text-[#5a3825] hover:bg-[#f7edd9] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa]"
                     >
-                      Pilih Untuk Analytics
+                      Pilih Event
                     </button>
                   </div>
                 </div>
@@ -388,17 +1100,17 @@ export const OrganizerDashboardPage = () => {
               <button
                 onClick={() => setEventPage((p) => Math.max(1, p - 1))}
                 disabled={eventPage <= 1}
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 text-slate-600 disabled:opacity-40 dark:border-slate-700 dark:text-slate-400"
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] text-[#5a3825] disabled:opacity-40 dark:border-[#45141b] dark:text-[#decbaa]"
               >
                 <ChevronLeft className="h-4 w-4" />
               </button>
-              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                {eventPage} / {eventsPagination.totalPages}
+              <span className="text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                Halaman {eventPage} dari {eventsPagination.totalPages}
               </span>
               <button
                 onClick={() => setEventPage((p) => Math.min(eventsPagination.totalPages, p + 1))}
                 disabled={eventPage >= eventsPagination.totalPages}
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 text-slate-600 disabled:opacity-40 dark:border-slate-700 dark:text-slate-400"
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] text-[#5a3825] disabled:opacity-40 dark:border-[#45141b] dark:text-[#decbaa]"
               >
                 <ChevronRight className="h-4 w-4" />
               </button>
@@ -407,14 +1119,137 @@ export const OrganizerDashboardPage = () => {
         </div>
       )}
 
-      {/* TAB 3: VENUES & SEAT MAPS */}
+      {/* TAB 3: TICKETS & SCHEDULES */}
+      {activeTab === 'tickets' && (
+        <div className="space-y-8">
+          {/* Ticket Categories Section */}
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">
+                  Kategori & Tier Tiket ({categoriesData?.length ?? 0})
+                </h3>
+                <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                  Atur nama tier (VIP, Regular, Festival), harga jual, dan kuota tiket untuk event: {activeEvent?.title}.
+                </p>
+              </div>
+              <button
+                onClick={() => setShowCreateCategoryModal(true)}
+                className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Tambah Kategori Tiket</span>
+              </button>
+            </div>
+
+            {isCategoriesLoading ? (
+              <div className="h-24 animate-pulse rounded-2xl bg-[#ebdcc4]/40" />
+            ) : !categoriesData || categoriesData.length === 0 ? (
+              <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-8 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa]">
+                Belum ada tier tiket. Tambahkan kategori seperti VIP atau Regular agar penonton dapat membeli tiket!
+              </div>
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {categoriesData.map((cat: any) => (
+                  <div key={cat.id} className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-2">
+                    <div className="flex items-center justify-between">
+                      <h4 className="font-black text-base text-[#2c1710] dark:text-[#fff8eb]">{cat.name}</h4>
+                      <button
+                        onClick={() => {
+                          if (confirm(`Hapus kategori tiket "${cat.name}"?`)) {
+                            deleteCategoryMutation.mutate({ eventId: activeEventId, categoryId: cat.id });
+                          }
+                        }}
+                        title="Hapus Kategori"
+                        className="text-red-500 hover:text-red-700 p-1"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
+                    <p className="text-lg font-black text-emerald-600 dark:text-emerald-400">
+                      {formatCurrency(cat.price)}
+                    </p>
+                    <div className="flex items-center justify-between text-xs text-[#7a5c48] dark:text-[#decbaa] border-t border-[#ebdcc4]/60 dark:border-[#381015] pt-2">
+                      <span>Kapasitas: {cat.capacity}</span>
+                      <span>Tersedia: {cat.available}</span>
+                    </div>
+                    {cat.description && (
+                      <p className="text-xs text-[#5a3825] dark:text-[#d3bca0]">{cat.description}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Event Schedules Section */}
+          <div className="space-y-4 border-t border-[#ebdcc4] dark:border-[#381015] pt-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">
+                  Jadwal Sesi Rundown Acara ({schedulesData?.length ?? 0})
+                </h3>
+                <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                  Atur sesi penampilan panggung konser / multi-session rundown untuk pengunjung.
+                </p>
+              </div>
+              <button
+                onClick={() => setShowCreateScheduleModal(true)}
+                className="flex items-center space-x-1.5 rounded-xl bg-amber-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-amber-700"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Tambah Sesi Rundown</span>
+              </button>
+            </div>
+
+            {isSchedulesLoading ? (
+              <div className="h-24 animate-pulse rounded-2xl bg-[#ebdcc4]/40" />
+            ) : !schedulesData || schedulesData.length === 0 ? (
+              <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-8 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa]">
+                Belum ada sesi rundown acara yang diatur.
+              </div>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {schedulesData.map((sched: any) => (
+                  <div key={sched.id} className="flex items-center justify-between rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
+                    <div className="space-y-0.5">
+                      <div className="flex items-center space-x-2">
+                        <Clock className="h-4 w-4 text-amber-600" />
+                        <h4 className="font-bold text-sm text-[#2c1710] dark:text-[#fff8eb]">{sched.name}</h4>
+                      </div>
+                      <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                        {new Date(sched.startTime).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} - {new Date(sched.endTime).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+                      </p>
+                    </div>
+                    <button
+                      onClick={() => {
+                        if (confirm(`Hapus jadwal "${sched.name}"?`)) {
+                          deleteScheduleMutation.mutate({ eventId: activeEventId, scheduleId: sched.id });
+                        }
+                      }}
+                      className="text-red-500 hover:text-red-700 p-1"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 4: VENUES & SEAT MAPS */}
       {activeTab === 'venues' && (
         <div className="space-y-6">
           <div className="flex items-center justify-between">
-            <h3 className="font-bold text-slate-900 dark:text-white">Master Venue Acara ({venues.length})</h3>
+            <div>
+              <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Master Venue Acara ({venues.length})</h3>
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Daftar lokasi venue fisik tempat event berlangsung beserta kapasitasnya.</p>
+            </div>
             <button
               onClick={() => setShowCreateVenueModal(true)}
-              className="flex items-center space-x-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-indigo-700"
+              className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700"
             >
               <Plus className="h-4 w-4" />
               <span>Tambah Venue Baru</span>
@@ -424,24 +1259,135 @@ export const OrganizerDashboardPage = () => {
           {isVenuesLoading ? (
             <div className="space-y-4">
               {Array.from({ length: 2 }).map((_, i) => (
-                <div key={i} className="h-24 animate-pulse rounded-2xl bg-slate-200 dark:bg-slate-800" />
+                <div key={i} className="h-24 animate-pulse rounded-3xl bg-[#ebdcc4]/40" />
               ))}
             </div>
           ) : venues.length === 0 ? (
-            <div className="py-12 text-center text-sm text-slate-500">
-              Belum ada venue terdaftar.
+            <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-12 text-center text-sm text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa]">
+              Belum ada venue terdaftar. Silakan tambahkan venue terlebih dahulu.
             </div>
           ) : (
             <div className="grid gap-4 sm:grid-cols-2">
               {venues.map((v) => (
-                <div key={v.id} className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 space-y-2">
+                <div key={v.id} className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-2">
                   <div className="flex items-center justify-between">
-                    <h4 className="font-bold text-slate-900 dark:text-white">{v.name}</h4>
-                    <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                      Cap: {v.capacity.toLocaleString('id-ID')}
+                    <h4 className="font-black text-base text-[#2c1710] dark:text-[#fff8eb]">{v.name}</h4>
+                    <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-black text-amber-900 dark:bg-amber-950 dark:text-amber-300">
+                      Kapasitas: {v.capacity.toLocaleString('id-ID')}
                     </span>
                   </div>
-                  <p className="text-xs text-slate-500">{v.address}</p>
+                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">{v.address}</p>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Seat Map Template Generator */}
+          <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">Template Denah Kursi (Seat Map)</h4>
+                <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Buat denah baris dan kolom untuk venue yang Anda kelola.</p>
+              </div>
+              <button
+                onClick={() => setShowSeatMapModal(true)}
+                className="flex items-center space-x-1.5 rounded-xl bg-amber-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-amber-700"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Buat Template Denah</span>
+              </button>
+            </div>
+
+            {venueSeatMaps && venueSeatMaps.length > 0 ? (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {venueSeatMaps.map((sm: any) => (
+                  <div key={sm.id} className="rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-4 text-xs dark:border-[#45141b] dark:bg-[#200c10]">
+                    <span className="font-bold text-[#2c1710] dark:text-[#fff8eb]">Denah {sm.rows} Baris × {sm.cols} Kolom</span>
+                    <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa] mt-0.5">ID: {sm.id}</p>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Belum ada template denah kursi untuk venue ini.</p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* TAB 5: SEAT ALLOCATION */}
+      {activeTab === 'seats' && (
+        <div className="space-y-6">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">
+                Pengaturan Kursi Event: {activeEvent?.title}
+              </h3>
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                Generate kursi (misal baris A nomor 1 s/d 10) dan pasangkan dengan Kategori Tiket untuk event ini.
+              </p>
+            </div>
+            <button
+              onClick={() => setShowBulkSeatsModal(true)}
+              className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Bulk Generate Kursi</span>
+            </button>
+          </div>
+
+          <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4">
+            <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">Struktur Penomoran Kursi</h4>
+            <div className="rounded-2xl bg-amber-500/10 p-4 text-xs text-[#5a3825] dark:text-[#decbaa] leading-relaxed">
+              <p className="font-bold mb-1">Panduan Pengaturan Kursi Penonton:</p>
+              <p>1. Kursi diatur per baris huruf (A, B, C...) dan nomor berurutan (1, 2, 3...).</p>
+              <p>2. Hubungkan baris kursi dengan Kategori Tiket (contoh Baris A = VIP, Baris B = Regular).</p>
+              <p>3. Visitor nantinya akan memilih kursi ini pada layar denah saat memesan tiket.</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB 6: GATES MANAGEMENT */}
+      {activeTab === 'gates' && (
+        <div className="space-y-6">
+          <div className="flex items-center justify-between">
+            <div>
+              <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">
+                Manajemen Pintu Masuk (Gate Access Control)
+              </h3>
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                Daftarkan pintu masuk event. Gate digunakan oleh petugas scanner Gate Staff untuk memvalidasi QR tiket pengunjung.
+              </p>
+            </div>
+            <button
+              onClick={() => setShowGateModal(true)}
+              className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700"
+            >
+              <Plus className="h-4 w-4" />
+              <span>Daftarkan Gate Baru</span>
+            </button>
+          </div>
+
+          {isGatesLoading ? (
+            <div className="h-24 animate-pulse rounded-2xl bg-[#ebdcc4]/40" />
+          ) : !gatesData || gatesData.length === 0 ? (
+            <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-8 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa]">
+              Belum ada pintu gate terdaftar untuk event ini. Klik tombol di atas untuk mendaftarkan Gate 1, Gate 2, dll.
+            </div>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {gatesData.map((gate: any) => (
+                <div key={gate.id} className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-2">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center space-x-2">
+                      <Shield className="h-5 w-5 text-red-600" />
+                      <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">{gate.name}</h4>
+                    </div>
+                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                      AKTIF
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">ID Gate: {gate.id}</p>
                 </div>
               ))}
             </div>
@@ -449,89 +1395,626 @@ export const OrganizerDashboardPage = () => {
         </div>
       )}
 
-      {/* TAB 4: SEATS MANAGEMENT */}
-      {activeTab === 'seats' && (
+      {/* TAB 7: VENDORS MANAGEMENT */}
+      {activeTab === 'vendors' && (
         <div className="space-y-6">
-          <div className="flex items-center justify-between">
-            <h3 className="font-bold text-slate-900 dark:text-white">Denah & Kategori Kursi Event</h3>
-            <button
-              onClick={() => setShowSeatMapModal(true)}
-              className="flex items-center space-x-1.5 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-indigo-700"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Buat Seat Map Template</span>
-            </button>
+          {/* Header & Event Selector */}
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-[#ebdcc4] pb-5 dark:border-[#381015]">
+            <div>
+              <div className="flex items-center space-x-2">
+                <Store className="h-6 w-6 text-red-600" />
+                <h3 className="text-xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                  Ekosistem Merchant & Vendor Event
+                </h3>
+              </div>
+              <p className="mt-1 text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                Kelola partisipasi vendor, review pengajuan, undang merchant, dan tetapkan booth kasir cashless.
+              </p>
+            </div>
+
+            {/* Event Selector for Scoped Vendor Management */}
+            <div className="flex items-center space-x-2">
+              <label className="text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Event:</label>
+              <select
+                value={activeEventId}
+                onChange={(e) => setSelectedEventId(e.target.value)}
+                className="rounded-xl border border-[#ebdcc4] bg-[#fffdfa] px-3 py-2 text-xs font-bold text-[#2c1710] shadow-xs focus:border-red-600 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#fff8eb]"
+              >
+                {events.map((ev: any) => (
+                  <option key={ev.id} value={ev.id}>
+                    {ev.title}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 text-sm space-y-3">
-            <p className="text-slate-600 dark:text-slate-400">
-              Gunakan modul denah kursi untuk mengonfigurasi baris, kolom, dan penetapan harga per kategori tiket untuk venue Anda.
+          {/* Sub-tab Navigation */}
+          {(() => {
+            const approvedVendors = (eventVendorsData || []).filter((ev: any) => ev.status === 'APPROVED');
+            const pendingApps = (eventVendorsData || []).filter((ev: any) => ev.type === 'APPLICATION' && ev.status === 'PENDING');
+            const invitations = (eventVendorsData || []).filter((ev: any) => ev.type === 'INVITATION');
+
+            return (
+              <div className="space-y-6">
+                <div className="flex flex-wrap gap-2 border-b border-[#ebdcc4]/60 pb-3 dark:border-[#381015]/60">
+                  <button
+                    onClick={() => setVendorSubTab('approved')}
+                    className={`flex items-center space-x-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                      vendorSubTab === 'approved'
+                        ? 'bg-red-600 text-white shadow-md'
+                        : 'bg-[#ebdcc4]/30 text-[#5a3825] hover:bg-[#ebdcc4]/60 dark:bg-[#200c10] dark:text-[#decbaa]'
+                    }`}
+                  >
+                    <CheckCircle2 className="h-4 w-4" />
+                    <span>Vendor Aktif & Booth</span>
+                    <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-[10px]">{approvedVendors.length}</span>
+                  </button>
+
+                  <button
+                    onClick={() => setVendorSubTab('applications')}
+                    className={`flex items-center space-x-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                      vendorSubTab === 'applications'
+                        ? 'bg-amber-600 text-white shadow-md'
+                        : 'bg-[#ebdcc4]/30 text-[#5a3825] hover:bg-[#ebdcc4]/60 dark:bg-[#200c10] dark:text-[#decbaa]'
+                    }`}
+                  >
+                    <Inbox className="h-4 w-4" />
+                    <span>Pengajuan Masuk</span>
+                    {pendingApps.length > 0 && (
+                      <span className="rounded-full bg-red-600 px-1.5 py-0.5 text-[10px] text-white animate-pulse">
+                        {pendingApps.length}
+                      </span>
+                    )}
+                  </button>
+
+                  <button
+                    onClick={() => setVendorSubTab('invitations')}
+                    className={`flex items-center space-x-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                      vendorSubTab === 'invitations'
+                        ? 'bg-blue-600 text-white shadow-md'
+                        : 'bg-[#ebdcc4]/30 text-[#5a3825] hover:bg-[#ebdcc4]/60 dark:bg-[#200c10] dark:text-[#decbaa]'
+                    }`}
+                  >
+                    <Send className="h-4 w-4" />
+                    <span>Undangan Terkirim</span>
+                    <span className="rounded-full bg-white/20 px-1.5 py-0.5 text-[10px]">{invitations.length}</span>
+                  </button>
+
+                  <button
+                    onClick={() => setVendorSubTab('directory')}
+                    className={`flex items-center space-x-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                      vendorSubTab === 'directory'
+                        ? 'bg-purple-600 text-white shadow-md'
+                        : 'bg-[#ebdcc4]/30 text-[#5a3825] hover:bg-[#ebdcc4]/60 dark:bg-[#200c10] dark:text-[#decbaa]'
+                    }`}
+                  >
+                    <Search className="h-4 w-4" />
+                    <span>Katalog & Undang Vendor</span>
+                  </button>
+
+                  <button
+                    onClick={() => setVendorSubTab('all')}
+                    className={`flex items-center space-x-2 rounded-xl px-4 py-2 text-xs font-bold transition ${
+                      vendorSubTab === 'all'
+                        ? 'bg-slate-800 text-white shadow-md'
+                        : 'bg-[#ebdcc4]/30 text-[#5a3825] hover:bg-[#ebdcc4]/60 dark:bg-[#200c10] dark:text-[#decbaa]'
+                    }`}
+                  >
+                    <Store className="h-4 w-4" />
+                    <span>Semua Merchant ({vendorsData?.length ?? 0})</span>
+                  </button>
+                </div>
+
+                {/* Sub-tab 1: APPROVED VENDORS & BOOTHS */}
+                {vendorSubTab === 'approved' && (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                        Vendor yang telah disetujui untuk event <strong>{activeEvent?.title}</strong>. Tetapkan booth agar vendor dapat menerima pembayaran QR.
+                      </p>
+                    </div>
+
+                    {isEventVendorsLoading ? (
+                      <div className="h-32 animate-pulse rounded-2xl bg-[#ebdcc4]/40" />
+                    ) : approvedVendors.length === 0 ? (
+                      <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] space-y-2">
+                        <Store className="mx-auto h-8 w-8 text-[#ebdcc4] dark:text-[#45141b]" />
+                        <p className="font-bold">Belum ada vendor yang disetujui untuk event ini.</p>
+                        <p className="text-[11px]">Review pengajuan yang masuk atau undang vendor dari katalog.</p>
+                      </div>
+                    ) : (
+                      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                        {approvedVendors.map((ev: any) => (
+                          <div
+                            key={ev.id}
+                            className="flex flex-col justify-between rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs transition hover:shadow-md dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4"
+                          >
+                            <div className="space-y-2">
+                              <div className="flex items-start justify-between">
+                                <div className="space-y-1">
+                                  <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
+                                    {ev.vendor?.name || 'Vendor Merchant'}
+                                  </h4>
+                                  <span className="inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900 dark:bg-amber-950 dark:text-amber-300">
+                                    {ev.vendor?.type || 'FOOD & BEVERAGE'}
+                                  </span>
+                                </div>
+                                <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[10px] font-black text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                                  APPROVED
+                                </span>
+                              </div>
+
+                              <div className="rounded-2xl bg-[#ebdcc4]/20 p-3 text-xs dark:bg-[#250d11]/50 space-y-1">
+                                <div className="flex items-center space-x-1.5 text-[#5a3825] dark:text-[#decbaa]">
+                                  <MapPin className="h-3.5 w-3.5 text-red-600" />
+                                  <span className="font-bold">Booth Kasir:</span>
+                                </div>
+                                {ev.booth ? (
+                                  <div className="font-mono text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                                    {ev.booth.boothName} {ev.booth.boothLocation ? `(${ev.booth.boothLocation})` : ''}
+                                  </div>
+                                ) : (
+                                  <p className="text-[11px] text-amber-700 dark:text-amber-400 italic">
+                                    Belum ada booth yang ditugaskan
+                                  </p>
+                                )}
+                              </div>
+                            </div>
+
+                            <button
+                              onClick={() =>
+                                setAssignBoothModal({
+                                  isOpen: true,
+                                  vendorId: ev.vendorId,
+                                  vendorName: ev.vendor?.name || 'Vendor',
+                                  boothName: ev.booth?.boothName || '',
+                                  boothLocation: ev.booth?.boothLocation || '',
+                                })
+                              }
+                              className="w-full rounded-xl bg-gradient-to-r from-red-600 to-rose-600 py-2 text-xs font-bold text-white shadow-xs hover:from-red-700 hover:to-rose-700 transition"
+                            >
+                              {ev.booth ? 'Ubah Penugasan Booth' : '+ Tetapkan Booth'}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Sub-tab 2: PENDING APPLICATIONS */}
+                {vendorSubTab === 'applications' && (
+                  <div className="space-y-4">
+                    <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                      Daftar pengajuan dari vendor yang berminat bergabung pada event <strong>{activeEvent?.title}</strong>.
+                    </p>
+
+                    {isEventVendorsLoading ? (
+                      <div className="h-32 animate-pulse rounded-2xl bg-[#ebdcc4]/40" />
+                    ) : pendingApps.length === 0 ? (
+                      <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] space-y-1">
+                        <Inbox className="mx-auto h-8 w-8 text-[#ebdcc4] dark:text-[#45141b]" />
+                        <p className="font-bold">Tidak ada pengajuan vendor yang menunggu review saat ini.</p>
+                      </div>
+                    ) : (
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        {pendingApps.map((ev: any) => (
+                          <div
+                            key={ev.id}
+                            className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3"
+                          >
+                            <div className="flex items-start justify-between">
+                              <div>
+                                <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
+                                  {ev.vendor?.name || 'Vendor Baru'}
+                                </h4>
+                                <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+                                  Tipe: {ev.vendor?.type || 'FOOD'} | Diajukan: {new Date(ev.requestedAt || ev.createdAt).toLocaleDateString('id-ID')}
+                                </p>
+                              </div>
+                              <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-black text-amber-900 dark:bg-amber-950 dark:text-amber-300">
+                                PENDING
+                              </span>
+                            </div>
+
+                            {ev.notes && (
+                              <div className="rounded-xl bg-[#ebdcc4]/20 p-3 text-xs text-[#5a3825] dark:bg-[#250d11]/50 dark:text-[#decbaa]">
+                                <span className="font-bold">Catatan Pengajuan: </span>
+                                {ev.notes}
+                              </div>
+                            )}
+
+                            <div className="flex items-center space-x-2 pt-2 border-t border-[#ebdcc4]/40 dark:border-[#381015]/40">
+                              <button
+                                disabled={reviewAppMutation.isPending}
+                                onClick={() =>
+                                  reviewAppMutation.mutate({
+                                    eventId: activeEventId,
+                                    applicationId: ev.id,
+                                    approve: true,
+                                  })
+                                }
+                                className="flex-1 flex items-center justify-center space-x-1 rounded-xl bg-emerald-600 py-2 text-xs font-bold text-white hover:bg-emerald-700 transition disabled:opacity-50"
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                                <span>Setujui (Approve)</span>
+                              </button>
+                              <button
+                                disabled={reviewAppMutation.isPending}
+                                onClick={() =>
+                                  reviewAppMutation.mutate({
+                                    eventId: activeEventId,
+                                    applicationId: ev.id,
+                                    approve: false,
+                                  })
+                                }
+                                className="flex-1 flex items-center justify-center space-x-1 rounded-xl border border-red-200 bg-red-50 py-2 text-xs font-bold text-red-700 hover:bg-red-100 transition dark:border-red-950 dark:bg-red-950/40 dark:text-red-300 disabled:opacity-50"
+                              >
+                                <XCircle className="h-3.5 w-3.5" />
+                                <span>Tolak (Reject)</span>
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Sub-tab 3: SENT INVITATIONS */}
+                {vendorSubTab === 'invitations' && (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                        Undangan yang telah Anda kirimkan ke merchant vendor untuk berpartisipasi di event <strong>{activeEvent?.title}</strong>.
+                      </p>
+                      <button
+                        onClick={() => setVendorSubTab('directory')}
+                        className="rounded-xl bg-purple-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-purple-700 transition"
+                      >
+                        + Buat Undangan Baru
+                      </button>
+                    </div>
+
+                    {isEventVendorsLoading ? (
+                      <div className="h-32 animate-pulse rounded-2xl bg-[#ebdcc4]/40" />
+                    ) : invitations.length === 0 ? (
+                      <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] space-y-1">
+                        <Send className="mx-auto h-8 w-8 text-[#ebdcc4] dark:text-[#45141b]" />
+                        <p className="font-bold">Belum ada undangan yang dikirimkan untuk event ini.</p>
+                      </div>
+                    ) : (
+                      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                        {invitations.map((ev: any) => (
+                          <div
+                            key={ev.id}
+                            className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3"
+                          >
+                            <div className="flex items-start justify-between">
+                              <div>
+                                <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
+                                  {ev.vendor?.name || 'Vendor'}
+                                </h4>
+                                <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+                                  Dikirim: {new Date(ev.requestedAt || ev.createdAt).toLocaleDateString('id-ID')}
+                                </p>
+                              </div>
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                                  ev.status === 'APPROVED'
+                                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                    : ev.status === 'CANCELLED'
+                                    ? 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                                    : 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300'
+                                }`}
+                              >
+                                {ev.status}
+                              </span>
+                            </div>
+
+                            {ev.notes && (
+                              <p className="rounded-xl bg-[#ebdcc4]/20 p-2 text-xs italic text-[#5a3825] dark:bg-[#250d11]/50 dark:text-[#decbaa]">
+                                "{ev.notes}"
+                              </p>
+                            )}
+
+                            {ev.status === 'APPROVED' && (
+                              <div className="rounded-xl bg-emerald-50 p-2 text-center text-xs font-bold text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+                                Undangan Diterima ✓
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Sub-tab 4: VENDOR DIRECTORY CATALOG */}
+                {vendorSubTab === 'directory' && (
+                  <div className="space-y-4">
+                    <div className="flex flex-col sm:flex-row gap-3 sm:items-center sm:justify-between">
+                      <div className="relative flex-1 max-w-md">
+                        <Search className="absolute left-3 top-3 h-4 w-4 text-[#7a5c48]" />
+                        <input
+                          type="text"
+                          placeholder="Cari vendor berdasarkan nama atau kategori..."
+                          value={vendorDirectorySearch}
+                          onChange={(e) => setVendorDirectorySearch(e.target.value)}
+                          className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] py-2 pl-9 pr-4 text-xs text-[#2c1710] shadow-xs focus:border-red-600 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#fff8eb]"
+                        />
+                      </div>
+                      <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                        Kirimkan undangan resmi agar vendor dapat langsung bergabung ke event Anda.
+                      </p>
+                    </div>
+
+                    {isDirectoryLoading ? (
+                      <div className="h-32 animate-pulse rounded-2xl bg-[#ebdcc4]/40" />
+                    ) : !vendorDirectoryData || vendorDirectoryData.length === 0 ? (
+                      <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa]">
+                        Tidak ditemukan vendor di katalog tenant.
+                      </div>
+                    ) : (
+                      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                        {vendorDirectoryData.map((vendor: any) => {
+                          const existingAssoc = (eventVendorsData || []).find((ev: any) => ev.vendorId === vendor.id);
+                          return (
+                            <div
+                              key={vendor.id}
+                              className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3"
+                            >
+                              <div className="flex items-center justify-between">
+                                <div className="flex items-center space-x-2">
+                                  <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
+                                    <Store className="h-4 w-4" />
+                                  </div>
+                                  <div>
+                                    <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">{vendor.name}</h4>
+                                    <span className="text-[10px] font-bold text-[#7a5c48] dark:text-[#decbaa]">
+                                      {vendor.type || 'MERCHANT'}
+                                    </span>
+                                  </div>
+                                </div>
+                              </div>
+
+                              {existingAssoc ? (
+                                <div className="rounded-xl bg-[#ebdcc4]/20 p-2 text-center text-xs font-bold text-[#5a3825] dark:bg-[#250d11]/50 dark:text-[#decbaa]">
+                                  Status: {existingAssoc.status} ({existingAssoc.type})
+                                </div>
+                              ) : (
+                                <button
+                                  onClick={() =>
+                                    setInviteVendorModal({
+                                      isOpen: true,
+                                      vendorId: vendor.id,
+                                      vendorName: vendor.name,
+                                      notes: '',
+                                    })
+                                  }
+                                  className="w-full rounded-xl bg-purple-600 py-2 text-xs font-bold text-white shadow-xs hover:bg-purple-700 transition flex items-center justify-center space-x-1.5"
+                                >
+                                  <Send className="h-3.5 w-3.5" />
+                                  <span>Undang ke Event Ini</span>
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Sub-tab 5: ALL TENANT VENDORS */}
+                {vendorSubTab === 'all' && (
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                        Semua merchant vendor yang terdaftar di akun organizer Anda.
+                      </p>
+                      <button
+                        onClick={() => setShowVendorModal(true)}
+                        className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white shadow-md hover:bg-red-700"
+                      >
+                        <Plus className="h-4 w-4" />
+                        <span>Daftarkan Vendor Baru</span>
+                      </button>
+                    </div>
+
+                    {isVendorsLoading ? (
+                      <div className="h-24 animate-pulse rounded-2xl bg-[#ebdcc4]/40" />
+                    ) : !vendorsData || vendorsData.length === 0 ? (
+                      <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-8 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa]">
+                        Belum ada vendor terdaftar.
+                      </div>
+                    ) : (
+                      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                        {vendorsData.map((vendor: any) => (
+                          <div key={vendor.id} className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-2">
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center space-x-2">
+                                <Store className="h-5 w-5 text-amber-600" />
+                                <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">{vendor.name}</h4>
+                              </div>
+                              <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                                TERVERIFIKASI
+                              </span>
+                            </div>
+                            <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">ID: {vendor.id}</p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+        </div>
+      )}
+
+      {/* TAB 8: ATTENDEES & SALES REPORT */}
+      {activeTab === 'attendees' && (
+        <div className="space-y-6">
+          <div>
+            <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">
+              Daftar Peserta / Pengunjung (Attendees)
+            </h3>
+            <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+              Data pengunjung yang telah membeli tiket untuk event: {activeEvent?.title}.
             </p>
           </div>
+
+          {isAttendeesLoading ? (
+            <div className="h-48 animate-pulse rounded-3xl bg-[#ebdcc4]/40" />
+          ) : !attendeesData?.data || attendeesData.data.length === 0 ? (
+            <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-12 text-center text-sm text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa]">
+              Belum ada tiket yang terjual untuk event ini.
+            </div>
+          ) : (
+            <div className="overflow-x-auto rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
+              <table className="w-full text-left text-xs">
+                <thead className="border-b border-[#ebdcc4] bg-amber-500/5 text-[#5a3825] dark:border-[#381015] dark:text-[#decbaa]">
+                  <tr>
+                    <th className="p-4 font-black">ID Tiket</th>
+                    <th className="p-4 font-black">Nama Peserta</th>
+                    <th className="p-4 font-black">Email</th>
+                    <th className="p-4 font-black">Kategori</th>
+                    <th className="p-4 font-black">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#ebdcc4]/60 dark:divide-[#381015]">
+                  {attendeesData.data.map((att: any) => (
+                    <tr key={att.id} className="hover:bg-amber-50/20 dark:hover:bg-amber-950/10">
+                      <td className="p-4 font-mono font-bold text-[#2c1710] dark:text-[#fff8eb]">{att.ticketCode || att.id.slice(0, 8)}</td>
+                      <td className="p-4 font-bold text-[#2c1710] dark:text-[#fff8eb]">{att.userName || 'Pengunjung'}</td>
+                      <td className="p-4 text-[#7a5c48] dark:text-[#decbaa]">{att.userEmail || '-'}</td>
+                      <td className="p-4 font-semibold text-[#2c1710] dark:text-[#fff8eb]">{att.categoryName || '-'}</td>
+                      <td className="p-4">
+                        <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
+                          att.status === 'USED'
+                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                            : 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
+                        }`}>
+                          {att.status}
+                        </span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
 
-      {/* TAB 5: GATES & VENDORS */}
-      {activeTab === 'gates' && (
-        <div className="grid gap-6 md:grid-cols-2">
-          {/* Gate Access Management Card */}
-          <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 space-y-4">
-            <div className="flex items-center space-x-3 border-b border-slate-100 pb-3 dark:border-slate-800">
-              <Shield className="h-5 w-5 text-blue-500" />
-              <h3 className="font-bold text-slate-900 dark:text-white">Manajemen Entry Gate</h3>
+      {/* TAB 9: PAYOUT SETTLEMENT */}
+      {activeTab === 'payouts' && (
+        <div className="space-y-6">
+          {/* Payout Summary Card */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-3xl border border-emerald-300 bg-emerald-50/50 p-6 shadow-xs dark:border-emerald-900/60 dark:bg-emerald-950/20">
+            <div>
+              <span className="text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
+                Saldo Penjualan Event Tersedia
+              </span>
+              <p className="text-3xl font-black text-emerald-700 dark:text-emerald-400 mt-1">
+                {formatCurrency(totalSalesOverall)}
+              </p>
+              <p className="text-xs text-emerald-600 dark:text-emerald-300 mt-0.5">
+                Minimal penarikan dana payout adalah Rp100.000.
+              </p>
             </div>
-            <p className="text-xs text-slate-500">Registrasikan pintu masuk acara untuk pemindaian scanner Gate Staff.</p>
             <button
-              onClick={() => setShowGateModal(true)}
-              className="flex w-full items-center justify-center space-x-1.5 rounded-xl bg-blue-600 py-3 text-xs font-bold text-white hover:bg-blue-700"
+              onClick={() => setShowPayoutModal(true)}
+              className="flex items-center space-x-1.5 rounded-2xl bg-emerald-600 px-5 py-3 text-xs font-black text-white shadow-md hover:bg-emerald-700 transition"
             >
-              <Plus className="h-4 w-4" />
-              <span>Daftarkan Gate Baru</span>
+              <DollarSign className="h-4 w-4" />
+              <span>Aju Penarikan Dana Payout</span>
             </button>
           </div>
 
-          {/* Vendor Registration Card */}
-          <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900 space-y-4">
-            <div className="flex items-center space-x-3 border-b border-slate-100 pb-3 dark:border-slate-800">
-              <Store className="h-5 w-5 text-emerald-500" />
-              <h3 className="font-bold text-slate-900 dark:text-white">Registrasi Tenant Vendor</h3>
-            </div>
-            <p className="text-xs text-slate-500">Daftarkan booth tenant merchant yang beroperasi di arena event.</p>
-            <button
-              onClick={() => setShowVendorModal(true)}
-              className="flex w-full items-center justify-center space-x-1.5 rounded-xl bg-emerald-600 py-3 text-xs font-bold text-white hover:bg-emerald-700"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Daftarkan Vendor Merchant</span>
-            </button>
+          {/* Payout History Table */}
+          <div className="space-y-3">
+            <h3 className="text-base font-black text-[#2c1710] dark:text-[#fff8eb]">Riwayat Pengajuan Payout</h3>
+
+            {isPayoutsLoading ? (
+              <div className="h-32 animate-pulse rounded-2xl bg-[#ebdcc4]/40" />
+            ) : !payoutsData?.data || payoutsData.data.length === 0 ? (
+              <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-8 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa]">
+                Belum ada permohonan pencairan dana payout.
+              </div>
+            ) : (
+              <div className="overflow-x-auto rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-[#ebdcc4] bg-amber-500/5 text-[#5a3825] dark:border-[#381015] dark:text-[#decbaa]">
+                    <tr>
+                      <th className="p-4 font-black">ID Payout</th>
+                      <th className="p-4 font-black">Nominal</th>
+                      <th className="p-4 font-black">Bank Tujuan</th>
+                      <th className="p-4 font-black">Nomor Rekening</th>
+                      <th className="p-4 font-black">Status</th>
+                      <th className="p-4 font-black">Waktu Pengajuan</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#ebdcc4]/60 dark:divide-[#381015]">
+                    {payoutsData.data.map((payout: any) => (
+                      <tr key={payout.id}>
+                        <td className="p-4 font-mono font-bold text-[#2c1710] dark:text-[#fff8eb]">{payout.id.slice(0, 8)}</td>
+                        <td className="p-4 font-black text-emerald-600 dark:text-emerald-400">{formatCurrency(payout.amount)}</td>
+                        <td className="p-4 font-bold">{payout.destinationBank}</td>
+                        <td className="p-4 font-mono">{payout.destinationAccount}</td>
+                        <td className="p-4">
+                          <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
+                            payout.status === 'APPROVED'
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                              : payout.status === 'FAILED'
+                              ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300'
+                              : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                          }`}>
+                            {payout.status}
+                          </span>
+                        </td>
+                        <td className="p-4 text-[#7a5c48] dark:text-[#decbaa]">{new Date(payout.createdAt).toLocaleString('id-ID')}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}
+        </div>
+      </div>
+
+      {/* ================= MODALS ================= */}
 
       {/* Modal: Create Event */}
       {showCreateEventModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
           <form
             onSubmit={eventForm.handleSubmit(handleCreateEventSubmit)}
-            className="relative w-full max-w-lg rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900 space-y-4"
+            className="relative w-full max-w-lg rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4"
           >
             <button
               type="button"
               onClick={() => setShowCreateEventModal(false)}
-              className="absolute right-4 top-4 rounded-full p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="absolute right-4 top-4 rounded-full p-1 text-[#7a5c48] hover:bg-amber-50 dark:hover:bg-amber-950"
             >
               <X className="h-5 w-5" />
             </button>
 
-            <h3 className="text-lg font-bold text-slate-900 dark:text-white">Buat Event Acara Baru</h3>
+            <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Buat Event Acara Baru</h3>
 
             <div className="space-y-1">
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400">Judul Event</label>
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Judul Event</label>
               <input
                 {...eventForm.register('title')}
                 type="text"
-                placeholder="Contoh: Konser Musik RamaiKan 2026"
-                className="w-full rounded-xl border border-slate-300 p-2.5 text-xs text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+                placeholder="Contoh: RamaiFest Music 2026"
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
               />
               {eventForm.formState.errors.title && (
                 <p className="text-[11px] text-red-500">{eventForm.formState.errors.title.message}</p>
@@ -539,24 +2022,24 @@ export const OrganizerDashboardPage = () => {
             </div>
 
             <div className="space-y-1">
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400">Deskripsi Event</label>
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Deskripsi Event</label>
               <textarea
                 {...eventForm.register('description')}
                 rows={3}
                 placeholder="Penjelasan ringkas acara..."
-                className="w-full rounded-xl border border-slate-300 p-2.5 text-xs text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
               />
             </div>
 
             <div className="space-y-1">
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400">Venue Event</label>
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Pilih Venue</label>
               <select
                 {...eventForm.register('venueId')}
-                className="w-full rounded-xl border border-slate-300 p-2.5 text-xs text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
               >
                 <option value="">-- Pilih Venue --</option>
                 {venues.map((v) => (
-                  <option key={v.id} value={v.id}>{v.name} (Cap: {v.capacity})</option>
+                  <option key={v.id} value={v.id}>{v.name} (Kapasitas: {v.capacity})</option>
                 ))}
               </select>
               {eventForm.formState.errors.venueId && (
@@ -566,36 +2049,250 @@ export const OrganizerDashboardPage = () => {
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400">Waktu Mulai</label>
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Waktu Mulai</label>
                 <input
                   {...eventForm.register('startAt')}
                   type="datetime-local"
-                  className="mt-1 w-full rounded-xl border border-slate-300 p-2 text-xs text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+                  className="mt-1 w-full rounded-xl border border-[#ebdcc4] p-2 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400">Waktu Selesai</label>
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Waktu Selesai</label>
                 <input
                   {...eventForm.register('endAt')}
                   type="datetime-local"
-                  className="mt-1 w-full rounded-xl border border-slate-300 p-2 text-xs text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+                  className="mt-1 w-full rounded-xl border border-[#ebdcc4] p-2 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
                 />
               </div>
             </div>
 
-            {createEventMutation.isError && (
-              <div className="rounded-xl bg-red-50 p-3 text-xs text-red-600 dark:bg-red-950/40 dark:text-red-400 flex items-center space-x-2">
-                <AlertCircle className="h-4 w-4 shrink-0" />
-                <span>{(createEventMutation.error as Error)?.message || 'Gagal membuat event.'}</span>
-              </div>
-            )}
-
             <button
               type="submit"
               disabled={createEventMutation.isPending}
-              className="w-full rounded-xl bg-indigo-600 py-3 text-xs font-bold text-white transition-colors hover:bg-indigo-700 disabled:opacity-50"
+              className="w-full rounded-xl bg-red-600 py-3 text-xs font-black text-white hover:bg-red-700 transition disabled:opacity-50"
             >
-              {createEventMutation.isPending ? 'Membuat Event...' : 'Simpan & Publikasikan Event →'}
+              {createEventMutation.isPending ? 'Menyimpan Event...' : 'Simpan & Daftarkan Event →'}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Modal: Create Ticket Category */}
+      {showCreateCategoryModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={handleCreateCategory}
+            className="relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4"
+          >
+            <button
+              type="button"
+              onClick={() => setShowCreateCategoryModal(false)}
+              className="absolute right-4 top-4 rounded-full p-1 text-[#7a5c48] hover:bg-amber-50 dark:hover:bg-amber-950"
+            >
+              <X className="h-5 w-5" />
+            </button>
+
+            <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Tambah Kategori Tiket</h3>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Nama Kategori</label>
+              <input
+                type="text"
+                placeholder="Contoh: VIP Seated / Festival"
+                value={catName}
+                onChange={(e) => setCatName(e.target.value)}
+                required
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Harga Tiket (Rp)</label>
+              <input
+                type="number"
+                value={catPrice}
+                onChange={(e) => setCatPrice(Number(e.target.value))}
+                required
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Kuota Kapasitas</label>
+              <input
+                type="number"
+                value={catCapacity}
+                onChange={(e) => setCatCapacity(Number(e.target.value))}
+                required
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Deskripsi / Fasilitas</label>
+              <input
+                type="text"
+                value={catDesc}
+                onChange={(e) => setCatDesc(e.target.value)}
+                placeholder="Akses baris depan..."
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={createCategoryMutation.isPending}
+              className="w-full rounded-xl bg-red-600 py-3 text-xs font-black text-white hover:bg-red-700 transition disabled:opacity-50"
+            >
+              {createCategoryMutation.isPending ? 'Menyimpan...' : 'Simpan Kategori Tiket →'}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Modal: Create Schedule */}
+      {showCreateScheduleModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={handleCreateSchedule}
+            className="relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4"
+          >
+            <button
+              type="button"
+              onClick={() => setShowCreateScheduleModal(false)}
+              className="absolute right-4 top-4 rounded-full p-1 text-[#7a5c48] hover:bg-amber-50 dark:hover:bg-amber-950"
+            >
+              <X className="h-5 w-5" />
+            </button>
+
+            <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Tambah Sesi Rundown</h3>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Nama Sesi Acara</label>
+              <input
+                type="text"
+                placeholder="Contoh: Main Concert Session"
+                value={schedName}
+                onChange={(e) => setSchedName(e.target.value)}
+                required
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Mulai Sesi</label>
+                <input
+                  type="datetime-local"
+                  value={schedStart}
+                  onChange={(e) => setSchedStart(e.target.value)}
+                  required
+                  className="mt-1 w-full rounded-xl border border-[#ebdcc4] p-2 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Selesai Sesi</label>
+                <input
+                  type="datetime-local"
+                  value={schedEnd}
+                  onChange={(e) => setSchedEnd(e.target.value)}
+                  required
+                  className="mt-1 w-full rounded-xl border border-[#ebdcc4] p-2 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={createScheduleMutation.isPending}
+              className="w-full rounded-xl bg-amber-600 py-3 text-xs font-black text-white hover:bg-amber-700 transition disabled:opacity-50"
+            >
+              {createScheduleMutation.isPending ? 'Menyimpan Sesi...' : 'Simpan Sesi Rundown →'}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Modal: Bulk Create Seats */}
+      {showBulkSeatsModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={handleBulkCreateSeats}
+            className="relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4"
+          >
+            <button
+              type="button"
+              onClick={() => setShowBulkSeatsModal(false)}
+              className="absolute right-4 top-4 rounded-full p-1 text-[#7a5c48] hover:bg-amber-50 dark:hover:bg-amber-950"
+            >
+              <X className="h-5 w-5" />
+            </button>
+
+            <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Bulk Generate Kursi Event</h3>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Pilih Template Denah</label>
+              <select
+                value={bulkSeatMapId}
+                onChange={(e) => setBulkSeatMapId(e.target.value)}
+                required
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              >
+                <option value="">-- Pilih Denah Venue --</option>
+                {(venueSeatMaps || []).map((sm: any) => (
+                  <option key={sm.id} value={sm.id}>Denah ({sm.rows} Baris × {sm.cols} Kolom)</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Label Baris (Huruf)</label>
+                <input
+                  type="text"
+                  placeholder="Contoh: A"
+                  value={bulkRow}
+                  onChange={(e) => setBulkRow(e.target.value)}
+                  required
+                  maxLength={2}
+                  className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Jumlah Kursi</label>
+                <input
+                  type="number"
+                  placeholder="10"
+                  value={bulkCount}
+                  onChange={(e) => setBulkCount(Number(e.target.value))}
+                  required
+                  min={1}
+                  max={50}
+                  className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Kaitkan ke Tier Tiket</label>
+              <select
+                value={bulkCatId}
+                onChange={(e) => setBulkCatId(e.target.value)}
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              >
+                <option value="">-- Tanpa Kategori Tertentu --</option>
+                {(categoriesData || []).map((c: any) => (
+                  <option key={c.id} value={c.id}>{c.name} ({formatCurrency(c.price)})</option>
+                ))}
+              </select>
+            </div>
+
+            <button
+              type="submit"
+              disabled={bulkCreateSeatsMutation.isPending}
+              className="w-full rounded-xl bg-red-600 py-3 text-xs font-black text-white hover:bg-red-700 transition disabled:opacity-50"
+            >
+              {bulkCreateSeatsMutation.isPending ? 'Membuat Kursi...' : 'Generate Kursi Penonton →'}
             </button>
           </form>
         </div>
@@ -606,54 +2303,113 @@ export const OrganizerDashboardPage = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
           <form
             onSubmit={venueForm.handleSubmit(handleCreateVenueSubmit)}
-            className="relative w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900 space-y-4"
+            className="relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4"
           >
             <button
               type="button"
               onClick={() => setShowCreateVenueModal(false)}
-              className="absolute right-4 top-4 rounded-full p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="absolute right-4 top-4 rounded-full p-1 text-[#7a5c48] hover:bg-amber-50 dark:hover:bg-amber-950"
             >
               <X className="h-5 w-5" />
             </button>
 
-            <h3 className="text-lg font-bold text-slate-900 dark:text-white">Tambah Master Venue Baru</h3>
+            <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Tambah Master Venue Baru</h3>
 
             <div className="space-y-1">
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400">Nama Venue</label>
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Nama Venue</label>
               <input
                 {...venueForm.register('name')}
                 type="text"
-                placeholder="Contoh: Stadion Utama Senayan"
-                className="w-full rounded-xl border border-slate-300 p-2.5 text-xs text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+                placeholder="Contoh: Jakarta International Expo"
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
               />
             </div>
 
             <div className="space-y-1">
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400">Alamat Lengkap</label>
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Alamat Lokasi</label>
               <input
                 {...venueForm.register('address')}
                 type="text"
-                placeholder="Jl. Jenderal Sudirman No. 1..."
-                className="w-full rounded-xl border border-slate-300 p-2.5 text-xs text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+                placeholder="Jl. Benyamin Sueb, Kemayoran..."
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
               />
             </div>
 
             <div className="space-y-1">
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400">Kapasitas Maksimal</label>
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Kapasitas Maksimal</label>
               <input
                 {...venueForm.register('capacity')}
                 type="number"
-                placeholder="1000"
-                className="w-full rounded-xl border border-slate-300 p-2.5 text-xs text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+                placeholder="5000"
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
               />
             </div>
 
             <button
               type="submit"
               disabled={createVenueMutation.isPending}
-              className="w-full rounded-xl bg-indigo-600 py-3 text-xs font-bold text-white transition-colors hover:bg-indigo-700 disabled:opacity-50"
+              className="w-full rounded-xl bg-red-600 py-3 text-xs font-black text-white hover:bg-red-700 transition disabled:opacity-50"
             >
-              {createVenueMutation.isPending ? 'Menyimpan Venue...' : 'Simpan Venue Baru'}
+              {createVenueMutation.isPending ? 'Menyimpan Venue...' : 'Simpan Master Venue →'}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Modal: Seat Map Template */}
+      {showSeatMapModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={seatMapForm.handleSubmit(handleSeatMapSubmit)}
+            className="relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4"
+          >
+            <button
+              type="button"
+              onClick={() => setShowSeatMapModal(false)}
+              className="absolute right-4 top-4 rounded-full p-1 text-[#7a5c48] hover:bg-amber-50 dark:hover:bg-amber-950"
+            >
+              <X className="h-5 w-5" />
+            </button>
+
+            <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Buat Template Denah Kursi</h3>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Pilih Venue</label>
+              <select
+                {...seatMapForm.register('venueId')}
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              >
+                {venues.map((v) => (
+                  <option key={v.id} value={v.id}>{v.name}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Jumlah Baris</label>
+                <input
+                  {...seatMapForm.register('rows')}
+                  type="number"
+                  className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Jumlah Kolom</label>
+                <input
+                  {...seatMapForm.register('cols')}
+                  type="number"
+                  className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={createSeatMapMutation.isPending}
+              className="w-full rounded-xl bg-red-600 py-3 text-xs font-black text-white hover:bg-red-700 transition disabled:opacity-50"
+            >
+              {createSeatMapMutation.isPending ? 'Membuat Denah...' : 'Simpan Denah Template →'}
             </button>
           </form>
         </div>
@@ -664,210 +2420,309 @@ export const OrganizerDashboardPage = () => {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
           <form
             onSubmit={payoutForm.handleSubmit(handlePayoutSubmit)}
-            className="relative w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900 space-y-4"
+            className="relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4"
           >
             <button
               type="button"
               onClick={() => setShowPayoutModal(false)}
-              className="absolute right-4 top-4 rounded-full p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="absolute right-4 top-4 rounded-full p-1 text-[#7a5c48] hover:bg-amber-50 dark:hover:bg-amber-950"
             >
               <X className="h-5 w-5" />
             </button>
 
-            <h3 className="text-lg font-bold text-slate-900 dark:text-white">Pengajuan Payout Sales</h3>
+            <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Pengajuan Payout Penjualan Event</h3>
 
             <div className="space-y-1">
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400">Bank Tujuan</label>
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Event Terkait</label>
+              <select
+                {...payoutForm.register('eventId')}
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              >
+                {events.map((e) => (
+                  <option key={e.id} value={e.id}>{e.title}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Bank Tujuan</label>
               <select
                 {...payoutForm.register('bankCode')}
-                className="w-full rounded-xl border border-slate-300 p-2.5 text-xs text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
               >
                 <option value="BCA">Bank BCA</option>
                 <option value="MANDIRI">Bank Mandiri</option>
+                <option value="BRI">Bank BRI</option>
                 <option value="BNI">Bank BNI</option>
               </select>
             </div>
 
             <div className="space-y-1">
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400">Nomor Rekening</label>
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Nomor Rekening</label>
               <input
                 {...payoutForm.register('bankAccountNumber')}
                 type="text"
                 placeholder="1234567890"
-                className="w-full rounded-xl border border-slate-300 p-2.5 text-xs text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
               />
             </div>
 
             <div className="space-y-1">
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400">Nominal Penarikan (Rp)</label>
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Nominal Penarikan (Min Rp100.000)</label>
               <input
                 {...payoutForm.register('amount')}
                 type="number"
-                className="w-full rounded-xl border border-slate-300 p-2.5 text-xs text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+                min={100000}
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
               />
             </div>
+
+            {createPayoutMutation.isError && (
+              <div className="rounded-xl bg-red-50 p-3 text-xs text-red-600 dark:bg-red-950/40 dark:text-red-400 flex items-center space-x-2">
+                <AlertCircle className="h-4 w-4 shrink-0" />
+                <span>{(createPayoutMutation.error as Error)?.message || 'Gagal mengajukan payout.'}</span>
+              </div>
+            )}
 
             <button
               type="submit"
               disabled={createPayoutMutation.isPending}
-              className="w-full rounded-xl bg-purple-600 py-3 text-xs font-bold text-white transition-colors hover:bg-purple-700 disabled:opacity-50"
+              className="w-full rounded-xl bg-emerald-600 py-3 text-xs font-black text-white hover:bg-emerald-700 transition disabled:opacity-50"
             >
-              {createPayoutMutation.isPending ? 'Mengajukan Payout...' : 'Kirim Pengajuan Payout →'}
+              {createPayoutMutation.isPending ? 'Mengajukan Payout...' : 'Kirim Permohonan Payout →'}
             </button>
           </form>
         </div>
       )}
 
-      {/* Modal: Seat Map Form */}
-      {showSeatMapModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-          <form
-            onSubmit={seatMapForm.handleSubmit(handleSeatMapSubmit)}
-            className="relative w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900 space-y-4"
-          >
-            <button
-              type="button"
-              onClick={() => setShowSeatMapModal(false)}
-              className="absolute right-4 top-4 rounded-full p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-            >
-              <X className="h-5 w-5" />
-            </button>
-
-            <h3 className="text-lg font-bold text-slate-900 dark:text-white">Buat Seat Map Template</h3>
-
-            <div className="space-y-1">
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400">Venue</label>
-              <select
-                {...seatMapForm.register('venueId')}
-                className="w-full rounded-xl border border-slate-300 p-2.5 text-xs text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
-              >
-                {venues.map((v) => (
-                  <option key={v.id} value={v.id}>{v.name}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400">Jumlah Baris</label>
-                <input
-                  {...seatMapForm.register('rows')}
-                  type="number"
-                  className="w-full rounded-xl border border-slate-300 p-2.5 text-xs text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400">Jumlah Kolom</label>
-                <input
-                  {...seatMapForm.register('cols')}
-                  type="number"
-                  className="w-full rounded-xl border border-slate-300 p-2.5 text-xs text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={createSeatMapMutation.isPending}
-              className="w-full rounded-xl bg-indigo-600 py-3 text-xs font-bold text-white transition-colors hover:bg-indigo-700 disabled:opacity-50"
-            >
-              {createSeatMapMutation.isPending ? 'Membuat Template...' : 'Simpan Seat Map Template'}
-            </button>
-          </form>
-        </div>
-      )}
-
-      {/* Modal: Gate Modal */}
+      {/* Modal: Register Gate */}
       {showGateModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
           <form
             onSubmit={handleGateSubmit}
-            className="relative w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900 space-y-4"
+            className="relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4"
           >
             <button
               type="button"
               onClick={() => setShowGateModal(false)}
-              className="absolute right-4 top-4 rounded-full p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="absolute right-4 top-4 rounded-full p-1 text-[#7a5c48] hover:bg-amber-50 dark:hover:bg-amber-950"
             >
               <X className="h-5 w-5" />
             </button>
 
-            <h3 className="text-lg font-bold text-slate-900 dark:text-white">Registrasi Gate Entrance</h3>
+            <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Registrasi Pintu Gate Baru</h3>
 
             <div className="space-y-1">
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400">Nama Pintu Gate</label>
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Nama Gate</label>
               <input
                 type="text"
-                placeholder="Contoh: Gate Utama Utara"
+                placeholder="Contoh: Gate VIP Utara"
                 value={gateName}
                 onChange={(e) => setGateName(e.target.value)}
                 required
-                className="w-full rounded-xl border border-slate-300 p-2.5 text-xs text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
               />
             </div>
 
             <button
               type="submit"
               disabled={registerGateMutation.isPending}
-              className="w-full rounded-xl bg-blue-600 py-3 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-50"
+              className="w-full rounded-xl bg-red-600 py-3 text-xs font-black text-white hover:bg-red-700 transition disabled:opacity-50"
             >
-              {registerGateMutation.isPending ? 'Mendaftarkan Gate...' : 'Registrasi Entry Gate →'}
+              {registerGateMutation.isPending ? 'Mendaftarkan Gate...' : 'Registrasi Pintu Gate →'}
             </button>
           </form>
         </div>
       )}
 
-      {/* Modal: Vendor Modal */}
+      {/* Modal: Register Vendor */}
       {showVendorModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
           <form
             onSubmit={handleVendorSubmit}
-            className="relative w-full max-w-md rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900 space-y-4"
+            className="relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4"
           >
             <button
               type="button"
               onClick={() => setShowVendorModal(false)}
-              className="absolute right-4 top-4 rounded-full p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              className="absolute right-4 top-4 rounded-full p-1 text-[#7a5c48] hover:bg-amber-50 dark:hover:bg-amber-950"
             >
               <X className="h-5 w-5" />
             </button>
 
-            <h3 className="text-lg font-bold text-slate-900 dark:text-white">Registrasi Tenant Vendor</h3>
+            <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Registrasi Tenant Vendor</h3>
 
             <div className="space-y-1">
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400">Nama Merchant Booth</label>
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Nama Tenant Booth</label>
               <input
                 type="text"
-                placeholder="Contoh: Kopi Kenangan Booth A"
+                placeholder="Contoh: Kopi Janji Jiwa Booth B"
                 value={vendorName}
                 onChange={(e) => setVendorName(e.target.value)}
                 required
-                className="w-full rounded-xl border border-slate-300 p-2.5 text-xs text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
               />
             </div>
 
             <div className="space-y-1">
-              <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400">Email Owner Merchant</label>
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Email Pemilik Vendor</label>
               <input
                 type="email"
-                placeholder="owner@vendor.com"
+                placeholder="vendor@ramai.com"
                 value={vendorEmail}
                 onChange={(e) => setVendorEmail(e.target.value)}
                 required
-                className="w-full rounded-xl border border-slate-300 p-2.5 text-xs text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
               />
             </div>
 
             <button
               type="submit"
               disabled={registerVendorMutation.isPending}
-              className="w-full rounded-xl bg-emerald-600 py-3 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+              className="w-full rounded-xl bg-amber-600 py-3 text-xs font-black text-white hover:bg-amber-700 transition disabled:opacity-50"
             >
-              {registerVendorMutation.isPending ? 'Mendaftarkan Vendor...' : 'Daftarkan Vendor Merchant →'}
+              {registerVendorMutation.isPending ? 'Mendaftarkan Vendor...' : 'Daftarkan Tenant Vendor →'}
             </button>
           </form>
         </div>
       )}
+
+      {/* Modal: Assign Booth */}
+      {assignBoothModal?.isOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!assignBoothModal.boothName.trim()) return;
+              assignBoothMutation.mutate(
+                {
+                  eventId: activeEventId,
+                  vendorId: assignBoothModal.vendorId,
+                  boothName: assignBoothModal.boothName.trim(),
+                  boothLocation: assignBoothModal.boothLocation.trim(),
+                },
+                {
+                  onSuccess: () => setAssignBoothModal(null),
+                }
+              );
+            }}
+            className="relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4"
+          >
+            <button
+              type="button"
+              onClick={() => setAssignBoothModal(null)}
+              className="absolute right-4 top-4 rounded-full p-1 text-[#7a5c48] hover:bg-amber-50 dark:hover:bg-amber-950"
+            >
+              <X className="h-5 w-5" />
+            </button>
+
+            <div className="space-y-1">
+              <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Penugasan Booth Kasir</h3>
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                Tetapkan identitas booth untuk <strong>{assignBoothModal.vendorName}</strong> pada event <strong>{activeEvent?.title}</strong>.
+              </p>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Nama Booth *</label>
+              <input
+                type="text"
+                placeholder="Contoh: Booth A01, Kopi Senja Zone A"
+                value={assignBoothModal.boothName}
+                onChange={(e) =>
+                  setAssignBoothModal({ ...assignBoothModal, boothName: e.target.value })
+                }
+                required
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Lokasi Booth (Opsional)</label>
+              <input
+                type="text"
+                placeholder="Contoh: Hall 1 Dekat Pintu Utama, Zona Kuliner"
+                value={assignBoothModal.boothLocation}
+                onChange={(e) =>
+                  setAssignBoothModal({ ...assignBoothModal, boothLocation: e.target.value })
+                }
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={assignBoothMutation.isPending}
+              className="w-full rounded-xl bg-gradient-to-r from-red-600 to-rose-600 py-3 text-xs font-black text-white hover:from-red-700 hover:to-rose-700 transition disabled:opacity-50"
+            >
+              {assignBoothMutation.isPending ? 'Menyimpan Booth...' : 'Simpan Penugasan Booth →'}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Modal: Invite Vendor */}
+      {inviteVendorModal?.isOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              inviteVendorMutation.mutate(
+                {
+                  eventId: activeEventId,
+                  vendorId: inviteVendorModal.vendorId,
+                  notes: inviteVendorModal.notes.trim(),
+                },
+                {
+                  onSuccess: () => {
+                    setInviteVendorModal(null);
+                    setVendorSubTab('invitations');
+                  },
+                }
+              );
+            }}
+            className="relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4"
+          >
+            <button
+              type="button"
+              onClick={() => setInviteVendorModal(null)}
+              className="absolute right-4 top-4 rounded-full p-1 text-[#7a5c48] hover:bg-amber-50 dark:hover:bg-amber-950"
+            >
+              <X className="h-5 w-5" />
+            </button>
+
+            <div className="space-y-1">
+              <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Undang Vendor ke Event</h3>
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                Kirimkan undangan resmi kepada <strong>{inviteVendorModal.vendorName}</strong> untuk bergabung di event <strong>{activeEvent?.title}</strong>.
+              </p>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Pesan / Catatan Undangan (Opsional)</label>
+              <textarea
+                rows={3}
+                placeholder="Contoh: Kami mengundang tenant Anda dengan paket penempatan booth strategis..."
+                value={inviteVendorModal.notes}
+                onChange={(e) =>
+                  setInviteVendorModal({ ...inviteVendorModal, notes: e.target.value })
+                }
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={inviteVendorMutation.isPending}
+              className="w-full rounded-xl bg-purple-600 py-3 text-xs font-black text-white hover:bg-purple-700 transition disabled:opacity-50 flex items-center justify-center space-x-2"
+            >
+              <Send className="h-4 w-4" />
+              <span>{inviteVendorMutation.isPending ? 'Mengirim Undangan...' : 'Kirim Undangan Resmi →'}</span>
+            </button>
+          </form>
+        </div>
+      )}
+
     </div>
   );
 };

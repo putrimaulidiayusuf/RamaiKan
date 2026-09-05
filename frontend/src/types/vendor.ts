@@ -1,0 +1,61 @@
+import type { Event } from './index';
+
+export type EventVendorType = 'APPLICATION' | 'INVITATION';
+export type EventVendorStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+
+export interface Vendor {
+  id: string;
+  tenantId: string;
+  organizerId: string;
+  ownerId?: string | null;
+  name: string;
+  type: 'FOOD' | 'MERCHANDISE' | 'OTHERS';
+  bankAccount?: string | null;
+  status: 'ACTIVE' | 'INACTIVE';
+  createdAt: string;
+  updatedAt?: string;
+}
+
+export interface Booth {
+  id: string;
+  vendorId: string;
+  eventId: string;
+  boothName: string;
+  boothLocation?: string | null;
+  status: 'ACTIVE' | 'INACTIVE';
+  createdAt: string;
+  updatedAt?: string;
+  event?: Event;
+  vendor?: Vendor;
+}
+
+export interface EventVendor {
+  id: string;
+  eventId: string;
+  vendorId: string;
+  boothId?: string | null;
+  type: EventVendorType;
+  status: EventVendorStatus;
+  notes?: string | null;
+  requestedAt: string;
+  reviewedAt?: string | null;
+  createdAt: string;
+  updatedAt?: string;
+  event?: Event;
+  vendor?: Vendor;
+  booth?: Booth;
+}
+
+export interface VendorOverview {
+  vendor: Vendor;
+  today_sales: number;
+  total_transactions: number;
+  successful_transactions: number;
+  refunded_transactions: number;
+  booths_count: number;
+}
+
+export interface AvailableEventItem {
+  event: Event;
+  participation: EventVendor | null;
+}

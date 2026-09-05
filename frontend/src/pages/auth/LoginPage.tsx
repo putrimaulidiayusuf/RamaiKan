@@ -41,6 +41,23 @@ export const LoginPage = () => {
   const onSubmit = async (data: LoginFormData) => {
     try {
       await login(data);
+      const currentUser = useAuthStore.getState().user;
+      if (currentUser?.role === 'ORGANIZER') {
+        navigate('/organizer', { replace: true });
+        return;
+      }
+      if (currentUser?.role === 'SUPER_ADMIN') {
+        navigate('/admin', { replace: true });
+        return;
+      }
+      if (currentUser?.role === 'VENDOR') {
+        navigate('/vendor', { replace: true });
+        return;
+      }
+      if (currentUser?.role === 'GATE_STAFF') {
+        navigate('/gate', { replace: true });
+        return;
+      }
       navigate(from, { replace: true });
     } catch {
       // Error message is managed inside Zustand store

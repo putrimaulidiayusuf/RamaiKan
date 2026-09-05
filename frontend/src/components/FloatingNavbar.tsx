@@ -4,7 +4,7 @@ import useThemeStore from '../stores/useThemeStore';
 import { useTickets } from '../hooks/useTicketing';
 import {
   Compass, Ticket, Wallet, Home, Sun, Moon,
-  Building2, Store, Shield
+  Store, Shield
 } from 'lucide-react';
 import type { Ticket as TicketType } from '../types';
 
@@ -14,20 +14,32 @@ export const FloatingNavbar = () => {
   const { theme, toggleTheme } = useThemeStore();
 
   // Fetch ticket count if visitor is logged in
-  const { data: ticketData } = useTickets(1, 10);
+  const { data: ticketData } = useTickets(1, 10, { enabled: isAuthenticated });
   const activeTicketsCount = (ticketData?.data || []).filter(
     (t: TicketType) => t.status === 'UNUSED' || t.status === 'ISSUED'
   ).length;
+
+  const isOrganizer = user?.role === 'ORGANIZER';
+
+  // For Organizer, navigation is consolidated in the sidebar; hide floating bottom dock
+  if (isOrganizer) {
+    return null;
+  }
 
   const isActive = (path: string) => {
     if (path === '/') return location.pathname === '/';
     return location.pathname.startsWith(path);
   };
 
-  const isOrganizer = user?.role === 'ORGANIZER';
-
-  // Nav Items featuring diverse shades of Popcorn Red and Popcorn Cream/Beige
-  const navItems = [
+  // Nav Items configured specifically based on role
+  let navItems: Array<{
+    label: string;
+    shortLabel: string;
+    path: string;
+    icon: any;
+    activeBg: string;
+    badge?: number;
+  }> = [
     {
       label: 'Beranda',
       shortLabel: 'Beranda',
@@ -42,53 +54,40 @@ export const FloatingNavbar = () => {
       icon: Compass,
       activeBg: 'bg-amber-500/15 text-amber-700 dark:bg-amber-500/25 dark:text-amber-300',
     },
-    ...(isOrganizer
-      ? [
-          {
-            label: 'Dashboard',
-            shortLabel: 'Dashboard',
-            path: '/organizer',
-            icon: Building2,
-            activeBg: 'bg-orange-500/15 text-orange-700 dark:bg-orange-500/25 dark:text-orange-300',
-          },
-        ]
-      : [
-          {
-            label: 'Tiket Saya',
-            shortLabel: 'Tiket',
-            path: isAuthenticated ? '/tickets' : '/login',
-            icon: Ticket,
-            activeBg: 'bg-rose-500/15 text-rose-600 dark:bg-rose-500/25 dark:text-rose-300',
-            badge: isAuthenticated && activeTicketsCount > 0 ? activeTicketsCount : undefined,
-          },
-        ]),
+    {
+      label: 'Tiket Saya',
+      shortLabel: 'Tiket',
+      path: '/tickets',
+      icon: Ticket,
+      activeBg: 'bg-rose-500/15 text-rose-600 dark:bg-rose-500/25 dark:text-rose-300',
+      badge: isAuthenticated && activeTicketsCount > 0 ? activeTicketsCount : undefined,
+    },
     {
       label: 'Dompet',
       shortLabel: 'Dompet',
-      path: isAuthenticated ? '/wallet' : '/login',
+      path: '/wallet',
       icon: Wallet,
       activeBg: 'bg-yellow-500/15 text-yellow-800 dark:bg-yellow-500/25 dark:text-yellow-300',
     },
   ];
 
-  // Specific role shortcuts for staff/vendor
-  if (user?.role === 'VENDOR') {
-    navItems.push({
-      label: 'Vendor',
-      shortLabel: 'POS',
-      path: '/vendor',
-      icon: Store,
-      activeBg: 'bg-amber-600/15 text-amber-800 dark:bg-amber-600/25 dark:text-amber-300',
-    });
-  } else if (user?.role === 'GATE_STAFF' || user?.role === 'SUPER_ADMIN') {
-    navItems.push({
-      label: user.role === 'GATE_STAFF' ? 'Gate' : 'Admin',
-      shortLabel: user.role === 'GATE_STAFF' ? 'Gate' : 'Admin',
-      path: user.role === 'GATE_STAFF' ? '/gate' : '/admin',
-      icon: Shield,
-      activeBg: 'bg-red-600/15 text-red-700 dark:bg-red-600/25 dark:text-red-300',
-    });
-  }
+    if (user?.role === 'VENDOR') {
+      navItems.push({
+        label: 'Vendor',
+        shortLabel: 'POS',
+        path: '/vendor',
+        icon: Store,
+        activeBg: 'bg-amber-600/15 text-amber-800 dark:bg-amber-600/25 dark:text-amber-300',
+      });
+    } else if (user?.role === 'GATE_STAFF' || user?.role === 'SUPER_ADMIN') {
+      navItems.push({
+        label: user.role === 'GATE_STAFF' ? 'Gate' : 'Admin',
+        shortLabel: user.role === 'GATE_STAFF' ? 'Gate' : 'Admin',
+        path: user.role === 'GATE_STAFF' ? '/gate' : '/admin',
+        icon: Shield,
+        activeBg: 'bg-red-600/15 text-red-700 dark:bg-red-600/25 dark:text-red-300',
+      });
+    }
 
   return (
     <div className="fixed bottom-3 sm:bottom-5 inset-x-0 z-50 flex justify-center px-2 sm:px-4 pointer-events-none">

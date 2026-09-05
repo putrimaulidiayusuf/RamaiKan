@@ -9,7 +9,7 @@ export const createEventSchema = z.object({
   venueId: z.string().min(1, 'Pilih venue event'),
   startAt: z.string().min(1, 'Waktu mulai wajib diisi'),
   endAt: z.string().min(1, 'Waktu selesai wajib diisi'),
-  status: z.enum(['DRAFT', 'PUBLISHED', 'CANCELLED']),
+  status: z.enum(['DRAFT', 'PUBLISHED', 'COMPLETED', 'CANCELLED']),
 });
 
 export type CreateEventFormValues = z.infer<typeof createEventSchema>;
@@ -37,7 +37,7 @@ export const createPayoutSchema = z.object({
   eventId: z.string().min(1, 'Pilih event'),
   bankCode: z.string().min(2, 'Pilih bank tujuan'),
   bankAccountNumber: z.string().min(5, 'Nomor rekening minimal 5 digit'),
-  amount: z.coerce.number().min(50000, 'Minimal penarikan Rp 50.000'),
+  amount: z.coerce.number().min(100000, 'Minimal penarikan Rp 100.000'),
 });
 
 export type CreatePayoutFormValues = z.infer<typeof createPayoutSchema>;
@@ -147,6 +147,10 @@ export interface RatingEligibility {
 
 export interface BulkCreateSeatsPayload {
   seatMapId: string;
-  categoryName?: string;
-  price?: number;
+  seats: Array<{
+    row: string;
+    number: number;
+    categoryId?: string;
+    status?: string;
+  }>;
 }

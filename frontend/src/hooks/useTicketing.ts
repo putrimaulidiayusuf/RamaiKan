@@ -75,10 +75,11 @@ export const useSimulatePaymentCallback = () => {
   });
 };
 
-export const useMyTickets = (page = 1, limit = 10) => {
+export const useMyTickets = (page = 1, limit = 10, options?: { enabled?: boolean }) => {
   return useQuery({
     queryKey: ['tickets', page, limit],
     queryFn: () => ticketingService.listMyTickets(page, limit),
+    enabled: options?.enabled,
   });
 };
 
