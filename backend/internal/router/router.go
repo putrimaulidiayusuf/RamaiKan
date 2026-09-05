@@ -257,6 +257,12 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			vendorGroup.GET("/booths", vendorHandler.ListMyBooths)
 			vendorGroup.GET("/sales", vendorHandler.ListBoothSales)
 			vendorGroup.POST("/refunds", vendorHandler.RefundBoothTransaction)
+
+			// Vendor Gate Access Management (Own Booth Gates & Connected Event Gates)
+			vendorGroup.POST("/gates", vendorHandler.CreateGate)
+			vendorGroup.GET("/gates", vendorHandler.ListGates)
+			vendorGroup.GET("/gates/connected", vendorHandler.ListConnectedEventGates)
+			vendorGroup.DELETE("/gates/:id", vendorHandler.DeleteGate)
 		}
 
 		// Gate Staff Routes (JWT + GATE_STAFF role only for scanning and syncing)

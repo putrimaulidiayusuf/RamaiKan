@@ -12,14 +12,19 @@ import {
   useVendorApplications,
   useVendorInvitations,
   useRespondToInvitation,
+  useVendorGates,
+  useConnectedEventGates,
+  useCreateVendorGate,
+  useDeleteVendorGate,
 } from '../../hooks/useVendor';
+import { ConfirmActionModal } from '../../components/common/ConfirmActionModal';
 import { formatCurrency } from '../../utils';
 import {
   Store, QrCode, RefreshCw, CheckCircle2,
   AlertCircle, X, Loader2, RotateCcw, ChevronLeft, ChevronRight,
   DollarSign, Calendar, MapPin, Inbox, Send, Receipt,
   Check, XCircle, ShieldCheck, LayoutDashboard, Menu,
-  Sparkles, Sun, Moon, LogOut
+  Sparkles, Sun, Moon, LogOut, Shield, Plus, Trash2, Phone
 } from 'lucide-react';
 import type { BoothTransaction } from '../../types';
 
@@ -35,8 +40,8 @@ const formatDate = (iso?: string) =>
     : '-';
 
 // Tabs ordered from most important operational priorities:
-// 1. Kasir POS -> 2. Penjualan & Refund -> 3. Ringkasan -> 4. Booth Saya -> 5. Partisipasi Event -> 6. Undangan -> 7. Profil
-type VendorTab = 'pos' | 'sales' | 'overview' | 'booths' | 'events' | 'invitations' | 'profile';
+// 1. Kasir POS -> 2. Penjualan & Refund -> 3. Ringkasan -> 4. Booth Saya -> 5. Pintu Gate Booth -> 6. Partisipasi Event -> 7. Undangan -> 8. Profil
+type VendorTab = 'pos' | 'sales' | 'overview' | 'booths' | 'gates' | 'events' | 'invitations' | 'profile';
 
 export const VendorDashboardPage = () => {
   const navigate = useNavigate();
@@ -51,7 +56,7 @@ export const VendorDashboardPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const rawTab = searchParams.get('tab') as VendorTab | null;
   const activeTab: VendorTab = (rawTab && [
-    'pos', 'sales', 'overview', 'booths', 'events', 'invitations', 'profile'
+    'pos', 'sales', 'overview', 'booths', 'gates', 'events', 'invitations', 'profile'
   ].includes(rawTab)) ? rawTab : 'pos';
 
   const setActiveTab = (tab: VendorTab) => {
@@ -175,6 +180,68 @@ export const VendorDashboardPage = () => {
     );
   };
 
+  // Gate Management State
+  const [gateSubTab, setGateSubTab] = useState<'my_gates' | 'connected_gates'>('my_gates');
+  const [showCreateGateModal, setShowCreateGateModal] = useState(false);
+  const [selectedGateForQR, setSelectedGateForQR] = useState<any | null>(null);
+  const [gateToDelete, setGateToDelete] = useState<any | null>(null);
+
+  const [gateFormName, setGateFormName] = useState('');
+  const [gateFormEventId, setGateFormEventId] = useState('');
+  const [gateFormLocation, setGateFormLocation] = useState('');
+  const [gateFormAccessCode, setGateFormAccessCode] = useState('');
+  const [gateFormStaffName, setGateFormStaffName] = useState('');
+  const [gateFormStaffPhone, setGateFormStaffPhone] = useState('');
+  const [gateFormCurrentLocation, setGateFormCurrentLocation] = useState('');
+
+  // Gate Queries & Mutations
+  const { data: vendorGatesData, isLoading: isVendorGatesLoading, refetch: refetchVendorGates } = useVendorGates();
+  const { data: connectedGatesData, isLoading: isConnectedGatesLoading } = useConnectedEventGates();
+  const createGateMutation = useCreateVendorGate();
+  const deleteGateMutation = useDeleteVendorGate();
+
+  // Handle Gate Creation Submission
+  const handleCreateGateSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!gateFormName.trim()) return;
+
+    createGateMutation.mutate(
+      {
+        name: gateFormName.trim(),
+        eventId: gateFormEventId || undefined,
+        location: gateFormLocation.trim() || undefined,
+        accessCode: gateFormAccessCode.trim() || undefined,
+        currentStaffName: gateFormStaffName.trim() || undefined,
+        staffPhone: gateFormStaffPhone.trim() || undefined,
+        currentLocation: gateFormCurrentLocation.trim() || undefined,
+      },
+      {
+        onSuccess: () => {
+          setShowCreateGateModal(false);
+          setGateFormName('');
+          setGateFormEventId('');
+          setGateFormLocation('');
+          setGateFormAccessCode('');
+          setGateFormStaffName('');
+          setGateFormStaffPhone('');
+          setGateFormCurrentLocation('');
+          refetchVendorGates();
+        },
+      }
+    );
+  };
+
+  // Handle Delete Gate Confirmation
+  const handleConfirmDeleteGate = () => {
+    if (!gateToDelete) return;
+    deleteGateMutation.mutate(gateToDelete.id, {
+      onSuccess: () => {
+        setGateToDelete(null);
+        refetchVendorGates();
+      },
+    });
+  };
+
   const activeBooths = boothsData || [];
   const pendingInvitesCount = (invitationsData || []).filter((inv) => inv.status === 'PENDING').length;
 
@@ -184,6 +251,7 @@ export const VendorDashboardPage = () => {
     { id: 'sales', label: 'Penjualan & Refund', icon: Receipt, count: overviewData?.total_transactions },
     { id: 'overview', label: 'Ringkasan', icon: LayoutDashboard },
     { id: 'booths', label: 'Booth Saya', icon: MapPin, count: activeBooths.length },
+    { id: 'gates', label: 'Pintu Gate Booth', icon: Shield, count: (vendorGatesData || []).length },
     { id: 'events', label: 'Partisipasi Event', icon: Calendar, count: (applicationsData || []).length },
     { id: 'invitations', label: 'Undangan Masuk', icon: Inbox, count: pendingInvitesCount },
     { id: 'profile', label: 'Profil Toko', icon: Store },
@@ -1112,6 +1180,289 @@ export const VendorDashboardPage = () => {
           )}
 
           {/* =========================================================
+              TAB: PINTU GATE BOOTH (ACCESS CONTROL & SCANNER)
+             ========================================================= */}
+          {activeTab === 'gates' && (
+            <div className="space-y-6 animate-fadeIn">
+              {/* Header */}
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-[#ebdcc4] pb-5 dark:border-[#381015]">
+                <div>
+                  <div className="flex items-center space-x-2">
+                    <Shield className="h-6 w-6 text-red-600" />
+                    <h3 className="text-xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                      Manajemen Pintu Masuk & Gate Booth (Access Control)
+                    </h3>
+                  </div>
+                  <p className="mt-1 text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                    Vendor dapat membuat pintu gate antrean sendiri untuk booth atau terhubung dengan gate resmi event.
+                  </p>
+                </div>
+
+                <div className="flex items-center space-x-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowCreateGateModal(true)}
+                    className="flex items-center space-x-2 rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 px-4 py-2.5 text-xs font-black text-white shadow-md shadow-red-500/20 hover:from-red-700 hover:to-rose-700 transition active:scale-95 cursor-pointer"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Daftarkan Gate Baru</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Sub-tabs for Own Booth Gates vs Connected Event Gates */}
+              <div className="flex flex-wrap gap-2 border-b border-[#ebdcc4]/60 pb-3 dark:border-[#381015]">
+                <button
+                  type="button"
+                  onClick={() => setGateSubTab('my_gates')}
+                  className={`flex items-center space-x-2 rounded-2xl px-4 py-2 text-xs font-bold transition-all active:scale-95 cursor-pointer ${
+                    gateSubTab === 'my_gates'
+                      ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white font-black shadow-md shadow-red-500/20'
+                      : 'bg-[#fffdfa] text-[#5a3825] hover:bg-amber-500/10 dark:bg-[#1a0a0d] dark:text-[#decbaa]'
+                  }`}
+                >
+                  <Shield className="h-4 w-4" />
+                  <span>Gate Milik Booth Saya ({(vendorGatesData || []).length})</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setGateSubTab('connected_gates')}
+                  className={`flex items-center space-x-2 rounded-2xl px-4 py-2 text-xs font-bold transition-all active:scale-95 cursor-pointer ${
+                    gateSubTab === 'connected_gates'
+                      ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white font-black shadow-md shadow-red-500/20'
+                      : 'bg-[#fffdfa] text-[#5a3825] hover:bg-amber-500/10 dark:bg-[#1a0a0d] dark:text-[#decbaa]'
+                  }`}
+                >
+                  <Store className="h-4 w-4" />
+                  <span>Gate Terhubung dari Event ({(connectedGatesData || []).length})</span>
+                </button>
+              </div>
+
+              {/* SUBTAB 1: MY VENDOR GATES */}
+              {gateSubTab === 'my_gates' && (
+                <div>
+                  {isVendorGatesLoading ? (
+                    <div className="h-32 animate-pulse rounded-3xl bg-[#ebdcc4]/40" />
+                  ) : !vendorGatesData || vendorGatesData.length === 0 ? (
+                    <div className="glass-card rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] space-y-3 shadow-md">
+                      <Shield className="mx-auto h-10 w-10 text-[#ebdcc4] dark:text-[#45141b]" />
+                      <p className="font-bold text-sm text-[#2c1710] dark:text-[#fff8eb]">
+                        Belum ada pintu gate yang didaftarkan untuk booth Anda.
+                      </p>
+                      <p className="text-[11px] max-w-md mx-auto">
+                        Buat gate khusus untuk mengatur antrean booth, validasi barcode tiket pengunjung, atau jalur VIP merchandise.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setShowCreateGateModal(true)}
+                        className="inline-flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white shadow-md hover:bg-red-700 cursor-pointer"
+                      >
+                        <Plus className="h-4 w-4" />
+                        <span>Daftarkan Gate Booth Pertama</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                      {vendorGatesData.slice(0, 15).map((gate: any, index: number) => {
+                        const accessCode = gate.accessCode || `GATE-VND-0${index + 1}`;
+                        const barcodeToken = gate.barcodeToken || `TOKEN-${gate.id.slice(0, 8)}`;
+                        const location = gate.location || 'Booth Utama Merchant';
+                        const staffName = gate.currentStaffName || 'Staff Scanner Vendor';
+                        const staffPhone = gate.staffPhone || '';
+                        const currentLocation = gate.currentLocation || 'Standby di Posisi Gate';
+                        const eventTitle = gate.event?.title || 'Booth Mandiri';
+
+                        return (
+                          <div
+                            key={gate.id}
+                            className="glass-card rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3 hover:shadow-md transition-all"
+                          >
+                            <div className="flex items-start justify-between">
+                              <div className="flex items-center space-x-2.5">
+                                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 font-mono text-xs font-black text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+                                  #{index + 1}
+                                </div>
+                                <div>
+                                  <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">{gate.name}</h4>
+                                  <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+                                    Event: <strong className="text-red-600 dark:text-rose-400">{eventTitle}</strong>
+                                  </p>
+                                </div>
+                              </div>
+                              <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                                STRICT ACCESS
+                              </span>
+                            </div>
+
+                            <div className="p-3 rounded-2xl bg-[#ebdcc4]/20 dark:bg-[#250d11]/50 text-xs space-y-1.5 font-medium">
+                              <div className="flex items-center justify-between">
+                                <span className="text-neutral-500 dark:text-neutral-400">Kode Akses Gate:</span>
+                                <span className="font-mono font-bold text-red-600 dark:text-red-400">{accessCode}</span>
+                              </div>
+                              <div className="flex items-center justify-between">
+                                <span className="text-neutral-500 dark:text-neutral-400">Penempatan:</span>
+                                <span className="font-bold text-[#2c1710] dark:text-[#fff8eb] text-right truncate max-w-[160px]">
+                                  {location}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between">
+                                <span className="text-neutral-500 dark:text-neutral-400">Staff Scanner:</span>
+                                <span className="font-bold text-[#2c1710] dark:text-[#fff8eb]">{staffName}</span>
+                              </div>
+                              {staffPhone && (
+                                <div className="flex items-center justify-between">
+                                  <span className="text-neutral-500 dark:text-neutral-400">WhatsApp Staff:</span>
+                                  <a
+                                    href={`https://wa.me/${staffPhone.replace(/[^0-9]/g, '')}?text=Halo%20${encodeURIComponent(staffName)},%20koordinasi%20Scanner%20Gate%20${encodeURIComponent(gate.name)}`}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    className="flex items-center gap-1 font-bold text-emerald-600 hover:underline text-[11px]"
+                                  >
+                                    <Phone className="h-3 w-3" />
+                                    <span>{staffPhone}</span>
+                                  </a>
+                                </div>
+                              )}
+                              <div className="flex items-center justify-between text-[11px] pt-1 border-t border-[#ebdcc4]/40 dark:border-[#381015]">
+                                <span className="text-neutral-500">Posisi Saat Ini:</span>
+                                <span className="text-emerald-600 dark:text-emerald-400 font-bold">{currentLocation}</span>
+                              </div>
+                            </div>
+
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setSelectedGateForQR({
+                                    ...gate,
+                                    accessCode,
+                                    barcodeToken,
+                                    location,
+                                    staffName,
+                                    staffPhone,
+                                    currentLocation,
+                                  })
+                                }
+                                className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl bg-neutral-900 text-amber-400 dark:bg-[#2c1710] dark:text-amber-300 text-xs font-bold hover:opacity-90 transition shadow-xs cursor-pointer"
+                              >
+                                <QrCode className="h-4 w-4" />
+                                <span>Lihat Barcode Login</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => setGateToDelete(gate)}
+                                title="Hapus Gate Ini"
+                                className="flex items-center justify-center p-2 rounded-xl border border-rose-200 text-rose-600 hover:bg-rose-50 dark:border-rose-900/50 dark:text-rose-400 dark:hover:bg-rose-950/40 transition cursor-pointer"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* SUBTAB 2: CONNECTED EVENT GATES */}
+              {gateSubTab === 'connected_gates' && (
+                <div>
+                  {isConnectedGatesLoading ? (
+                    <div className="h-32 animate-pulse rounded-3xl bg-[#ebdcc4]/40" />
+                  ) : !connectedGatesData || connectedGatesData.length === 0 ? (
+                    <div className="glass-card rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] space-y-2 shadow-md">
+                      <Store className="mx-auto h-10 w-10 text-[#ebdcc4] dark:text-[#45141b]" />
+                      <p className="font-bold text-sm text-[#2c1710] dark:text-[#fff8eb]">
+                        Belum ada gate resmi event yang terhubung ke booth Anda.
+                      </p>
+                      <p className="text-[11px] max-w-md mx-auto">
+                        Ketika organizer event menyetujui partisipasi booth Anda, gate resmi event akan otomatis tersinkronisasi di sini.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                      {connectedGatesData.slice(0, 15).map((gate: any, index: number) => {
+                        const accessCode = gate.accessCode || `GATE-EVT-0${index + 1}`;
+                        const barcodeToken = gate.barcodeToken || `TOKEN-${gate.id.slice(0, 8)}`;
+                        const location = gate.location || 'Pintu Masuk Utama Event';
+                        const staffName = gate.currentStaffName || 'Staff Scanner Event';
+                        const currentLocation = gate.currentLocation || 'Standby di Posisi Gate';
+                        const eventTitle = gate.event?.title || 'Event Terkait';
+
+                        return (
+                          <div
+                            key={gate.id}
+                            className="glass-card rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3 hover:shadow-md transition-all"
+                          >
+                            <div className="flex items-start justify-between">
+                              <div className="flex items-center space-x-2.5">
+                                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-500/10 font-mono text-xs font-black text-blue-700 dark:bg-blue-500/20 dark:text-blue-300">
+                                  #{index + 1}
+                                </div>
+                                <div>
+                                  <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">{gate.name}</h4>
+                                  <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+                                    Event: <strong className="text-blue-600 dark:text-blue-400">{eventTitle}</strong>
+                                  </p>
+                                </div>
+                              </div>
+                              <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-black text-blue-800 dark:bg-blue-950 dark:text-blue-300">
+                                EVENT GATE
+                              </span>
+                            </div>
+
+                            <div className="p-3 rounded-2xl bg-[#ebdcc4]/20 dark:bg-[#250d11]/50 text-xs space-y-1.5 font-medium">
+                              <div className="flex items-center justify-between">
+                                <span className="text-neutral-500 dark:text-neutral-400">Kode Akses Gate:</span>
+                                <span className="font-mono font-bold text-red-600 dark:text-red-400">{accessCode}</span>
+                              </div>
+                              <div className="flex items-center justify-between">
+                                <span className="text-neutral-500 dark:text-neutral-400">Penempatan:</span>
+                                <span className="font-bold text-[#2c1710] dark:text-[#fff8eb] text-right truncate max-w-[160px]">
+                                  {location}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between">
+                                <span className="text-neutral-500 dark:text-neutral-400">Staff Scanner:</span>
+                                <span className="font-bold text-[#2c1710] dark:text-[#fff8eb]">{staffName}</span>
+                              </div>
+                              <div className="flex items-center justify-between text-[11px] pt-1 border-t border-[#ebdcc4]/40 dark:border-[#381015]">
+                                <span className="text-neutral-500">Posisi Saat Ini:</span>
+                                <span className="text-emerald-600 dark:text-emerald-400 font-bold">{currentLocation}</span>
+                              </div>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSelectedGateForQR({
+                                  ...gate,
+                                  accessCode,
+                                  barcodeToken,
+                                  location,
+                                  staffName,
+                                  currentLocation,
+                                })
+                              }
+                              className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl bg-neutral-900 text-amber-400 dark:bg-[#2c1710] dark:text-amber-300 text-xs font-bold hover:opacity-90 transition shadow-xs cursor-pointer"
+                            >
+                              <QrCode className="h-4 w-4" />
+                              <span>Lihat Barcode Login Scanner</span>
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* =========================================================
               TAB 5: PARTISIPASI EVENT & PENGAJUAN (PRIORITY 5)
              ========================================================= */}
           {activeTab === 'events' && (
@@ -1536,6 +1887,212 @@ export const VendorDashboardPage = () => {
             </button>
           </form>
         </div>
+      )}
+
+      {/* Modal: Register Vendor Gate */}
+      {showCreateGateModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/50 dark:bg-black/70 p-4 backdrop-blur-sm animate-fadeIn">
+          <form
+            onSubmit={handleCreateGateSubmit}
+            className="glass-card relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa]/98 p-6 sm:p-7 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d]/98 space-y-4"
+          >
+            <button
+              type="button"
+              onClick={() => setShowCreateGateModal(false)}
+              className="absolute right-4 top-4 rounded-xl p-1.5 text-[#7a5c48] hover:bg-amber-500/10 dark:text-[#decbaa] transition cursor-pointer"
+            >
+              <X className="h-5 w-5" />
+            </button>
+
+            <div className="flex items-center space-x-3 border-b border-[#ebdcc4]/60 pb-3 dark:border-[#381015]/60">
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-tr from-red-600 via-rose-600 to-amber-500 text-white shadow-md shadow-red-500/20">
+                <Shield className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-black text-[#2c1710] dark:text-[#fff8eb]">Registrasi Pintu Gate Booth</h3>
+                <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                  Atur pintu gerbang antrean scanner tiket mandiri untuk booth Anda
+                </p>
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Nama Pintu Gate *</label>
+              <input
+                type="text"
+                placeholder="Contoh: Gate 1 - Antrean Booth Minuman"
+                value={gateFormName}
+                onChange={(e) => setGateFormName(e.target.value)}
+                required
+                className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Hubungkan ke Event / Booth</label>
+              <select
+                value={gateFormEventId}
+                onChange={(e) => setGateFormEventId(e.target.value)}
+                className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              >
+                <option value="">Gate Mandiri (Seluruh Event / Booth)</option>
+                {activeBooths.map((b) => (
+                  <option key={b.id} value={b.eventId}>
+                    {b.event?.title ? `Event: ${b.event.title} (${b.boothName})` : b.boothName}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Lokasi Penempatan Booth</label>
+              <input
+                type="text"
+                placeholder="Contoh: Depan Booth C-04 / Sayap Barat"
+                value={gateFormLocation}
+                onChange={(e) => setGateFormLocation(e.target.value)}
+                className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Nama Staff PIC</label>
+                <input
+                  type="text"
+                  placeholder="Contoh: Dimas Wahyu"
+                  value={gateFormStaffName}
+                  onChange={(e) => setGateFormStaffName(e.target.value)}
+                  className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">No. WhatsApp Staff</label>
+                <input
+                  type="text"
+                  placeholder="081234567890"
+                  value={gateFormStaffPhone}
+                  onChange={(e) => setGateFormStaffPhone(e.target.value)}
+                  className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                />
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                Kode Akses Gate (Opsional)
+              </label>
+              <input
+                type="text"
+                placeholder="Kosongkan untuk auto generate (GATE-VND-...)"
+                value={gateFormAccessCode}
+                onChange={(e) => setGateFormAccessCode(e.target.value)}
+                className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white font-mono"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={createGateMutation.isPending}
+              className="w-full rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 py-3.5 text-xs font-black text-white shadow-md hover:from-red-700 hover:to-rose-700 transition active:scale-95 disabled:opacity-50 flex items-center justify-center space-x-2 cursor-pointer"
+            >
+              <Shield className="h-4 w-4" />
+              <span>{createGateMutation.isPending ? 'Mendaftarkan Gate...' : 'Registrasi Pintu Gate Booth →'}</span>
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Modal: Barcode Login Scanner for Gate Staff */}
+      {selectedGateForQR && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm animate-fadeIn">
+          <div className="relative w-full max-w-md rounded-3xl border border-amber-500/30 bg-[#fffdfa] dark:bg-[#1a0a0d] p-6 shadow-2xl space-y-4 text-center">
+            <button
+              type="button"
+              onClick={() => setSelectedGateForQR(null)}
+              className="absolute right-4 top-4 rounded-full p-1.5 text-neutral-400 hover:text-neutral-600 dark:hover:text-white cursor-pointer"
+            >
+              <X className="h-5 w-5" />
+            </button>
+
+            <div className="flex justify-center">
+              <div className="p-3 rounded-2xl bg-neutral-900 text-amber-400 border border-amber-500/30">
+                <QrCode className="h-10 w-10" />
+              </div>
+            </div>
+
+            <div>
+              <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">
+                {selectedGateForQR.name}
+              </h3>
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                Akses Khusus Login Petugas Scanner Pintu Gerbang Booth
+              </p>
+            </div>
+
+            {/* Visual Barcode Token Box */}
+            <div className="p-4 rounded-2xl bg-white dark:bg-black/40 border-2 border-dashed border-amber-500/40 space-y-3">
+              <div className="p-3 bg-neutral-950 rounded-xl flex flex-col items-center justify-center text-amber-400 font-mono">
+                <div className="text-2xl tracking-widest font-black py-2 select-all">
+                  ||||| | |||| ||| |||| |
+                </div>
+                <span className="text-xs font-bold">{selectedGateForQR.barcodeToken}</span>
+              </div>
+              <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                Arahkan smartphone staff scanner gate pada barcode ini di aplikasi Scanner untuk verifikasi gate otomatis.
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-amber-500/10 border border-amber-500/20 p-3 text-left text-xs space-y-1">
+              <div className="flex justify-between">
+                <span className="text-neutral-500">Kode Akses Gate:</span>
+                <span className="font-mono font-bold text-red-600">{selectedGateForQR.accessCode}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-neutral-500">Staff Scanner:</span>
+                <span className="font-bold text-[#2c1710] dark:text-[#fff8eb]">{selectedGateForQR.staffName}</span>
+              </div>
+              {selectedGateForQR.staffPhone && (
+                <div className="flex justify-between">
+                  <span className="text-neutral-500">WhatsApp PIC:</span>
+                  <span className="font-bold text-emerald-600">{selectedGateForQR.staffPhone}</span>
+                </div>
+              )}
+              <div className="flex justify-between">
+                <span className="text-neutral-500">Lokasi Penempatan:</span>
+                <span className="font-bold text-[#2c1710] dark:text-[#fff8eb]">{selectedGateForQR.location}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-neutral-500">Posisi Saat Ini:</span>
+                <span className="text-emerald-600 font-bold">{selectedGateForQR.currentLocation}</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setSelectedGateForQR(null)}
+              className="w-full py-2.5 rounded-xl bg-neutral-900 text-white dark:bg-amber-600 font-bold text-xs hover:opacity-90 transition cursor-pointer"
+            >
+              Tutup QR Login
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Modal: Delete Gate */}
+      {gateToDelete && (
+        <ConfirmActionModal
+          isOpen={!!gateToDelete}
+          onClose={() => setGateToDelete(null)}
+          onConfirm={handleConfirmDeleteGate}
+          title="Hapus Pintu Gate Booth?"
+          description={`Tindakan ini akan menonaktifkan gate '${gateToDelete.name}'. Petugas scanner di gate ini tidak akan dapat login lagi.`}
+          expectedPhrase="HAPUS GATE"
+          confirmButtonLabel="Hapus Gate Sekarang"
+          variant="danger"
+          isLoading={deleteGateMutation.isPending}
+        />
       )}
     </div>
   );

@@ -95,16 +95,35 @@ export interface RegisterGatePayload {
 
 export interface Gate {
   id: string;
-  eventId: string;
+  eventId?: string;
+  vendorId?: string;
   name: string;
   location?: string;
   status: string;
   accessCode?: string;
   barcodeToken?: string;
   currentStaffName?: string;
+  staffPhone?: string;
   currentLocation?: string;
   createdAt?: string;
   updatedAt?: string;
+  event?: {
+    id: string;
+    title: string;
+    venue?: {
+      name: string;
+    };
+  };
+}
+
+export interface CreateVendorGatePayload {
+  eventId?: string;
+  name: string;
+  location?: string;
+  accessCode?: string;
+  currentStaffName?: string;
+  staffPhone?: string;
+  currentLocation?: string;
 }
 
 export interface RegisterVendorPayload {

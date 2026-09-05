@@ -588,3 +588,94 @@ func (h *VendorHandler) ListMyBooths(c *gin.Context) {
 		"data":    booths,
 	})
 }
+
+// POST /vendors/gates - Create a new vendor booth gate
+func (h *VendorHandler) CreateGate(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+
+	var req service.CreateVendorGateRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	gate, err := h.vendorSvc.CreateVendorGate(userID, &req)
+	if err != nil {
+		if errors.Is(err, service.ErrVendorNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusBadRequest, "CREATE_GATE_FAILED", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"success": true,
+		"data":    gate,
+	})
+}
+
+// GET /vendors/gates - List gates owned by vendor
+func (h *VendorHandler) ListGates(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+
+	gates, err := h.vendorSvc.ListVendorGates(userID)
+	if err != nil {
+		if errors.Is(err, service.ErrVendorNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    gates,
+	})
+}
+
+// GET /vendors/gates/connected - List gates from connected events where vendor has booths
+func (h *VendorHandler) ListConnectedEventGates(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+
+	gates, err := h.vendorSvc.ListConnectedEventGates(userID)
+	if err != nil {
+		if errors.Is(err, service.ErrVendorNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    gates,
+	})
+}
+
+// DELETE /vendors/gates/:id - Delete / de-register a vendor booth gate
+func (h *VendorHandler) DeleteGate(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	gateID := c.Param("id")
+
+	if err := h.vendorSvc.DeleteVendorGate(userID, gateID); err != nil {
+		if errors.Is(err, service.ErrVendorNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusBadRequest, "DELETE_GATE_FAILED", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "Gate successfully deleted",
+	})
+}
+

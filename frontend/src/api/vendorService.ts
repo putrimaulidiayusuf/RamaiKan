@@ -7,6 +7,7 @@ import type {
   VendorOverview,
   AvailableEventItem,
 } from '../types/vendor';
+import type { Gate, CreateVendorGatePayload } from '../types/organizer';
 
 export const vendorService = {
   // Vendor-side endpoints
@@ -92,6 +93,26 @@ export const vendorService = {
       boothLocation,
     });
     return res.data.data;
+  },
+
+  // Vendor Gate Management
+  listGates: async (): Promise<Gate[]> => {
+    const res = await apiClient.get<ApiResponse<Gate[]>>('/vendors/gates');
+    return res.data.data;
+  },
+
+  listConnectedGates: async (): Promise<Gate[]> => {
+    const res = await apiClient.get<ApiResponse<Gate[]>>('/vendors/gates/connected');
+    return res.data.data;
+  },
+
+  createGate: async (payload: CreateVendorGatePayload): Promise<Gate> => {
+    const res = await apiClient.post<ApiResponse<Gate>>('/vendors/gates', payload);
+    return res.data.data;
+  },
+
+  deleteGate: async (gateId: string): Promise<void> => {
+    await apiClient.delete(`/vendors/gates/${gateId}`);
   },
 };
 

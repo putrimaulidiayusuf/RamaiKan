@@ -232,7 +232,7 @@ func TestGateService_ValidateTicketOnline(t *testing.T) {
 	}
 	gateRepo.gates[gateID] = &model.Gate{
 		ID:      gateID,
-		VenueID: venueID,
+		VenueID: &venueID,
 		EventID: &eventID,
 		Name:    "Main Entrance",
 	}

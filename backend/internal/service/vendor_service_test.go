@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/config"
@@ -20,6 +21,7 @@ type MockVendorRepository struct {
 	boothTxList  []model.BoothTransaction
 	eventVendors map[string]*model.EventVendor
 	events       map[string]*model.Event
+	gates        map[string]*model.Gate
 }
 
 func NewMockVendorRepository() *MockVendorRepository {
@@ -30,6 +32,7 @@ func NewMockVendorRepository() *MockVendorRepository {
 		boothTxList:  make([]model.BoothTransaction, 0),
 		eventVendors: make(map[string]*model.EventVendor),
 		events:       make(map[string]*model.Event),
+		gates:        make(map[string]*model.Gate),
 	}
 }
 
@@ -233,6 +236,52 @@ func (m *MockVendorRepository) ListPublishedEventsInTenant(tenantID string) ([]m
 		}
 	}
 	return result, nil
+}
+
+func (m *MockVendorRepository) CreateVendorGate(gate *model.Gate) error {
+	m.gates[gate.ID] = gate
+	return nil
+}
+
+func (m *MockVendorRepository) FindGatesByVendorID(vendorID string) ([]model.Gate, error) {
+	var result []model.Gate
+	for _, g := range m.gates {
+		if g.VendorID != nil && *g.VendorID == vendorID {
+			result = append(result, *g)
+		}
+	}
+	return result, nil
+}
+
+func (m *MockVendorRepository) FindGatesByEventID(eventID string) ([]model.Gate, error) {
+	var result []model.Gate
+	for _, g := range m.gates {
+		if g.EventID != nil && *g.EventID == eventID {
+			result = append(result, *g)
+		}
+	}
+	return result, nil
+}
+
+func (m *MockVendorRepository) FindGateByID(id string) (*model.Gate, error) {
+	g, ok := m.gates[id]
+	if !ok {
+		return nil, nil
+	}
+	return g, nil
+}
+
+func (m *MockVendorRepository) FindEventByID(id string) (*model.Event, error) {
+	e, ok := m.events[id]
+	if !ok {
+		return nil, nil
+	}
+	return e, nil
+}
+
+func (m *MockVendorRepository) DeleteGate(id string) error {
+	delete(m.gates, id)
+	return nil
 }
 
 // ===================================================
@@ -760,3 +809,80 @@ func TestVendorService_ProcessBoothPayment_VendorRoleCannotChargeOtherVendorBoot
 		t.Error("Expected error when vendor attempts to process payment through a booth they do not own")
 	}
 }
+
+func TestVendorGateManagement(t *testing.T) {
+	vendorRepo, walletRepo, userRepo, orgRepo, svc := setupVendorTestContext()
+	seedOrganizerAndVendor(vendorRepo, walletRepo, userRepo, orgRepo)
+
+	// 1. Create a vendor gate
+	loc := "Booth B-04 - Depan Panggung"
+	staff := "Budi Santoso"
+	phone := "081234567890"
+	req := &CreateVendorGateRequest{
+		Name:             "Gate Antrean Booth Kopi",
+		Location:         &loc,
+		CurrentStaffName: &staff,
+		StaffPhone:       &phone,
+	}
+
+	gate, err := svc.CreateVendorGate("vendor-user-1", req)
+	if err != nil {
+		t.Fatalf("Failed to create vendor gate: %v", err)
+	}
+
+	if gate.ID == "" {
+		t.Errorf("Expected gate ID to be generated")
+	}
+	if gate.AccessCode == "" || !strings.HasPrefix(gate.AccessCode, "GATE-VND-") {
+		t.Errorf("Expected access code with prefix GATE-VND-, got %s", gate.AccessCode)
+	}
+	if gate.BarcodeToken == nil || !strings.HasPrefix(*gate.BarcodeToken, "GATE_VND_AUTH_") {
+		t.Errorf("Expected barcode token with prefix GATE_VND_AUTH_, got %v", gate.BarcodeToken)
+	}
+	if gate.StaffPhone == nil || *gate.StaffPhone != phone {
+		t.Errorf("Expected staff phone %s, got %v", phone, gate.StaffPhone)
+	}
+
+	// 2. List gates for vendor
+	gates, err := svc.ListVendorGates("vendor-user-1")
+	if err != nil {
+		t.Fatalf("Failed to list vendor gates: %v", err)
+	}
+	if len(gates) != 1 {
+		t.Fatalf("Expected 1 gate, got %d", len(gates))
+	}
+	if gates[0].ID != gate.ID {
+		t.Errorf("Expected gate ID %s, got %s", gate.ID, gates[0].ID)
+	}
+
+	// 3. Check connected event gates
+	// Add an event gate to event-1
+	eventGate := &model.Gate{
+		ID:         "event-gate-1",
+		EventID:    &[]string{"event-1"}[0],
+		Name:       "Pintu Utama Event 1",
+		AccessCode: "GATE-EVT-01",
+		Status:     model.GateStatusActive,
+	}
+	vendorRepo.gates[eventGate.ID] = eventGate
+
+	connectedGates, err := svc.ListConnectedEventGates("vendor-user-1")
+	if err != nil {
+		t.Fatalf("Failed to list connected event gates: %v", err)
+	}
+	if len(connectedGates) != 1 {
+		t.Errorf("Expected 1 connected event gate, got %d", len(connectedGates))
+	}
+
+	// 4. Delete vendor gate
+	err = svc.DeleteVendorGate("vendor-user-1", gate.ID)
+	if err != nil {
+		t.Fatalf("Failed to delete vendor gate: %v", err)
+	}
+
+	remainingGates, _ := svc.ListVendorGates("vendor-user-1")
+	if len(remainingGates) != 0 {
+		t.Errorf("Expected 0 gates after deletion, got %d", len(remainingGates))
+	}
+}
+
