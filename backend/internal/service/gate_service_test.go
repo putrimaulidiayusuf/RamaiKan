@@ -275,6 +275,29 @@ func TestGateService_ValidateTicketOnline(t *testing.T) {
 	if resp.IsValid {
 		t.Errorf("Expected validation result to be invalid")
 	}
+
+	// 3. Scan window validation (ScanStartTime in future)
+	futureStart := "23:59"
+	gateRepo.gates[gateID].ScanStartTime = &futureStart
+	resp, err = svc.ValidateTicketOnline(userID, req)
+	if !errors.Is(err, ErrGateNotOpenYet) {
+		t.Errorf("Expected ErrGateNotOpenYet, got %v", err)
+	}
+	if resp != nil && resp.IsValid {
+		t.Errorf("Expected result to be invalid when gate not open yet")
+	}
+
+	// 4. Scan window validation (ScanEndTime in past)
+	pastEnd := "00:01"
+	gateRepo.gates[gateID].ScanStartTime = nil
+	gateRepo.gates[gateID].ScanEndTime = &pastEnd
+	resp, err = svc.ValidateTicketOnline(userID, req)
+	if !errors.Is(err, ErrGateAlreadyClosed) {
+		t.Errorf("Expected ErrGateAlreadyClosed, got %v", err)
+	}
+	if resp != nil && resp.IsValid {
+		t.Errorf("Expected result to be invalid when gate already closed")
+	}
 }
 
 func TestGateService_SyncOfflineLogs(t *testing.T) {

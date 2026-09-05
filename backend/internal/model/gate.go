@@ -21,6 +21,8 @@ type Gate struct {
 	CurrentStaffName *string   `gorm:"column:current_staff_name;type:varchar(100)" json:"currentStaffName,omitempty"`
 	StaffPhone       *string   `gorm:"column:staff_phone;type:varchar(50)" json:"staffPhone,omitempty"`
 	CurrentLocation  *string   `gorm:"column:current_location;type:varchar(150)" json:"currentLocation,omitempty"`
+	ScanStartTime    *string   `gorm:"column:scan_start_time;type:varchar(10)" json:"scanStartTime,omitempty"`
+	ScanEndTime      *string   `gorm:"column:scan_end_time;type:varchar(10)" json:"scanEndTime,omitempty"`
 	Status           string    `gorm:"type:enum('ACTIVE','INACTIVE');default:'ACTIVE';not null" json:"status"`
 	CreatedAt        time.Time `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
 	UpdatedAt        time.Time `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`

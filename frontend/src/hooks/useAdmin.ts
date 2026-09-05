@@ -31,3 +31,16 @@ export const useAdminAuditLogs = (page = 1, limit = 20) =>
     queryKey: ['admin-audit-logs', page, limit],
     queryFn: () => adminService.listAuditLogs(page, limit),
   });
+
+export const useAdminEventsForReview = (status: string = 'PENDING_REVIEW') =>
+  useQuery({
+    queryKey: ['admin-events-review', status],
+    queryFn: () => adminService.listEventsForReview(status),
+  });
+
+export const useAdminPromotions = () =>
+  useQuery({
+    queryKey: ['admin-promotions'],
+    queryFn: () => adminService.listPromotions(),
+  });
+

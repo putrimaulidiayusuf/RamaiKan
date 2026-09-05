@@ -43,6 +43,16 @@ export const organizerService = {
     return response.data.data;
   },
 
+  requestEventReview: async (eventId: string) => {
+    const response = await apiClient.post<ApiResponse<Event>>(`/organizer/events/${eventId}/request-review`);
+    return response.data.data;
+  },
+
+  submitPromotion: async (eventId: string, payload: { bannerUrl: string; description: string }) => {
+    const response = await apiClient.post<ApiResponse<Event>>(`/organizer/events/${eventId}/promote`, payload);
+    return response.data.data;
+  },
+
   // Sales & Analytics
   getEventSalesReport: async (eventId: string) => {
     const response = await apiClient.get<ApiResponse<EventSalesReport>>(`/organizer/events/${eventId}/sales`);

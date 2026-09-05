@@ -57,6 +57,14 @@ type VendorService interface {
 	UpdateProduct(vendorUserID string, productID string, req *UpdateProductRequest) (*model.Product, error)
 	DeleteProduct(vendorUserID string, productID string) error
 	AdjustStock(vendorUserID string, productID string, req *AdjustStockRequest) (*model.Product, error)
+	AssignProductToBooth(vendorUserID string, req *AssignProductToBoothRequest) (*model.Product, error)
+}
+
+type AssignProductToBoothRequest struct {
+	MasterProductID string   `json:"masterProductId" binding:"required"`
+	BoothID         string   `json:"boothId" binding:"required"`
+	Stock           int      `json:"stock" binding:"required,gt=0"`
+	Price           *float64 `json:"price"`
 }
 
 type CreateVendorGateRequest struct {
@@ -478,6 +486,19 @@ func (s *vendorService) ApplyToEvent(vendorUserID string, eventID string, notes 
 		return nil, errors.New("vendor has already applied or been invited to this event")
 	}
 
+	event, err := s.vendorRepo.FindEventByID(eventID)
+	if err != nil {
+		return nil, err
+	}
+	if event != nil {
+		if event.Status != model.EventStatusPublished {
+			return nil, errors.New("event belum dipublikasikan, pendaftaran vendor hanya dibuka untuk event yang sudah terbit")
+		}
+		if !event.StartAt.IsZero() && time.Now().After(event.StartAt) {
+			return nil, errors.New("pendaftaran vendor telah ditutup karena event telah dimulai")
+		}
+	}
+
 	var notesPtr *string
 	if strings.TrimSpace(notes) != "" {
 		trimmed := strings.TrimSpace(notes)
@@ -528,6 +549,16 @@ func (s *vendorService) InviteVendorToEvent(organizerUserID string, eventID stri
 	}
 	if existing != nil {
 		return nil, errors.New("vendor is already associated with this event")
+	}
+
+	event, err := s.vendorRepo.FindEventByID(eventID)
+	if err != nil {
+		return nil, err
+	}
+	if event != nil {
+		if event.Status != model.EventStatusPublished {
+			return nil, errors.New("event belum dipublikasikan, hanya event yang telah terbit yang dapat mengundang mitra vendor")
+		}
 	}
 
 	var notesPtr *string
@@ -1205,4 +1236,78 @@ func (s *vendorService) AdjustStock(vendorUserID string, productID string, req *
 
 	return product, nil
 }
+
+// AssignProductToBooth assigns a master product into a specific vendor booth with dedicated stock.
+func (s *vendorService) AssignProductToBooth(vendorUserID string, req *AssignProductToBoothRequest) (*model.Product, error) {
+	vendor, err := s.vendorRepo.FindVendorByOwnerID(vendorUserID)
+	if err != nil {
+		return nil, err
+	}
+	if vendor == nil {
+		return nil, ErrVendorNotFound
+	}
+
+	masterProduct, err := s.vendorRepo.FindProductByID(req.MasterProductID)
+	if err != nil {
+		return nil, err
+	}
+	if masterProduct == nil || masterProduct.VendorID != vendor.ID {
+		return nil, errors.New("master produk tidak ditemukan")
+	}
+
+	booth, err := s.vendorRepo.FindBoothByID(req.BoothID)
+	if err != nil {
+		return nil, err
+	}
+	if booth == nil || booth.VendorID != vendor.ID {
+		return nil, errors.New("booth tidak ditemukan atau bukan milik vendor")
+	}
+
+	price := masterProduct.Price
+	if req.Price != nil && *req.Price >= 0 {
+		price = *req.Price
+	}
+
+	products, err := s.vendorRepo.FindProductsByVendorID(vendor.ID, "", "")
+	if err != nil {
+		return nil, err
+	}
+
+	for _, p := range products {
+		if p.BoothID != nil && *p.BoothID == req.BoothID &&
+			((p.MasterProductID != nil && *p.MasterProductID == masterProduct.ID) || p.ID == masterProduct.ID || p.Name == masterProduct.Name) {
+			p.Stock += req.Stock
+			p.Price = price
+			p.Status = model.ProductStatusActive
+			if err := s.vendorRepo.UpdateProduct(&p); err != nil {
+				return nil, err
+			}
+			return &p, nil
+		}
+	}
+
+	boothProduct := &model.Product{
+		ID:              uuid.NewString(),
+		VendorID:        vendor.ID,
+		BoothID:         &req.BoothID,
+		MasterProductID: &masterProduct.ID,
+		Name:            masterProduct.Name,
+		SKU:             masterProduct.SKU,
+		Category:        masterProduct.Category,
+		Description:     masterProduct.Description,
+		Price:           price,
+		CostPrice:       masterProduct.CostPrice,
+		Stock:           req.Stock,
+		MinStockAlert:   masterProduct.MinStockAlert,
+		ImageURL:        masterProduct.ImageURL,
+		Status:          model.ProductStatusActive,
+	}
+
+	if err := s.vendorRepo.CreateProduct(boothProduct); err != nil {
+		return nil, err
+	}
+
+	return boothProduct, nil
+}
+
 

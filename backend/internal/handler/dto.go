@@ -87,15 +87,19 @@ type EventDTO struct {
 	Description         *string   `json:"description"`
 	BannerURL           *string   `json:"bannerUrl"`
 	Status              string    `json:"status"`
-	Scale               string    `json:"scale"`
-	Category            string    `json:"category"`
-	ComplianceChecklist *string   `json:"complianceChecklist,omitempty"`
-	VenueID             string    `json:"venueId"`
-	Venue               *VenueDTO `json:"venue,omitempty"`
-	StartAt             time.Time `json:"startAt"`
-	EndAt               time.Time `json:"endAt"`
-	CreatedAt           time.Time `json:"createdAt"`
-	UpdatedAt           time.Time `json:"updatedAt"`
+	Scale                string    `json:"scale"`
+	Category             string    `json:"category"`
+	ComplianceChecklist  *string   `json:"complianceChecklist,omitempty"`
+	PromotionBannerURL   *string   `json:"promotionBannerUrl,omitempty"`
+	PromotionDescription *string   `json:"promotionDescription,omitempty"`
+	PromotionStatus      string    `json:"promotionStatus,omitempty"`
+	AdminReviewChecklist *string   `json:"adminReviewChecklist,omitempty"`
+	VenueID              string    `json:"venueId"`
+	Venue                *VenueDTO `json:"venue,omitempty"`
+	StartAt              time.Time `json:"startAt"`
+	EndAt                time.Time `json:"endAt"`
+	CreatedAt            time.Time `json:"createdAt"`
+	UpdatedAt            time.Time `json:"updatedAt"`
 }
 
 func mapEventDTO(e *model.Event) EventDTO {
@@ -108,19 +112,23 @@ func mapEventDTO(e *model.Event) EventDTO {
 		category = "CONCERT_MUSIC"
 	}
 	dto := EventDTO{
-		ID:                  e.ID,
-		Title:               e.Title,
-		Description:         e.Description,
-		BannerURL:           e.BannerURL,
-		Status:              e.Status,
-		Scale:               scale,
-		Category:            category,
-		ComplianceChecklist: e.ComplianceChecklist,
-		VenueID:             e.VenueID,
-		StartAt:             e.StartAt,
-		EndAt:               e.EndAt,
-		CreatedAt:           e.CreatedAt,
-		UpdatedAt:           e.UpdatedAt,
+		ID:                   e.ID,
+		Title:                e.Title,
+		Description:          e.Description,
+		BannerURL:            e.BannerURL,
+		Status:               e.Status,
+		Scale:                scale,
+		Category:             category,
+		ComplianceChecklist:  e.ComplianceChecklist,
+		PromotionBannerURL:   e.PromotionBannerURL,
+		PromotionDescription: e.PromotionDescription,
+		PromotionStatus:      e.PromotionStatus,
+		AdminReviewChecklist: e.AdminReviewChecklist,
+		VenueID:              e.VenueID,
+		StartAt:              e.StartAt,
+		EndAt:                e.EndAt,
+		CreatedAt:            e.CreatedAt,
+		UpdatedAt:            e.UpdatedAt,
 	}
 	if e.Venue != nil {
 		v := mapVenueDTO(e.Venue)

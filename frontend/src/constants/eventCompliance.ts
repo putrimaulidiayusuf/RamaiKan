@@ -1,5 +1,17 @@
 import type { EventScale, EventCategoryType } from '../types/event';
 
+export type ComplianceUploadType = 'URL' | 'FILE' | 'IMAGE';
+
+export interface ComplianceUploadData {
+  type: ComplianceUploadType;
+  value: string; // URL string or Base64 data URL
+  fileName?: string;
+  fileSize?: number;
+  fileType?: string;
+  previewUrl?: string;
+  uploadedAt: string;
+}
+
 export interface ComplianceRequirement {
   id: string;
   label: string;

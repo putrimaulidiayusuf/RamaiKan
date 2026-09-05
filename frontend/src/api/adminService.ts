@@ -42,6 +42,26 @@ export const adminService = {
     });
     return response.data;
   },
+
+  listEventsForReview: async (status: string = 'PENDING_REVIEW') => {
+    const response = await apiClient.get<ApiResponse<any[]>>('/admin/events', {
+      params: { status },
+    });
+    return response.data.data;
+  },
+
+  reviewAndPublishEvent: async (eventId: string, checklist: string[]) => {
+    const response = await apiClient.post<ApiResponse<any>>(`/admin/events/${eventId}/publish`, {
+      checklist,
+    });
+    return response.data;
+  },
+
+  listPromotions: async () => {
+    const response = await apiClient.get<ApiResponse<any[]>>('/admin/promotions');
+    return response.data.data;
+  },
 };
 
 export default adminService;
+

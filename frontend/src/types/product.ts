@@ -7,6 +7,7 @@ export interface Product {
   id: string;
   vendorId: string;
   boothId?: string;
+  masterProductId?: string;
   name: string;
   sku?: string;
   category: ProductCategory | string;
@@ -56,4 +57,10 @@ export interface AdjustStockPayload {
   adjustment?: number;
   newStock?: number;
   reason?: string;
+}
+
+export interface AssignProductToBoothPayload {
+  masterProductId: string;
+  stock: number;
+  price?: number;
 }
