@@ -316,20 +316,20 @@ export const VendorDashboardPage = () => {
         </div>
       </aside>
 
-      {/* ========================================================================= */}
-      {/* Mobile Backdrop Overlay                                                  */}
-      {/* ========================================================================= */}
+      {/* ========================================================= */}
+      {/* Mobile Backdrop Overlay                                   */}
+      {/* ========================================================= */}
       {isSidebarExpanded && (
         <div
           onClick={() => setIsSidebarExpanded(false)}
-          className="fixed inset-0 z-40 bg-[#140709]/35 dark:bg-black/55 backdrop-blur-md transition-all duration-300 animate-fadeIn cursor-pointer lg:hidden"
+          className="fixed inset-0 z-40 bg-[#140709]/40 dark:bg-black/60 backdrop-blur-md transition-all duration-300 animate-fadeIn cursor-pointer lg:hidden"
           aria-label="Tutup Menu"
         />
       )}
 
-      {/* ========================================================================= */}
-      {/* Mobile Slide-Out Glass Drawer                                            */}
-      {/* ========================================================================= */}
+      {/* ========================================================= */}
+      {/* Mobile Slide-Out Glass Drawer                             */}
+      {/* ========================================================= */}
       <aside
         className={`fixed inset-y-0 left-0 z-50 w-72 sm:w-80 p-5 glass-card bg-[#fffdfa]/98 dark:bg-[#1a0a0d]/98 backdrop-blur-2xl shadow-2xl border-r border-[#ebdcc4] dark:border-[#381015] overflow-y-auto flex flex-col justify-between transition-transform duration-300 ease-in-out lg:hidden ${
           isSidebarExpanded ? 'translate-x-0' : '-translate-x-full'
@@ -355,7 +355,7 @@ export const VendorDashboardPage = () => {
               onClick={() => setIsSidebarExpanded(false)}
               title="Tutup Menu"
               aria-label="Tutup Menu"
-              className="flex h-8 w-8 items-center justify-center rounded-xl bg-black/5 hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10 text-[#7a5c48] dark:text-[#decbaa] transition active:scale-95"
+              className="flex h-8 w-8 items-center justify-center rounded-xl bg-black/5 hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10 text-[#7a5c48] dark:text-[#decbaa] transition active:scale-95 cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
@@ -437,14 +437,15 @@ export const VendorDashboardPage = () => {
             </button>
 
             <div className="flex items-center space-x-2 truncate">
-              <span className="hidden sm:inline-flex rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-black text-amber-800 dark:text-amber-300">
-                🏪 Portal Vendor
+              <span className="hidden sm:inline-flex items-center space-x-1 rounded-full bg-gradient-to-r from-amber-500/15 to-orange-500/15 border border-amber-300/40 dark:border-amber-900/40 px-2.5 py-0.5 text-xs font-black text-amber-900 dark:text-amber-300">
+                <span>🏪</span>
+                <span>Portal Vendor</span>
               </span>
               <span className="text-xs sm:text-sm font-black text-[#2c1710] dark:text-[#fff8eb] truncate">
                 {profileData?.name || 'Dashboard Merchant'}
               </span>
               {profileData?.type && (
-                <span className="hidden md:inline-flex rounded-full bg-orange-100 px-2 py-0.2 text-[9px] font-black text-orange-800 dark:bg-orange-950 dark:text-orange-300">
+                <span className="hidden md:inline-flex rounded-full bg-amber-100 dark:bg-amber-950/80 border border-amber-200 dark:border-amber-900 px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-800 dark:text-amber-300">
                   {profileData.type}
                 </span>
               )}
@@ -453,9 +454,9 @@ export const VendorDashboardPage = () => {
 
           <div className="flex items-center space-x-2 sm:space-x-3">
             {/* Active Booth Pill Indicator */}
-            <div className="hidden sm:flex items-center space-x-1.5 rounded-xl border border-[#ebdcc4] bg-[#fffdf8] px-2.5 py-1 text-xs font-bold text-[#5a3825] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa]">
-              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-              <span>{activeBooths.length} Booth</span>
+            <div className="hidden sm:flex items-center space-x-1.5 rounded-xl border border-emerald-200/80 bg-emerald-50/60 dark:border-emerald-900/60 dark:bg-emerald-950/40 px-3 py-1.5 text-xs font-black text-emerald-800 dark:text-emerald-300 shadow-2xs">
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+              <span>{activeBooths.length} Booth Aktif</span>
             </div>
 
             {/* Theme Toggle */}
@@ -464,7 +465,7 @@ export const VendorDashboardPage = () => {
               onClick={toggleTheme}
               title={theme === 'dark' ? 'Mode Terang' : 'Mode Gelap'}
               aria-label="Toggle Theme"
-              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] shadow-xs hover:bg-[#f7edd9] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#fef08a] transition cursor-pointer"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] shadow-xs hover:bg-[#f7edd9] hover:text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#fef08a] dark:hover:bg-[#2d1218] transition cursor-pointer"
             >
               {theme === 'dark' ? <Moon className="h-4 w-4 text-amber-300" /> : <Sun className="h-4 w-4 text-amber-500" />}
             </button>
@@ -475,7 +476,7 @@ export const VendorDashboardPage = () => {
                 <span className="text-xs font-bold text-[#2c1710] dark:text-[#fff8eb] leading-tight">
                   {user.name}
                 </span>
-                <span className="rounded-full bg-orange-100 px-2 py-0.2 text-[8px] font-black uppercase text-orange-900 dark:bg-orange-950 dark:text-orange-300">
+                <span className="mt-0.5 rounded-full bg-amber-100 dark:bg-amber-950/90 text-amber-900 dark:text-amber-300 border border-amber-200 dark:border-amber-900 px-1.5 py-0.2 text-[8px] font-black uppercase tracking-wider">
                   VENDOR
                 </span>
               </div>
@@ -495,50 +496,137 @@ export const VendorDashboardPage = () => {
 
         {/* Dashboard Main Workspace */}
         <main className="flex-1 p-4 sm:p-6 lg:p-8 space-y-6 max-w-7xl w-full mx-auto">
+          {/* ========================================================= */}
+          {/* Grand Vendor Hero Banner (Matches Organizer Aesthetic)     */}
+          {/* ========================================================= */}
+          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 p-6 sm:p-7 text-white shadow-xl shadow-red-500/15">
+            {/* Ambient Background Glow Highlights */}
+            <div className="absolute -right-10 -bottom-10 h-56 w-56 rounded-full bg-white/10 blur-2xl pointer-events-none" />
+            <div className="absolute right-36 -top-12 h-36 w-36 rounded-full bg-amber-300/20 blur-xl pointer-events-none" />
+
+            <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-1.5">
+                <div className="flex items-center space-x-2.5">
+                  <span className="rounded-full bg-white/20 px-3 py-0.5 text-xs font-black uppercase tracking-wider backdrop-blur-md">
+                    🏪 Portal Merchant Vendor
+                  </span>
+                  <span className="text-xs text-white/80">· Manajemen Kasir & Booth RamaiKan</span>
+                </div>
+                <h1 className="text-2xl sm:text-3xl font-black tracking-tight">
+                  Vendor Dashboard & Kasir POS
+                </h1>
+                <p className="text-xs sm:text-sm text-white/90 max-w-2xl leading-relaxed">
+                  Pusat operasional kasir: terminal kasir QR scanner, pantau debit saldo pengunjung real-time, audit omzet penjualan, manajemen penugasan booth, hingga pengajuan partisipasi tenant baru.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('pos')}
+                  className="flex items-center space-x-1.5 rounded-2xl bg-white px-4 py-2.5 text-xs font-black text-emerald-700 shadow-md transition hover:bg-emerald-50 active:scale-95 cursor-pointer"
+                >
+                  <QrCode className="h-4 w-4" />
+                  <span>Buka Kasir POS</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('events')}
+                  className="flex items-center space-x-1.5 rounded-2xl bg-white/20 px-4 py-2.5 text-xs font-bold text-white backdrop-blur-md transition hover:bg-white/30 active:scale-95 cursor-pointer"
+                >
+                  <Calendar className="h-4 w-4" />
+                  <span>Jelajah Event</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* ========================================================= */}
+          {/* Quick Operational Tab Navigation Pills                    */}
+          {/* ========================================================= */}
+          <div className="flex items-center space-x-2 overflow-x-auto pb-1 no-scrollbar" aria-label="Vendor Tabs">
+            {vendorNavItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id as VendorTab)}
+                  className={`flex items-center space-x-2 rounded-2xl px-4 py-2.5 text-xs font-bold transition-all duration-200 shrink-0 cursor-pointer ${
+                    isActive
+                      ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white font-black shadow-md shadow-red-500/25 scale-[1.02]'
+                      : 'glass-card text-[#5a3825] hover:bg-amber-500/10 hover:text-red-600 dark:text-[#decbaa] dark:hover:bg-white/5 dark:hover:text-white'
+                  }`}
+                >
+                  <Icon className={`h-4 w-4 ${isActive ? 'scale-110' : ''}`} />
+                  <span>{item.label}</span>
+                  {item.count !== undefined && item.count > 0 && (
+                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                      isActive
+                        ? 'bg-white/20 text-white'
+                        : 'bg-[#ebdcc4]/80 text-[#5a3825] dark:bg-[#381015] dark:text-[#decbaa]'
+                    }`}>
+                      {item.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
           {/* =========================================================
               TAB 1: KASIR POS TERMINAL (PRIORITY 1)
              ========================================================= */}
           {activeTab === 'pos' && (
             <div className="space-y-6">
               {activeBooths.length === 0 ? (
-                <div className="rounded-3xl border border-dashed border-amber-300 bg-amber-50/50 p-8 text-center text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-300 space-y-3">
-                  <AlertCircle className="mx-auto h-8 w-8 text-amber-600" />
-                  <h3 className="text-sm font-black">Belum Ada Booth Yang Ditugaskan</h3>
-                  <p className="max-w-md mx-auto">
+                <div className="glass-card rounded-3xl border border-dashed border-amber-300 bg-amber-50/50 p-8 sm:p-10 text-center text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-300 space-y-3 shadow-md">
+                  <AlertCircle className="mx-auto h-9 w-9 text-amber-600 dark:text-amber-400" />
+                  <h3 className="text-base font-black text-[#2c1710] dark:text-[#fff8eb]">Belum Ada Booth Yang Ditugaskan</h3>
+                  <p className="max-w-md mx-auto text-[#7a5c48] dark:text-[#decbaa]">
                     Anda belum memiliki booth aktif pada event yang disetujui. Silakan ajukan partisipasi ke event atau tunggu penugasan booth dari organizer event.
                   </p>
                   <button
+                    type="button"
                     onClick={() => setActiveTab('events')}
-                    className="rounded-xl bg-purple-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-purple-700 transition cursor-pointer"
+                    className="inline-flex items-center space-x-2 rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 px-5 py-2.5 text-xs font-black text-white shadow-md shadow-red-500/25 hover:from-red-700 hover:to-rose-700 transition active:scale-95 cursor-pointer"
                   >
-                    Lihat Event Tersedia →
+                    <Calendar className="h-4 w-4" />
+                    <span>Lihat Event Tersedia →</span>
                   </button>
                 </div>
               ) : (
                 <div className="grid gap-6 lg:grid-cols-5">
                   {/* Terminal Form (3 cols) */}
-                  <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] lg:col-span-3 space-y-5">
-                    <div className="flex items-center space-x-3 border-b border-[#ebdcc4]/60 pb-4 dark:border-[#381015]/60">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
-                        <QrCode className="h-5 w-5" />
+                  <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-6 sm:p-7 shadow-md lg:col-span-3 space-y-6">
+                    <div className="flex items-center justify-between border-b border-[#ebdcc4]/60 pb-4 dark:border-[#381015]/60">
+                      <div className="flex items-center space-x-3">
+                        <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white shadow-md shadow-emerald-500/20">
+                          <QrCode className="h-5 w-5" />
+                        </div>
+                        <div>
+                          <h3 className="font-black text-base text-[#2c1710] dark:text-[#fff8eb]">Terminal Kasir Booth Cashless</h3>
+                          <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Scan QR pengunjung untuk debit saldo dompet otomatis</p>
+                        </div>
                       </div>
-                      <div>
-                        <h3 className="font-black text-[#2c1710] dark:text-[#fff8eb]">Terminal Kasir Booth Cashless</h3>
-                        <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Scan QR pengunjung untuk debit saldo dompet</p>
-                      </div>
+                      <span className="hidden sm:inline-flex items-center space-x-1.5 rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-black text-emerald-700 dark:text-emerald-300">
+                        <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                        <span>Terminal Siap</span>
+                      </span>
                     </div>
 
-                    <form onSubmit={handleProcessPayment} className="space-y-4">
+                    <form onSubmit={handleProcessPayment} className="space-y-5">
                       {/* Booth Selector */}
                       <div>
-                        <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                        <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa] mb-1">
                           Pilih Booth Kasir Operasional *
                         </label>
                         <select
                           value={selectedBoothId}
                           onChange={(e) => setSelectedBoothId(e.target.value)}
                           required
-                          className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-[#fffdfa] p-3 text-xs font-bold text-[#2c1710] shadow-xs dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                          className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3.5 text-xs font-bold text-[#2c1710] shadow-xs focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
                         >
                           {activeBooths.map((b) => (
                             <option key={b.id} value={b.id}>
@@ -550,24 +638,40 @@ export const VendorDashboardPage = () => {
 
                       {/* Nominal Input */}
                       <div>
-                        <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
-                          Nominal Belanja (Rp) *
-                        </label>
-                        <input
-                          type="number"
-                          min="100"
-                          value={amount}
-                          onChange={(e) => setAmount(Number(e.target.value))}
-                          required
-                          className="mt-1 w-full rounded-2xl border-2 border-emerald-300 bg-emerald-50/30 py-3.5 px-4 text-2xl font-black text-[#2c1710] focus:border-emerald-600 focus:outline-none dark:border-emerald-900/50 dark:bg-emerald-950/20 dark:text-white"
-                        />
-                        <div className="mt-2 grid grid-cols-4 gap-2">
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                            Nominal Pembayaran *
+                          </label>
+                          <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">
+                            Min. Rp 100
+                          </span>
+                        </div>
+                        <div className="relative">
+                          <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-4 font-black text-emerald-700 dark:text-emerald-400 text-lg">
+                            Rp
+                          </div>
+                          <input
+                            type="number"
+                            min="100"
+                            value={amount}
+                            onChange={(e) => setAmount(Number(e.target.value))}
+                            required
+                            className="w-full rounded-2xl border-2 border-emerald-400/80 bg-emerald-50/40 py-3.5 pl-12 pr-4 text-2xl sm:text-3xl font-black text-emerald-800 dark:text-emerald-300 focus:border-emerald-600 focus:ring-4 focus:ring-emerald-500/20 focus:outline-none dark:border-emerald-800/80 dark:bg-emerald-950/30"
+                          />
+                        </div>
+
+                        {/* Quick Nominal Chips */}
+                        <div className="mt-2.5 grid grid-cols-2 sm:grid-cols-4 gap-2">
                           {[10000, 25000, 50000, 100000].map((preset) => (
                             <button
                               key={preset}
                               type="button"
                               onClick={() => setAmount(preset)}
-                              className="rounded-xl border border-[#ebdcc4] bg-[#ebdcc4]/20 py-1.5 text-xs font-bold text-[#5a3825] hover:bg-emerald-100 hover:text-emerald-800 transition dark:border-[#45141b] dark:bg-[#250d11] dark:text-[#decbaa] cursor-pointer"
+                              className={`rounded-xl border py-2 text-xs font-black transition-all active:scale-95 cursor-pointer ${
+                                amount === preset
+                                  ? 'border-emerald-500 bg-emerald-500 text-white shadow-xs'
+                                  : 'border-[#ebdcc4] bg-amber-50/50 text-[#5a3825] hover:border-emerald-500 hover:bg-emerald-50 hover:text-emerald-800 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:border-emerald-600 dark:hover:bg-emerald-950/40'
+                              }`}
                             >
                               +{formatCurrency(preset)}
                             </button>
@@ -577,24 +681,27 @@ export const VendorDashboardPage = () => {
 
                       {/* QR Token Input */}
                       <div>
-                        <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                        <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa] mb-1">
                           QR Token Pengunjung / Dynamic Wallet Token *
                         </label>
-                        <div className="relative mt-1">
+                        <div className="relative">
                           <input
                             type="text"
-                            placeholder="Scan QR token pengunjung atau masukkan token..."
+                            placeholder="Scan QR token atau masukkan token dompet..."
                             value={qrToken}
                             onChange={(e) => setQrToken(e.target.value)}
                             required
-                            className="w-full rounded-xl border border-[#ebdcc4] bg-[#fffdfa] p-3 pr-10 text-sm font-mono text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                            className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3.5 pr-11 text-sm font-mono text-[#2c1710] shadow-xs focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
                           />
-                          <QrCode className="absolute right-3 top-3 h-5 w-5 text-[#7a5c48]" />
+                          <QrCode className="absolute right-3.5 top-3.5 h-5 w-5 text-[#7a5c48] dark:text-[#decbaa]" />
                         </div>
+                        <p className="mt-1 text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+                          Pengunjung membuka kartu dompet di aplikasi RamaiKan untuk menampilkan QR Token.
+                        </p>
                       </div>
 
                       {processPaymentMutation.isError && (
-                        <div className="rounded-2xl border border-red-200 bg-red-50 p-3 text-xs text-red-800 dark:border-red-950 dark:bg-red-950/40 dark:text-red-300 flex items-center space-x-2">
+                        <div className="rounded-2xl border border-red-200 bg-red-50 p-3.5 text-xs text-red-800 dark:border-red-950 dark:bg-red-950/40 dark:text-red-300 flex items-center space-x-2">
                           <AlertCircle className="h-4 w-4 shrink-0" />
                           <span>{processPaymentMutation.error?.message || 'Gagal memproses pembayaran booth'}</span>
                         </div>
@@ -603,7 +710,7 @@ export const VendorDashboardPage = () => {
                       <button
                         type="submit"
                         disabled={processPaymentMutation.isPending}
-                        className="w-full rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 py-4 text-sm font-black text-white shadow-lg hover:from-emerald-700 hover:to-teal-700 transition disabled:opacity-50 flex items-center justify-center space-x-2 cursor-pointer"
+                        className="w-full rounded-2xl bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-500 py-4 text-sm font-black text-white shadow-lg shadow-emerald-600/30 hover:brightness-105 active:scale-[0.99] transition-all disabled:opacity-50 flex items-center justify-center space-x-2 cursor-pointer"
                       >
                         {processPaymentMutation.isPending ? (
                           <>
@@ -621,43 +728,67 @@ export const VendorDashboardPage = () => {
                   </div>
 
                   {/* Receipt / Last TX Preview (2 cols) */}
-                  <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] lg:col-span-2 space-y-4">
-                    <div className="flex items-center space-x-2 border-b border-[#ebdcc4]/60 pb-3 dark:border-[#381015]/60">
-                      <Receipt className="h-4 w-4 text-emerald-600" />
-                      <h4 className="text-xs font-black text-[#2c1710] dark:text-[#fff8eb]">Struk Transaksi Terakhir</h4>
+                  <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-6 sm:p-7 shadow-md lg:col-span-2 space-y-4 flex flex-col justify-between">
+                    <div className="space-y-4">
+                      <div className="flex items-center space-x-2 border-b border-[#ebdcc4]/60 pb-3 dark:border-[#381015]/60">
+                        <Receipt className="h-4 w-4 text-emerald-600" />
+                        <h4 className="text-xs font-black uppercase tracking-wider text-[#2c1710] dark:text-[#fff8eb]">
+                          Struk Transaksi Terakhir
+                        </h4>
+                      </div>
+
+                      {lastTx ? (
+                        <div className="space-y-4 rounded-2xl bg-emerald-50/70 p-5 border border-emerald-200/80 dark:bg-emerald-950/30 dark:border-emerald-900/50">
+                          <div className="flex items-center space-x-2 text-emerald-700 dark:text-emerald-400">
+                            <CheckCircle2 className="h-5 w-5" />
+                            <span className="text-xs font-black uppercase tracking-wider">PEMBAYARAN BERHASIL</span>
+                          </div>
+
+                          <div>
+                            <span className="text-[10px] font-bold text-emerald-800 dark:text-emerald-400 uppercase tracking-wider block">
+                              Total Diterima
+                            </span>
+                            <div className="text-2xl sm:text-3xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                              {formatCurrency(lastTx.amount)}
+                            </div>
+                          </div>
+
+                          <div className="space-y-2 border-t border-emerald-200/60 pt-3 text-xs text-[#5a3825] dark:text-[#decbaa] dark:border-emerald-900/40">
+                            <div className="flex justify-between">
+                              <span>ID Transaksi:</span>
+                              <span className="font-mono text-[11px] font-bold">{lastTx.id.slice(0, 12)}...</span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span>Booth ID:</span>
+                              <span className="font-mono text-[11px] font-bold">{lastTx.boothId.slice(0, 10)}...</span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span>Status:</span>
+                              <span className="font-bold text-emerald-700 dark:text-emerald-300">BERHASIL DIDEBIT</span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span>Waktu:</span>
+                              <span>{formatDate(lastTx.createdAt)}</span>
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="rounded-2xl border border-dashed border-[#ebdcc4] p-8 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] space-y-2">
+                          <Receipt className="mx-auto h-8 w-8 text-[#ebdcc4] dark:text-[#45141b]" />
+                          <p className="font-bold">Belum ada transaksi di sesi kasir ini.</p>
+                          <p className="text-[11px]">Struk dan konfirmasi debit akan tampil di sini setelah transaksi selesai.</p>
+                        </div>
+                      )}
                     </div>
 
-                    {lastTx ? (
-                      <div className="space-y-4 rounded-2xl bg-emerald-50/50 p-4 border border-emerald-200 dark:bg-emerald-950/20 dark:border-emerald-900/40">
-                        <div className="flex items-center space-x-2 text-emerald-700 dark:text-emerald-400">
-                          <CheckCircle2 className="h-5 w-5" />
-                          <span className="text-xs font-black">PEMBAYARAN BERHASIL</span>
-                        </div>
-
-                        <div className="text-2xl font-black text-[#2c1710] dark:text-[#fff8eb]">
-                          {formatCurrency(lastTx.amount)}
-                        </div>
-
-                        <div className="space-y-1.5 text-xs text-[#5a3825] dark:text-[#decbaa]">
-                          <div className="flex justify-between">
-                            <span>ID Transaksi:</span>
-                            <span className="font-mono text-[10px]">{lastTx.id.slice(0, 8)}...</span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span>Booth ID:</span>
-                            <span className="font-mono text-[10px]">{lastTx.boothId.slice(0, 8)}...</span>
-                          </div>
-                          <div className="flex justify-between">
-                            <span>Waktu:</span>
-                            <span>{formatDate(lastTx.createdAt)}</span>
-                          </div>
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="rounded-2xl border border-dashed border-[#ebdcc4] p-8 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] space-y-2">
-                        <Receipt className="mx-auto h-8 w-8 text-[#ebdcc4] dark:text-[#45141b]" />
-                        <p>Belum ada transaksi di sesi kasir ini.</p>
-                      </div>
+                    {lastTx && (
+                      <button
+                        type="button"
+                        onClick={() => setLastTx(null)}
+                        className="w-full rounded-xl border border-emerald-300 bg-emerald-50/50 py-2.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 transition dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300 cursor-pointer"
+                      >
+                        Siap Transaksi Baru
+                      </button>
                     )}
                   </div>
                 </div>
@@ -670,32 +801,33 @@ export const VendorDashboardPage = () => {
              ========================================================= */}
           {activeTab === 'sales' && (
             <div className="space-y-6">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Riwayat Penjualan Booth</h3>
                   <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                    Audit transaksi kasir booth Anda. Transaksi berstatus SUKSES dapat direfund jika diperlukan.
+                    Audit riwayat transaksi kasir merchant. Transaksi berstatus SUKSES dapat direfund jika ada pembatalan.
                   </p>
                 </div>
                 <button
+                  type="button"
                   onClick={() => refetchSales()}
-                  className="flex items-center space-x-1.5 rounded-xl border border-[#ebdcc4] bg-[#fffdfa] px-3 py-2 text-xs font-bold text-[#5a3825] hover:bg-[#ebdcc4]/30 dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#decbaa] cursor-pointer"
+                  className="flex items-center space-x-1.5 rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] px-4 py-2.5 text-xs font-bold text-[#5a3825] hover:bg-[#ebdcc4]/30 dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#decbaa] transition active:scale-95 cursor-pointer shadow-xs"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
-                  <span>Refresh</span>
+                  <span>Perbarui Data</span>
                 </button>
               </div>
 
               {isSalesLoading ? (
                 <div className="h-48 animate-pulse rounded-3xl bg-[#ebdcc4]/40" />
               ) : transactions.length === 0 ? (
-                <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-12 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa]">
-                  Belum ada data penjualan tercatat.
+                <div className="glass-card rounded-3xl border border-dashed border-[#ebdcc4] p-12 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] shadow-md">
+                  Belum ada data penjualan tercatat untuk booth merchant Anda.
                 </div>
               ) : (
-                <div className="overflow-x-auto rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
+                <div className="glass-card overflow-x-auto rounded-3xl border border-[#ebdcc4] dark:border-[#381015] shadow-md">
                   <table className="w-full text-left text-xs">
-                    <thead className="border-b border-[#ebdcc4] bg-amber-500/5 text-[#5a3825] dark:border-[#381015] dark:text-[#decbaa]">
+                    <thead className="border-b border-[#ebdcc4] bg-gradient-to-r from-amber-500/10 via-rose-500/5 to-amber-500/10 text-[#5a3825] dark:border-[#381015] dark:text-[#decbaa]">
                       <tr>
                         <th className="p-4 font-black">ID Transaksi</th>
                         <th className="p-4 font-black">Booth</th>
@@ -708,19 +840,19 @@ export const VendorDashboardPage = () => {
                     </thead>
                     <tbody className="divide-y divide-[#ebdcc4]/40 dark:divide-[#381015]/40 text-[#2c1710] dark:text-[#fff8eb]">
                       {transactions.map((tx) => (
-                        <tr key={tx.id} className="hover:bg-amber-50/20 dark:hover:bg-amber-950/10">
+                        <tr key={tx.id} className="hover:bg-amber-500/5 dark:hover:bg-white/5 transition-colors">
                           <td className="p-4 font-mono text-[11px]">{tx.id.slice(0, 10)}...</td>
                           <td className="p-4 font-mono text-[11px]">{tx.boothId.slice(0, 8)}...</td>
-                          <td className="p-4 font-black">{formatCurrency(tx.amount)}</td>
-                          <td className="p-4">{tx.type}</td>
+                          <td className="p-4 font-black text-emerald-700 dark:text-emerald-400">{formatCurrency(tx.amount)}</td>
+                          <td className="p-4 font-bold">{tx.type}</td>
                           <td className="p-4">
                             <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                              className={`rounded-full px-2.5 py-0.5 text-[10px] font-black border ${
                                 tx.status === 'COMPLETED' || tx.status === 'SUCCESS'
-                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                  ? 'bg-emerald-500/15 text-emerald-700 border-emerald-500/20 dark:text-emerald-300'
                                   : tx.status === 'CANCELLED' || tx.status === 'REFUNDED'
-                                  ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300'
-                                  : 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300'
+                                  ? 'bg-rose-500/15 text-rose-700 border-rose-500/20 dark:text-rose-300'
+                                  : 'bg-amber-500/15 text-amber-800 border-amber-500/20 dark:text-amber-300'
                               }`}
                             >
                               {tx.status}
@@ -731,12 +863,12 @@ export const VendorDashboardPage = () => {
                             {(tx.status === 'COMPLETED' || tx.status === 'SUCCESS') && (tx.type === 'PURCHASE' || tx.type === 'PAYMENT') ? (
                               <button
                                 onClick={() => setSelectedRefundTx(tx)}
-                                className="rounded-xl border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-bold text-red-700 hover:bg-red-100 dark:border-red-950 dark:bg-red-950/40 dark:text-red-300 transition cursor-pointer"
+                                className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-1 text-[11px] font-black text-rose-700 hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300 transition active:scale-95 cursor-pointer"
                               >
                                 Refund
                               </button>
                             ) : (
-                              <span className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] italic">Tidak dapat di-refund</span>
+                              <span className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] italic">Selesai</span>
                             )}
                           </td>
                         </tr>
@@ -754,14 +886,14 @@ export const VendorDashboardPage = () => {
                         <button
                           disabled={salesPage <= 1}
                           onClick={() => setSalesPage((p) => Math.max(1, p - 1))}
-                          className="rounded-lg border border-[#ebdcc4] p-1.5 text-[#5a3825] hover:bg-[#ebdcc4]/30 disabled:opacity-30 dark:border-[#45141b] dark:text-[#decbaa] cursor-pointer"
+                          className="rounded-xl border border-[#ebdcc4] p-2 text-[#5a3825] hover:bg-[#ebdcc4]/30 disabled:opacity-30 dark:border-[#45141b] dark:text-[#decbaa] transition cursor-pointer"
                         >
                           <ChevronLeft className="h-4 w-4" />
                         </button>
                         <button
                           disabled={salesPage >= pagination.totalPages}
                           onClick={() => setSalesPage((p) => p + 1)}
-                          className="rounded-lg border border-[#ebdcc4] p-1.5 text-[#5a3825] hover:bg-[#ebdcc4]/30 disabled:opacity-30 dark:border-[#45141b] dark:text-[#decbaa] cursor-pointer"
+                          className="rounded-xl border border-[#ebdcc4] p-2 text-[#5a3825] hover:bg-[#ebdcc4]/30 disabled:opacity-30 dark:border-[#45141b] dark:text-[#decbaa] transition cursor-pointer"
                         >
                           <ChevronRight className="h-4 w-4" />
                         </button>
@@ -787,59 +919,62 @@ export const VendorDashboardPage = () => {
               ) : (
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                   {/* Card 1: Today Sales */}
-                  <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-2">
+                  <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-5 sm:p-6 shadow-md relative overflow-hidden group hover:shadow-lg transition-all duration-300 space-y-2">
                     <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa]">
-                      <span className="text-xs font-bold">Penjualan Hari Ini</span>
-                      <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
-                        <DollarSign className="h-4 w-4" />
+                      <span className="text-xs font-bold uppercase tracking-wider">Penjualan Hari Ini</span>
+                      <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white shadow-md shadow-emerald-500/20">
+                        <DollarSign className="h-5 w-5" />
                       </div>
                     </div>
-                    <div className="text-2xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                    <div className="text-2xl sm:text-3xl font-black text-[#2c1710] dark:text-[#fff8eb]">
                       {formatCurrency(overviewData?.today_sales ?? 0)}
                     </div>
-                    <p className="text-[11px] text-emerald-600 font-bold">Terima saldo dompet pengunjung</p>
+                    <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-bold flex items-center space-x-1">
+                      <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                      <span>Terima saldo dompet pengunjung</span>
+                    </p>
                   </div>
 
                   {/* Card 2: Total Transactions */}
-                  <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-2">
+                  <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-5 sm:p-6 shadow-md relative overflow-hidden group hover:shadow-lg transition-all duration-300 space-y-2">
                     <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa]">
-                      <span className="text-xs font-bold">Total Transaksi</span>
-                      <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
-                        <Receipt className="h-4 w-4" />
+                      <span className="text-xs font-bold uppercase tracking-wider">Total Transaksi</span>
+                      <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-tr from-amber-500 to-orange-500 text-white shadow-md shadow-amber-500/20">
+                        <Receipt className="h-5 w-5" />
                       </div>
                     </div>
-                    <div className="text-2xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                    <div className="text-2xl sm:text-3xl font-black text-[#2c1710] dark:text-[#fff8eb]">
                       {overviewData?.total_transactions ?? 0}
                     </div>
-                    <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">Semua aktivitas kasir booth</p>
+                    <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">Seluruh aktivitas kasir booth</p>
                   </div>
 
                   {/* Card 3: Successful */}
-                  <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-2">
+                  <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-5 sm:p-6 shadow-md relative overflow-hidden group hover:shadow-lg transition-all duration-300 space-y-2">
                     <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa]">
-                      <span className="text-xs font-bold">Transaksi Berhasil</span>
-                      <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300">
-                        <CheckCircle2 className="h-4 w-4" />
+                      <span className="text-xs font-bold uppercase tracking-wider">Transaksi Berhasil</span>
+                      <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-tr from-teal-500 to-emerald-600 text-white shadow-md shadow-teal-500/20">
+                        <CheckCircle2 className="h-5 w-5" />
                       </div>
                     </div>
-                    <div className="text-2xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                    <div className="text-2xl sm:text-3xl font-black text-[#2c1710] dark:text-[#fff8eb]">
                       {overviewData?.successful_transactions ?? 0}
                     </div>
-                    <p className="text-[11px] text-blue-600 font-bold">Sukses didebit dari wallet</p>
+                    <p className="text-[11px] text-teal-700 dark:text-teal-400 font-bold">Sukses didebit dari wallet</p>
                   </div>
 
                   {/* Card 4: Refunded */}
-                  <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-2">
+                  <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-5 sm:p-6 shadow-md relative overflow-hidden group hover:shadow-lg transition-all duration-300 space-y-2">
                     <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa]">
-                      <span className="text-xs font-bold">Transaksi Refund</span>
-                      <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300">
-                        <RotateCcw className="h-4 w-4" />
+                      <span className="text-xs font-bold uppercase tracking-wider">Transaksi Refund</span>
+                      <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-tr from-rose-500 to-red-600 text-white shadow-md shadow-rose-500/20">
+                        <RotateCcw className="h-5 w-5" />
                       </div>
                     </div>
-                    <div className="text-2xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                    <div className="text-2xl sm:text-3xl font-black text-[#2c1710] dark:text-[#fff8eb]">
                       {overviewData?.refunded_transactions ?? 0}
                     </div>
-                    <p className="text-[11px] text-red-600 font-bold">Saldo dikembalikan ke pengunjung</p>
+                    <p className="text-[11px] text-rose-600 dark:text-rose-400 font-bold">Saldo kembali ke pengunjung</p>
                   </div>
                 </div>
               )}
@@ -847,49 +982,52 @@ export const VendorDashboardPage = () => {
               {/* Action Cards Grid */}
               <div className="grid gap-6 md:grid-cols-2">
                 {/* Quick POS Card */}
-                <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4">
+                <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-6 shadow-md space-y-4">
                   <div className="flex items-center space-x-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
-                      <QrCode className="h-5 w-5" />
+                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white shadow-md shadow-emerald-500/20">
+                      <QrCode className="h-6 w-6" />
                     </div>
                     <div>
-                      <h3 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">Buka Terminal Kasir POS</h3>
+                      <h3 className="font-black text-base text-[#2c1710] dark:text-[#fff8eb]">Buka Terminal Kasir POS</h3>
                       <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
                         Scan QR token dompet pengunjung untuk memproses transaksi belanja langsung.
                       </p>
                     </div>
                   </div>
                   <button
+                    type="button"
                     onClick={() => setActiveTab('pos')}
-                    className="w-full rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 py-3 text-xs font-black text-white shadow-md hover:from-emerald-700 hover:to-teal-700 transition cursor-pointer"
+                    className="w-full rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 py-3.5 text-xs font-black text-white shadow-md hover:from-emerald-700 hover:to-teal-700 transition active:scale-95 cursor-pointer"
                   >
                     Mulai Pembayaran Kasir →
                   </button>
                 </div>
 
                 {/* Quick Event Participation Card */}
-                <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4">
+                <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-6 shadow-md space-y-4">
                   <div className="flex items-center space-x-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300">
-                      <Calendar className="h-5 w-5" />
+                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-tr from-red-600 via-rose-600 to-amber-500 text-white shadow-md shadow-red-500/20">
+                      <Calendar className="h-6 w-6" />
                     </div>
                     <div>
-                      <h3 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">Partisipasi Event & Undangan</h3>
+                      <h3 className="font-black text-base text-[#2c1710] dark:text-[#fff8eb]">Partisipasi Event & Undangan</h3>
                       <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                        Ajukan tenant booth ke event baru atau respon undangan dari organizer.
+                        Ajukan tenant booth ke event baru atau respon undangan langsung dari organizer.
                       </p>
                     </div>
                   </div>
-                  <div className="flex space-x-2">
+                  <div className="flex space-x-2.5">
                     <button
+                      type="button"
                       onClick={() => setActiveTab('events')}
-                      className="flex-1 rounded-2xl bg-purple-600 py-3 text-xs font-black text-white shadow-md hover:bg-purple-700 transition cursor-pointer"
+                      className="flex-1 rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 py-3.5 text-xs font-black text-white shadow-md hover:from-red-700 hover:to-rose-700 transition active:scale-95 cursor-pointer"
                     >
                       Jelajah Event
                     </button>
                     <button
+                      type="button"
                       onClick={() => setActiveTab('invitations')}
-                      className="flex-1 rounded-2xl border border-blue-600 bg-blue-50 py-3 text-xs font-black text-blue-700 hover:bg-blue-100 transition dark:bg-blue-950/40 dark:text-blue-300 cursor-pointer"
+                      className="flex-1 rounded-2xl border border-amber-300 bg-amber-50 py-3.5 text-xs font-black text-amber-800 hover:bg-amber-100 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300 transition active:scale-95 cursor-pointer"
                     >
                       Undangan ({pendingInvitesCount})
                     </button>
@@ -907,18 +1045,18 @@ export const VendorDashboardPage = () => {
               <div>
                 <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Daftar Booth Saya</h3>
                 <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                  Booth kasir yang ditugaskan oleh organizer untuk merchant vendor Anda di berbagai event.
+                  Booth kasir operasional yang ditugaskan organizer untuk merchant Anda di berbagai arena event.
                 </p>
               </div>
 
               {isBoothsLoading ? (
                 <div className="h-32 animate-pulse rounded-3xl bg-[#ebdcc4]/40" />
               ) : activeBooths.length === 0 ? (
-                <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] space-y-2">
+                <div className="glass-card rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] space-y-2 shadow-md">
                   <MapPin className="mx-auto h-8 w-8 text-[#ebdcc4] dark:text-[#45141b]" />
                   <p className="font-bold">Belum ada booth yang ditugaskan kepada vendor Anda.</p>
                   <p className="text-[11px]">
-                    Setelah aplikasi atau undangan event disetujui, organizer akan menetapkan booth Anda.
+                    Setelah aplikasi event atau undangan disetujui, organizer akan menetapkan booth Anda.
                   </p>
                 </div>
               ) : (
@@ -926,11 +1064,11 @@ export const VendorDashboardPage = () => {
                   {activeBooths.map((b) => (
                     <div
                       key={b.id}
-                      className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3"
+                      className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-5 sm:p-6 shadow-md space-y-4 hover:shadow-lg transition-all"
                     >
                       <div className="flex items-center justify-between">
-                        <div className="flex items-center space-x-2">
-                          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300">
+                        <div className="flex items-center space-x-2.5">
+                          <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-tr from-red-600 to-rose-600 text-white shadow-md shadow-red-500/20">
                             <Store className="h-5 w-5" />
                           </div>
                           <div>
@@ -940,28 +1078,29 @@ export const VendorDashboardPage = () => {
                             </span>
                           </div>
                         </div>
-                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                        <span className="rounded-full bg-emerald-500/15 border border-emerald-500/20 px-2.5 py-0.5 text-[10px] font-black text-emerald-800 dark:text-emerald-300">
                           {b.status}
                         </span>
                       </div>
 
-                      <div className="space-y-1.5 rounded-2xl bg-[#ebdcc4]/20 p-3 text-xs dark:bg-[#250d11]/50">
-                        <div className="flex items-center space-x-1.5 text-[#5a3825] dark:text-[#decbaa]">
-                          <Calendar className="h-3.5 w-3.5 text-red-600" />
+                      <div className="space-y-1.5 rounded-2xl bg-[#ebdcc4]/25 p-3.5 text-xs dark:bg-[#250d11]/60">
+                        <div className="flex items-center space-x-2 text-[#5a3825] dark:text-[#decbaa]">
+                          <Calendar className="h-4 w-4 text-red-600 shrink-0" />
                           <span className="font-bold">{b.event?.title || 'Event Terkait'}</span>
                         </div>
-                        <div className="flex items-center space-x-1.5 text-[#7a5c48] dark:text-[#decbaa]">
-                          <MapPin className="h-3.5 w-3.5 text-amber-600" />
+                        <div className="flex items-center space-x-2 text-[#7a5c48] dark:text-[#decbaa]">
+                          <MapPin className="h-4 w-4 text-amber-600 shrink-0" />
                           <span>{b.boothLocation || 'Lokasi Area Event Utama'}</span>
                         </div>
                       </div>
 
                       <button
+                        type="button"
                         onClick={() => {
                           setSelectedBoothId(b.id);
                           setActiveTab('pos');
                         }}
-                        className="w-full rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 py-2 text-xs font-bold text-white shadow-xs hover:from-emerald-700 hover:to-teal-700 transition cursor-pointer"
+                        className="w-full rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 py-2.5 text-xs font-black text-white shadow-md hover:from-emerald-700 hover:to-teal-700 transition active:scale-95 cursor-pointer"
                       >
                         Buka Kasir di Booth Ini →
                       </button>
@@ -981,27 +1120,29 @@ export const VendorDashboardPage = () => {
                 <div>
                   <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Jelajah Event RamaiKan</h3>
                   <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                    Temukan event yang membuka kesempatan tenant vendor dan pantau status pengajuan booth merchant Anda.
+                    Temukan event yang membuka pendaftaran tenant dan pantau status pengajuan merchant Anda.
                   </p>
                 </div>
 
                 <div className="flex space-x-2">
                   <button
+                    type="button"
                     onClick={() => setEventsSubTab('available')}
-                    className={`rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                    className={`rounded-2xl px-4 py-2 text-xs font-bold transition-all active:scale-95 cursor-pointer ${
                       eventsSubTab === 'available'
-                        ? 'bg-purple-600 text-white shadow-xs'
-                        : 'bg-[#ebdcc4]/30 text-[#5a3825] hover:bg-[#ebdcc4]/60 dark:bg-[#200c10] dark:text-[#decbaa]'
+                        ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white font-black shadow-md shadow-red-500/25'
+                        : 'glass-card text-[#5a3825] hover:bg-amber-500/10 dark:text-[#decbaa]'
                     }`}
                   >
                     Event Tersedia
                   </button>
                   <button
+                    type="button"
                     onClick={() => setEventsSubTab('applications')}
-                    className={`rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                    className={`rounded-2xl px-4 py-2 text-xs font-bold transition-all active:scale-95 cursor-pointer ${
                       eventsSubTab === 'applications'
-                        ? 'bg-purple-600 text-white shadow-xs'
-                        : 'bg-[#ebdcc4]/30 text-[#5a3825] hover:bg-[#ebdcc4]/60 dark:bg-[#200c10] dark:text-[#decbaa]'
+                        ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white font-black shadow-md shadow-red-500/25'
+                        : 'glass-card text-[#5a3825] hover:bg-amber-500/10 dark:text-[#decbaa]'
                     }`}
                   >
                     Pengajuan Saya ({(applicationsData || []).length})
@@ -1013,23 +1154,27 @@ export const VendorDashboardPage = () => {
                 isEventsLoading ? (
                   <div className="h-32 animate-pulse rounded-3xl bg-[#ebdcc4]/40" />
                 ) : !availableEventsData || availableEventsData.length === 0 ? (
-                  <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa]">
+                  <div className="glass-card rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] shadow-md">
                     Belum ada event yang membuka pendaftaran vendor saat ini.
                   </div>
                 ) : (
-                  <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
                     {availableEventsData.map(({ event, participation }) => (
                       <div
                         key={event.id}
-                        className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4 flex flex-col justify-between"
+                        className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-5 shadow-md space-y-4 flex flex-col justify-between hover:shadow-lg transition-all"
                       >
                         <div className="space-y-3">
-                          {event.bannerUrl && (
+                          {event.bannerUrl ? (
                             <img
                               src={event.bannerUrl}
                               alt={event.title}
-                              className="h-32 w-full rounded-2xl object-cover"
+                              className="h-36 w-full rounded-2xl object-cover shadow-2xs"
                             />
+                          ) : (
+                            <div className="h-28 w-full rounded-2xl bg-gradient-to-tr from-red-500/20 via-rose-500/10 to-amber-500/20 flex items-center justify-center text-[#7a5c48] dark:text-[#decbaa]">
+                              <Calendar className="h-8 w-8 opacity-40" />
+                            </div>
                           )}
                           <div>
                             <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">{event.title}</h4>
@@ -1039,7 +1184,7 @@ export const VendorDashboardPage = () => {
                           </div>
 
                           <div className="flex items-center space-x-2 text-xs text-[#5a3825] dark:text-[#decbaa]">
-                            <Calendar className="h-3.5 w-3.5 text-red-600" />
+                            <Calendar className="h-3.5 w-3.5 text-red-600 shrink-0" />
                             <span>{new Date(event.startAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
                           </div>
                         </div>
@@ -1053,8 +1198,9 @@ export const VendorDashboardPage = () => {
                           </div>
                         ) : (
                           <button
+                            type="button"
                             onClick={() => setApplyModalEvent({ id: event.id, title: event.title })}
-                            className="w-full rounded-xl bg-gradient-to-r from-red-600 to-rose-600 py-2.5 text-xs font-black text-white shadow-md hover:from-red-700 hover:to-rose-700 transition cursor-pointer"
+                            className="w-full rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 py-3 text-xs font-black text-white shadow-md hover:from-red-700 hover:to-rose-700 transition active:scale-95 cursor-pointer"
                           >
                             Ajukan Sebagai Vendor →
                           </button>
@@ -1068,7 +1214,7 @@ export const VendorDashboardPage = () => {
                 isAppsLoading ? (
                   <div className="h-32 animate-pulse rounded-3xl bg-[#ebdcc4]/40" />
                 ) : !applicationsData || applicationsData.length === 0 ? (
-                  <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa]">
+                  <div className="glass-card rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] shadow-md">
                     Anda belum mengajukan partisipasi ke event manapun.
                   </div>
                 ) : (
@@ -1076,7 +1222,7 @@ export const VendorDashboardPage = () => {
                     {applicationsData.map((app) => (
                       <div
                         key={app.id}
-                        className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3"
+                        className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-5 sm:p-6 shadow-md space-y-3"
                       >
                         <div className="flex items-start justify-between">
                           <div>
@@ -1088,12 +1234,12 @@ export const VendorDashboardPage = () => {
                             </p>
                           </div>
                           <span
-                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${
+                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-black border ${
                               app.status === 'APPROVED'
-                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                ? 'bg-emerald-500/15 text-emerald-700 border-emerald-500/20 dark:text-emerald-300'
                                 : app.status === 'REJECTED'
-                                ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300'
-                                : 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300'
+                                ? 'bg-rose-500/15 text-rose-700 border-rose-500/20 dark:text-rose-300'
+                                : 'bg-amber-500/15 text-amber-800 border-amber-500/20 dark:text-amber-300'
                             }`}
                           >
                             {app.status}
@@ -1101,15 +1247,15 @@ export const VendorDashboardPage = () => {
                         </div>
 
                         {app.notes && (
-                          <div className="rounded-xl bg-[#ebdcc4]/20 p-2.5 text-xs text-[#5a3825] dark:bg-[#250d11]/50 dark:text-[#decbaa]">
+                          <div className="rounded-2xl bg-[#ebdcc4]/25 p-3 text-xs text-[#5a3825] dark:bg-[#250d11]/50 dark:text-[#decbaa]">
                             <span className="font-bold">Catatan: </span>
                             {app.notes}
                           </div>
                         )}
 
                         {app.status === 'APPROVED' && app.booth && (
-                          <div className="rounded-xl bg-emerald-50 p-2 text-xs font-bold text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
-                            Booth: {app.booth.boothName}
+                          <div className="rounded-2xl bg-emerald-50 p-2.5 text-xs font-black text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900/40">
+                            Booth Terpilih: {app.booth.boothName}
                           </div>
                         )}
                       </div>
@@ -1125,37 +1271,38 @@ export const VendorDashboardPage = () => {
              ========================================================= */}
           {activeTab === 'invitations' && (
             <div className="space-y-6">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div>
                   <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Undangan Partisipasi Event</h3>
                   <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                    Organizer telah mengundang merchant Anda untuk berpartisipasi di arena event mereka.
+                    Organizer event mengundang merchant Anda untuk mengisi booth tenant di arena event mereka.
                   </p>
                 </div>
                 <button
+                  type="button"
                   onClick={() => refetchInvites()}
-                  className="flex items-center space-x-1.5 rounded-xl border border-[#ebdcc4] bg-[#fffdfa] px-3 py-2 text-xs font-bold text-[#5a3825] hover:bg-[#ebdcc4]/30 dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#decbaa] cursor-pointer"
+                  className="flex items-center space-x-1.5 rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] px-4 py-2.5 text-xs font-bold text-[#5a3825] hover:bg-[#ebdcc4]/30 dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#decbaa] transition active:scale-95 cursor-pointer shadow-xs"
                 >
                   <RefreshCw className="h-3.5 w-3.5" />
-                  <span>Refresh</span>
+                  <span>Perbarui Data</span>
                 </button>
               </div>
 
               {isInvitesLoading ? (
                 <div className="h-32 animate-pulse rounded-3xl bg-[#ebdcc4]/40" />
               ) : !invitationsData || invitationsData.length === 0 ? (
-                <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] space-y-1">
+                <div className="glass-card rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] space-y-1 shadow-md">
                   <Inbox className="mx-auto h-8 w-8 text-[#ebdcc4] dark:text-[#45141b]" />
                   <p className="font-bold">Belum ada undangan event yang diterima.</p>
                 </div>
               ) : (
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
                   {invitationsData.map((inv) => (
                     <div
                       key={inv.id}
-                      className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3 flex flex-col justify-between"
+                      className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-5 sm:p-6 shadow-md space-y-4 flex flex-col justify-between hover:shadow-lg transition-all"
                     >
-                      <div className="space-y-2">
+                      <div className="space-y-3">
                         <div className="flex items-start justify-between">
                           <div className="space-y-1">
                             <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
@@ -1166,12 +1313,12 @@ export const VendorDashboardPage = () => {
                             </p>
                           </div>
                           <span
-                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-black ${
+                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-black border ${
                               inv.status === 'APPROVED'
-                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                ? 'bg-emerald-500/15 text-emerald-700 border-emerald-500/20 dark:text-emerald-300'
                                 : inv.status === 'CANCELLED'
-                                ? 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
-                                : 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300'
+                                ? 'bg-slate-200 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-300'
+                                : 'bg-amber-500/15 text-amber-800 border-amber-500/20 dark:text-amber-300'
                             }`}
                           >
                             {inv.status}
@@ -1179,7 +1326,7 @@ export const VendorDashboardPage = () => {
                         </div>
 
                         {inv.notes && (
-                          <div className="rounded-xl bg-[#ebdcc4]/20 p-2.5 text-xs text-[#5a3825] dark:bg-[#250d11]/50 dark:text-[#decbaa] italic">
+                          <div className="rounded-2xl bg-[#ebdcc4]/25 p-3 text-xs text-[#5a3825] dark:bg-[#250d11]/50 dark:text-[#decbaa] italic">
                             "{inv.notes}"
                           </div>
                         )}
@@ -1188,6 +1335,7 @@ export const VendorDashboardPage = () => {
                       {inv.status === 'PENDING' ? (
                         <div className="flex items-center space-x-2 pt-2">
                           <button
+                            type="button"
                             disabled={respondInviteMutation.isPending}
                             onClick={() =>
                               respondInviteMutation.mutate({
@@ -1195,12 +1343,13 @@ export const VendorDashboardPage = () => {
                                 accept: true,
                               })
                             }
-                            className="flex-1 flex items-center justify-center space-x-1 rounded-xl bg-emerald-600 py-2 text-xs font-bold text-white hover:bg-emerald-700 transition disabled:opacity-50 cursor-pointer"
+                            className="flex-1 flex items-center justify-center space-x-1 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 py-2.5 text-xs font-black text-white shadow-md hover:from-emerald-700 hover:to-teal-700 transition active:scale-95 disabled:opacity-50 cursor-pointer"
                           >
-                            <Check className="h-3.5 w-3.5" />
-                            <span>Terima (Accept)</span>
+                            <Check className="h-4 w-4" />
+                            <span>Terima</span>
                           </button>
                           <button
+                            type="button"
                             disabled={respondInviteMutation.isPending}
                             onClick={() =>
                               respondInviteMutation.mutate({
@@ -1208,18 +1357,18 @@ export const VendorDashboardPage = () => {
                                 accept: false,
                               })
                             }
-                            className="flex-1 flex items-center justify-center space-x-1 rounded-xl border border-red-200 bg-red-50 py-2 text-xs font-bold text-red-700 hover:bg-red-100 transition dark:border-red-950 dark:bg-red-950/40 dark:text-red-300 disabled:opacity-50 cursor-pointer"
+                            className="flex-1 flex items-center justify-center space-x-1 rounded-2xl border border-rose-300 bg-rose-50 py-2.5 text-xs font-black text-rose-700 hover:bg-rose-100 transition active:scale-95 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300 disabled:opacity-50 cursor-pointer"
                           >
-                            <XCircle className="h-3.5 w-3.5" />
+                            <XCircle className="h-4 w-4" />
                             <span>Tolak</span>
                           </button>
                         </div>
                       ) : inv.status === 'APPROVED' ? (
-                        <div className="rounded-xl bg-emerald-100 p-2 text-center text-xs font-black text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                        <div className="rounded-2xl bg-emerald-100/70 p-2.5 text-center text-xs font-black text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300 border border-emerald-300/40">
                           Telah Diterima ✓
                         </div>
                       ) : (
-                        <div className="rounded-xl bg-slate-100 p-2 text-center text-xs font-bold text-slate-600 dark:bg-slate-900 dark:text-slate-400">
+                        <div className="rounded-2xl bg-slate-100 p-2.5 text-center text-xs font-bold text-slate-600 dark:bg-slate-900 dark:text-slate-400">
                           Telah Ditolak / Dibatalkan
                         </div>
                       )}
@@ -1234,42 +1383,42 @@ export const VendorDashboardPage = () => {
               TAB 7: PROFIL MERCHANT (PRIORITY 7)
              ========================================================= */}
           {activeTab === 'profile' && (
-            <div className="max-w-2xl rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-6">
-              <div className="flex items-center space-x-3 border-b border-[#ebdcc4]/60 pb-4 dark:border-[#381015]/60">
-                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
-                  <Store className="h-6 w-6" />
+            <div className="glass-card max-w-2xl rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-6 sm:p-7 shadow-md space-y-6">
+              <div className="flex items-center space-x-3.5 border-b border-[#ebdcc4]/60 pb-4 dark:border-[#381015]/60">
+                <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-tr from-red-600 via-rose-600 to-amber-500 text-white shadow-md shadow-red-500/25">
+                  <Store className="h-7 w-7" />
                 </div>
                 <div>
                   <h3 className="text-base font-black text-[#2c1710] dark:text-[#fff8eb]">
                     {profileData?.name || 'Profil Merchant Vendor'}
                   </h3>
                   <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                    Informasi identitas merchant di ekosistem RamaiKan
+                    Identitas resmi merchant terverifikasi di ekosistem RamaiKan
                   </p>
                 </div>
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2 text-xs">
-                <div className="space-y-1">
-                  <span className="font-bold text-[#7a5c48] dark:text-[#decbaa]">ID Vendor</span>
-                  <p className="font-mono text-[#2c1710] dark:text-[#fff8eb]">{profileData?.id}</p>
+                <div className="space-y-1 rounded-2xl bg-[#ebdcc4]/20 p-4 dark:bg-[#250d11]/40 border border-[#ebdcc4]/40 dark:border-[#381015]/40">
+                  <span className="font-bold text-[#7a5c48] dark:text-[#decbaa] block">ID Vendor</span>
+                  <p className="font-mono font-bold text-[#2c1710] dark:text-[#fff8eb]">{profileData?.id || '-'}</p>
                 </div>
 
-                <div className="space-y-1">
-                  <span className="font-bold text-[#7a5c48] dark:text-[#decbaa]">Tipe Kategori Bisnis</span>
-                  <p className="font-bold text-[#2c1710] dark:text-[#fff8eb]">{profileData?.type || 'FOOD'}</p>
+                <div className="space-y-1 rounded-2xl bg-[#ebdcc4]/20 p-4 dark:bg-[#250d11]/40 border border-[#ebdcc4]/40 dark:border-[#381015]/40">
+                  <span className="font-bold text-[#7a5c48] dark:text-[#decbaa] block">Tipe Kategori Bisnis</span>
+                  <p className="font-bold text-[#2c1710] dark:text-[#fff8eb]">{profileData?.type || 'FOOD & BEVERAGE'}</p>
                 </div>
 
-                <div className="space-y-1">
-                  <span className="font-bold text-[#7a5c48] dark:text-[#decbaa]">Terdaftar Sejak</span>
-                  <p className="text-[#2c1710] dark:text-[#fff8eb]">
+                <div className="space-y-1 rounded-2xl bg-[#ebdcc4]/20 p-4 dark:bg-[#250d11]/40 border border-[#ebdcc4]/40 dark:border-[#381015]/40">
+                  <span className="font-bold text-[#7a5c48] dark:text-[#decbaa] block">Terdaftar Sejak</span>
+                  <p className="font-bold text-[#2c1710] dark:text-[#fff8eb]">
                     {formatDate(profileData?.createdAt)}
                   </p>
                 </div>
 
-                <div className="space-y-1">
-                  <span className="font-bold text-[#7a5c48] dark:text-[#decbaa]">Status Merchant</span>
-                  <span className="inline-block rounded-full bg-emerald-100 px-2.5 py-0.5 text-[10px] font-black text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                <div className="space-y-1 rounded-2xl bg-[#ebdcc4]/20 p-4 dark:bg-[#250d11]/40 border border-[#ebdcc4]/40 dark:border-[#381015]/40">
+                  <span className="font-bold text-[#7a5c48] dark:text-[#decbaa] block">Status Merchant</span>
+                  <span className="inline-block rounded-full bg-emerald-500/15 border border-emerald-500/20 px-2.5 py-0.5 text-[10px] font-black text-emerald-800 dark:text-emerald-300">
                     {profileData?.status || 'ACTIVE'}
                   </span>
                 </div>
@@ -1285,40 +1434,51 @@ export const VendorDashboardPage = () => {
 
       {/* Modal: Refund Booth Transaction */}
       {selectedRefundTx && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/50 dark:bg-black/70 p-4 backdrop-blur-sm animate-fadeIn">
           <form
             onSubmit={handleRefundSubmit}
-            className="relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4"
+            className="glass-card relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa]/98 p-6 sm:p-7 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d]/98 space-y-4"
           >
             <button
               type="button"
               onClick={() => setSelectedRefundTx(null)}
-              className="absolute right-4 top-4 rounded-full p-1 text-[#7a5c48] hover:bg-amber-50 dark:hover:bg-amber-950 cursor-pointer"
+              className="absolute right-4 top-4 rounded-xl p-1.5 text-[#7a5c48] hover:bg-amber-500/10 dark:text-[#decbaa] transition cursor-pointer"
             >
               <X className="h-5 w-5" />
             </button>
 
-            <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Refund Transaksi Booth</h3>
-            <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-              Mengembalikan saldo sebesar <strong>{formatCurrency(selectedRefundTx.amount)}</strong> langsung ke dompet pengunjung.
+            <div className="flex items-center space-x-3 border-b border-[#ebdcc4]/60 pb-3 dark:border-[#381015]/60">
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-tr from-rose-500 to-red-600 text-white shadow-md shadow-rose-500/20">
+                <RotateCcw className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-black text-[#2c1710] dark:text-[#fff8eb]">Refund Transaksi Booth</h3>
+                <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                  Pengembalian saldo dompet pengunjung
+                </p>
+              </div>
+            </div>
+
+            <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] leading-relaxed">
+              Mengembalikan saldo sebesar <strong className="text-[#2c1710] dark:text-[#fff8eb] font-black">{formatCurrency(selectedRefundTx.amount)}</strong> langsung ke akun dompet digital pengunjung.
             </p>
 
             <div className="space-y-1">
               <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Alasan Refund *</label>
               <input
                 type="text"
-                placeholder="Contoh: Pesanan habis / kesalahan input nominal"
+                placeholder="Contoh: Pesanan dibatalkan / kesalahan input nominal"
                 value={refundReason}
                 onChange={(e) => setRefundReason(e.target.value)}
                 required
-                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
               />
             </div>
 
             <button
               type="submit"
               disabled={refundBoothMutation.isPending}
-              className="w-full rounded-xl bg-red-600 py-3 text-xs font-black text-white hover:bg-red-700 transition disabled:opacity-50 cursor-pointer"
+              className="w-full rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 py-3.5 text-xs font-black text-white shadow-md hover:from-red-700 hover:to-rose-700 transition active:scale-95 disabled:opacity-50 cursor-pointer"
             >
               {refundBoothMutation.isPending ? 'Memproses Refund Saldo...' : 'Konfirmasi Refund Saldo →'}
             </button>
@@ -1328,43 +1488,48 @@ export const VendorDashboardPage = () => {
 
       {/* Modal: Apply to Event */}
       {applyModalEvent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/50 dark:bg-black/70 p-4 backdrop-blur-sm animate-fadeIn">
           <form
             onSubmit={handleApplySubmit}
-            className="relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4"
+            className="glass-card relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa]/98 p-6 sm:p-7 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d]/98 space-y-4"
           >
             <button
               type="button"
               onClick={() => setApplyModalEvent(null)}
-              className="absolute right-4 top-4 rounded-full p-1 text-[#7a5c48] hover:bg-amber-50 dark:hover:bg-amber-950 cursor-pointer"
+              className="absolute right-4 top-4 rounded-xl p-1.5 text-[#7a5c48] hover:bg-amber-500/10 dark:text-[#decbaa] transition cursor-pointer"
             >
               <X className="h-5 w-5" />
             </button>
 
-            <div className="space-y-1">
-              <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Pengajuan Tenant Vendor</h3>
-              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                Ajukan booth merchant untuk event: <strong>{applyModalEvent.title}</strong>.
-              </p>
+            <div className="flex items-center space-x-3 border-b border-[#ebdcc4]/60 pb-3 dark:border-[#381015]/60">
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-tr from-red-600 via-rose-600 to-amber-500 text-white shadow-md shadow-red-500/20">
+                <Store className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-black text-[#2c1710] dark:text-[#fff8eb]">Pengajuan Tenant Vendor</h3>
+                <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                  Ajukan booth untuk: <strong className="text-red-600">{applyModalEvent.title}</strong>
+                </p>
+              </div>
             </div>
 
             <div className="space-y-1">
               <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
-                Catatan Pengajuan / Portofolio Produk (Opsional)
+                Catatan Pengajuan / Profil Produk (Opsional)
               </label>
               <textarea
                 rows={3}
-                placeholder="Contoh: Kami menjual makanan khas nusantara dengan 3 menu andalan..."
+                placeholder="Contoh: Kami menjual aneka minuman & cemilan khas nusantara..."
                 value={applyNotes}
                 onChange={(e) => setApplyNotes(e.target.value)}
-                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
               />
             </div>
 
             <button
               type="submit"
               disabled={applyMutation.isPending}
-              className="w-full rounded-xl bg-gradient-to-r from-red-600 to-rose-600 py-3 text-xs font-black text-white hover:from-red-700 hover:to-rose-700 transition disabled:opacity-50 flex items-center justify-center space-x-2 cursor-pointer"
+              className="w-full rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 py-3.5 text-xs font-black text-white shadow-md hover:from-red-700 hover:to-rose-700 transition active:scale-95 disabled:opacity-50 flex items-center justify-center space-x-2 cursor-pointer"
             >
               <Send className="h-4 w-4" />
               <span>{applyMutation.isPending ? 'Mengirimkan Pengajuan...' : 'Kirim Pengajuan Vendor →'}</span>
