@@ -90,8 +90,8 @@ export const OrganizerDashboardPage = () => {
 
   // Events pagination & selection
   const [eventPage, setEventPage] = useState(1);
-  const [attendeesPage] = useState(1);
-  const [payoutPage] = useState(1);
+  const [attendeesPage, setAttendeesPage] = useState(1);
+  const [payoutPage, setPayoutPage] = useState(1);
   const [selectedEventId, setSelectedEventId] = useState<string>('');
   const [isSidebarExpanded, setIsSidebarExpanded] = useState(false);
 
@@ -108,7 +108,7 @@ export const OrganizerDashboardPage = () => {
 
   // Queries
   const { data: eventsData, isLoading: isEventsLoading } = useOrganizerEvents(eventPage, 10);
-  const { data: venuesData, isLoading: isVenuesLoading } = useVenues(1, 20);
+  const { data: venuesData, isLoading: isVenuesLoading } = useVenues(1, 10);
 
   const events = eventsData?.data ?? [];
   const eventsPagination = eventsData?.pagination;
@@ -127,6 +127,9 @@ export const OrganizerDashboardPage = () => {
   const { data: vendorsData, isLoading: isVendorsLoading } = useOrganizerVendors();
   const { data: payoutsData, isLoading: isPayoutsLoading } = useOrganizerPayouts(payoutPage, 10);
   const { data: venueSeatMaps } = useVenueSeatMaps(activeEvent?.venueId || (venues.length > 0 ? venues[0].id : ''));
+
+  const attendeesPagination = attendeesData?.pagination;
+  const payoutsPagination = payoutsData?.pagination;
 
   // Vendor Ecosystem Subtabs & Modals
   const [vendorSubTab, setVendorSubTab] = useState<'approved' | 'applications' | 'invitations' | 'directory' | 'all'>('approved');
@@ -433,7 +436,7 @@ export const OrganizerDashboardPage = () => {
         </div>
 
         {/* Middle Navigation List */}
-        <div className="flex-1 overflow-y-auto p-2 sm:p-2.5 space-y-1.5 no-scrollbar">
+        <div className={`flex-1 p-2 sm:p-2.5 space-y-1.5 no-scrollbar ${isSidebarExpanded ? 'overflow-y-auto' : 'overflow-visible'}`}>
           {isSidebarExpanded && (
             <div className="px-2 py-1 mb-1 flex items-center justify-between">
               <span className="text-[10px] font-black uppercase tracking-wider text-[#7a5c48] dark:text-[#decbaa]">
@@ -485,6 +488,18 @@ export const OrganizerDashboardPage = () => {
                       </span>
                     )
                   )}
+
+                  {/* Floating Pop-out Tooltip saat mode logo (collapsed) */}
+                  {!isSidebarExpanded && (
+                    <div className="pointer-events-none absolute left-full ml-3.5 top-1/2 -translate-y-1/2 z-50 whitespace-nowrap rounded-xl bg-[#2c1710] px-3 py-1.5 text-xs font-black text-white shadow-2xl opacity-0 invisible transition-all duration-200 group-hover:opacity-100 group-hover:visible group-hover:translate-x-0 -translate-x-1 dark:bg-[#fff8eb] dark:text-[#2c1710] border border-amber-500/30 flex items-center space-x-2">
+                      <span>{item.label}</span>
+                      {item.count !== undefined && item.count > 0 && (
+                        <span className="rounded-full bg-red-600 px-1.5 py-0.2 text-[9px] font-black text-white">
+                          {item.count}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </button>
               );
             })}
@@ -493,28 +508,42 @@ export const OrganizerDashboardPage = () => {
 
         {/* Quick Actions at Bottom */}
         <div className="p-2 sm:p-2.5 border-t border-[#ebdcc4]/80 dark:border-[#381015] space-y-1.5 shrink-0 bg-[#fffdfa]/60 dark:bg-[#1a0a0d]/60">
-          <button
-            type="button"
-            onClick={() => setShowCreateEventModal(true)}
-            title="Buat Event Baru"
-            className={`flex w-full items-center ${
-              isSidebarExpanded ? 'justify-center space-x-1.5 px-3.5 py-2.5' : 'justify-center p-2.5'
-            } rounded-xl bg-gradient-to-r from-red-600 to-rose-600 text-xs font-black text-white shadow-xs transition hover:brightness-105 active:scale-95 cursor-pointer`}
-          >
-            <Plus className="h-4 w-4 shrink-0" />
-            {isSidebarExpanded && <span>Buat Event Baru</span>}
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowPayoutModal(true)}
-            title="Tarik Saldo (Payout)"
-            className={`flex w-full items-center ${
-              isSidebarExpanded ? 'justify-center space-x-1.5 px-3.5 py-2' : 'justify-center p-2'
-            } rounded-xl border border-emerald-300 bg-emerald-50 text-xs font-black text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 active:scale-95 cursor-pointer`}
-          >
-            <DollarSign className="h-4 w-4 shrink-0" />
-            {isSidebarExpanded && <span>Tarik Saldo</span>}
-          </button>
+          <div className="relative group">
+            <button
+              type="button"
+              onClick={() => setShowCreateEventModal(true)}
+              title="Buat Event Baru"
+              className={`flex w-full items-center ${
+                isSidebarExpanded ? 'justify-center space-x-1.5 px-3.5 py-2.5' : 'justify-center p-2.5'
+              } rounded-xl bg-gradient-to-r from-red-600 to-rose-600 text-xs font-black text-white shadow-xs transition hover:brightness-105 active:scale-95 cursor-pointer`}
+            >
+              <Plus className="h-4 w-4 shrink-0" />
+              {isSidebarExpanded && <span>Buat Event Baru</span>}
+            </button>
+            {!isSidebarExpanded && (
+              <div className="pointer-events-none absolute left-full ml-3.5 top-1/2 -translate-y-1/2 z-50 whitespace-nowrap rounded-xl bg-[#2c1710] px-3 py-1.5 text-xs font-black text-white shadow-2xl opacity-0 invisible transition-all duration-200 group-hover:opacity-100 group-hover:visible dark:bg-[#fff8eb] dark:text-[#2c1710] border border-amber-500/30">
+                Buat Event Baru
+              </div>
+            )}
+          </div>
+          <div className="relative group">
+            <button
+              type="button"
+              onClick={() => setShowPayoutModal(true)}
+              title="Tarik Saldo (Payout)"
+              className={`flex w-full items-center ${
+                isSidebarExpanded ? 'justify-center space-x-1.5 px-3.5 py-2' : 'justify-center p-2'
+              } rounded-xl border border-emerald-300 bg-emerald-50 text-xs font-black text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 active:scale-95 cursor-pointer`}
+            >
+              <DollarSign className="h-4 w-4 shrink-0" />
+              {isSidebarExpanded && <span>Tarik Saldo</span>}
+            </button>
+            {!isSidebarExpanded && (
+              <div className="pointer-events-none absolute left-full ml-3.5 top-1/2 -translate-y-1/2 z-50 whitespace-nowrap rounded-xl bg-[#2c1710] px-3 py-1.5 text-xs font-black text-white shadow-2xl opacity-0 invisible transition-all duration-200 group-hover:opacity-100 group-hover:visible dark:bg-[#fff8eb] dark:text-[#2c1710] border border-emerald-500/30">
+                Tarik Saldo (Payout)
+              </div>
+            )}
+          </div>
         </div>
       </aside>
 
@@ -959,6 +988,7 @@ export const OrganizerDashboardPage = () => {
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-[#ebdcc4] text-[#5a3825] dark:border-[#381015] dark:text-[#decbaa]">
                     <tr>
+                      <th className="pb-3 font-black">No.</th>
                       <th className="pb-3 font-black">Kode Tiket</th>
                       <th className="pb-3 font-black">Pengunjung</th>
                       <th className="pb-3 font-black">Kategori</th>
@@ -966,8 +996,9 @@ export const OrganizerDashboardPage = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#ebdcc4]/50 dark:divide-[#381015]">
-                    {attendeesData.data.slice(0, 5).map((att: any) => (
+                    {attendeesData.data.slice(0, 5).map((att: any, index: number) => (
                       <tr key={att.id}>
+                        <td className="py-3 font-bold text-[#7a5c48] dark:text-[#decbaa]">#{index + 1}</td>
                         <td className="py-3 font-mono font-bold text-[#2c1710] dark:text-[#fff8eb]">{att.ticketCode}</td>
                         <td className="py-3 font-bold">{att.user?.fullName || att.user?.email || 'Visitor'}</td>
                         <td className="py-3 text-[#7a5c48] dark:text-[#decbaa]">{att.category?.name || '-'}</td>
@@ -1019,82 +1050,113 @@ export const OrganizerDashboardPage = () => {
             </div>
           ) : (
             <div className="grid gap-4">
-              {events.map((event) => (
-                <div
-                  key={event.id}
-                  className={`flex flex-col gap-4 rounded-3xl border p-5 shadow-xs transition sm:flex-row sm:items-center sm:justify-between ${
-                    event.id === activeEventId
-                      ? 'border-red-400 bg-rose-50/40 dark:border-red-900 dark:bg-red-950/20'
-                      : 'border-[#ebdcc4] bg-[#fffdfa] dark:border-[#381015] dark:bg-[#1a0a0d]'
-                  }`}
-                >
-                  <div className="space-y-1">
-                    <div className="flex items-center space-x-2.5">
-                      <h4 className="font-black text-base text-[#2c1710] dark:text-[#fff8eb]">{event.title}</h4>
-                      <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
-                        event.status === 'PUBLISHED'
-                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                          : event.status === 'COMPLETED'
-                          ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
-                          : event.status === 'CANCELLED'
-                          ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300'
-                          : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                      }`}>
-                        {event.status}
-                      </span>
-                      {event.id === activeEventId && (
-                        <span className="rounded-full bg-red-600 px-2 py-0.5 text-[9px] font-black text-white">
-                          AKTIF
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                      Venue: {event.venue?.name || event.venueId} · Mulai: {new Date(event.startAt).toLocaleDateString('id-ID')} {new Date(event.startAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
-                    </p>
-                    <p className="text-xs text-[#5a3825] dark:text-[#d3bca0] line-clamp-1">
-                      {event.description}
-                    </p>
-                  </div>
+              {events.map((event, index) => {
+                const isSelected = selectedEventId === event.id;
+                const rowNum = (eventPage - 1) * 10 + index + 1;
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    {/* Status Toggle Buttons */}
-                    {event.status === 'DRAFT' && (
+                return (
+                  <div
+                    key={event.id}
+                    onClick={() => setSelectedEventId(isSelected ? '' : event.id)}
+                    className={`flex flex-col gap-4 rounded-3xl border p-5 shadow-xs transition sm:flex-row sm:items-center sm:justify-between cursor-pointer ${
+                      isSelected
+                        ? 'border-2 border-red-500 bg-rose-50/70 dark:border-red-600 dark:bg-red-950/30 shadow-md ring-2 ring-red-500/20'
+                        : 'border-[#ebdcc4] bg-[#fffdfa] hover:border-red-300 hover:bg-rose-50/20 dark:border-[#381015] dark:bg-[#1a0a0d] dark:hover:border-red-900/50'
+                    }`}
+                  >
+                    <div className="flex items-start sm:items-center space-x-3 sm:space-x-4">
+                      {/* Nomor Baris di Ujung Kiri */}
+                      <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl font-black text-xs transition ${
+                        isSelected
+                          ? 'bg-red-600 text-white shadow-md shadow-red-500/30'
+                          : 'bg-amber-500/15 border border-amber-500/25 text-amber-900 dark:text-amber-300'
+                      }`}>
+                        #{rowNum}
+                      </div>
+
+                      <div className="space-y-1">
+                        <div className="flex items-center space-x-2.5 flex-wrap">
+                          <h4 className="font-black text-base text-[#2c1710] dark:text-[#fff8eb]">{event.title}</h4>
+                          <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
+                            event.status === 'PUBLISHED'
+                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                              : event.status === 'COMPLETED'
+                              ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
+                              : event.status === 'CANCELLED'
+                              ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300'
+                              : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                          }`}>
+                            {event.status}
+                          </span>
+                          {isSelected && (
+                            <span className="rounded-full bg-red-600 px-2 py-0.5 text-[9px] font-black text-white animate-pulse">
+                              TERPILIH
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                          Venue: {event.venue?.name || event.venueId} · Mulai: {new Date(event.startAt).toLocaleDateString('id-ID')} {new Date(event.startAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+                        </p>
+                        <p className="text-xs text-[#5a3825] dark:text-[#d3bca0] line-clamp-1">
+                          {event.description}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                      {/* Status Toggle Buttons - DISABLED sebelum event dipilih/highlight */}
+                      {event.status === 'DRAFT' && (
+                        <button
+                          type="button"
+                          disabled={!isSelected}
+                          onClick={() => updateEventMutation.mutate({ eventId: event.id, payload: { status: 'PUBLISHED' } })}
+                          title={!isSelected ? 'Klik "Pilih Event" terlebih dahulu' : 'Publikasikan Event'}
+                          className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-emerald-600 transition"
+                        >
+                          Publikasikan
+                        </button>
+                      )}
+                      {event.status === 'PUBLISHED' && (
+                        <button
+                          type="button"
+                          disabled={!isSelected}
+                          onClick={() => updateEventMutation.mutate({ eventId: event.id, payload: { status: 'COMPLETED' } })}
+                          title={!isSelected ? 'Klik "Pilih Event" terlebih dahulu' : 'Tandai Event Selesai'}
+                          className="rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-blue-600 transition"
+                        >
+                          Tandai Selesai
+                        </button>
+                      )}
+                      {event.status !== 'CANCELLED' && event.status !== 'COMPLETED' && (
+                        <button
+                          type="button"
+                          disabled={!isSelected}
+                          onClick={() => {
+                            if (confirm('Yakin ingin membatalkan event ini?')) {
+                              updateEventMutation.mutate({ eventId: event.id, payload: { status: 'CANCELLED' } });
+                            }
+                          }}
+                          title={!isSelected ? 'Klik "Pilih Event" terlebih dahulu' : 'Batalkan Event'}
+                          className="rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-100 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-red-50 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300 transition"
+                        >
+                          Batalkan
+                        </button>
+                      )}
                       <button
-                        onClick={() => updateEventMutation.mutate({ eventId: event.id, payload: { status: 'PUBLISHED' } })}
-                        className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700"
+                        type="button"
+                        onClick={() => setSelectedEventId(isSelected ? '' : event.id)}
+                        className={`rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                          isSelected
+                            ? 'bg-red-600 text-white font-black shadow-sm'
+                            : 'border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] hover:bg-[#f7edd9] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa]'
+                        }`}
                       >
-                        Publikasikan
+                        {isSelected ? '✓ Terpilih' : 'Pilih Event'}
                       </button>
-                    )}
-                    {event.status === 'PUBLISHED' && (
-                      <button
-                        onClick={() => updateEventMutation.mutate({ eventId: event.id, payload: { status: 'COMPLETED' } })}
-                        className="rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700"
-                      >
-                        Tandai Selesai
-                      </button>
-                    )}
-                    {event.status !== 'CANCELLED' && event.status !== 'COMPLETED' && (
-                      <button
-                        onClick={() => {
-                          if (confirm('Yakin ingin membatalkan event ini?')) {
-                            updateEventMutation.mutate({ eventId: event.id, payload: { status: 'CANCELLED' } });
-                          }
-                        }}
-                        className="rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300"
-                      >
-                        Batalkan
-                      </button>
-                    )}
-                    <button
-                      onClick={() => setSelectedEventId(event.id)}
-                      className="rounded-xl border border-[#ebdcc4] bg-[#fffdf8] px-3 py-1.5 text-xs font-bold text-[#5a3825] hover:bg-[#f7edd9] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa]"
-                    >
-                      Pilih Event
-                    </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
 
@@ -1154,32 +1216,37 @@ export const OrganizerDashboardPage = () => {
               </div>
             ) : (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {categoriesData.map((cat: any) => (
-                  <div key={cat.id} className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-2">
-                    <div className="flex items-center justify-between">
-                      <h4 className="font-black text-base text-[#2c1710] dark:text-[#fff8eb]">{cat.name}</h4>
-                      <button
-                        onClick={() => {
-                          if (confirm(`Hapus kategori tiket "${cat.name}"?`)) {
-                            deleteCategoryMutation.mutate({ eventId: activeEventId, categoryId: cat.id });
-                          }
-                        }}
-                        title="Hapus Kategori"
-                        className="text-red-500 hover:text-red-700 p-1"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                {categoriesData.slice(0, 15).map((cat: any, index: number) => (
+                  <div key={cat.id} className="flex gap-3 rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
+                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 font-mono text-xs font-black text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+                      #{index + 1}
                     </div>
-                    <p className="text-lg font-black text-emerald-600 dark:text-emerald-400">
-                      {formatCurrency(cat.price)}
-                    </p>
-                    <div className="flex items-center justify-between text-xs text-[#7a5c48] dark:text-[#decbaa] border-t border-[#ebdcc4]/60 dark:border-[#381015] pt-2">
-                      <span>Kapasitas: {cat.capacity}</span>
-                      <span>Tersedia: {cat.available}</span>
+                    <div className="flex-1 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <h4 className="font-black text-base text-[#2c1710] dark:text-[#fff8eb]">{cat.name}</h4>
+                        <button
+                          onClick={() => {
+                            if (confirm(`Hapus kategori tiket "${cat.name}"?`)) {
+                              deleteCategoryMutation.mutate({ eventId: activeEventId, categoryId: cat.id });
+                            }
+                          }}
+                          title="Hapus Kategori"
+                          className="text-red-500 hover:text-red-700 p-1"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                      <p className="text-lg font-black text-emerald-600 dark:text-emerald-400">
+                        {formatCurrency(cat.price)}
+                      </p>
+                      <div className="flex items-center justify-between text-xs text-[#7a5c48] dark:text-[#decbaa] border-t border-[#ebdcc4]/60 dark:border-[#381015] pt-2">
+                        <span>Kapasitas: {cat.capacity}</span>
+                        <span>Tersedia: {cat.available}</span>
+                      </div>
+                      {cat.description && (
+                        <p className="text-xs text-[#5a3825] dark:text-[#d3bca0]">{cat.description}</p>
+                      )}
                     </div>
-                    {cat.description && (
-                      <p className="text-xs text-[#5a3825] dark:text-[#d3bca0]">{cat.description}</p>
-                    )}
                   </div>
                 ))}
               </div>
@@ -1214,16 +1281,21 @@ export const OrganizerDashboardPage = () => {
               </div>
             ) : (
               <div className="grid gap-3 sm:grid-cols-2">
-                {schedulesData.map((sched: any) => (
-                  <div key={sched.id} className="flex items-center justify-between rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
-                    <div className="space-y-0.5">
-                      <div className="flex items-center space-x-2">
-                        <Clock className="h-4 w-4 text-amber-600" />
-                        <h4 className="font-bold text-sm text-[#2c1710] dark:text-[#fff8eb]">{sched.name}</h4>
+                {schedulesData.slice(0, 15).map((sched: any, index: number) => (
+                  <div key={sched.id} className="flex items-center justify-between gap-3 rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
+                    <div className="flex items-center space-x-3">
+                      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 font-mono text-xs font-black text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+                        #{index + 1}
                       </div>
-                      <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                        {new Date(sched.startTime).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} - {new Date(sched.endTime).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
-                      </p>
+                      <div className="space-y-0.5">
+                        <div className="flex items-center space-x-2">
+                          <Clock className="h-4 w-4 text-amber-600" />
+                          <h4 className="font-bold text-sm text-[#2c1710] dark:text-[#fff8eb]">{sched.name}</h4>
+                        </div>
+                        <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                          {new Date(sched.startTime).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} - {new Date(sched.endTime).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+                        </p>
+                      </div>
                     </div>
                     <button
                       onClick={() => {
@@ -1231,7 +1303,7 @@ export const OrganizerDashboardPage = () => {
                           deleteScheduleMutation.mutate({ eventId: activeEventId, scheduleId: sched.id });
                         }
                       }}
-                      className="text-red-500 hover:text-red-700 p-1"
+                      className="text-red-500 hover:text-red-700 p-1 shrink-0"
                     >
                       <Trash2 className="h-4 w-4" />
                     </button>
@@ -1272,15 +1344,20 @@ export const OrganizerDashboardPage = () => {
             </div>
           ) : (
             <div className="grid gap-4 sm:grid-cols-2">
-              {venues.map((v) => (
-                <div key={v.id} className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-2">
-                  <div className="flex items-center justify-between">
-                    <h4 className="font-black text-base text-[#2c1710] dark:text-[#fff8eb]">{v.name}</h4>
-                    <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-black text-amber-900 dark:bg-amber-950 dark:text-amber-300">
-                      Kapasitas: {v.capacity.toLocaleString('id-ID')}
-                    </span>
+              {venues.slice(0, 10).map((v, index) => (
+                <div key={v.id} className="flex gap-3 rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 font-mono text-xs font-black text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+                    #{index + 1}
                   </div>
-                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">{v.address}</p>
+                  <div className="flex-1 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <h4 className="font-black text-base text-[#2c1710] dark:text-[#fff8eb]">{v.name}</h4>
+                      <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-black text-amber-900 dark:bg-amber-950 dark:text-amber-300">
+                        Kapasitas: {v.capacity.toLocaleString('id-ID')}
+                      </span>
+                    </div>
+                    <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">{v.address}</p>
+                  </div>
                 </div>
               ))}
             </div>
@@ -1304,10 +1381,15 @@ export const OrganizerDashboardPage = () => {
 
             {venueSeatMaps && venueSeatMaps.length > 0 ? (
               <div className="grid gap-3 sm:grid-cols-2">
-                {venueSeatMaps.map((sm: any) => (
-                  <div key={sm.id} className="rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-4 text-xs dark:border-[#45141b] dark:bg-[#200c10]">
-                    <span className="font-bold text-[#2c1710] dark:text-[#fff8eb]">Denah {sm.rows} Baris × {sm.cols} Kolom</span>
-                    <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa] mt-0.5">ID: {sm.id}</p>
+                {venueSeatMaps.slice(0, 10).map((sm: any, index: number) => (
+                  <div key={sm.id} className="flex items-center gap-3 rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-4 text-xs dark:border-[#45141b] dark:bg-[#200c10]">
+                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 font-mono text-xs font-black text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+                      #{index + 1}
+                    </div>
+                    <div>
+                      <span className="font-bold text-[#2c1710] dark:text-[#fff8eb]">Denah {sm.rows} Baris × {sm.cols} Kolom</span>
+                      <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa] mt-0.5">ID: {sm.id}</p>
+                    </div>
                   </div>
                 ))}
               </div>
@@ -1380,18 +1462,23 @@ export const OrganizerDashboardPage = () => {
             </div>
           ) : (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {gatesData.map((gate: any) => (
-                <div key={gate.id} className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center space-x-2">
-                      <Shield className="h-5 w-5 text-red-600" />
-                      <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">{gate.name}</h4>
-                    </div>
-                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                      AKTIF
-                    </span>
+              {gatesData.slice(0, 15).map((gate: any, index: number) => (
+                <div key={gate.id} className="flex gap-3 rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 font-mono text-xs font-black text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+                    #{index + 1}
                   </div>
-                  <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">ID Gate: {gate.id}</p>
+                  <div className="flex-1 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center space-x-2">
+                        <Shield className="h-5 w-5 text-red-600" />
+                        <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">{gate.name}</h4>
+                      </div>
+                      <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                        AKTIF
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">ID Gate: {gate.id}</p>
+                  </div>
                 </div>
               ))}
             </div>
@@ -1529,20 +1616,25 @@ export const OrganizerDashboardPage = () => {
                       </div>
                     ) : (
                       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                        {approvedVendors.map((ev: any) => (
+                        {approvedVendors.slice(0, 15).map((ev: any, index: number) => (
                           <div
                             key={ev.id}
                             className="flex flex-col justify-between rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs transition hover:shadow-md dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4"
                           >
                             <div className="space-y-2">
-                              <div className="flex items-start justify-between">
-                                <div className="space-y-1">
-                                  <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
-                                    {ev.vendor?.name || 'Vendor Merchant'}
-                                  </h4>
-                                  <span className="inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900 dark:bg-amber-950 dark:text-amber-300">
-                                    {ev.vendor?.type || 'FOOD & BEVERAGE'}
-                                  </span>
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="flex items-start space-x-2.5">
+                                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 font-mono text-xs font-black text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+                                    #{index + 1}
+                                  </div>
+                                  <div className="space-y-1">
+                                    <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
+                                      {ev.vendor?.name || 'Vendor Merchant'}
+                                    </h4>
+                                    <span className="inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900 dark:bg-amber-950 dark:text-amber-300">
+                                      {ev.vendor?.type || 'FOOD & BEVERAGE'}
+                                    </span>
+                                  </div>
                                 </div>
                                 <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[10px] font-black text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
                                   APPROVED
@@ -1603,19 +1695,24 @@ export const OrganizerDashboardPage = () => {
                       </div>
                     ) : (
                       <div className="grid gap-4 sm:grid-cols-2">
-                        {pendingApps.map((ev: any) => (
+                        {pendingApps.slice(0, 15).map((ev: any, index: number) => (
                           <div
                             key={ev.id}
                             className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3"
                           >
-                            <div className="flex items-start justify-between">
-                              <div>
-                                <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
-                                  {ev.vendor?.name || 'Vendor Baru'}
-                                </h4>
-                                <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
-                                  Tipe: {ev.vendor?.type || 'FOOD'} | Diajukan: {new Date(ev.requestedAt || ev.createdAt).toLocaleDateString('id-ID')}
-                                </p>
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-start space-x-2.5">
+                                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 font-mono text-xs font-black text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+                                  #{index + 1}
+                                </div>
+                                <div>
+                                  <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
+                                    {ev.vendor?.name || 'Vendor Baru'}
+                                  </h4>
+                                  <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+                                    Tipe: {ev.vendor?.type || 'FOOD'} | Diajukan: {new Date(ev.requestedAt || ev.createdAt).toLocaleDateString('id-ID')}
+                                  </p>
+                                </div>
                               </div>
                               <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-black text-amber-900 dark:bg-amber-950 dark:text-amber-300">
                                 PENDING
@@ -1690,19 +1787,24 @@ export const OrganizerDashboardPage = () => {
                       </div>
                     ) : (
                       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                        {invitations.map((ev: any) => (
+                        {invitations.slice(0, 15).map((ev: any, index: number) => (
                           <div
                             key={ev.id}
                             className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3"
                           >
-                            <div className="flex items-start justify-between">
-                              <div>
-                                <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
-                                  {ev.vendor?.name || 'Vendor'}
-                                </h4>
-                                <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
-                                  Dikirim: {new Date(ev.requestedAt || ev.createdAt).toLocaleDateString('id-ID')}
-                                </p>
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="flex items-start space-x-2.5">
+                                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 font-mono text-xs font-black text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+                                  #{index + 1}
+                                </div>
+                                <div>
+                                  <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
+                                    {ev.vendor?.name || 'Vendor'}
+                                  </h4>
+                                  <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+                                    Dikirim: {new Date(ev.requestedAt || ev.createdAt).toLocaleDateString('id-ID')}
+                                  </p>
+                                </div>
                               </div>
                               <span
                                 className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
@@ -1762,7 +1864,7 @@ export const OrganizerDashboardPage = () => {
                       </div>
                     ) : (
                       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                        {vendorDirectoryData.map((vendor: any) => {
+                        {vendorDirectoryData.slice(0, 15).map((vendor: any, index: number) => {
                           const existingAssoc = (eventVendorsData || []).find((ev: any) => ev.vendorId === vendor.id);
                           return (
                             <div
@@ -1770,7 +1872,10 @@ export const OrganizerDashboardPage = () => {
                               className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3"
                             >
                               <div className="flex items-center justify-between">
-                                <div className="flex items-center space-x-2">
+                                <div className="flex items-center space-x-2.5">
+                                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 font-mono text-xs font-black text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+                                    #{index + 1}
+                                  </div>
                                   <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300">
                                     <Store className="h-4 w-4" />
                                   </div>
@@ -1835,18 +1940,23 @@ export const OrganizerDashboardPage = () => {
                       </div>
                     ) : (
                       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                        {vendorsData.map((vendor: any) => (
-                          <div key={vendor.id} className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-2">
-                            <div className="flex items-center justify-between">
-                              <div className="flex items-center space-x-2">
-                                <Store className="h-5 w-5 text-amber-600" />
-                                <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">{vendor.name}</h4>
-                              </div>
-                              <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                                TERVERIFIKASI
-                              </span>
+                        {vendorsData.slice(0, 15).map((vendor: any, index: number) => (
+                          <div key={vendor.id} className="flex gap-3 rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
+                            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 font-mono text-xs font-black text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+                              #{index + 1}
                             </div>
-                            <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">ID: {vendor.id}</p>
+                            <div className="flex-1 space-y-2">
+                              <div className="flex items-center justify-between">
+                                <div className="flex items-center space-x-2">
+                                  <Store className="h-5 w-5 text-amber-600" />
+                                  <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">{vendor.name}</h4>
+                                </div>
+                                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                                  TERVERIFIKASI
+                                </span>
+                              </div>
+                              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">ID: {vendor.id}</p>
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -1882,6 +1992,7 @@ export const OrganizerDashboardPage = () => {
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-[#ebdcc4] bg-amber-500/5 text-[#5a3825] dark:border-[#381015] dark:text-[#decbaa]">
                   <tr>
+                    <th className="p-4 font-black">No.</th>
                     <th className="p-4 font-black">ID Tiket</th>
                     <th className="p-4 font-black">Nama Peserta</th>
                     <th className="p-4 font-black">Email</th>
@@ -1890,8 +2001,11 @@ export const OrganizerDashboardPage = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#ebdcc4]/60 dark:divide-[#381015]">
-                  {attendeesData.data.map((att: any) => (
+                  {attendeesData.data.map((att: any, index: number) => (
                     <tr key={att.id} className="hover:bg-amber-50/20 dark:hover:bg-amber-950/10">
+                      <td className="p-4 font-mono font-bold text-[#7a5c48] dark:text-[#decbaa]">
+                        #{(attendeesPage - 1) * 15 + index + 1}
+                      </td>
                       <td className="p-4 font-mono font-bold text-[#2c1710] dark:text-[#fff8eb]">{att.ticketCode || att.id.slice(0, 8)}</td>
                       <td className="p-4 font-bold text-[#2c1710] dark:text-[#fff8eb]">{att.userName || 'Pengunjung'}</td>
                       <td className="p-4 text-[#7a5c48] dark:text-[#decbaa]">{att.userEmail || '-'}</td>
@@ -1909,6 +2023,29 @@ export const OrganizerDashboardPage = () => {
                   ))}
                 </tbody>
               </table>
+            </div>
+          )}
+
+          {/* Attendees Pagination */}
+          {attendeesPagination && attendeesPagination.totalPages > 1 && (
+            <div className="flex items-center justify-center space-x-3 pt-4">
+              <button
+                onClick={() => setAttendeesPage((p) => Math.max(1, p - 1))}
+                disabled={attendeesPage <= 1}
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] text-[#5a3825] disabled:opacity-40 dark:border-[#45141b] dark:text-[#decbaa]"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <span className="text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                Halaman {attendeesPage} dari {attendeesPagination.totalPages}
+              </span>
+              <button
+                onClick={() => setAttendeesPage((p) => Math.min(attendeesPagination.totalPages, p + 1))}
+                disabled={attendeesPage >= attendeesPagination.totalPages}
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] text-[#5a3825] disabled:opacity-40 dark:border-[#45141b] dark:text-[#decbaa]"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
             </div>
           )}
         </div>
@@ -1954,6 +2091,7 @@ export const OrganizerDashboardPage = () => {
                 <table className="w-full text-left text-xs">
                   <thead className="border-b border-[#ebdcc4] bg-amber-500/5 text-[#5a3825] dark:border-[#381015] dark:text-[#decbaa]">
                     <tr>
+                      <th className="p-4 font-black">No.</th>
                       <th className="p-4 font-black">ID Payout</th>
                       <th className="p-4 font-black">Nominal</th>
                       <th className="p-4 font-black">Bank Tujuan</th>
@@ -1963,8 +2101,11 @@ export const OrganizerDashboardPage = () => {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#ebdcc4]/60 dark:divide-[#381015]">
-                    {payoutsData.data.map((payout: any) => (
+                    {payoutsData.data.map((payout: any, index: number) => (
                       <tr key={payout.id}>
+                        <td className="p-4 font-mono font-bold text-[#7a5c48] dark:text-[#decbaa]">
+                          #{(payoutPage - 1) * 10 + index + 1}
+                        </td>
                         <td className="p-4 font-mono font-bold text-[#2c1710] dark:text-[#fff8eb]">{payout.id.slice(0, 8)}</td>
                         <td className="p-4 font-black text-emerald-600 dark:text-emerald-400">{formatCurrency(payout.amount)}</td>
                         <td className="p-4 font-bold">{payout.destinationBank}</td>
@@ -1985,6 +2126,29 @@ export const OrganizerDashboardPage = () => {
                     ))}
                   </tbody>
                 </table>
+              </div>
+            )}
+
+            {/* Payouts Pagination */}
+            {payoutsPagination && payoutsPagination.totalPages > 1 && (
+              <div className="flex items-center justify-center space-x-3 pt-4">
+                <button
+                  onClick={() => setPayoutPage((p) => Math.max(1, p - 1))}
+                  disabled={payoutPage <= 1}
+                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] text-[#5a3825] disabled:opacity-40 dark:border-[#45141b] dark:text-[#decbaa]"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                <span className="text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                  Halaman {payoutPage} dari {payoutsPagination.totalPages}
+                </span>
+                <button
+                  onClick={() => setPayoutPage((p) => Math.min(payoutsPagination.totalPages, p + 1))}
+                  disabled={payoutPage >= payoutsPagination.totalPages}
+                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] text-[#5a3825] disabled:opacity-40 dark:border-[#45141b] dark:text-[#decbaa]"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
               </div>
             )}
           </div>
