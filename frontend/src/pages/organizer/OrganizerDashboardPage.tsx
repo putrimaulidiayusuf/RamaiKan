@@ -120,6 +120,7 @@ export const OrganizerDashboardPage = () => {
   // Active event ID selection for Analytics & Sales
   const activeEventId = selectedEventId || (events.length > 0 ? events[0].id : '');
   const activeEvent = events.find((e) => e.id === activeEventId) || (events.length > 0 ? events[0] : null);
+  const activeEventVenue = activeEvent?.venue || venues.find((v) => v.id === activeEvent?.venueId);
 
   const { data: salesReport } = useEventSalesReport(activeEventId);
   const { data: analytics } = useEventAnalytics(activeEventId);
@@ -250,6 +251,12 @@ export const OrganizerDashboardPage = () => {
     }
   }, [categoriesData, bulkCatId]);
 
+  useEffect(() => {
+    if (events.length > 0 && (!selectedEventId || !events.some((e) => e.id === selectedEventId))) {
+      setSelectedEventId(events[0].id);
+    }
+  }, [events, selectedEventId]);
+
   const seatMapForm = useForm<CreateSeatMapFormValues>({
     resolver: zodResolver(createSeatMapSchema) as any,
     defaultValues: {
@@ -285,9 +292,12 @@ export const OrganizerDashboardPage = () => {
     }
 
     createEventMutation.mutate(payload, {
-      onSuccess: () => {
+      onSuccess: (createdEvent: any) => {
         setShowCreateEventModal(false);
         eventForm.reset();
+        if (createdEvent?.id) {
+          setSelectedEventId(createdEvent.id);
+        }
       },
     });
   };
@@ -432,6 +442,11 @@ export const OrganizerDashboardPage = () => {
   const ticketsSoldOverall = salesReport?.ticketsSold ?? 0;
   const totalAttendeesOverall = analytics?.checkInCount ?? 0;
   const targetCapacityOverall = salesReport?.targetCapacity ?? 0;
+  const effectiveCapacity = (categoriesData && categoriesData.length > 0)
+    ? categoriesData.reduce((acc: number, c: any) => acc + (c.capacity || 0), 0)
+    : targetCapacityOverall > 0
+    ? targetCapacityOverall
+    : (activeEventVenue?.capacity ?? 0);
 
   // Navigation Items for the unified Organizer Sidebar
   const organizerNavItems = [
@@ -814,45 +829,115 @@ export const OrganizerDashboardPage = () => {
           </div>
         </div>
 
-      {/* Global Event Selector (if event exists) */}
-      {events.length > 0 && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
-          <div className="flex items-center space-x-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/15 text-amber-700 dark:bg-amber-500/25 dark:text-amber-300">
-              <Calendar className="h-5 w-5" />
+      {/* Global Event Selector & Active Managed Event Banner */}
+      {events.length > 0 && activeEvent && (
+        <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4">
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+            {/* Left: Event Identity & Real Metadata */}
+            <div className="flex items-start sm:items-center space-x-3.5 min-w-0">
+              {activeEvent.bannerUrl ? (
+                <img
+                  src={activeEvent.bannerUrl}
+                  alt={activeEvent.title}
+                  className="h-14 w-14 sm:h-16 sm:w-16 rounded-2xl object-cover shrink-0 border border-[#ebdcc4] shadow-xs dark:border-[#381015]"
+                />
+              ) : (
+                <div className="flex h-14 w-14 sm:h-16 sm:w-16 shrink-0 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-700 dark:bg-amber-500/25 dark:text-amber-300">
+                  <Calendar className="h-7 w-7" />
+                </div>
+              )}
+              <div className="min-w-0 space-y-1">
+                <div className="flex items-center space-x-2 flex-wrap">
+                  <span className="text-[10px] font-black uppercase tracking-wider text-red-600 dark:text-rose-400 bg-red-500/10 px-2 py-0.5 rounded-md">
+                    Event yang Sedang Dikelola
+                  </span>
+                  <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
+                    activeEvent.status === 'PUBLISHED'
+                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/90 dark:text-emerald-300'
+                      : activeEvent.status === 'COMPLETED'
+                      ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/90 dark:text-blue-300'
+                      : activeEvent.status === 'CANCELLED'
+                      ? 'bg-red-100 text-red-800 dark:bg-red-950/90 dark:text-red-300'
+                      : 'bg-amber-100 text-amber-800 dark:bg-amber-950/90 dark:text-amber-300'
+                  }`}>
+                    {activeEvent.status}
+                  </span>
+                </div>
+                <h3 className="text-base sm:text-lg font-black text-[#2c1710] dark:text-[#fff8eb] truncate">
+                  {activeEvent.title}
+                </h3>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                  <span className="flex items-center gap-1">
+                    <MapPin className="h-3.5 w-3.5 text-red-500 shrink-0" />
+                    <span>
+                      {activeEventVenue ? `${activeEventVenue.name} (${activeEventVenue.city || 'Indonesia'})` : 'Venue Belum Dipilih'}
+                    </span>
+                  </span>
+                  <span>•</span>
+                  <span className="flex items-center gap-1">
+                    <Clock className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+                    <span>
+                      {new Date(activeEvent.startAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })} ({new Date(activeEvent.startAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB)
+                    </span>
+                  </span>
+                </div>
+              </div>
             </div>
-            <div>
-              <span className="text-[11px] font-bold text-[#7a5c48] dark:text-[#decbaa] uppercase tracking-wider">
-                Event yang Sedang Dikelola:
-              </span>
-              <p className="text-sm font-black text-[#2c1710] dark:text-[#fff8eb]">
-                {activeEvent?.title}
-              </p>
+
+            {/* Right: Switcher & Quick Navigation */}
+            <div className="flex flex-wrap items-center gap-2.5 sm:self-auto self-start">
+              <div className="space-y-1">
+                <label className="block text-[10px] font-bold text-[#7a5c48] dark:text-[#decbaa] uppercase">
+                  Pilih Event Lain:
+                </label>
+                <select
+                  value={activeEventId}
+                  onChange={(e) => setSelectedEventId(e.target.value)}
+                  className="rounded-xl border border-[#ebdcc4] bg-[#fffdf8] px-3 py-2 text-xs font-bold text-[#2c1710] shadow-xs focus:ring-2 focus:ring-red-500/20 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#fff8eb] cursor-pointer"
+                >
+                  {events.map((e) => (
+                    <option key={e.id} value={e.id}>
+                      {e.title} ({e.status})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="flex items-center gap-1.5 pt-3 sm:pt-4">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('tickets')}
+                  className="rounded-xl border border-[#ebdcc4] bg-white px-3 py-2 text-xs font-bold text-[#5a3825] shadow-xs hover:bg-amber-50 dark:border-[#381015] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:bg-[#2a1015] cursor-pointer"
+                >
+                  Kelola Tiket
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('seats')}
+                  className="rounded-xl border border-[#ebdcc4] bg-white px-3 py-2 text-xs font-bold text-[#5a3825] shadow-xs hover:bg-amber-50 dark:border-[#381015] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:bg-[#2a1015] cursor-pointer"
+                >
+                  Atur Kursi
+                </button>
+              </div>
             </div>
           </div>
 
-          <div className="flex items-center space-x-2">
-            <select
-              value={activeEventId}
-              onChange={(e) => setSelectedEventId(e.target.value)}
-              className="rounded-xl border border-[#ebdcc4] bg-[#fffdf8] px-3 py-2 text-xs font-bold text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#fff8eb]"
-            >
-              {events.map((e) => (
-                <option key={e.id} value={e.id}>
-                  {e.title} ({e.status})
-                </option>
-              ))}
-            </select>
-            <span className={`rounded-full px-2.5 py-1 text-[10px] font-black uppercase ${
-              activeEvent?.status === 'PUBLISHED'
-                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/90 dark:text-emerald-300'
-                : activeEvent?.status === 'COMPLETED'
-                ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/90 dark:text-blue-300'
-                : activeEvent?.status === 'CANCELLED'
-                ? 'bg-red-100 text-red-800 dark:bg-red-950/90 dark:text-red-300'
-                : 'bg-amber-100 text-amber-800 dark:bg-amber-950/90 dark:text-amber-300'
-            }`}>
-              {activeEvent?.status}
+          {/* Sub-Badges showing the real synchronized data of active event */}
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[#ebdcc4]/60 dark:border-[#381015] text-[11px]">
+            <span className="rounded-lg bg-rose-500/10 px-2.5 py-1 font-bold text-rose-700 dark:text-rose-300">
+              🎟️ {(categoriesData || []).length} Kategori Tiket
+            </span>
+            <span className="rounded-lg bg-blue-500/10 px-2.5 py-1 font-bold text-blue-700 dark:text-blue-300">
+              🪑 {(eventSeats || []).length} Kursi Terpetakan
+            </span>
+            <span className="rounded-lg bg-emerald-500/10 px-2.5 py-1 font-bold text-emerald-700 dark:text-emerald-300">
+              🚪 {(gatesData || []).length} Pintu Gate Masuk
+            </span>
+            <span className="rounded-lg bg-amber-500/10 px-2.5 py-1 font-bold text-amber-700 dark:text-amber-300">
+              ⏱️ {(schedulesData || []).length} Sesi Rundown
+            </span>
+            <span className="rounded-lg bg-purple-500/10 px-2.5 py-1 font-bold text-purple-700 dark:text-purple-300">
+              👥 {attendeesData?.pagination?.totalItems ?? 0} Pengunjung Terdaftar
             </span>
           </div>
         </div>
@@ -924,7 +1009,7 @@ export const OrganizerDashboardPage = () => {
                     {activeEvent.title}
                   </h3>
                   <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                    Venue: {activeEvent.venue?.name || 'Belum dipilih'} · Mulai: {new Date(activeEvent.startAt).toLocaleString('id-ID')}
+                    Venue: {activeEventVenue ? `${activeEventVenue.name} (${activeEventVenue.city || 'Indonesia'})` : 'Belum dipilih'} · Mulai: {new Date(activeEvent.startAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })} ({new Date(activeEvent.startAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB)
                   </p>
                 </div>
                 <div className="flex items-center space-x-2">
@@ -948,19 +1033,19 @@ export const OrganizerDashboardPage = () => {
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-bold text-[#5a3825] dark:text-[#decbaa]">Keterisian Kursi Penonton</span>
                     <span className="font-black text-rose-600 dark:text-rose-400">
-                      {targetCapacityOverall > 0 ? ((ticketsSoldOverall / targetCapacityOverall) * 100).toFixed(1) : 0}%
+                      {effectiveCapacity > 0 ? ((ticketsSoldOverall / effectiveCapacity) * 100).toFixed(1) : 0}%
                     </span>
                   </div>
                   <div className="h-2 w-full overflow-hidden rounded-full bg-[#ebdcc4]/60 dark:bg-[#381015]">
                     <div
                       className="h-full rounded-full bg-gradient-to-r from-red-600 to-rose-500 transition-all duration-500"
                       style={{
-                        width: `${Math.min(targetCapacityOverall > 0 ? (ticketsSoldOverall / targetCapacityOverall) * 100 : 0, 100)}%`
+                        width: `${Math.min(effectiveCapacity > 0 ? (ticketsSoldOverall / effectiveCapacity) * 100 : 0, 100)}%`
                       }}
                     />
                   </div>
                   <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
-                    {ticketsSoldOverall} dari {targetCapacityOverall} tiket telah dibeli oleh pengunjung.
+                    {ticketsSoldOverall} dari {effectiveCapacity.toLocaleString('id-ID')} kursi target telah terjual ({categoriesData?.length ?? 0} tier tiket).
                   </p>
                 </div>
 
@@ -986,11 +1071,11 @@ export const OrganizerDashboardPage = () => {
               </div>
 
               {/* Sub-Operations Metrics */}
-              <div className="grid gap-3 sm:grid-cols-3 text-xs">
+              <div className="grid gap-3 sm:grid-cols-4 text-xs">
                 <div className="flex items-center space-x-3 rounded-2xl bg-amber-500/10 p-3.5 dark:bg-amber-500/15">
                   <Store className="h-5 w-5 text-amber-600 dark:text-amber-400 shrink-0" />
                   <div>
-                    <span className="text-[10px] uppercase font-bold text-[#7a5c48] dark:text-[#decbaa]">Omset Booth Tenant Vendor</span>
+                    <span className="text-[10px] uppercase font-bold text-[#7a5c48] dark:text-[#decbaa]">Omset Tenant Vendor</span>
                     <p className="font-black text-[#2c1710] dark:text-[#fff8eb]">{formatCurrency(analytics?.vendorGrossRevenue || 0)}</p>
                   </div>
                 </div>
@@ -999,6 +1084,13 @@ export const OrganizerDashboardPage = () => {
                   <div>
                     <span className="text-[10px] uppercase font-bold text-[#7a5c48] dark:text-[#decbaa]">Pintu Masuk (Gate)</span>
                     <p className="font-black text-[#2c1710] dark:text-[#fff8eb]">{(gatesData || []).length} Pintu Terdaftar</p>
+                  </div>
+                </div>
+                <div className="flex items-center space-x-3 rounded-2xl bg-blue-500/10 p-3.5 dark:bg-blue-500/15">
+                  <Grid3X3 className="h-5 w-5 text-blue-600 dark:text-blue-400 shrink-0" />
+                  <div>
+                    <span className="text-[10px] uppercase font-bold text-[#7a5c48] dark:text-[#decbaa]">Kursi Terpetakan</span>
+                    <p className="font-black text-[#2c1710] dark:text-[#fff8eb]">{(eventSeats || []).length} Kursi ({categoriesData?.length || 0} Tier)</p>
                   </div>
                 </div>
                 <div className="flex items-center space-x-3 rounded-2xl bg-emerald-500/10 p-3.5 dark:bg-emerald-500/15">
@@ -1105,13 +1197,14 @@ export const OrganizerDashboardPage = () => {
           ) : (
             <div className="grid gap-4">
               {events.map((event, index) => {
-                const isSelected = selectedEventId === event.id;
+                const isSelected = activeEventId === event.id;
                 const rowNum = (eventPage - 1) * 10 + index + 1;
+                const eventVenue = event.venue || venues.find((v) => v.id === event.venueId);
 
                 return (
                   <div
                     key={event.id}
-                    onClick={() => setSelectedEventId(isSelected ? '' : event.id)}
+                    onClick={() => setSelectedEventId(event.id)}
                     className={`flex flex-col gap-4 rounded-3xl border p-5 shadow-xs transition sm:flex-row sm:items-center sm:justify-between cursor-pointer ${
                       isSelected
                         ? 'border-2 border-red-500 bg-rose-50/70 dark:border-red-600 dark:bg-red-950/30 shadow-md ring-2 ring-red-500/20'
@@ -1128,6 +1221,19 @@ export const OrganizerDashboardPage = () => {
                         #{rowNum}
                       </div>
 
+                      {/* Event Banner Thumbnail if present */}
+                      {event.bannerUrl ? (
+                        <img
+                          src={event.bannerUrl}
+                          alt={event.title}
+                          className="h-12 w-12 rounded-xl object-cover shrink-0 border border-[#ebdcc4] dark:border-[#381015]"
+                        />
+                      ) : (
+                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+                          <Calendar className="h-6 w-6" />
+                        </div>
+                      )}
+
                       <div className="space-y-1">
                         <div className="flex items-center space-x-2.5 flex-wrap">
                           <h4 className="font-black text-base text-[#2c1710] dark:text-[#fff8eb]">{event.title}</h4>
@@ -1143,29 +1249,29 @@ export const OrganizerDashboardPage = () => {
                             {event.status}
                           </span>
                           {isSelected && (
-                            <span className="rounded-full bg-red-600 px-2 py-0.5 text-[9px] font-black text-white animate-pulse">
-                              TERPILIH
+                            <span className="rounded-full bg-red-600 px-2.5 py-0.5 text-[9px] font-black uppercase text-white shadow-xs animate-pulse">
+                              SEDANG DIKELOLA
                             </span>
                           )}
                         </div>
                         <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                          Venue: {event.venue?.name || event.venueId} · Mulai: {new Date(event.startAt).toLocaleDateString('id-ID')} {new Date(event.startAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}
+                          Venue: <span className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">{eventVenue ? `${eventVenue.name} (${eventVenue.city || 'Indonesia'})` : 'Venue Belum Dipilih'}</span> · Mulai: {new Date(event.startAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })} ({new Date(event.startAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB)
                         </p>
                         <p className="text-xs text-[#5a3825] dark:text-[#d3bca0] line-clamp-1">
-                          {event.description}
+                          {event.description || 'Tidak ada deskripsi acara.'}
                         </p>
                       </div>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                      {/* Status Toggle Buttons - DISABLED sebelum event dipilih/highlight */}
+                      {/* Status Toggle Buttons - ACTIVE saat event dipilih/dikelola */}
                       {event.status === 'DRAFT' && (
                         <button
                           type="button"
                           disabled={!isSelected}
                           onClick={() => updateEventMutation.mutate({ eventId: event.id, payload: { status: 'PUBLISHED' } })}
-                          title={!isSelected ? 'Klik "Pilih Event" terlebih dahulu' : 'Publikasikan Event'}
-                          className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-emerald-600 transition"
+                          title={!isSelected ? 'Pilih event ini terlebih dahulu' : 'Publikasikan Event'}
+                          className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-emerald-600 transition shadow-xs"
                         >
                           Publikasikan
                         </button>
@@ -1175,8 +1281,8 @@ export const OrganizerDashboardPage = () => {
                           type="button"
                           disabled={!isSelected}
                           onClick={() => updateEventMutation.mutate({ eventId: event.id, payload: { status: 'COMPLETED' } })}
-                          title={!isSelected ? 'Klik "Pilih Event" terlebih dahulu' : 'Tandai Event Selesai'}
-                          className="rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-blue-600 transition"
+                          title={!isSelected ? 'Pilih event ini terlebih dahulu' : 'Tandai Event Selesai'}
+                          className="rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-blue-600 transition shadow-xs"
                         >
                           Tandai Selesai
                         </button>
@@ -1190,7 +1296,7 @@ export const OrganizerDashboardPage = () => {
                               updateEventMutation.mutate({ eventId: event.id, payload: { status: 'CANCELLED' } });
                             }
                           }}
-                          title={!isSelected ? 'Klik "Pilih Event" terlebih dahulu' : 'Batalkan Event'}
+                          title={!isSelected ? 'Pilih event ini terlebih dahulu' : 'Batalkan Event'}
                           className="rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-100 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-red-50 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300 transition"
                         >
                           Batalkan
@@ -1198,14 +1304,14 @@ export const OrganizerDashboardPage = () => {
                       )}
                       <button
                         type="button"
-                        onClick={() => setSelectedEventId(isSelected ? '' : event.id)}
+                        onClick={() => setSelectedEventId(event.id)}
                         className={`rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
                           isSelected
                             ? 'bg-red-600 text-white font-black shadow-sm'
                             : 'border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] hover:bg-[#f7edd9] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa]'
                         }`}
                       >
-                        {isSelected ? '✓ Terpilih' : 'Pilih Event'}
+                        {isSelected ? '✓ Sedang Dikelola' : 'Pilih Event'}
                       </button>
                     </div>
                   </div>
@@ -1250,7 +1356,7 @@ export const OrganizerDashboardPage = () => {
                   Kategori & Tier Tiket ({categoriesData?.length ?? 0})
                 </h3>
                 <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                  Atur nama tier (VIP, Regular, Festival), harga jual, dan kuota tiket untuk event: {activeEvent?.title}.
+                  Event: <strong className="text-[#2c1710] dark:text-[#fff8eb]">{activeEvent?.title || 'Belum dipilih'}</strong> {activeEventVenue ? `(${activeEventVenue.name})` : ''} · Atur nama tier (VIP, Regular, Festival), harga jual, dan kuota tiket.
                 </p>
               </div>
               <button
@@ -1772,7 +1878,7 @@ export const OrganizerDashboardPage = () => {
                 Manajemen Pintu Masuk (Gate Access Control)
               </h3>
               <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                Daftarkan pintu masuk event. Gate digunakan oleh petugas scanner Gate Staff untuk memvalidasi QR tiket pengunjung.
+                Event: <strong className="text-[#2c1710] dark:text-[#fff8eb]">{activeEvent?.title || 'Belum dipilih'}</strong> · Daftarkan pintu masuk scanner QR gate untuk validasi tiket pengunjung.
               </p>
             </div>
             <button
@@ -2307,7 +2413,7 @@ export const OrganizerDashboardPage = () => {
               Daftar Peserta / Pengunjung (Attendees)
             </h3>
             <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-              Data pengunjung yang telah membeli tiket untuk event: {activeEvent?.title}.
+              Event: <strong className="text-[#2c1710] dark:text-[#fff8eb]">{activeEvent?.title || 'Belum dipilih'}</strong> · Data tiket dan presensi kehadiran pengunjung yang telah terdaftar.
             </p>
           </div>
 
@@ -2388,7 +2494,7 @@ export const OrganizerDashboardPage = () => {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-3xl border border-emerald-300 bg-emerald-50/50 p-6 shadow-xs dark:border-emerald-900/60 dark:bg-emerald-950/20">
             <div>
               <span className="text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
-                Saldo Penjualan Event Tersedia
+                Saldo Penjualan Event Tersedia ({activeEvent?.title || 'Semua Event'})
               </span>
               <p className="text-3xl font-black text-emerald-700 dark:text-emerald-400 mt-1">
                 {formatCurrency(totalSalesOverall)}
@@ -2616,7 +2722,12 @@ export const OrganizerDashboardPage = () => {
               <X className="h-5 w-5" />
             </button>
 
-            <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Tambah Kategori Tiket</h3>
+            <div>
+              <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Tambah Kategori Tiket</h3>
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                Event: <span className="font-bold text-red-600 dark:text-rose-400">{activeEvent?.title || 'Belum dipilih'}</span>
+              </p>
+            </div>
 
             <div className="space-y-1">
               <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Nama Kategori</label>
@@ -2712,7 +2823,12 @@ export const OrganizerDashboardPage = () => {
               <X className="h-5 w-5" />
             </button>
 
-            <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Tambah Sesi Rundown</h3>
+            <div>
+              <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Tambah Sesi Rundown</h3>
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                Event: <span className="font-bold text-amber-600 dark:text-amber-400">{activeEvent?.title || 'Belum dipilih'}</span>
+              </p>
+            </div>
 
             <div className="space-y-1">
               <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Nama Sesi Acara</label>
@@ -2775,7 +2891,12 @@ export const OrganizerDashboardPage = () => {
               <X className="h-5 w-5" />
             </button>
 
-            <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Bulk Generate Kursi Event</h3>
+            <div>
+              <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Bulk Generate Kursi Event</h3>
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                Event: <span className="font-bold text-red-600 dark:text-rose-400">{activeEvent?.title || 'Belum dipilih'}</span>
+              </p>
+            </div>
 
             {(!venueSeatMaps || venueSeatMaps.length === 0) ? (
               <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300 space-y-2">
@@ -3161,7 +3282,12 @@ export const OrganizerDashboardPage = () => {
               <X className="h-5 w-5" />
             </button>
 
-            <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Registrasi Pintu Gate Baru</h3>
+            <div>
+              <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Registrasi Pintu Gate Baru</h3>
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                Event: <span className="font-bold text-red-600 dark:text-rose-400">{activeEvent?.title || 'Belum dipilih'}</span>
+              </p>
+            </div>
 
             <div className="space-y-1">
               <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Nama Gate</label>
