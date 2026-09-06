@@ -1,14 +1,14 @@
 import { useState } from 'react';
 import { useMyTickets, useTicket } from '../../hooks/useTicketing';
 import { useSubmitOrganizerRating } from '../../hooks/useOrganizers';
-import { Link } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
+import { formatCurrency } from '../../utils';
 import {
   Ticket as TicketIcon, Calendar, CheckCircle2, Clock,
   XCircle, QrCode, X, Search, AlertCircle, ChevronLeft, ChevronRight,
   Loader2, MapPin, Download, Eye, EyeOff, ShieldCheck,
   Armchair, Footprints, Sparkles, Printer, Star,
-  MessageSquarePlus, Check, LayoutGrid
+  MessageSquarePlus, Check, LayoutGrid, Mail
 } from 'lucide-react';
 import type { Ticket, TicketStatus } from '../../types';
 
@@ -373,196 +373,315 @@ export const TicketsPage = () => {
       )}
 
       {/* ========================================================================= */}
-      {/* Rich E-Ticket Modal with Toggleable Dynamic QR & Organizer Rating Info */}
+      {/* Rich E-Ticket Modal with Top Organizer Thumbnail, Order/Ticket IDs, */}
+      {/* Payment Amount, Refund Policy, Inclusions, and Contact Details */}
       {/* ========================================================================= */}
       {selectedTicket && activeTicket && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm overflow-y-auto">
-          <div className="relative w-full max-w-md overflow-hidden rounded-3xl glass-card-rainbow p-6 sm:p-7 shadow-2xl space-y-5 animate-in fade-in zoom-in-95 duration-150 my-8">
-            {/* Close Modal Button */}
-            <button
-              onClick={() => setSelectedTicket(null)}
-              className="absolute right-4 top-4 z-20 rounded-full bg-black/40 backdrop-blur-md p-1.5 text-white hover:bg-black/60 transition"
-            >
-              <X className="h-5 w-5" />
-            </button>
-
-            {/* Ticket Header & Event Title */}
-            <div className="space-y-2 border-b border-[#ebdcc4]/80 dark:border-[#381015]/80 pb-4">
-              <div className="flex items-center space-x-2">
-                <span className="rounded-full bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 px-3 py-0.5 text-[10px] font-black uppercase tracking-wider text-white shadow-xs">
-                  RAMAIKAN E-TICKET PASS
-                </span>
-                <span className="rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 text-[10px] font-bold px-2 py-0.5">
-                  {activeTicket.status}
-                </span>
-              </div>
-
-              <h2 className="text-xl font-black text-[#2c1710] dark:text-[#fff8eb] leading-tight">
-                {activeTicket.eventTitle || 'Concert Event Pass'}
-              </h2>
-
-              <div className="space-y-1 text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                <div className="flex items-center space-x-1.5">
-                  <MapPin className="h-3.5 w-3.5 text-rose-500 shrink-0" />
-                  <span>{activeTicket.venueName || 'Hall Venue'} · {activeTicket.venueAddress || 'Arena'}</span>
-                </div>
-                <div className="flex items-center space-x-1.5">
-                  <Calendar className="h-3.5 w-3.5 text-red-500 shrink-0" />
-                  <span>Waktu Pertunjukan: {formatDate(activeTicket.eventStartAt || activeTicket.createdAt)}</span>
-                </div>
-              </div>
-            </div>
-
-            {/* Organizer Info Header */}
-            <div className="flex items-center justify-between rounded-2xl bg-[#fffdf8]/80 dark:bg-[#200c10]/80 p-3 border border-[#ebdcc4]/60 dark:border-[#45141b]/60">
-              <div className="flex items-center space-x-3 min-w-0">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-red-600 to-amber-500 text-white font-black text-sm shrink-0 overflow-hidden">
-                  {activeTicket.organizerLogoUrl ? (
-                    <img src={activeTicket.organizerLogoUrl} alt={activeTicket.organizerName || 'Org'} className="h-full w-full object-cover" />
-                  ) : (
-                    <span>{activeTicket.organizerName ? activeTicket.organizerName.charAt(0) : 'P'}</span>
-                  )}
-                </div>
-                <div className="truncate">
-                  <span className="text-[10px] font-bold text-[#a88d7b] block uppercase">Penyelenggara Acara</span>
-                  <span className="text-xs font-black text-[#2c1710] dark:text-[#fff8eb] truncate block">
-                    {activeTicket.organizerName || 'RamaiKan Live Entertainment'}
-                  </span>
-                </div>
-              </div>
-
-              {activeTicket.organizerId ? (
-                <Link
-                  to={`/organizers/${activeTicket.organizerId}`}
-                  className="flex items-center space-x-1 bg-[#fef9c3] dark:bg-amber-950/60 px-2.5 py-1 rounded-xl border border-[#fef08a] dark:border-amber-900/60 hover:scale-105 transition"
-                >
-                  <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
-                  <span className="text-xs font-black text-[#2c1710] dark:text-[#fff8eb]">
-                    {activeTicket.organizerRating ? activeTicket.organizerRating.toFixed(1) : '5.0'}
-                  </span>
-                </Link>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 sm:p-4 backdrop-blur-sm overflow-y-auto">
+          <div className="relative w-full max-w-lg overflow-hidden rounded-3xl glass-card-rainbow shadow-2xl animate-in fade-in zoom-in-95 duration-150 my-6 bg-[#fffdfa] dark:bg-[#18080b] border border-[#ebdcc4] dark:border-[#381015]">
+            {/* 1. Top Event Image / Thumbnail Inputted by Organizer */}
+            <div className="relative h-44 sm:h-52 w-full bg-gradient-to-r from-red-950 via-rose-950 to-amber-950 overflow-hidden shrink-0">
+              {activeTicket.eventBannerUrl ? (
+                <img
+                  src={activeTicket.eventBannerUrl}
+                  alt={activeTicket.eventTitle || 'Event Banner Thumbnail'}
+                  className="h-full w-full object-cover"
+                />
               ) : (
-                <div className="flex items-center space-x-1 bg-[#fef9c3] dark:bg-amber-950/60 px-2.5 py-1 rounded-xl border border-[#fef08a] dark:border-amber-900/60">
-                  <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
-                  <span className="text-xs font-black text-[#2c1710] dark:text-[#fff8eb]">
-                    {activeTicket.organizerRating ? activeTicket.organizerRating.toFixed(1) : '5.0'}
-                  </span>
+                <div className="flex h-full w-full items-center justify-center bg-gradient-to-br from-red-900 to-amber-900 text-white/60 text-xs font-bold">
+                  Festival & Concert Visual Banner
                 </div>
               )}
-            </div>
+              <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent" />
 
-            {/* Ticket Holder & Seat Category Specs */}
-            <div className="grid grid-cols-2 gap-3 rounded-2xl bg-[#fffdf8]/60 dark:bg-[#200c10]/60 p-3.5 border border-[#ebdcc4]/60 dark:border-[#45141b]/60 text-xs">
-              <div>
-                <span className="text-[10px] font-bold text-[#a88d7b] block uppercase">Pemegang Tiket</span>
-                <span className="font-black text-[#2c1710] dark:text-[#fff8eb]">{activeTicket.holderName}</span>
-                <span className="text-[10px] text-[#7a5c48] block truncate">{activeTicket.holderEmail}</span>
-              </div>
-
-              <div className="text-right">
-                <span className="text-[10px] font-bold text-[#a88d7b] block uppercase">Kategori & Kursi</span>
-                <span className="font-black text-red-600 dark:text-amber-400 block">
-                  {activeTicket.categoryName || 'GENERAL'}
+              {/* Top Controls Overlay */}
+              <div className="absolute top-3.5 left-4 right-4 flex items-center justify-between z-10">
+                <span className="rounded-full bg-black/60 backdrop-blur-md px-3 py-1 text-[10px] font-black uppercase tracking-wider text-amber-300 border border-amber-500/30">
+                  RAMAIKAN E-TICKET PASS
                 </span>
-                <span className="text-[11px] font-bold text-[#5a3825] dark:text-[#decbaa]">
-                  {activeTicket.seatLabel || 'Standing'}
-                </span>
-              </div>
-            </div>
-
-            {/* Dynamic QR Section with Toggle Open/Close */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-black uppercase tracking-wider text-[#2c1710] dark:text-[#fff8eb] flex items-center space-x-1.5">
-                  <QrCode className="h-4 w-4 text-red-500" />
-                  <span>Dynamic Gate Scanner QR</span>
-                </span>
-
                 <button
-                  type="button"
-                  onClick={() => setIsQrOpen((prev) => !prev)}
-                  className="flex items-center space-x-1 rounded-xl bg-[#f7edd9] dark:bg-[#200c10] px-2.5 py-1 text-xs font-bold text-red-600 dark:text-amber-400 transition hover:bg-[#ebdcc4]"
+                  onClick={() => setSelectedTicket(null)}
+                  className="rounded-full bg-black/60 backdrop-blur-md p-1.5 text-white hover:bg-black/80 transition cursor-pointer"
+                  aria-label="Tutup Modal"
                 >
-                  {isQrOpen ? (
-                    <>
-                      <EyeOff className="h-3.5 w-3.5" />
-                      <span>Sembunyikan QR</span>
-                    </>
-                  ) : (
-                    <>
-                      <Eye className="h-3.5 w-3.5" />
-                      <span>Buka QR</span>
-                    </>
-                  )}
+                  <X className="h-5 w-5" />
                 </button>
               </div>
 
-              {/* Dynamic QR Box Container */}
-              {isQrOpen ? (
-                <div className="rounded-3xl border-2 border-dashed border-red-400 bg-white p-6 text-center space-y-4 shadow-inner">
-                  {isDetailLoading && !activeTicket.dynamicQrToken ? (
-                    <div className="h-52 flex items-center justify-center">
-                      <Loader2 className="h-10 w-10 animate-spin text-red-600" />
-                    </div>
-                  ) : (
-                    <div className="inline-flex flex-col items-center justify-center p-3 bg-white rounded-2xl shadow-md border border-slate-100">
-                      <QRCodeSVG
-                        value={activeTicket.dynamicQrToken || activeTicket.ticketCode}
-                        size={200}
-                        level="H"
-                        includeMargin
-                      />
-                    </div>
-                  )}
-
-                  <div className="space-y-1">
-                    <div className="flex items-center justify-center space-x-1 text-xs font-mono font-black text-[#2c1710]">
-                      <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-                      <span>PASSCODE: {activeTicket.ticketCode}</span>
-                    </div>
-                    <p className="text-[11px] text-[#7a5c48]">
-                      Tunjukkan layar ponsel dengan kecerahan maksimal ke petugas gate scanner.
-                    </p>
-                  </div>
+              {/* Event Title & Venue on Banner */}
+              <div className="absolute bottom-3.5 left-4 right-4 z-10 text-white space-y-1">
+                <div className="flex items-center gap-2">
+                  <span className="rounded-full bg-emerald-500/90 text-white text-[10px] font-black px-2.5 py-0.5 shadow-xs">
+                    {activeTicket.status}
+                  </span>
+                  <span className="rounded-full bg-white/20 backdrop-blur-md px-2.5 py-0.5 text-[10px] font-bold text-white">
+                    {activeTicket.categoryName || 'GENERAL'}
+                  </span>
                 </div>
-              ) : (
-                <div className="rounded-3xl border border-[#ebdcc4] bg-[#f7edd9]/50 dark:border-[#45141b] dark:bg-[#200c10]/50 p-6 text-center space-y-3">
-                  <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-400">
-                    <ShieldCheck className="h-6 w-6" />
-                  </div>
-                  <div>
-                    <p className="text-xs font-bold text-[#2c1710] dark:text-[#fff8eb]">
-                      QR Code Disembunyikan
-                    </p>
-                    <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
-                      Klik "Buka QR" saat Anda sudah berada di depan gate scanner venue.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsQrOpen(true)}
-                    className="rounded-xl bg-gradient-to-r from-red-600 to-amber-500 px-4 py-1.5 text-xs font-bold text-white shadow-md hover:opacity-95"
-                  >
-                    Buka QR Sekarang
-                  </button>
+                <h2 className="text-lg sm:text-xl font-black text-white leading-snug drop-shadow-md">
+                  {activeTicket.eventTitle || 'Event Pass'}
+                </h2>
+                <div className="flex items-center text-xs text-white/80 gap-1 truncate">
+                  <MapPin className="h-3.5 w-3.5 text-rose-400 shrink-0" />
+                  <span className="truncate">{activeTicket.venueName || 'Venue'} · {activeTicket.venueAddress || 'Lokasi'}</span>
                 </div>
-              )}
+              </div>
             </div>
 
-            {/* Action Buttons: Download / Print E-Ticket */}
-            <div className="flex space-x-3 pt-2">
+            {/* Modal Scrollable Content Body */}
+            <div className="p-5 sm:p-6 space-y-4 max-h-[calc(85vh-200px)] overflow-y-auto">
+              {/* 2. Order ID, Ticket ID, Jumlah Pembayaran & Tanggal Terbit */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 rounded-2xl bg-[#f7edd9]/60 dark:bg-[#200c10]/60 p-3.5 border border-[#ebdcc4]/60 dark:border-[#45141b]/60 text-xs">
+                <div className="space-y-0.5">
+                  <span className="text-[10px] font-bold text-[#a88d7b] block uppercase">Order ID</span>
+                  <span className="font-mono font-bold text-[#2c1710] dark:text-[#fff8eb] block truncate" title={activeTicket.orderId}>
+                    {activeTicket.orderId ? activeTicket.orderId.slice(0, 10) + '...' : '-'}
+                  </span>
+                </div>
+                <div className="space-y-0.5">
+                  <span className="text-[10px] font-bold text-[#a88d7b] block uppercase">Ticket ID</span>
+                  <span className="font-mono font-bold text-red-600 dark:text-red-400 block truncate" title={activeTicket.id}>
+                    {activeTicket.id ? activeTicket.id.slice(0, 10) + '...' : '-'}
+                  </span>
+                </div>
+                <div className="space-y-0.5">
+                  <span className="text-[10px] font-bold text-[#a88d7b] block uppercase">Jumlah Pembayaran</span>
+                  <span className="font-black text-emerald-600 dark:text-emerald-400 block truncate">
+                    {formatCurrency(activeTicket.price || 0)}
+                  </span>
+                </div>
+                <div className="space-y-0.5">
+                  <span className="text-[10px] font-bold text-[#a88d7b] block uppercase">Date of Issue</span>
+                  <span className="font-medium text-[#2c1710] dark:text-[#fff8eb] block truncate">
+                    {formatShortDate(activeTicket.createdAt)}
+                  </span>
+                </div>
+              </div>
+
+              {/* 3. Valid On & Kebijakan Refund (ON/OFF sesuai organizer) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* Valid On Card */}
+                <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3.5 space-y-1 dark:border-[#45141b] dark:bg-[#200c10]/50">
+                  <span className="text-[10px] font-black uppercase text-[#a88d7b] flex items-center gap-1">
+                    <Calendar className="h-3 w-3 text-red-500" />
+                    Valid On (Jadwal Acara)
+                  </span>
+                  <p className="text-xs font-bold text-[#2c1710] dark:text-[#fff8eb]">
+                    {formatDate(activeTicket.eventStartAt || activeTicket.createdAt)}
+                  </p>
+                  {activeTicket.eventEndAt && (
+                    <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+                      s/d {formatDate(activeTicket.eventEndAt)}
+                    </p>
+                  )}
+                </div>
+
+                {/* Kebijakan Refund Card */}
+                <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3.5 space-y-1 dark:border-[#45141b] dark:bg-[#200c10]/50">
+                  <span className="text-[10px] font-black uppercase text-[#a88d7b] flex items-center gap-1">
+                    <ShieldCheck className="h-3 w-3 text-emerald-500" />
+                    Kebijakan Refund
+                  </span>
+                  <div>
+                    {activeTicket.isRefundable ? (
+                      <div className="inline-flex items-center gap-1 rounded-full bg-emerald-100 dark:bg-emerald-950/80 px-2.5 py-0.5 text-[11px] font-black text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
+                        <span>🟢 Bisa Refund (Dapat Dikembalikan)</span>
+                      </div>
+                    ) : (
+                      <div className="inline-flex items-center gap-1 rounded-full bg-neutral-100 dark:bg-neutral-800 px-2.5 py-0.5 text-[11px] font-black text-neutral-600 dark:text-neutral-300 border border-neutral-300 dark:border-neutral-700">
+                        <span>🔴 Non-Refundable (Tidak Dapat Refund)</span>
+                      </div>
+                    )}
+                  </div>
+                  <p className="text-[10px] text-[#7a5c48] dark:text-[#decbaa]">
+                    {activeTicket.isRefundable
+                      ? 'Kategori tiket ini memenuhi syarat pengembalian dana pembatalan.'
+                      : 'Tiket ini bersifat final dan tidak dapat ditukar atau direfund.'}
+                  </p>
+                </div>
+              </div>
+
+              {/* 4. What's Included / Fasilitas Tiket */}
+              <div className="rounded-2xl bg-gradient-to-r from-amber-500/10 via-rose-500/10 to-amber-500/5 p-3.5 border border-amber-500/20 space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-black uppercase text-amber-800 dark:text-amber-300 flex items-center gap-1.5">
+                    <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                    What's Included / Fasilitas Tiket:
+                  </span>
+                  <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-black text-amber-800 dark:text-amber-300">
+                    {activeTicket.categoryName}
+                  </span>
+                </div>
+                <p className="text-xs font-semibold text-[#2c1710] dark:text-[#fff8eb] leading-relaxed">
+                  {activeTicket.whatsIncluded ||
+                    'Akses masuk pintu resmi venue acara, gelang festival wristband, dan akses area pertunjukan musik.'}
+                </p>
+              </div>
+
+              {/* 5. Identitas Pemegang Tiket & Contact Details */}
+              <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3.5 space-y-3 dark:border-[#45141b] dark:bg-[#200c10]/50 text-xs">
+                <div className="flex items-center justify-between border-b border-[#ebdcc4]/60 dark:border-[#381015] pb-2">
+                  <span className="text-[11px] font-black uppercase text-[#5a3825] dark:text-[#decbaa]">
+                    👤 Data Identitas & Kontak Penonton
+                  </span>
+                  <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                    <Mail className="h-3 w-3" />
+                    Terkirim ke Email Ini
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <span className="text-[10px] font-bold text-[#a88d7b] block uppercase">Nama Lengkap (Sesuai KTP)</span>
+                    <span className="font-black text-[#2c1710] dark:text-[#fff8eb]">{activeTicket.holderName}</span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold text-[#a88d7b] block uppercase">Nomor Induk Kependudukan (NIK)</span>
+                    <span className="font-mono font-bold text-[#2c1710] dark:text-[#fff8eb]">
+                      {activeTicket.holderNik || '-'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold text-[#a88d7b] block uppercase">Email Address (Penerima Tiket)</span>
+                    <span className="font-medium text-[#2c1710] dark:text-[#fff8eb] break-all">
+                      {activeTicket.holderEmail}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold text-[#a88d7b] block uppercase">Nomor WhatsApp / HP</span>
+                    <span className="font-mono font-bold text-[#2c1710] dark:text-[#fff8eb]">
+                      {activeTicket.holderPhone || '-'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold text-[#a88d7b] block uppercase">Kontak Darurat (Emergency)</span>
+                    <span className="font-mono font-bold text-[#2c1710] dark:text-[#fff8eb]">
+                      {activeTicket.emergencyContact || '-'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[10px] font-bold text-[#a88d7b] block uppercase">Hotline Penyelenggara</span>
+                    <span className="font-mono font-bold text-red-600 dark:text-amber-400">
+                      {activeTicket.organizerPhone || '0812-RAMAIKAN'}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* 6. Dynamic QR Section with Toggle Open/Close */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-black uppercase tracking-wider text-[#2c1710] dark:text-[#fff8eb] flex items-center space-x-1.5">
+                    <QrCode className="h-4 w-4 text-red-500" />
+                    <span>Dynamic Gate Scanner QR & Passcode</span>
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsQrOpen((prev) => !prev)}
+                    className="flex items-center space-x-1 rounded-xl bg-[#f7edd9] dark:bg-[#200c10] px-2.5 py-1 text-xs font-bold text-red-600 dark:text-amber-400 transition hover:bg-[#ebdcc4] cursor-pointer"
+                  >
+                    {isQrOpen ? (
+                      <>
+                        <EyeOff className="h-3.5 w-3.5" />
+                        <span>Sembunyikan QR</span>
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="h-3.5 w-3.5" />
+                        <span>Buka QR</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {isQrOpen ? (
+                  <div className="rounded-3xl border-2 border-dashed border-red-400 bg-white p-5 text-center space-y-3 shadow-inner">
+                    {isDetailLoading && !activeTicket.dynamicQrToken ? (
+                      <div className="h-44 flex items-center justify-center">
+                        <Loader2 className="h-8 w-8 animate-spin text-red-600" />
+                      </div>
+                    ) : (
+                      <div className="inline-flex flex-col items-center justify-center p-3 bg-white rounded-2xl shadow-md border border-slate-100">
+                        <QRCodeSVG
+                          value={activeTicket.dynamicQrToken || activeTicket.ticketCode}
+                          size={180}
+                          level="H"
+                          includeMargin
+                        />
+                      </div>
+                    )}
+
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-center space-x-1 text-xs font-mono font-black text-[#2c1710]">
+                        <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                        <span>KODE TIKET: {activeTicket.ticketCode}</span>
+                      </div>
+                      <p className="text-[11px] text-[#7a5c48]">
+                        Tunjukkan layar barcode / QR ini kepada petugas scan tiket di pintu masuk acara.
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-3xl border border-[#ebdcc4] bg-[#f7edd9]/50 dark:border-[#45141b] dark:bg-[#200c10]/50 p-5 text-center space-y-2">
+                    <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-400">
+                      <ShieldCheck className="h-5 w-5" />
+                    </div>
+                    <p className="text-xs font-bold text-[#2c1710] dark:text-[#fff8eb]">
+                      QR Pass Disembunyikan
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setIsQrOpen(true)}
+                      className="rounded-xl bg-gradient-to-r from-red-600 to-amber-500 px-4 py-1.5 text-xs font-bold text-white shadow-md hover:opacity-95 cursor-pointer"
+                    >
+                      Tampilkan QR Pass
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* 7. Penyelenggara Acara & Rating */}
+              <div className="flex items-center justify-between rounded-2xl bg-[#fffdf8] dark:bg-[#200c10]/80 p-3 border border-[#ebdcc4]/60 dark:border-[#45141b]/60">
+                <div className="flex items-center space-x-3 min-w-0">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-red-600 to-amber-500 text-white font-black text-sm shrink-0 overflow-hidden">
+                    {activeTicket.organizerLogoUrl ? (
+                      <img src={activeTicket.organizerLogoUrl} alt={activeTicket.organizerName || 'Org'} className="h-full w-full object-cover" />
+                    ) : (
+                      <span>{activeTicket.organizerName ? activeTicket.organizerName.charAt(0) : 'P'}</span>
+                    )}
+                  </div>
+                  <div className="truncate">
+                    <span className="text-[10px] font-bold text-[#a88d7b] block uppercase">Penyelenggara Acara</span>
+                    <span className="text-xs font-black text-[#2c1710] dark:text-[#fff8eb] truncate block">
+                      {activeTicket.organizerName || 'RamaiKan Live Entertainment'}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="flex items-center space-x-1 bg-[#fef9c3] dark:bg-amber-950/60 px-2.5 py-1 rounded-xl border border-[#fef08a] dark:border-amber-900/60 shrink-0">
+                  <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
+                  <span className="text-xs font-black text-[#2c1710] dark:text-[#fff8eb]">
+                    {activeTicket.organizerRating ? activeTicket.organizerRating.toFixed(1) : '5.0'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Bottom Actions: Print & Download */}
+            <div className="p-4 sm:p-5 border-t border-[#ebdcc4]/80 dark:border-[#381015] bg-[#fffdfa] dark:bg-[#18080b] flex space-x-3">
               <button
                 type="button"
                 onClick={handlePrintTicket}
-                className="flex-1 flex items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 text-white py-3 text-xs font-black shadow-lg shadow-red-500/20 hover:opacity-95 active:scale-95 transition"
+                className="flex-1 flex items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 text-white py-3 text-xs font-black shadow-lg shadow-red-500/20 hover:opacity-95 active:scale-95 transition cursor-pointer"
               >
                 <Download className="h-4 w-4" />
-                <span>Unduh E-Ticket (Print)</span>
+                <span>Unduh / Cetak E-Ticket Lengkap</span>
               </button>
               <button
                 type="button"
                 onClick={handlePrintTicket}
-                className="flex items-center justify-center rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] dark:border-[#45141b] dark:bg-[#200c10] p-3 text-[#2c1710] dark:text-[#fff8eb] hover:bg-[#f7edd9]"
+                className="flex items-center justify-center rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] dark:border-[#45141b] dark:bg-[#200c10] p-3 text-[#2c1710] dark:text-[#fff8eb] hover:bg-[#f7edd9] cursor-pointer"
                 title="Cetak Tiket"
               >
                 <Printer className="h-4 w-4" />

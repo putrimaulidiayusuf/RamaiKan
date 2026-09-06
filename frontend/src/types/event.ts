@@ -106,6 +106,8 @@ export interface TicketCategory {
   price: number;
   capacity: number;
   available: number;
+  isRefundable?: boolean;
+  whatsIncluded?: string | null;
   saleStartAt: string;
   saleEndAt: string;
 }

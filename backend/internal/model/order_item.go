@@ -14,6 +14,8 @@ type OrderItem struct {
 	HolderName       *string   `gorm:"column:holder_name;type:varchar(100)" json:"holderName,omitempty"`
 	HolderNIK        *string   `gorm:"column:holder_nik;type:varchar(30)" json:"holderNik,omitempty"`
 	HolderPhone      *string   `gorm:"column:holder_phone;type:varchar(30)" json:"holderPhone,omitempty"`
+	HolderEmail      *string   `gorm:"column:holder_email;type:varchar(100)" json:"holderEmail,omitempty"`
+	EmergencyContact *string   `gorm:"column:emergency_contact;type:varchar(100)" json:"emergencyContact,omitempty"`
 	CreatedAt        time.Time `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
 	UpdatedAt        time.Time `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
 }

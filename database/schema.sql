@@ -302,6 +302,8 @@ CREATE TABLE ticket_categories (
     available INT NOT NULL,
     sale_start_at DATETIME NOT NULL,
     sale_end_at DATETIME NOT NULL,
+    is_refundable BOOLEAN NOT NULL DEFAULT FALSE,
+    whats_included TEXT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
@@ -471,6 +473,8 @@ CREATE TABLE order_items (
     holder_name VARCHAR(100) NULL,
     holder_nik VARCHAR(30) NULL,
     holder_phone VARCHAR(30) NULL,
+    holder_email VARCHAR(100) NULL,
+    emergency_contact VARCHAR(100) NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 

@@ -64,16 +64,21 @@ export interface EventAnalytics {
 export interface Attendee {
   ticketId: string;
   ticketCode?: string;
+  orderId?: string;
   holderName: string;
   holderNik?: string;
   holderPhone?: string;
   holderEmail?: string;
   emergencyContact?: string;
+  status: string;
+  price?: number;
+  isRefundable?: boolean;
+  whatsIncluded?: string | null;
   categoryName?: string;
+  seatLabel?: string;
   sessionName?: string;
   gateName?: string;
   scannedBy?: string;
-  status: string;
   purchasedAt?: string;
   validatedAt?: string;
 }

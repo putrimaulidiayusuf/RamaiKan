@@ -44,6 +44,8 @@ export interface AttendeePayload {
   holderName: string;
   holderNik: string;
   holderPhone?: string;
+  holderEmail?: string;
+  emergencyContact?: string;
 }
 
 export interface CreateOrderPayload {
@@ -89,6 +91,12 @@ export interface Ticket {
   status: TicketStatus;
   holderName: string;
   holderEmail: string;
+  holderNik?: string | null;
+  holderPhone?: string | null;
+  emergencyContact?: string | null;
+  price?: number;
+  isRefundable?: boolean;
+  whatsIncluded?: string | null;
   seatId?: string | null;
   ticketCategoryId: string;
   createdAt: string;
@@ -99,6 +107,7 @@ export interface Ticket {
   venueName?: string;
   venueAddress?: string;
   eventStartAt?: string | null;
+  eventEndAt?: string | null;
   categoryName?: string;
   categoryColor?: string;
   categoryPosture?: string;
@@ -106,5 +115,6 @@ export interface Ticket {
   organizerId?: string;
   organizerName?: string;
   organizerLogoUrl?: string | null;
+  organizerPhone?: string | null;
   organizerRating?: number;
 }

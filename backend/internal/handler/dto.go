@@ -295,6 +295,12 @@ type TicketDTO struct {
 	Status           string     `json:"status"`
 	HolderName       string     `json:"holderName"`
 	HolderEmail      string     `json:"holderEmail"`
+	HolderNIK        *string    `json:"holderNik,omitempty"`
+	HolderPhone      *string    `json:"holderPhone,omitempty"`
+	EmergencyContact *string    `json:"emergencyContact,omitempty"`
+	Price            float64    `json:"price"`
+	IsRefundable     bool       `json:"isRefundable"`
+	WhatsIncluded    *string    `json:"whatsIncluded,omitempty"`
 	SeatID           *string    `json:"seatId"`
 	TicketCategoryID string     `json:"ticketCategoryId"`
 	CreatedAt        time.Time  `json:"createdAt"`
@@ -305,6 +311,7 @@ type TicketDTO struct {
 	VenueName        string     `json:"venueName,omitempty"`
 	VenueAddress     string     `json:"venueAddress,omitempty"`
 	EventStartAt     *time.Time `json:"eventStartAt,omitempty"`
+	EventEndAt       *time.Time `json:"eventEndAt,omitempty"`
 	CategoryName     string     `json:"categoryName,omitempty"`
 	CategoryColor    string     `json:"categoryColor,omitempty"`
 	CategoryPosture  string     `json:"categoryPosture,omitempty"`
@@ -312,6 +319,7 @@ type TicketDTO struct {
 	OrganizerID      string     `json:"organizerId,omitempty"`
 	OrganizerName    string     `json:"organizerName,omitempty"`
 	OrganizerLogoURL *string    `json:"organizerLogoUrl,omitempty"`
+	OrganizerPhone   *string    `json:"organizerPhone,omitempty"`
 	OrganizerRating  float64    `json:"organizerRating,omitempty"`
 }
 
@@ -351,6 +359,12 @@ func mapTicketDTO(t *model.Ticket) TicketDTO {
 		Status:           t.Status,
 		HolderName:       t.HolderName,
 		HolderEmail:      t.HolderEmail,
+		HolderNIK:        t.HolderNIK,
+		HolderPhone:      t.HolderPhone,
+		EmergencyContact: t.EmergencyContact,
+		Price:            t.Price,
+		IsRefundable:     t.IsRefundable,
+		WhatsIncluded:    t.WhatsIncluded,
 		SeatID:           t.SeatID,
 		TicketCategoryID: t.TicketCategoryID,
 		CreatedAt:        t.CreatedAt,
@@ -360,6 +374,7 @@ func mapTicketDTO(t *model.Ticket) TicketDTO {
 		VenueName:        t.VenueName,
 		VenueAddress:     t.VenueAddress,
 		EventStartAt:     t.EventStartAt,
+		EventEndAt:       t.EventEndAt,
 		CategoryName:     categoryName,
 		CategoryColor:    categoryColor,
 		CategoryPosture:  categoryPosture,
@@ -367,6 +382,7 @@ func mapTicketDTO(t *model.Ticket) TicketDTO {
 		OrganizerID:      t.OrganizerID,
 		OrganizerName:    t.OrganizerName,
 		OrganizerLogoURL: t.OrganizerLogoURL,
+		OrganizerPhone:   t.OrganizerPhone,
 		OrganizerRating:  orgRating,
 	}
 }
@@ -440,12 +456,16 @@ func mapEventScheduleDTOs(schedules []model.EventSchedule) []EventScheduleDTO {
 type AttendeeDTO struct {
 	TicketID         string     `json:"ticketId"`
 	TicketCode       string     `json:"ticketCode"`
+	OrderID          string     `json:"orderId"`
 	HolderName       string     `json:"holderName"`
 	HolderNIK        *string    `json:"holderNIK,omitempty"`
 	HolderEmail      string     `json:"holderEmail"`
 	HolderPhone      *string    `json:"holderPhone,omitempty"`
 	EmergencyContact *string    `json:"emergencyContact,omitempty"`
 	Status           string     `json:"status"`
+	Price            float64    `json:"price"`
+	IsRefundable     bool       `json:"isRefundable"`
+	WhatsIncluded    *string    `json:"whatsIncluded,omitempty"`
 	PurchasedAt      time.Time  `json:"purchasedAt"`
 	ValidatedAt      *time.Time `json:"validatedAt,omitempty"`
 	ScannedBy        *string    `json:"scannedBy,omitempty"`
@@ -467,12 +487,16 @@ func mapAttendeeDTO(t *model.Ticket) AttendeeDTO {
 	return AttendeeDTO{
 		TicketID:         t.ID,
 		TicketCode:       t.TicketCode,
+		OrderID:          t.OrderID,
 		HolderName:       t.HolderName,
 		HolderNIK:        t.HolderNIK,
 		HolderEmail:      t.HolderEmail,
 		HolderPhone:      t.HolderPhone,
 		EmergencyContact: t.EmergencyContact,
 		Status:           t.Status,
+		Price:            t.Price,
+		IsRefundable:     t.IsRefundable,
+		WhatsIncluded:    t.WhatsIncluded,
 		PurchasedAt:      t.CreatedAt,
 		ValidatedAt:      t.UsedAt,
 		ScannedBy:        t.ScannedBy,
@@ -493,19 +517,21 @@ func mapAttendeeDTOs(tickets []model.Ticket) []AttendeeDTO {
 
 // TicketCategoryDTO matches OpenAPI TicketCategory schema with rich UI details
 type TicketCategoryDTO struct {
-	ID          string    `json:"id"`
-	EventID     string    `json:"eventId"`
-	Name        string    `json:"name"`
-	Description *string   `json:"description"`
-	Section     string    `json:"section"`
-	Posture     string    `json:"posture"` // "DUDUK" or "BERDIRI"
-	Color       string    `json:"color"`   // "amber", "pink", "purple", "blue", "yellow", "green"
-	Perks       string    `json:"perks"`
-	Price       float64   `json:"price"`
-	Capacity    int       `json:"capacity"`
-	Available   int       `json:"available"`
-	SaleStartAt time.Time `json:"saleStartAt"`
-	SaleEndAt   time.Time `json:"saleEndAt"`
+	ID            string    `json:"id"`
+	EventID       string    `json:"eventId"`
+	Name          string    `json:"name"`
+	Description   *string   `json:"description"`
+	Section       string    `json:"section"`
+	Posture       string    `json:"posture"` // "DUDUK" or "BERDIRI"
+	Color         string    `json:"color"`   // "amber", "pink", "purple", "blue", "yellow", "green"
+	Perks         string    `json:"perks"`
+	Price         float64   `json:"price"`
+	Capacity      int       `json:"capacity"`
+	Available     int       `json:"available"`
+	IsRefundable  bool      `json:"isRefundable"`
+	WhatsIncluded *string   `json:"whatsIncluded,omitempty"`
+	SaleStartAt   time.Time `json:"saleStartAt"`
+	SaleEndAt     time.Time `json:"saleEndAt"`
 }
 
 func mapTicketCategoryDTO(tc *model.TicketCategory) TicketCategoryDTO {
@@ -526,19 +552,21 @@ func mapTicketCategoryDTO(tc *model.TicketCategory) TicketCategoryDTO {
 	}
 
 	return TicketCategoryDTO{
-		ID:          tc.ID,
-		EventID:     tc.EventID,
-		Name:        tc.Name,
-		Description: tc.Description,
-		Section:     section,
-		Posture:     posture,
-		Color:       color,
-		Perks:       perks,
-		Price:       tc.Price,
-		Capacity:    tc.Capacity,
-		Available:   tc.Available,
-		SaleStartAt: tc.SaleStartAt,
-		SaleEndAt:   tc.SaleEndAt,
+		ID:            tc.ID,
+		EventID:       tc.EventID,
+		Name:          tc.Name,
+		Description:   tc.Description,
+		Section:       section,
+		Posture:       posture,
+		Color:         color,
+		Perks:         perks,
+		Price:         tc.Price,
+		Capacity:      tc.Capacity,
+		Available:     tc.Available,
+		IsRefundable:  tc.IsRefundable,
+		WhatsIncluded: tc.WhatsIncluded,
+		SaleStartAt:   tc.SaleStartAt,
+		SaleEndAt:     tc.SaleEndAt,
 	}
 }
 

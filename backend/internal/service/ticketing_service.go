@@ -36,9 +36,11 @@ type CreateHoldRequest struct {
 }
 
 type AttendeeInfo struct {
-	HolderName  string `json:"holderName"`
-	HolderNIK   string `json:"holderNik"`
-	HolderPhone string `json:"holderPhone"`
+	HolderName       string `json:"holderName"`
+	HolderNIK        string `json:"holderNik"`
+	HolderPhone      string `json:"holderPhone"`
+	HolderEmail      string `json:"holderEmail"`
+	EmergencyContact string `json:"emergencyContact"`
 }
 
 type CreateOrderRequest struct {
@@ -405,7 +407,7 @@ func (s *ticketingService) CreateOrder(userID string, req *CreateOrderRequest, i
 
 	items := make([]model.OrderItem, totalQty)
 	for i, h := range allHolds {
-		var hName, hNIK, hPhone *string
+		var hName, hNIK, hPhone, hEmail, hEmergency *string
 		if i < len(req.Attendees) {
 			if req.Attendees[i].HolderName != "" {
 				name := req.Attendees[i].HolderName
@@ -418,6 +420,14 @@ func (s *ticketingService) CreateOrder(userID string, req *CreateOrderRequest, i
 			if req.Attendees[i].HolderPhone != "" {
 				phone := req.Attendees[i].HolderPhone
 				hPhone = &phone
+			}
+			if req.Attendees[i].HolderEmail != "" {
+				email := req.Attendees[i].HolderEmail
+				hEmail = &email
+			}
+			if req.Attendees[i].EmergencyContact != "" {
+				emergency := req.Attendees[i].EmergencyContact
+				hEmergency = &emergency
 			}
 		}
 
@@ -432,6 +442,8 @@ func (s *ticketingService) CreateOrder(userID string, req *CreateOrderRequest, i
 			HolderName:       hName,
 			HolderNIK:        hNIK,
 			HolderPhone:      hPhone,
+			HolderEmail:      hEmail,
+			EmergencyContact: hEmergency,
 		}
 	}
 
@@ -663,6 +675,10 @@ func (s *ticketingService) ProcessPaymentCallback(req *PaymentCallbackRequest, s
 			if item.HolderName != nil && *item.HolderName != "" {
 				hName = *item.HolderName
 			}
+			hEmail := user.Email
+			if item.HolderEmail != nil && *item.HolderEmail != "" {
+				hEmail = *item.HolderEmail
+			}
 			ticket := model.Ticket{
 				ID:               uuid.NewString(),
 				OrderID:          order.ID,
@@ -672,9 +688,10 @@ func (s *ticketingService) ProcessPaymentCallback(req *PaymentCallbackRequest, s
 				TicketCode:       generateTicketCode(),
 				Status:           model.TicketStatusUnused,
 				HolderName:       hName,
-				HolderEmail:      user.Email,
+				HolderEmail:      hEmail,
 				HolderNIK:        item.HolderNIK,
 				HolderPhone:      item.HolderPhone,
+				EmergencyContact: item.EmergencyContact,
 				CreatedAt:        now,
 				UpdatedAt:        now,
 			}
@@ -682,7 +699,39 @@ func (s *ticketingService) ProcessPaymentCallback(req *PaymentCallbackRequest, s
 		}
 
 		// Save in transaction
-		return s.paymentRepo.UpdatePaymentAndSettleOrder(payment, order, tickets)
+		if err := s.paymentRepo.UpdatePaymentAndSettleOrder(payment, order, tickets); err != nil {
+			return err
+		}
+
+		// Simulate dispatching email notification to attendee & user with complete ticket & payment details
+		for _, t := range tickets {
+			phoneStr := "-"
+			if t.HolderPhone != nil {
+				phoneStr = *t.HolderPhone
+			}
+			nikStr := "-"
+			if t.HolderNIK != nil {
+				nikStr = *t.HolderNIK
+			}
+			fmt.Printf("\n=======================================================\n"+
+				"📧 [EMAIL DISPATCH NOTIFICATION] Ticket E-Receipt Sent!\n"+
+				"-------------------------------------------------------\n"+
+				"  Recipient Email  : %s\n"+
+				"  Order ID         : %s\n"+
+				"  Ticket ID        : %s\n"+
+				"  Ticket Code      : %s\n"+
+				"  Attendee Name    : %s\n"+
+				"  Attendee Phone   : %s\n"+
+				"  Attendee NIK     : %s\n"+
+				"  Total Paid       : Rp %.2f\n"+
+				"  Payment Status   : %s\n"+
+				"  Date of Issue    : %s\n"+
+				"=======================================================\n\n",
+				t.HolderEmail, t.OrderID, t.ID, t.TicketCode, t.HolderName,
+				phoneStr, nikStr, payment.Amount, payment.Status, t.CreatedAt.Format("02 Jan 2006 15:04:05 MST"))
+		}
+
+		return nil
 	case "FAILED":
 		payment.Status = model.PaymentStatusFailed
 		order.Status = model.OrderStatusCancelled

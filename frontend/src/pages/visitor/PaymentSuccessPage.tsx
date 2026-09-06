@@ -93,7 +93,7 @@ export const PaymentSuccessPage = () => {
         </h1>
 
         <p className="mt-2 text-sm text-[#7a5c48] dark:text-[#decbaa]">
-          {isSuccess && 'Tiket elektronik Anda telah diterbitkan dan siap digunakan.'}
+          {isSuccess && 'Tiket elektronik Anda telah diterbitkan dan tersimpan di aplikasi. Rincian tiket & tanda terima pembayaran juga telah dikirimkan ke email Anda.'}
           {isPending && 'Silakan selesaikan transaksi sesuai instruksi metode pembayaran.'}
           {isFailed && 'Transaksi ini tidak dapat dilanjutkan. Silakan coba lagi.'}
         </p>

@@ -68,21 +68,25 @@ type SubmitPromotionRequest struct {
 }
 
 type CreateTicketCategoryRequest struct {
-	Name        string     `json:"name" binding:"required"`
-	Description *string    `json:"description"`
-	Price       float64    `json:"price" binding:"required,gte=0"`
-	Capacity    int        `json:"capacity" binding:"required,gt=0"`
-	SaleStartAt *time.Time `json:"saleStartAt"`
-	SaleEndAt   *time.Time `json:"saleEndAt"`
+	Name          string     `json:"name" binding:"required"`
+	Description   *string    `json:"description"`
+	Price         float64    `json:"price" binding:"required,gte=0"`
+	Capacity      int        `json:"capacity" binding:"required,gt=0"`
+	IsRefundable  *bool      `json:"isRefundable"`
+	WhatsIncluded *string    `json:"whatsIncluded"`
+	SaleStartAt   *time.Time `json:"saleStartAt"`
+	SaleEndAt     *time.Time `json:"saleEndAt"`
 }
 
 type UpdateTicketCategoryRequest struct {
-	Name        *string    `json:"name"`
-	Description *string    `json:"description"`
-	Price       *float64   `json:"price" binding:"omitempty,gte=0"`
-	Capacity    *int       `json:"capacity" binding:"omitempty,gt=0"`
-	SaleStartAt *time.Time `json:"saleStartAt"`
-	SaleEndAt   *time.Time `json:"saleEndAt"`
+	Name          *string    `json:"name"`
+	Description   *string    `json:"description"`
+	Price         *float64   `json:"price" binding:"omitempty,gte=0"`
+	Capacity      *int       `json:"capacity" binding:"omitempty,gt=0"`
+	IsRefundable  *bool      `json:"isRefundable"`
+	WhatsIncluded *string    `json:"whatsIncluded"`
+	SaleStartAt   *time.Time `json:"saleStartAt"`
+	SaleEndAt     *time.Time `json:"saleEndAt"`
 }
 
 type CreateEventScheduleRequest struct {
@@ -484,16 +488,23 @@ func (s *eventService) CreateTicketCategory(userID string, eventID string, req *
 		return nil, errors.New("sale start time must be before sale end time")
 	}
 
+	isRefundable := false
+	if req.IsRefundable != nil {
+		isRefundable = *req.IsRefundable
+	}
+
 	cat := &model.TicketCategory{
-		ID:          uuid.New().String(),
-		EventID:     eventID,
-		Name:        req.Name,
-		Description: req.Description,
-		Price:       req.Price,
-		Capacity:    req.Capacity,
-		Available:   req.Capacity,
-		SaleStartAt: saleStart,
-		SaleEndAt:   saleEnd,
+		ID:            uuid.New().String(),
+		EventID:       eventID,
+		Name:          req.Name,
+		Description:   req.Description,
+		Price:         req.Price,
+		Capacity:      req.Capacity,
+		Available:     req.Capacity,
+		IsRefundable:  isRefundable,
+		WhatsIncluded: req.WhatsIncluded,
+		SaleStartAt:   saleStart,
+		SaleEndAt:     saleEnd,
 	}
 
 	if err := s.ticketCategoryRepo.Create(cat); err != nil {
@@ -536,6 +547,12 @@ func (s *eventService) UpdateTicketCategory(userID string, eventID string, categ
 		if cat.Available < 0 {
 			cat.Available = 0
 		}
+	}
+	if req.IsRefundable != nil {
+		cat.IsRefundable = *req.IsRefundable
+	}
+	if req.WhatsIncluded != nil {
+		cat.WhatsIncluded = req.WhatsIncluded
 	}
 	if req.SaleStartAt != nil {
 		cat.SaleStartAt = *req.SaleStartAt
