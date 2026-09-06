@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   CheckCircle2,
@@ -20,10 +20,12 @@ import {
   ExternalLink,
   Lock,
   Upload,
+  UploadCloud,
   FileText,
   Image as ImageIcon,
   Link as LinkIcon,
   AlertTriangle,
+  Layers,
 } from 'lucide-react';
 import {
   EVENT_SCALES,
@@ -95,6 +97,16 @@ interface EventStudioModalProps {
   onCreateVenue?: (venue: { name: string; address: string; city: string; capacity: number; openingTime?: string; closingTime?: string }) => Promise<string>;
   onNavigateToVenues?: () => void;
   confirmedVendors?: Array<{ id: string; name: string; category?: string; picName?: string; picPhone?: string }>;
+  registeredGates?: Array<{
+    id: string;
+    name: string;
+    location?: string;
+    accessCode?: string;
+    staffName?: string;
+    staffPhone?: string;
+    scanStartTime?: string;
+    scanEndTime?: string;
+  }>;
 }
 
 const STEPS = [
@@ -116,6 +128,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
   onCreateVenue,
   onNavigateToVenues,
   confirmedVendors = [],
+  registeredGates = [],
 }) => {
   const [currentStep, setCurrentStep] = useState(1);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -166,6 +179,16 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
   const [seatRows, setSeatRows] = useState(10);
   const [seatCols, setSeatCols] = useState(20);
   const [seatLayoutUrl, setSeatLayoutUrl] = useState('/layouts/seating_blueprint_3_4.jpg');
+
+  // Blueprint Uploader & Mode States
+  const blueprintFileInputRef = useRef<HTMLInputElement>(null);
+  const [isUploadingBlueprint, setIsUploadingBlueprint] = useState(false);
+  const [blueprintUploadMode, setBlueprintUploadMode] = useState<'UPLOAD' | 'URL' | 'PRESET'>('UPLOAD');
+
+  // Draft Persistence States & Refs
+  const isInitializedRef = useRef(false);
+  const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
+  const [hasSavedDraft, setHasSavedDraft] = useState(false);
 
   // Rundown Schedules (Starts EMPTY for new event - no dummy data)
   const [schedules, setSchedules] = useState<
@@ -222,87 +245,136 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
       gates,
       vendors,
     };
-    localStorage.setItem('ramaikan_event_studio_draft', JSON.stringify(draftData));
+    try {
+      localStorage.setItem('ramaikan_event_studio_draft', JSON.stringify(draftData));
+      const now = new Date();
+      setLastSavedTime(now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }));
+      setHasSavedDraft(true);
+    } catch (e) {
+      console.warn('Failed to save draft to localStorage:', e);
+    }
   };
 
-  // Initialize or reset form when modal opens
+  // Continuous Autosave on Form Changes
+  useEffect(() => {
+    if (!isOpen || !isInitializedRef.current) return;
+    const timer = setTimeout(() => {
+      saveCurrentToDraft();
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [
+    isOpen,
+    title,
+    description,
+    bannerUrl,
+    scale,
+    category,
+    complianceChecklist,
+    complianceUploads,
+    venueId,
+    startDate,
+    startTime,
+    endDate,
+    endTime,
+    ticketCategories,
+    seatRows,
+    seatCols,
+    seatLayoutUrl,
+    schedules,
+    gates,
+    vendors,
+  ]);
+
+  // Initialize or reset form when modal opens (guarded by isInitializedRef so external updates don't wipe data)
   useEffect(() => {
     if (isOpen) {
-      if (initialData) {
-        setTitle(initialData.title || '');
-        setDescription(initialData.description || '');
-        setBannerUrl(initialData.bannerUrl || '');
-        setScale(initialData.scale || 'LARGE');
-        setCategory(initialData.category || 'CONCERT');
-        setComplianceChecklist(initialData.complianceChecklist || {});
-        setComplianceUploads(initialData.complianceUploads || {});
-        setVenueId(initialData.venueId || (venues[0]?.id || ''));
-        if (initialData.startAt) {
-          const start = new Date(initialData.startAt);
-          setStartDate(start.toISOString().split('T')[0]);
-          setStartTime(start.toTimeString().slice(0, 5));
+      if (!isInitializedRef.current) {
+        isInitializedRef.current = true;
+        if (initialData) {
+          setTitle(initialData.title || '');
+          setDescription(initialData.description || '');
+          setBannerUrl(initialData.bannerUrl || '');
+          setScale(initialData.scale || 'LARGE');
+          setCategory(initialData.category || 'CONCERT');
+          setComplianceChecklist(initialData.complianceChecklist || {});
+          setComplianceUploads(initialData.complianceUploads || {});
+          setVenueId(initialData.venueId || (venues[0]?.id || ''));
+          if (initialData.startAt) {
+            const start = new Date(initialData.startAt);
+            setStartDate(start.toISOString().split('T')[0]);
+            setStartTime(start.toTimeString().slice(0, 5));
+          } else {
+            setStartDate(new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0]);
+            setStartTime('18:00');
+          }
+          if (initialData.endAt) {
+            const end = new Date(initialData.endAt);
+            setEndDate(end.toISOString().split('T')[0]);
+            setEndTime(end.toTimeString().slice(0, 5));
+          } else {
+            setEndDate(new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0]);
+            setEndTime('23:00');
+          }
+          setTicketCategories(initialData.ticketCategories || []);
+          if (initialData.seatRows) setSeatRows(initialData.seatRows);
+          if (initialData.seatCols) setSeatCols(initialData.seatCols);
+          if (initialData.seatLayoutUrl) setSeatLayoutUrl(initialData.seatLayoutUrl);
+          setSchedules(initialData.schedules || []);
+          setGates(initialData.gates || []);
+          setVendors(initialData.vendors || []);
         } else {
-          setStartDate(new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0]);
-        }
-        if (initialData.endAt) {
-          const end = new Date(initialData.endAt);
-          setEndDate(end.toISOString().split('T')[0]);
-          setEndTime(end.toTimeString().slice(0, 5));
-        } else {
-          setEndDate(new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0]);
-        }
-        setTicketCategories(initialData.ticketCategories || []);
-        setSchedules(initialData.schedules || []);
-        setGates(initialData.gates || []);
-        setVendors(initialData.vendors || []);
-      } else {
-        // Check if there is an active draft in localStorage
-        const savedDraft = localStorage.getItem('ramaikan_event_studio_draft');
-        if (savedDraft) {
-          try {
-            const draft = JSON.parse(savedDraft);
-            setTitle(draft.title || '');
-            setDescription(draft.description || '');
-            setBannerUrl(draft.bannerUrl || '');
-            setScale(draft.scale || 'LARGE');
-            setCategory(draft.category || 'CONCERT');
-            setComplianceChecklist(draft.complianceChecklist || {});
-            setComplianceUploads(draft.complianceUploads || {});
-            setVenueId(draft.venueId || (venues[0]?.id || ''));
-            if (draft.startAt) {
-              const start = new Date(draft.startAt);
-              setStartDate(start.toISOString().split('T')[0]);
-              setStartTime(start.toTimeString().slice(0, 5));
-            } else {
-              const nextWeek = new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0];
-              setStartDate(nextWeek);
-              setStartTime('18:00');
+          // Check if there is an active draft in localStorage
+          const savedDraft = localStorage.getItem('ramaikan_event_studio_draft');
+          if (savedDraft) {
+            try {
+              const draft = JSON.parse(savedDraft);
+              setTitle(draft.title || '');
+              setDescription(draft.description || '');
+              setBannerUrl(draft.bannerUrl || '');
+              setScale(draft.scale || 'LARGE');
+              setCategory(draft.category || 'CONCERT');
+              setComplianceChecklist(draft.complianceChecklist || {});
+              setComplianceUploads(draft.complianceUploads || {});
+              setVenueId(draft.venueId || (venues[0]?.id || ''));
+              if (draft.startAt) {
+                const start = new Date(draft.startAt);
+                setStartDate(start.toISOString().split('T')[0]);
+                setStartTime(start.toTimeString().slice(0, 5));
+              } else {
+                const nextWeek = new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0];
+                setStartDate(nextWeek);
+                setStartTime('18:00');
+              }
+              if (draft.endAt) {
+                const end = new Date(draft.endAt);
+                setEndDate(end.toISOString().split('T')[0]);
+                setEndTime(end.toTimeString().slice(0, 5));
+              } else {
+                const nextWeek = new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0];
+                setEndDate(nextWeek);
+                setEndTime('23:00');
+              }
+              setTicketCategories(draft.ticketCategories || []);
+              if (draft.seatRows) setSeatRows(draft.seatRows);
+              if (draft.seatCols) setSeatCols(draft.seatCols);
+              if (draft.seatLayoutUrl) setSeatLayoutUrl(draft.seatLayoutUrl);
+              setSchedules(draft.schedules || []);
+              setGates(draft.gates || []);
+              setVendors(draft.vendors || []);
+              setHasSavedDraft(true);
+            } catch {
+              initCleanForm();
             }
-            if (draft.endAt) {
-              const end = new Date(draft.endAt);
-              setEndDate(end.toISOString().split('T')[0]);
-              setEndTime(end.toTimeString().slice(0, 5));
-            } else {
-              const nextWeek = new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0];
-              setEndDate(nextWeek);
-              setEndTime('23:00');
-            }
-            setTicketCategories(draft.ticketCategories || []);
-            setSchedules(draft.schedules || []);
-            setGates(draft.gates || []);
-            setVendors(draft.vendors || []);
-          } catch {
-            // Fresh clean setup
+          } else {
             initCleanForm();
           }
-        } else {
-          // Fresh clean setup (0 templates, 0 dummy items)
-          initCleanForm();
         }
+        setCurrentStep(1);
       }
-      setCurrentStep(1);
+    } else {
+      isInitializedRef.current = false;
     }
-  }, [isOpen, initialData, venues]);
+  }, [isOpen, initialData]);
 
   const initCleanForm = () => {
     setTitle('');
@@ -319,10 +391,128 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
     setStartTime('18:00');
     setEndTime('23:00');
     setTicketCategories([]);
+    setSeatRows(10);
+    setSeatCols(20);
+    setSeatLayoutUrl('/layouts/seating_blueprint_3_4.jpg');
     setSchedules([]);
     setGates([]);
     setVendors([]);
   };
+
+  const handleClearDraft = () => {
+    if (window.confirm('Hapus seluruh draf event ini dan mulai dari formulir kosong? Tindakan ini tidak dapat dibatalkan.')) {
+      localStorage.removeItem('ramaikan_event_studio_draft');
+      setHasSavedDraft(false);
+      setLastSavedTime(null);
+      initCleanForm();
+      setCurrentStep(1);
+    }
+  };
+
+  // Handle image upload from local file for Seating Blueprint (3:4)
+  const handleBlueprintFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      alert('File harus berupa gambar (PNG, JPG, JPEG, WEBP)');
+      return;
+    }
+    setIsUploadingBlueprint(true);
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const result = event.target?.result as string;
+      if (result) {
+        setSeatLayoutUrl(result);
+      }
+      setIsUploadingBlueprint(false);
+    };
+    reader.onerror = () => {
+      alert('Gagal membaca file gambar blueprint');
+      setIsUploadingBlueprint(false);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  // Derive registered gates from props or venue defaults
+  const selectedVenue = venues.find((v) => v.id === venueId);
+  const availableGates =
+    registeredGates && registeredGates.length > 0
+      ? registeredGates
+      : [
+          {
+            id: 'gate-default-1',
+            name: 'Gate 1 - Entrance Utama & West Lobby',
+            location: selectedVenue?.name ? `${selectedVenue.name} - Entrance Barat` : 'Lobby Barat',
+            accessCode: 'GATE-UTAMA-01',
+            staffName: 'Staff Scanner 1',
+            staffPhone: '081234567890',
+            scanStartTime: startTime || '16:00',
+            scanEndTime: endTime || '23:00',
+          },
+          {
+            id: 'gate-default-2',
+            name: 'Gate 2 - Pintu Masuk VIP & Hospitality',
+            location: selectedVenue?.name ? `${selectedVenue.name} - VIP Lounge Side` : 'Pintu Masuk Khusus VIP',
+            accessCode: 'GATE-VIP-02',
+            staffName: 'Staff Scanner VIP',
+            staffPhone: '081234567891',
+            scanStartTime: startTime || '16:00',
+            scanEndTime: endTime || '23:00',
+          },
+          {
+            id: 'gate-default-3',
+            name: 'Gate 3 - Tribun Timur & East Wing',
+            location: selectedVenue?.name ? `${selectedVenue.name} - East Wing Entrance` : 'Lobby Timur',
+            accessCode: 'GATE-TIMUR-03',
+            staffName: 'Staff Scanner 3',
+            staffPhone: '081234567892',
+            scanStartTime: startTime || '16:00',
+            scanEndTime: endTime || '23:00',
+          },
+          {
+            id: 'gate-default-4',
+            name: 'Gate 4 - Fast Track & Pre-Sale Scanner',
+            location: selectedVenue?.name ? `${selectedVenue.name} - North Corridor` : 'Koridor Utara',
+            accessCode: 'GATE-FAST-04',
+            staffName: 'Staff Fast Track',
+            staffPhone: '081234567893',
+            scanStartTime: startTime || '16:00',
+            scanEndTime: endTime || '23:00',
+          },
+        ];
+
+  // Presets and colors for Seating Blueprint (3:4) & Legend
+  const BLUEPRINT_PRESETS = [
+    {
+      name: 'Stadium / Arena Konser (3:4)',
+      url: '/layouts/seating_blueprint_3_4.jpg',
+      desc: 'Stage di atas, VIP center, tribun kiri & kanan',
+    },
+    {
+      name: 'Grand Concert Hall (3:4)',
+      url: 'https://images.unsplash.com/photo-1540039155733-5bb30b53aa14?w=900&auto=format&fit=crop&q=80',
+      desc: 'Auditorium panggung megah dengan alokasi kursi bertingkat',
+    },
+    {
+      name: 'Festival Open Space (3:4)',
+      url: 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?w=900&auto=format&fit=crop&q=80',
+      desc: 'Panggung outdoor dengan front pit dan area festival luas',
+    },
+  ];
+
+  const CATEGORY_COLORS = [
+    { bg: 'bg-rose-500', text: 'text-rose-500', border: 'border-rose-500' },
+    { bg: 'bg-amber-500', text: 'text-amber-500', border: 'border-amber-500' },
+    { bg: 'bg-emerald-500', text: 'text-emerald-500', border: 'border-emerald-500' },
+    { bg: 'bg-blue-500', text: 'text-blue-500', border: 'border-blue-500' },
+    { bg: 'bg-purple-500', text: 'text-purple-500', border: 'border-purple-500' },
+    { bg: 'bg-cyan-500', text: 'text-cyan-500', border: 'border-cyan-500' },
+  ];
+
+  const totalTicketSeats = ticketCategories.reduce(
+    (acc, tc) => acc + (Number(tc.capacity) || 0),
+    0
+  );
 
   // Sync compliance requirements when scale or category changes
   const activeRequirements: ComplianceRequirement[] =
@@ -391,7 +581,6 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
   };
 
   // Venue Operating Hours Validation
-  const selectedVenue = venues.find((v) => v.id === venueId);
   const venueOpening = selectedVenue?.openingTime || '08:00';
   const venueClosing = selectedVenue?.closingTime || '23:00';
 
@@ -495,6 +684,8 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
       await onSave(payload, isPublish);
       // Remove draft if saved/published successfully
       localStorage.removeItem('ramaikan_event_studio_draft');
+      setHasSavedDraft(false);
+      setLastSavedTime(null);
       onClose();
     } catch (err: any) {
       alert(err.message || 'Gagal menyimpan event');
@@ -535,13 +726,31 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-full p-2 text-[#7a5c48] hover:bg-neutral-200 dark:hover:bg-neutral-800 transition"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          <div className="flex items-center gap-2.5">
+            {hasSavedDraft && (
+              <div className="hidden sm:flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-[11px] text-emerald-700 dark:text-emerald-400 font-bold">
+                <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                <span>💾 Draft Tersimpan {lastSavedTime ? `(${lastSavedTime} WIB)` : 'Otomatis'}</span>
+              </div>
+            )}
+            {hasSavedDraft && !initialData && (
+              <button
+                type="button"
+                onClick={handleClearDraft}
+                className="hidden sm:block text-[11px] font-bold text-neutral-500 hover:text-red-600 px-2.5 py-1 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/30 transition border border-transparent hover:border-red-200 dark:hover:border-red-900"
+                title="Hapus draft dan mulai form baru"
+              >
+                Mulai Baru
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-full p-2 text-[#7a5c48] hover:bg-neutral-200 dark:hover:bg-neutral-800 transition"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
         </div>
 
         {/* Step Wizard Bar */}
@@ -1580,20 +1789,138 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                   )}
                 </div>
 
-                {/* Seating Layout Blueprint (3:4 Aspect Ratio) */}
-                <div className="lg:col-span-5 space-y-3">
-                  <h4 className="font-bold text-xs text-[#5a3825] dark:text-[#decbaa] uppercase tracking-wider flex items-center justify-between">
-                    <span>Blueprint Denah Kursi (Rasio 3:4)</span>
-                    <span className="text-[10px] font-bold text-red-600 bg-red-100 dark:bg-red-950/60 px-2 py-0.5 rounded-full">
+                {/* Seating Layout Blueprint (3:4 Aspect Ratio) & Automated Legend */}
+                <div className="lg:col-span-5 space-y-4">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-bold text-xs text-[#5a3825] dark:text-[#decbaa] uppercase tracking-wider flex items-center gap-1.5">
+                      <Layers className="h-4 w-4 text-amber-600" />
+                      <span>Blueprint Denah Kursi (Rasio 3:4)</span>
+                    </h4>
+                    <span className="text-[10px] font-bold text-red-600 bg-red-100 dark:bg-red-950/60 px-2.5 py-0.5 rounded-full border border-red-200 dark:border-red-900">
                       Aspect Ratio 3:4
                     </span>
-                  </h4>
+                  </div>
 
-                  <div className="rounded-2xl border border-[#ebdcc4] dark:border-[#381015] bg-white dark:bg-[#1a0a0d] p-4 space-y-3">
-                    <div className="grid grid-cols-2 gap-2 text-xs">
+                  <div className="rounded-2xl border border-[#ebdcc4] dark:border-[#381015] bg-white dark:bg-[#1a0a0d] p-4 space-y-4 shadow-xs">
+                    {/* Upload Mode Selector */}
+                    <div className="flex items-center gap-1 bg-neutral-100 dark:bg-[#200c10] p-1 rounded-xl border border-neutral-200 dark:border-[#381015]">
+                      <button
+                        type="button"
+                        onClick={() => setBlueprintUploadMode('UPLOAD')}
+                        className={`flex-1 py-1.5 px-2.5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+                          blueprintUploadMode === 'UPLOAD'
+                            ? 'bg-white dark:bg-[#2e1217] text-[#2c1710] dark:text-white shadow-xs'
+                            : 'text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300'
+                        }`}
+                      >
+                        <Upload className="h-3.5 w-3.5" />
+                        <span>Upload Gambar</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBlueprintUploadMode('URL')}
+                        className={`flex-1 py-1.5 px-2.5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+                          blueprintUploadMode === 'URL'
+                            ? 'bg-white dark:bg-[#2e1217] text-[#2c1710] dark:text-white shadow-xs'
+                            : 'text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300'
+                        }`}
+                      >
+                        <LinkIcon className="h-3.5 w-3.5" />
+                        <span>Tautan URL</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setBlueprintUploadMode('PRESET')}
+                        className={`flex-1 py-1.5 px-2.5 rounded-lg text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+                          blueprintUploadMode === 'PRESET'
+                            ? 'bg-white dark:bg-[#2e1217] text-[#2c1710] dark:text-white shadow-xs'
+                            : 'text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300'
+                        }`}
+                      >
+                        <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                        <span>Template 3:4</span>
+                      </button>
+                    </div>
+
+                    {/* Mode: Direct Upload */}
+                    {blueprintUploadMode === 'UPLOAD' && (
+                      <div className="space-y-2 text-xs">
+                        <input
+                          ref={blueprintFileInputRef}
+                          type="file"
+                          accept="image/*"
+                          onChange={handleBlueprintFileChange}
+                          className="hidden"
+                        />
+                        <div
+                          onClick={() => blueprintFileInputRef.current?.click()}
+                          className="border-2 border-dashed border-amber-500/40 hover:border-amber-500 rounded-xl p-4 text-center cursor-pointer bg-amber-50/30 dark:bg-amber-950/10 transition group"
+                        >
+                          <UploadCloud className="h-7 w-7 text-amber-600 mx-auto group-hover:scale-110 transition" />
+                          <p className="font-bold text-[#2c1710] dark:text-[#fff8eb] mt-1 text-xs">
+                            {isUploadingBlueprint ? 'Memproses Gambar...' : 'Klik untuk Upload Gambar Denah (Rasio 3:4)'}
+                          </p>
+                          <p className="text-[10px] text-neutral-500 mt-0.5">
+                            Format: PNG, JPG, JPEG, WEBP. Tampilan vertikal berstandar 3:4.
+                          </p>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Mode: URL input */}
+                    {blueprintUploadMode === 'URL' && (
+                      <div className="space-y-1 text-xs">
+                        <label className="text-[11px] font-bold text-neutral-500 dark:text-neutral-400">
+                          Tautan URL Gambar Denah Kursi
+                        </label>
+                        <input
+                          type="text"
+                          value={seatLayoutUrl}
+                          onChange={(e) => setSeatLayoutUrl(e.target.value)}
+                          placeholder="https://domain.com/denah_arena_3_4.jpg"
+                          className="w-full rounded-lg border border-[#ebdcc4] p-2 text-xs dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                        />
+                      </div>
+                    )}
+
+                    {/* Mode: Preset Templates */}
+                    {blueprintUploadMode === 'PRESET' && (
+                      <div className="space-y-2 text-xs">
+                        <label className="text-[11px] font-bold text-neutral-500 dark:text-neutral-400">
+                          Pilih Template Denah Rasio 3:4 Siap Pakai
+                        </label>
+                        <div className="grid grid-cols-1 gap-2">
+                          {BLUEPRINT_PRESETS.map((bp, idx) => (
+                            <button
+                              key={idx}
+                              type="button"
+                              onClick={() => setSeatLayoutUrl(bp.url)}
+                              className={`p-2.5 rounded-xl border text-left flex items-center justify-between transition ${
+                                seatLayoutUrl === bp.url
+                                  ? 'border-amber-500 bg-amber-50/50 dark:bg-amber-950/30'
+                                  : 'border-[#ebdcc4] dark:border-[#381015] hover:bg-neutral-50 dark:hover:bg-neutral-900'
+                              }`}
+                            >
+                              <div>
+                                <p className="font-bold text-[#2c1710] dark:text-[#fff8eb]">{bp.name}</p>
+                                <p className="text-[10px] text-neutral-500">{bp.desc}</p>
+                              </div>
+                              {seatLayoutUrl === bp.url && (
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500 text-white">
+                                  Aktif
+                                </span>
+                              )}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Baris & Kolom Penomoran Kursi */}
+                    <div className="grid grid-cols-2 gap-2 text-xs pt-1 border-t border-[#ebdcc4]/50 dark:border-[#381015]">
                       <div>
                         <label className="text-[11px] font-bold text-neutral-500 dark:text-neutral-400">
-                          Baris Kursi
+                          Estimasi Baris Kursi
                         </label>
                         <input
                           type="number"
@@ -1604,7 +1931,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                       </div>
                       <div>
                         <label className="text-[11px] font-bold text-neutral-500 dark:text-neutral-400">
-                          Kolom Kursi
+                          Estimasi Kolom Kursi
                         </label>
                         <input
                           type="number"
@@ -1615,53 +1942,101 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                       </div>
                     </div>
 
-                    <div className="space-y-1 text-xs">
-                      <label className="text-[11px] font-bold text-neutral-500 dark:text-neutral-400">
-                        Gambar Blueprint Denah (Ukuran 3:4)
-                      </label>
-                      <input
-                        type="text"
-                        value={seatLayoutUrl}
-                        onChange={(e) => setSeatLayoutUrl(e.target.value)}
-                        placeholder="/layouts/seating_blueprint_3_4.jpg"
-                        className="w-full rounded-lg border border-[#ebdcc4] p-2 text-xs dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                      />
-                    </div>
-
                     {/* Visualizer 3:4 Container */}
-                    <div className="relative w-full aspect-[3/4] max-h-[380px] mx-auto rounded-xl overflow-hidden border-2 border-dashed border-amber-500/40 bg-neutral-900 flex flex-col items-center justify-between p-3 text-white">
+                    <div className="relative w-full aspect-[3/4] max-h-[400px] mx-auto rounded-2xl overflow-hidden border-2 border-amber-500/30 bg-neutral-950 flex flex-col justify-between p-3 text-white shadow-inner">
                       {seatLayoutUrl ? (
                         <img
                           src={seatLayoutUrl}
                           alt="Seating Blueprint 3:4"
-                          className="absolute inset-0 w-full h-full object-cover opacity-80"
+                          className="absolute inset-0 w-full h-full object-cover opacity-90"
                         />
                       ) : null}
-                      <div className="relative z-10 w-full py-1.5 px-3 rounded-lg bg-black/70 backdrop-blur-sm text-center border border-white/20">
+
+                      <div className="relative z-10 w-full py-1.5 px-3 rounded-xl bg-black/80 backdrop-blur-md text-center border border-white/20 flex items-center justify-between shadow-lg">
                         <span className="font-black text-xs text-amber-400 tracking-widest uppercase">
-                          STAGE / MAIN SCREEN
+                          🎤 ARAH PANGGUNG (STAGE)
+                        </span>
+                        <span className="text-[10px] font-bold bg-amber-500/30 border border-amber-400/40 text-amber-200 px-2 py-0.5 rounded-full">
+                          Rasio 3:4
                         </span>
                       </div>
 
-                      {/* Mock Seat Grid Representation */}
-                      <div className="relative z-10 w-full flex-1 flex flex-col items-center justify-center p-2">
-                        <div className="grid grid-cols-8 gap-1 w-full max-w-[220px]">
-                          {Array.from({ length: 32 }).map((_, i) => (
-                            <div
-                              key={i}
-                              className="h-3 w-3 rounded-xs bg-red-500/70 border border-white/30 text-[7px] flex items-center justify-center font-bold"
-                              title={`Kursi #${i + 1}`}
-                            />
-                          ))}
-                        </div>
-                        <p className="text-[10px] text-neutral-300 font-mono mt-2 bg-black/60 px-2 py-0.5 rounded">
-                          Template: {seatRows} baris × {seatCols} kolom ({seatRows * seatCols} kursi bernomor)
+                      {/* Center Zone Info Overlay */}
+                      <div className="relative z-10 my-auto text-center space-y-1 bg-black/60 backdrop-blur-sm p-3 rounded-xl border border-white/10 mx-auto max-w-[260px]">
+                        <p className="font-bold text-xs text-white">Visual Blueprint Arena</p>
+                        <p className="text-[10px] text-neutral-300">
+                          {ticketCategories.length > 0
+                            ? `${ticketCategories.length} Kategori Tiket Terpetakan`
+                            : 'Tambahkan kategori tiket di samping'}
                         </p>
+                        <span className="inline-block font-mono text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full font-bold">
+                          {totalTicketSeats} Kursi/Tiket Total
+                        </span>
                       </div>
 
-                      <div className="relative z-10 w-full py-1 px-2 rounded bg-black/70 backdrop-blur-sm text-center text-[10px] text-neutral-300 border border-white/10">
-                        Rasio Resmi 3:4 (Stadium/Hall Blueprint)
+                      <div className="relative z-10 w-full py-1 px-2 rounded-lg bg-black/80 backdrop-blur-md text-center text-[10px] text-neutral-300 border border-white/10 flex items-center justify-between">
+                        <span>📍 Pintu Masuk / FOH Control</span>
+                        <span className="font-mono">{seatRows} Baris × {seatCols} Kolom</span>
                       </div>
+                    </div>
+
+                    {/* KETERANGAN OTOMATIS SESUAI KATEGORI TIKET */}
+                    <div className="pt-2 border-t border-[#ebdcc4] dark:border-[#381015] space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <h5 className="font-black text-xs text-[#2c1710] dark:text-[#fff8eb] flex items-center gap-1.5">
+                          <FileText className="h-3.5 w-3.5 text-amber-600" />
+                          <span>Keterangan & Legenda Denah Otomatis</span>
+                        </h5>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
+                          {totalTicketSeats} Total Kursi
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-neutral-600 dark:text-neutral-400">
+                        Keterangan di bawah ini otomatis terhubung dari kategori tiket yang Anda buat di sebelah kiri. Pengunjung di web akan melihat denah gambar dan daftar zona tiket ini secara sinkron.
+                      </p>
+
+                      {ticketCategories.length === 0 ? (
+                        <div className="p-3.5 rounded-xl border border-dashed border-neutral-300 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900/40 text-center text-[11px] text-neutral-500">
+                          Belum ada kategori tiket. Tambahkan kategori tiket di sebelah kiri untuk melihat pemetaan zona dan kuota kursi otomatis.
+                        </div>
+                      ) : (
+                        <div className="space-y-2 max-h-[220px] overflow-y-auto pr-1">
+                          {ticketCategories.map((tc, idx) => {
+                            const color = CATEGORY_COLORS[idx % CATEGORY_COLORS.length];
+                            const pct = totalTicketSeats > 0 ? Math.round((tc.capacity / totalTicketSeats) * 100) : 0;
+                            return (
+                              <div
+                                key={idx}
+                                className="p-2.5 rounded-xl border border-[#ebdcc4] dark:border-[#381015] bg-neutral-50/80 dark:bg-[#1a0a0d] flex items-center justify-between gap-3 text-xs"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <span className={`h-3 w-3 rounded-full shrink-0 ${color.bg}`} />
+                                  <div className="min-w-0">
+                                    <p className="font-bold text-[#2c1710] dark:text-[#fff8eb] truncate">
+                                      {tc.name}
+                                    </p>
+                                    <p className="text-[10px] text-neutral-500 truncate">
+                                      {tc.posture === 'DUDUK' ? '💺 Duduk Bernomor' : '🧍 Festival Berdiri'} ·{' '}
+                                      <span className="font-semibold text-neutral-700 dark:text-neutral-300">
+                                        {tc.whatsIncluded || tc.perks || 'Akses Acara'}
+                                      </span>
+                                    </p>
+                                  </div>
+                                </div>
+
+                                <div className="text-right shrink-0">
+                                  <p className="font-black text-amber-700 dark:text-amber-400">
+                                    {tc.capacity} Kursi ({pct}%)
+                                  </p>
+                                  <p className="text-[10px] font-bold text-neutral-600 dark:text-neutral-400">
+                                    Rp {Number(tc.price).toLocaleString('id-ID')}
+                                  </p>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1775,304 +2150,285 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
             </div>
           )}
 
-          {/* STEP 5: PINTU GATE & AKSES SCANNER DENGAN MASA SCAN */}
+          {/* STEP 5: PINTU GATE MASUK RESMI TERDAFTAR (SELECTION ONLY) */}
           {currentStep === 5 && (
             <div className="space-y-6 animate-fadeIn">
-              <div className="rounded-2xl bg-amber-500/10 border border-amber-500/25 p-4 text-xs flex items-center justify-between">
-                <div>
+              <div className="rounded-2xl bg-amber-500/10 border border-amber-500/25 p-4 text-xs space-y-1">
+                <div className="flex items-center justify-between">
                   <h4 className="font-black text-sm text-amber-900 dark:text-amber-300 flex items-center gap-2">
-                    <Lock className="h-4 w-4" />
-                    Sistem Kontrol Pintu Gate & Masa Waktu Scan Barcode
+                    <Lock className="h-4 w-4 text-amber-600" />
+                    <span>Pemilihan Pintu Gate Masuk Resmi (Terkonfirmasi)</span>
                   </h4>
-                  <p className="text-neutral-600 dark:text-neutral-300 mt-0.5">
-                    Pintu gate wajib didaftarkan untuk verifikasi tiket pengunjung. Scanner hanya dapat memvalidasi barcode pada rentang jam scan buka hingga acara berakhir.
-                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (gates.length === availableGates.length) {
+                          setGates([]);
+                        } else {
+                          setGates(
+                            availableGates.map((gt) => ({
+                              name: gt.name,
+                              location: gt.location || 'Area Entrance Acara',
+                              accessCode: gt.accessCode || `GATE-${(gt.name || '01').toUpperCase().replace(/\s+/g, '-')}`,
+                              staffName: gt.staffName || 'Staff Scanner Gate',
+                              staffPhone: gt.staffPhone || '08123456789',
+                              scanStartTime: gt.scanStartTime || startTime || '16:00',
+                              scanEndTime: gt.scanEndTime || endTime || '23:00',
+                            }))
+                          );
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-amber-600 text-white font-bold hover:bg-amber-700 text-xs shadow-xs"
+                    >
+                      {gates.length === availableGates.length ? 'Lepas Semua Gate' : 'Pilih Semua Gate'}
+                    </button>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setGates([
-                      ...gates,
-                      {
-                        name: `Gate ${gates.length + 1} - Akses Utama`,
-                        location: 'Pintu Masuk Utama',
-                        accessCode: `GATE-AC-0${gates.length + 1}`,
-                        staffName: 'Staff Scanner',
-                        staffPhone: '081234567890',
-                        scanStartTime: startTime || '16:00',
-                        scanEndTime: endTime || '23:00',
-                      },
-                    ])
-                  }
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-600 text-white font-bold hover:bg-amber-700 shadow-sm shrink-0"
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>Tambah Pintu Gate</span>
-                </button>
+                <p className="text-neutral-600 dark:text-neutral-300">
+                  Pintu gate hanya dapat dipilih dari daftar gerbang resmi yang telah terdaftar di venue atau sistem RamaiKan. Hal ini memastikan kode akses scanner dan integrasi validasi tiket offline-first sinkron dengan aman. <em>(Form Cepat baru hanya dikhususkan untuk pembuatan Venue di Tahap 2)</em>.
+                </p>
               </div>
 
-              {gates.length === 0 ? (
-                <div className="p-8 rounded-2xl border-2 border-dashed border-neutral-300 dark:border-neutral-800 bg-white/60 dark:bg-[#1a0a0d]/60 text-center space-y-3">
-                  <Lock className="h-8 w-8 text-neutral-400 mx-auto" />
-                  <div>
-                    <p className="text-xs font-bold text-[#2c1710] dark:text-[#fff8eb]">
-                      Belum ada pintu gate masuk terdaftar
-                    </p>
-                    <p className="text-[11px] text-neutral-500 mt-0.5">
-                      Event membutuhkan minimal 1 pintu gate aktif untuk scanner tiket saat hari-H acara.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setGates([
-                        {
-                          name: 'Gate 1 - Pintu Masuk Utama',
-                          location: 'Lobby Barat / Entrance Utama',
-                          accessCode: 'GATE-UTAMA-01',
-                          staffName: 'Staff Scanner 1',
-                          staffPhone: '081234567890',
-                          scanStartTime: startTime || '16:00',
-                          scanEndTime: endTime || '23:00',
-                        },
-                      ])
-                    }
-                    className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm"
-                  >
-                    + Daftarkan Pintu Gate Masuk Utama
-                  </button>
-                </div>
-              ) : (
-                <div className="grid gap-4">
-                  {gates.map((gt, idx) => (
+              {/* Counter Badge */}
+              <div className="flex items-center justify-between text-xs px-1">
+                <span className="font-bold text-[#2c1710] dark:text-[#fff8eb]">
+                  Daftar Gate Terdaftar ({availableGates.length} Gate Tersedia)
+                </span>
+                <span className="font-black text-amber-700 dark:text-amber-400 bg-amber-100 dark:bg-amber-950/60 px-2.5 py-1 rounded-full border border-amber-300 dark:border-amber-800">
+                  🚪 {gates.length} Gate Terpasang untuk Event Ini
+                </span>
+              </div>
+
+              {/* Grid of Registered Gate Cards */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {availableGates.map((gt, idx) => {
+                  const isSelected = gates.some((g) => g.name.toLowerCase() === gt.name.toLowerCase());
+                  return (
                     <div
                       key={idx}
-                      className="rounded-2xl border border-[#ebdcc4] dark:border-[#381015] bg-white dark:bg-[#1a0a0d] p-5 space-y-4 shadow-xs"
+                      className={`p-4 rounded-2xl border transition shadow-xs flex flex-col justify-between gap-3 ${
+                        isSelected
+                          ? 'border-amber-500 bg-amber-50/40 dark:bg-amber-950/20 ring-1 ring-amber-500/30'
+                          : 'border-[#ebdcc4] dark:border-[#381015] bg-white dark:bg-[#1a0a0d] hover:border-amber-400/50'
+                      }`}
                     >
-                      <div className="flex items-center justify-between border-b border-[#ebdcc4]/50 dark:border-[#381015] pb-3">
-                        <div className="flex items-center gap-3">
-                          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-neutral-900 text-amber-400 font-mono font-bold text-xs shadow-xs">
-                            🚪 #{idx + 1}
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2.5">
+                            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-neutral-900 text-amber-400 font-mono font-bold text-xs">
+                              🚪 #{idx + 1}
+                            </div>
+                            <div>
+                              <h5 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
+                                {gt.name}
+                              </h5>
+                              <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+                                {gt.location || 'Entrance Pintu Masuk'}
+                              </p>
+                            </div>
                           </div>
-                          <div>
-                            <h5 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
-                              {gt.name}
-                            </h5>
-                            <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                              Kode Akses Scanner: <span className="font-mono font-bold text-amber-600">{gt.accessCode}</span>
-                            </p>
+                          {isSelected ? (
+                            <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-amber-600 text-white shadow-xs">
+                              Terpasang
+                            </span>
+                          ) : (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-neutral-200 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400">
+                              Tersedia
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="p-2.5 rounded-xl bg-neutral-100/80 dark:bg-neutral-900/60 border border-neutral-200 dark:border-neutral-800 text-[11px] space-y-1">
+                          <div className="flex items-center justify-between">
+                            <span className="text-neutral-500">Kode Akses Scanner:</span>
+                            <span className="font-mono font-bold text-amber-600 dark:text-amber-400">
+                              {gt.accessCode || `GATE-0${idx + 1}`}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between">
+                            <span className="text-neutral-500">Staff PIC:</span>
+                            <span className="font-semibold text-neutral-700 dark:text-neutral-300">
+                              {gt.staffName || 'Staff Scanner Gate'} ({gt.staffPhone || '08123456789'})
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between">
+                            <span className="text-neutral-500">Jam Operasional Scan:</span>
+                            <span className="font-semibold text-neutral-700 dark:text-neutral-300">
+                              {gt.scanStartTime || startTime || '16:00'} s/d {gt.scanEndTime || endTime || '23:00'} WIB
+                            </span>
                           </div>
                         </div>
-
-                        <button
-                          type="button"
-                          onClick={() => setGates(gates.filter((_, i) => i !== idx))}
-                          className="text-red-500 hover:text-red-700 p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40"
-                          title="Hapus Gate"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
                       </div>
 
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
-                        <div>
-                          <label className="text-[11px] font-bold text-neutral-500">Nama Pintu Gate</label>
-                          <input
-                            type="text"
-                            value={gt.name}
-                            onChange={(e) => {
-                              const next = [...gates];
-                              next[idx].name = e.target.value;
-                              setGates(next);
-                            }}
-                            className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="text-[11px] font-bold text-neutral-500">Lokasi Penempatan</label>
-                          <input
-                            type="text"
-                            value={gt.location}
-                            onChange={(e) => {
-                              const next = [...gates];
-                              next[idx].location = e.target.value;
-                              setGates(next);
-                            }}
-                            className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="text-[11px] font-bold text-neutral-500">Staff PIC Jaga Gate</label>
-                          <input
-                            type="text"
-                            value={gt.staffName}
-                            onChange={(e) => {
-                              const next = [...gates];
-                              next[idx].staffName = e.target.value;
-                              setGates(next);
-                            }}
-                            className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="text-[11px] font-bold text-neutral-500">Nomor WhatsApp Staff</label>
-                          <input
-                            type="text"
-                            value={gt.staffPhone}
-                            onChange={(e) => {
-                              const next = [...gates];
-                              next[idx].staffPhone = e.target.value;
-                              setGates(next);
-                            }}
-                            className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                          />
-                        </div>
-
-                        {/* Masa Waktu Buka Scan */}
-                        <div>
-                          <label className="text-[11px] font-bold text-neutral-500">Jam Mulai Buka Scan</label>
-                          <input
-                            type="time"
-                            value={gt.scanStartTime || startTime || '16:00'}
-                            onChange={(e) => {
-                              const next = [...gates];
-                              next[idx].scanStartTime = e.target.value;
-                              setGates(next);
-                            }}
-                            className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="text-[11px] font-bold text-neutral-500">Jam Selesai Scan</label>
-                          <input
-                            type="time"
-                            value={gt.scanEndTime || endTime || '23:00'}
-                            onChange={(e) => {
-                              const next = [...gates];
-                              next[idx].scanEndTime = e.target.value;
-                              setGates(next);
-                            }}
-                            className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                          />
-                        </div>
-                      </div>
-
-                      <div className="p-2.5 rounded-xl bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-[11px] text-neutral-600 dark:text-neutral-400 flex items-center gap-2">
-                        <Clock className="h-3.5 w-3.5 text-amber-600 shrink-0" />
-                        <span>Masa Aktif Scanner: <strong>{gt.scanStartTime || startTime || '16:00'} s/d {gt.scanEndTime || endTime || '23:00'} WIB</strong>. Validasi sebelum jam mulai akan ditolak otomatis.</span>
-                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (isSelected) {
+                            setGates(gates.filter((g) => g.name.toLowerCase() !== gt.name.toLowerCase()));
+                          } else {
+                            setGates([
+                              ...gates,
+                              {
+                                name: gt.name,
+                                location: gt.location || 'Area Entrance Acara',
+                                accessCode: gt.accessCode || `GATE-${(gt.name || '01').toUpperCase().replace(/\s+/g, '-')}`,
+                                staffName: gt.staffName || 'Staff Scanner Gate',
+                                staffPhone: gt.staffPhone || '08123456789',
+                                scanStartTime: gt.scanStartTime || startTime || '16:00',
+                                scanEndTime: gt.scanEndTime || endTime || '23:00',
+                              },
+                            ]);
+                          }
+                        }}
+                        className={`w-full py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+                          isSelected
+                            ? 'bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/30'
+                            : 'bg-amber-600 hover:bg-amber-700 text-white shadow-xs'
+                        }`}
+                      >
+                        {isSelected ? (
+                          <>
+                            <X className="h-3.5 w-3.5" />
+                            <span>Lepas Gate dari Event Ini</span>
+                          </>
+                        ) : (
+                          <>
+                            <Check className="h-3.5 w-3.5" />
+                            <span>Aktifkan Gate Ini untuk Event</span>
+                          </>
+                        )}
+                      </button>
                     </div>
-                  ))}
-                </div>
-              )}
+                  );
+                })}
+              </div>
             </div>
           )}
 
-          {/* STEP 6: MITRA VENDOR EKSKLUSIF TERKONFIRMASI */}
+          {/* STEP 6: MITRA VENDOR EKSKLUSIF TERKONFIRMASI (SELECTION ONLY) */}
           {currentStep === 6 && (
             <div className="space-y-6 animate-fadeIn">
               <div className="rounded-2xl bg-emerald-500/10 border border-emerald-500/25 p-4 text-xs space-y-1">
                 <div className="flex items-center justify-between">
                   <h4 className="font-black text-sm text-emerald-900 dark:text-emerald-300 flex items-center gap-2">
                     <Store className="h-4 w-4 text-emerald-600" />
-                    Mitra Vendor Eksklusif Event (Terkonfirmasi)
+                    <span>Alokasi Mitra Vendor Resmi Event (Terkonfirmasi)</span>
                   </h4>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setVendors([
-                        ...vendors,
-                        {
-                          name: `Tenant Vendor ${vendors.length + 1}`,
-                          category: 'F&B Kuliner',
-                          picName: 'PIC Vendor',
-                          picPhone: '628123456789',
-                        },
-                      ])
-                    }
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 text-white font-bold hover:bg-emerald-700 shadow-sm"
-                  >
-                    <Plus className="h-4 w-4" />
-                    <span>+ Daftarkan Vendor Resmi</span>
-                  </button>
+                  <span className="font-black text-emerald-700 dark:text-emerald-400 bg-emerald-100 dark:bg-emerald-950/60 px-2.5 py-1 rounded-full border border-emerald-300 dark:border-emerald-800">
+                    🏪 {vendors.length} Booth Terpasang
+                  </span>
                 </div>
                 <p className="text-neutral-600 dark:text-neutral-300">
-                  Vendor yang terdaftar di sini adalah vendor yang telah disetujui (proposal/undangan terkonfirmasi). Vendor hanya berhak membuka booth dan berjualan secara eksklusif di event ini, tidak dapat beroperasi di event lain tanpa izin resmi.
+                  Pilih mitra vendor yang telah disetujui atau terkonfirmasi di sistem RamaiKan untuk membuka booth di event ini. Vendor beroperasi secara eksklusif untuk event ini. <em>(Form Cepat baru hanya dikhususkan untuk pembuatan Venue di Tahap 2)</em>.
                 </p>
               </div>
 
-              {/* If there are confirmed vendors from the system, allow attaching them */}
-              {confirmedVendors && confirmedVendors.length > 0 && (
-                <div className="p-4 rounded-2xl border border-emerald-500/20 bg-emerald-50/40 dark:bg-emerald-950/20 space-y-2.5">
+              {/* Confirmed Vendors List */}
+              {confirmedVendors && confirmedVendors.length > 0 ? (
+                <div className="space-y-3">
                   <h5 className="font-bold text-xs text-emerald-900 dark:text-emerald-300">
                     Mitra Vendor Terkonfirmasi di Sistem RamaiKan ({confirmedVendors.length} Mitra)
                   </h5>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                     {confirmedVendors.map((cv) => {
                       const isAdded = vendors.some((v) => v.name.toLowerCase() === cv.name.toLowerCase());
                       return (
                         <div
                           key={cv.id}
-                          className="p-2.5 rounded-xl border border-emerald-500/30 bg-white dark:bg-[#1a0a0d] flex items-center justify-between gap-2 text-xs"
+                          className={`p-4 rounded-2xl border transition shadow-xs flex flex-col justify-between gap-3 ${
+                            isAdded
+                              ? 'border-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/20 ring-1 ring-emerald-500/30'
+                              : 'border-[#ebdcc4] dark:border-[#381015] bg-white dark:bg-[#1a0a0d] hover:border-emerald-400/50'
+                          }`}
                         >
-                          <div>
-                            <p className="font-bold text-[#2c1710] dark:text-[#fff8eb]">{cv.name}</p>
-                            <p className="text-[10px] text-neutral-500">{cv.category || 'Vendor'}</p>
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between">
+                              <span className="text-lg">🏪</span>
+                              {isAdded ? (
+                                <span className="text-[10px] font-bold text-emerald-600 px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950">
+                                  Terpasang
+                                </span>
+                              ) : (
+                                <span className="text-[10px] font-bold text-neutral-500 px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800">
+                                  Tersedia
+                                </span>
+                              )}
+                            </div>
+                            <p className="font-bold text-xs text-[#2c1710] dark:text-[#fff8eb]">
+                              {cv.name}
+                            </p>
+                            <p className="text-[10px] text-neutral-500">
+                              {cv.category || 'F&B Kuliner'} · PIC: {cv.picName || 'PIC Vendor'} ({cv.picPhone || '628123456789'})
+                            </p>
                           </div>
-                          {isAdded ? (
-                            <span className="text-[10px] font-bold text-emerald-600 px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950">
-                              Terpasang
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() =>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (isAdded) {
+                                setVendors(vendors.filter((v) => v.name.toLowerCase() !== cv.name.toLowerCase()));
+                              } else {
                                 setVendors([
                                   ...vendors,
                                   {
                                     name: cv.name,
                                     category: cv.category || 'Tenant Booth',
-                                    picName: cv.picName || 'PIC',
+                                    picName: cv.picName || 'PIC Vendor',
                                     picPhone: cv.picPhone || '628123456789',
                                   },
-                                ])
+                                ]);
                               }
-                              className="text-[10px] font-bold px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white"
-                            >
-                              + Pasang Booth
-                            </button>
-                          )}
+                            }}
+                            className={`w-full py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1 ${
+                              isAdded
+                                ? 'bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/30'
+                                : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
+                            }`}
+                          >
+                            {isAdded ? (
+                              <>
+                                <X className="h-3.5 w-3.5" />
+                                <span>Lepas Booth</span>
+                              </>
+                            ) : (
+                              <>
+                                <Plus className="h-3.5 w-3.5" />
+                                <span>+ Pasang Booth</span>
+                              </>
+                            )}
+                          </button>
                         </div>
                       );
                     })}
                   </div>
                 </div>
-              )}
-
-              {vendors.length === 0 ? (
+              ) : (
                 <div className="p-8 rounded-2xl border-2 border-dashed border-neutral-300 dark:border-neutral-800 bg-white/60 dark:bg-[#1a0a0d]/60 text-center space-y-3">
                   <Store className="h-8 w-8 text-neutral-400 mx-auto" />
                   <div>
                     <p className="text-xs font-bold text-[#2c1710] dark:text-[#fff8eb]">
-                      Belum ada alokasi booth vendor untuk event ini
+                      Belum ada mitra vendor terkonfirmasi di sistem
                     </p>
-                    <p className="text-[11px] text-neutral-500 mt-0.5">
-                      Vendor dapat diundang atau mengajukan proposal melalui menu Mitra Vendor.
+                    <p className="text-[11px] text-neutral-500 mt-0.5 max-w-md mx-auto">
+                      Mitra vendor dapat mendaftar melalui portal vendor atau undangan resmi penyelenggara. Setelah disetujui, mitra vendor akan otomatis muncul di daftar ini untuk dipilih.
                     </p>
                   </div>
                 </div>
-              ) : (
-                <div className="grid gap-4">
-                  {vendors.map((vn, idx) => (
-                    <div
-                      key={idx}
-                      className="rounded-2xl border border-[#ebdcc4] dark:border-[#381015] bg-white dark:bg-[#1a0a0d] p-5 space-y-3 shadow-xs"
-                    >
-                      <div className="flex items-center justify-between border-b border-[#ebdcc4]/50 dark:border-[#381015] pb-3">
+              )}
+
+              {/* Active Allocated Booths Overview with WhatsApp Contacts */}
+              {vendors.length > 0 && (
+                <div className="space-y-3 pt-2 border-t border-[#ebdcc4] dark:border-[#381015]">
+                  <h5 className="font-bold text-xs text-[#2c1710] dark:text-[#fff8eb] flex items-center justify-between">
+                    <span>Daftar Booth Terpasang ({vendors.length} Vendor)</span>
+                  </h5>
+                  <div className="grid gap-3">
+                    {vendors.map((vn, idx) => (
+                      <div
+                        key={idx}
+                        className="rounded-2xl border border-[#ebdcc4] dark:border-[#381015] bg-white dark:bg-[#1a0a0d] p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-xs"
+                      >
                         <div className="flex items-center gap-3">
                           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-bold text-base">
                             🏪
@@ -2081,9 +2437,9 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                             <h5 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
                               {vn.name}
                             </h5>
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">
-                              Eksklusif Event Ini ({vn.category})
-                            </span>
+                            <p className="text-xs text-neutral-500">
+                              Kategori: <span className="font-semibold text-emerald-600">{vn.category}</span> · PIC: {vn.picName} ({vn.picPhone})
+                            </p>
                           </div>
                         </div>
 
@@ -2093,7 +2449,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                               href={`https://wa.me/${vn.picPhone.replace(/\D/g, '')}?text=Halo%20${encodeURIComponent(vn.picName)}%2C%20kami%20dari%20tim%20penyelenggara%20event%20${encodeURIComponent(title || 'RamaiKan')}%20mengonfirmasi%20kehadiran%20booth%20Anda.`}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 px-3 py-1 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 shadow-xs"
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 shadow-xs"
                             >
                               <span>Hubungi WhatsApp</span>
                               <ExternalLink className="h-3.5 w-3.5" />
@@ -2102,74 +2458,15 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                           <button
                             type="button"
                             onClick={() => setVendors(vendors.filter((_, i) => i !== idx))}
-                            className="text-red-500 hover:text-red-700 p-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40"
-                            title="Hapus Vendor"
+                            className="text-red-500 hover:text-red-700 p-2 rounded-xl hover:bg-red-50 dark:hover:bg-red-950/40"
+                            title="Lepas Vendor"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
                         </div>
                       </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-                        <div>
-                          <label className="text-[11px] font-bold text-neutral-500">Nama Usaha Vendor</label>
-                          <input
-                            type="text"
-                            value={vn.name}
-                            onChange={(e) => {
-                              const next = [...vendors];
-                              next[idx].name = e.target.value;
-                              setVendors(next);
-                            }}
-                            className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="text-[11px] font-bold text-neutral-500">Kategori Booth</label>
-                          <input
-                            type="text"
-                            value={vn.category}
-                            onChange={(e) => {
-                              const next = [...vendors];
-                              next[idx].category = e.target.value;
-                              setVendors(next);
-                            }}
-                            className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="text-[11px] font-bold text-neutral-500">Nama PIC Vendor</label>
-                          <input
-                            type="text"
-                            value={vn.picName}
-                            onChange={(e) => {
-                              const next = [...vendors];
-                              next[idx].picName = e.target.value;
-                              setVendors(next);
-                            }}
-                            className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                          />
-                        </div>
-
-                        <div>
-                          <label className="text-[11px] font-bold text-neutral-500">Nomor WhatsApp PIC</label>
-                          <input
-                            type="text"
-                            value={vn.picPhone}
-                            onChange={(e) => {
-                              const next = [...vendors];
-                              next[idx].picPhone = e.target.value;
-                              setVendors(next);
-                            }}
-                            placeholder="628123456789"
-                            className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
                 </div>
               )}
             </div>

@@ -382,6 +382,7 @@ export const OrganizerDashboardPage = () => {
           title: studioData.title,
           description: studioData.description,
           bannerUrl: studioData.bannerUrl,
+          seatLayoutUrl: studioData.seatLayoutUrl,
           scale: studioData.scale,
           category: studioData.category,
           complianceChecklist: JSON.stringify(studioData.complianceChecklist),
@@ -404,6 +405,7 @@ export const OrganizerDashboardPage = () => {
         title: studioData.title,
         description: studioData.description,
         bannerUrl: studioData.bannerUrl,
+        seatLayoutUrl: studioData.seatLayoutUrl,
         scale: studioData.scale,
         category: studioData.category,
         complianceChecklist: JSON.stringify(studioData.complianceChecklist),
@@ -3188,6 +3190,16 @@ export const OrganizerDashboardPage = () => {
             picName: ev.vendor?.user?.name || ev.picName || 'PIC Vendor',
             picPhone: ev.vendor?.phone || ev.picPhone || '628123456789',
           }))}
+        registeredGates={(gatesData || []).map((gt: any) => ({
+          id: gt.id,
+          name: gt.name,
+          location: gt.location || 'Area Entrance Acara',
+          accessCode: gt.accessCode || `GATE-${(gt.name || '01').toUpperCase().replace(/\s+/g, '-')}`,
+          staffName: gt.currentStaffName || gt.staffName || 'Staff Scanner Gate',
+          staffPhone: gt.staffPhone || '08123456789',
+          scanStartTime: gt.scanStartTime || '16:00',
+          scanEndTime: gt.scanEndTime || '23:00',
+        }))}
       />
 
       {/* GitHub-style Type to Confirm Action Modal */}

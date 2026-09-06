@@ -25,6 +25,7 @@ type Event struct {
 	TenantID             string    `gorm:"column:tenant_id;type:varchar(36);not null" json:"tenantId"`
 	OrganizerID          string    `gorm:"column:organizer_id;type:varchar(36);not null" json:"organizerId"`
 	VenueID              string    `gorm:"column:venue_id;type:varchar(36);not null" json:"venueId"`
+	SeatLayoutURL        *string   `gorm:"column:seat_layout_url;type:varchar(500)" json:"seatLayoutUrl,omitempty"`
 	SeatMapID            *string   `gorm:"column:seat_map_id;type:varchar(36)" json:"seatMapId,omitempty"`
 	Title                string    `gorm:"type:varchar(150);not null" json:"title"`
 	Description          *string   `gorm:"type:text" json:"description,omitempty"`

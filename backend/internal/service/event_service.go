@@ -39,6 +39,7 @@ type CreateEventRequest struct {
 	Title               string    `json:"title" binding:"required"`
 	Description         *string   `json:"description"`
 	BannerURL           *string   `json:"bannerUrl"`
+	SeatLayoutURL       *string   `json:"seatLayoutUrl"`
 	VenueID             string    `json:"venueId" binding:"required,uuid"`
 	Scale               string    `json:"scale"`
 	Category            string    `json:"category"`
@@ -53,6 +54,7 @@ type UpdateEventRequest struct {
 	Title               *string    `json:"title"`
 	Description         *string    `json:"description"`
 	BannerURL           *string    `json:"bannerUrl"`
+	SeatLayoutURL       *string    `json:"seatLayoutUrl"`
 	VenueID             *string    `json:"venueId"`
 	Scale               *string    `json:"scale"`
 	Category            *string    `json:"category"`
@@ -213,6 +215,7 @@ func (s *eventService) CreateEvent(userID string, req *CreateEventRequest) (*mod
 		TenantID:            org.TenantID,
 		OrganizerID:         org.ID,
 		VenueID:             req.VenueID,
+		SeatLayoutURL:       req.SeatLayoutURL,
 		Title:               req.Title,
 		Description:         req.Description,
 		BannerURL:           req.BannerURL,
@@ -307,6 +310,9 @@ func (s *eventService) UpdateEvent(userID string, id string, req *UpdateEventReq
 	}
 	if req.BannerURL != nil {
 		event.BannerURL = req.BannerURL
+	}
+	if req.SeatLayoutURL != nil {
+		event.SeatLayoutURL = req.SeatLayoutURL
 	}
 	if req.StartAt != nil {
 		event.StartAt = *req.StartAt

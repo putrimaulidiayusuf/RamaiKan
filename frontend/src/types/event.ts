@@ -40,6 +40,7 @@ export interface Event {
   promotionStatus?: 'NONE' | 'REQUESTED' | 'APPROVED' | 'REJECTED';
   adminReviewChecklist?: string | null;
   status: EventStatus;
+  seatLayoutUrl?: string | null;
   venueId: string;
   venue?: Venue;
   startAt: string;
