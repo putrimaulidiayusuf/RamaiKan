@@ -54,7 +54,7 @@ import {
   ChevronLeft, ChevronRight, LayoutDashboard, Ticket, Clock,
   Trash2, Menu, Sparkles, Sun, Moon, LogOut,
   Search, Check, CheckCircle2, XCircle, Send, Inbox, MapPin, Maximize2,
-  QrCode, Phone, FileText, Megaphone, Image as ImageIcon
+  QrCode, Phone, FileText, Megaphone, Image as ImageIcon, Edit3
 } from 'lucide-react';
 import organizerService from '../../api/organizerService';
 import { EventStudioModal, type EventStudioData } from '../../components/organizer/EventStudioModal';
@@ -1120,17 +1120,18 @@ export const OrganizerDashboardPage = () => {
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
             {/* Left: Event Identity & Real Metadata */}
             <div className="flex items-start sm:items-center space-x-3.5 min-w-0">
-              {activeEvent.bannerUrl ? (
+              <div className="relative h-14 w-14 sm:h-16 sm:w-16 rounded-2xl overflow-hidden shrink-0 border border-[#ebdcc4] shadow-xs dark:border-[#381015] bg-neutral-900">
                 <img
-                  src={activeEvent.bannerUrl}
+                  src={activeEvent.bannerUrl || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=600&q=80'}
                   alt={activeEvent.title}
-                  className="h-14 w-14 sm:h-16 sm:w-16 rounded-2xl object-cover shrink-0 border border-[#ebdcc4] shadow-xs dark:border-[#381015]"
+                  onError={(e) => {
+                    const target = e.currentTarget;
+                    target.onerror = null;
+                    target.src = 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?auto=format&fit=crop&w=600&q=80';
+                  }}
+                  className="h-full w-full object-cover"
                 />
-              ) : (
-                <div className="flex h-14 w-14 sm:h-16 sm:w-16 shrink-0 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-700 dark:bg-amber-500/25 dark:text-amber-300">
-                  <Calendar className="h-7 w-7" />
-                </div>
-              )}
+              </div>
               <div className="min-w-0 space-y-1">
                 <div className="flex items-center space-x-2 flex-wrap">
                   <span className="text-[10px] font-black uppercase tracking-wider text-red-600 dark:text-rose-400 bg-red-500/10 px-2 py-0.5 rounded-md">
@@ -1605,193 +1606,238 @@ export const OrganizerDashboardPage = () => {
                   <div
                     key={event.id}
                     onClick={() => setSelectedEventId(event.id)}
-                    className={`flex flex-col gap-4 rounded-3xl border p-5 shadow-xs transition sm:flex-row sm:items-center sm:justify-between cursor-pointer ${
+                    className={`group relative rounded-3xl border p-5 sm:p-6 shadow-xs transition-all duration-300 cursor-pointer ${
                       isSelected
-                        ? 'border-2 border-red-500 bg-rose-50/70 dark:border-red-600 dark:bg-red-950/30 shadow-md ring-2 ring-red-500/20'
+                        ? 'border-2 border-red-500 bg-gradient-to-br from-rose-50/80 via-white to-amber-50/40 dark:border-red-600 dark:from-red-950/40 dark:via-[#1a0a0d] dark:to-[#250d11] shadow-lg ring-4 ring-red-500/15'
                         : 'border-[#ebdcc4] bg-[#fffdfa] hover:border-red-300 hover:bg-rose-50/20 dark:border-[#381015] dark:bg-[#1a0a0d] dark:hover:border-red-900/50'
                     }`}
                   >
-                    <div className="flex items-start sm:items-center space-x-3 sm:space-x-4">
-                      {/* Nomor Baris di Ujung Kiri */}
-                      <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl font-black text-xs transition ${
-                        isSelected
-                          ? 'bg-red-600 text-white shadow-md shadow-red-500/30'
-                          : 'bg-amber-500/15 border border-amber-500/25 text-amber-900 dark:text-amber-300'
-                      }`}>
-                        #{rowNum}
-                      </div>
+                    <div className="flex flex-col lg:flex-row gap-5 lg:items-center lg:justify-between">
+                      {/* Left & Middle: Visual Banner + Full Details */}
+                      <div className="flex flex-col sm:flex-row items-start gap-4 flex-1 min-w-0">
+                        {/* Event Banner Container (Generous size, rounded, with status & index overlays) */}
+                        <div className="relative w-full sm:w-44 md:w-48 h-32 shrink-0 rounded-2xl overflow-hidden border border-[#ebdcc4] dark:border-[#381015] shadow-xs bg-neutral-900">
+                          <img
+                            src={event.bannerUrl || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=600&q=80'}
+                            alt={event.title}
+                            onError={(e) => {
+                              const target = e.currentTarget;
+                              target.onerror = null;
+                              target.src = 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?auto=format&fit=crop&w=600&q=80';
+                            }}
+                            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/30 pointer-events-none" />
 
-                      {/* Event Banner Thumbnail if present */}
-                      {event.bannerUrl ? (
-                        <img
-                          src={event.bannerUrl}
-                          alt={event.title}
-                          className="h-12 w-12 rounded-xl object-cover shrink-0 border border-[#ebdcc4] dark:border-[#381015]"
-                        />
-                      ) : (
-                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
-                          <Calendar className="h-6 w-6" />
-                        </div>
-                      )}
+                          {/* Index Overlay Badge (Top Left) */}
+                          <div className="absolute top-2 left-2 flex h-7 px-2.5 items-center justify-center rounded-xl bg-black/60 backdrop-blur-xs font-mono text-xs font-black text-white border border-white/20 shadow-xs">
+                            #{rowNum}
+                          </div>
 
-                      <div className="space-y-1">
-                        <div className="flex items-center space-x-2.5 flex-wrap">
-                          <h4 className="font-black text-base text-[#2c1710] dark:text-[#fff8eb]">{event.title}</h4>
-                          <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
-                            event.status === 'PUBLISHED'
-                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                              : event.status === 'PENDING_REVIEW'
-                              ? 'bg-yellow-100 text-yellow-900 border border-yellow-400 dark:bg-yellow-950 dark:text-yellow-300'
-                              : event.status === 'COMPLETED'
-                              ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
-                              : event.status === 'CANCELLED'
-                              ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300'
-                              : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                          }`}>
-                            {event.status === 'PENDING_REVIEW' ? '⏳ MENUNGGU REVIEW SUPERADMIN' : event.status}
-                          </span>
+                          {/* Selected Indicator Badge (Bottom Left) */}
                           {isSelected && (
-                            <span className="rounded-full bg-red-600 px-2.5 py-0.5 text-[9px] font-black uppercase text-white shadow-xs animate-pulse">
-                              SEDANG DIKELOLA
-                            </span>
+                            <div className="absolute bottom-2 left-2 flex items-center space-x-1 rounded-lg bg-red-600 px-2 py-0.5 text-[10px] font-black uppercase text-white shadow-md">
+                              <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
+                              <span>Sedang Dikelola</span>
+                            </div>
                           )}
                         </div>
-                        <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                          Venue: <span className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">{eventVenue ? `${eventVenue.name} (${eventVenue.city || 'Indonesia'})` : 'Venue Belum Dipilih'}</span> · Mulai: {new Date(event.startAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })} ({new Date(event.startAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB)
-                        </p>
-                        <p className="text-xs text-[#5a3825] dark:text-[#d3bca0] line-clamp-1">
-                          {event.description || 'Tidak ada deskripsi acara.'}
-                        </p>
+
+                        {/* Event Info Details */}
+                        <div className="space-y-2 flex-1 min-w-0">
+                          {/* Title & Status Badges */}
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h4 className="font-black text-base sm:text-lg text-[#2c1710] dark:text-[#fff8eb] truncate" title={event.title}>
+                              {event.title}
+                            </h4>
+                            <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider ${
+                              event.status === 'PUBLISHED'
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300/40'
+                                : event.status === 'PENDING_REVIEW'
+                                ? 'bg-amber-100 text-amber-900 border border-amber-400 dark:bg-amber-950 dark:text-amber-300'
+                                : event.status === 'COMPLETED'
+                                ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 border border-blue-300/40'
+                                : event.status === 'CANCELLED'
+                                ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 border border-red-300/40'
+                                : 'bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300'
+                            }`}>
+                              {event.status === 'PENDING_REVIEW' ? '⏳ Menunggu Review Superadmin' : event.status}
+                            </span>
+                            {isSelected && (
+                              <span className="rounded-full bg-red-600/10 text-red-700 dark:text-red-400 border border-red-500/20 px-2.5 py-0.5 text-[10px] font-black uppercase">
+                                ✓ Aktif Dikelola
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Metadata Pills: Venue, Date, Time */}
+                          <div className="flex flex-wrap items-center gap-y-1 gap-x-3 text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                            <div className="flex items-center space-x-1">
+                              <Building2 className="h-3.5 w-3.5 text-red-600 shrink-0" />
+                              <span className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">
+                                {eventVenue ? `${eventVenue.name} (${eventVenue.city || 'Indonesia'})` : 'Venue Belum Dipilih'}
+                              </span>
+                            </div>
+                            <div className="flex items-center space-x-1">
+                              <Calendar className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                              <span>
+                                {new Date(event.startAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
+                              </span>
+                            </div>
+                            <div className="flex items-center space-x-1">
+                              <Clock className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                              <span>
+                                {new Date(event.startAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Description */}
+                          <p className="text-xs text-[#5a3825] dark:text-[#d3bca0] line-clamp-2 leading-relaxed">
+                            {event.description || 'Tidak ada deskripsi acara.'}
+                          </p>
+                        </div>
                       </div>
-                    </div>
 
-                    <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                      {/* Tombol Edit / Pengaturan Event */}
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEditStudio(event)}
-                        className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-bold text-amber-900 dark:text-amber-300 hover:bg-amber-500/20 transition shadow-xs flex items-center gap-1.5 cursor-pointer"
-                        title="Buka Event Studio untuk konfigurasi & edit detail acara"
+                      {/* Right: Grouped & Categorized Action Controls */}
+                      <div 
+                        className="flex flex-col sm:flex-row lg:flex-col gap-2 lg:w-56 shrink-0 pt-3 lg:pt-0 border-t lg:border-t-0 lg:border-l border-[#ebdcc4]/60 dark:border-[#381015]/60 lg:pl-5"
+                        onClick={(e) => e.stopPropagation()}
                       >
-                        <span>⚙️ Edit / Pengaturan Event</span>
-                      </button>
-
-                      {/* Tombol Ajukan Review ke Superadmin untuk DRAFT */}
-                      {event.status === 'DRAFT' && (
+                        {/* Row 1: Primary Event Selection Toggle */}
                         <button
                           type="button"
-                          onClick={() => {
-                            setSelectedEventId(event.id);
-                            setConfirmModalConfig({
-                              isOpen: true,
-                              title: 'Ajukan Review ke Superadmin',
-                              description: `Event "${event.title}" akan diajukan ke Superadmin. Admin akan memverifikasi dokumen 3:4, venue, tiket, dan gate scanner sebelum dipublikasikan ke publik.`,
-                              expectedPhrase: `saya yakin ajukan review event "${event.title}"`,
-                              confirmButtonLabel: 'Ajukan Review ke Superadmin',
-                              variant: 'primary',
-                              onConfirm: async () => {
-                                try {
-                                  await organizerService.requestEventReview(event.id);
-                                  refetchEvents();
-                                  setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
-                                  alert(`Event "${event.title}" berhasil diajukan ke Superadmin untuk direview!`);
-                                } catch (err: any) {
-                                  alert(err?.response?.data?.error?.message || err.message || 'Gagal mengajukan review');
-                                }
-                              },
-                            });
-                          }}
-                          title="Ajukan Review ke Superadmin"
-                          className="rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+                          onClick={() => setSelectedEventId(event.id)}
+                          className={`w-full flex items-center justify-center space-x-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-all active:scale-95 cursor-pointer ${
+                            isSelected
+                              ? 'bg-red-600 text-white font-black shadow-md shadow-red-500/25'
+                              : 'border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] hover:bg-red-50 hover:border-red-300 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa]'
+                          }`}
                         >
-                          <span>🚀 Ajukan Review</span>
+                          <CheckCircle2 className={`h-3.5 w-3.5 ${isSelected ? 'text-white' : 'text-red-600'}`} />
+                          <span>{isSelected ? '✓ Sedang Dikelola' : 'Pilih Event Ini'}</span>
                         </button>
-                      )}
 
-                      {/* Status Menunggu Review Superadmin */}
-                      {event.status === 'PENDING_REVIEW' && (
-                        <span className="rounded-xl bg-yellow-500/10 border border-yellow-500/40 text-yellow-800 dark:text-yellow-300 px-3 py-1.5 text-xs font-bold flex items-center gap-1.5">
-                          <span>⏳ Dalam Antrean Review Admin</span>
-                        </span>
-                      )}
-
-                      {/* Tombol Pengajuan Promosi (3:4) */}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedEventId(event.id);
-                          setPromotionModalEvent(event);
-                          setPromotionBannerUrl(event.promotionBannerUrl || event.bannerUrl || '');
-                          setPromotionDescription(event.promotionDescription || '');
-                        }}
-                        className="rounded-xl border border-purple-500/40 bg-purple-500/10 px-3 py-1.5 text-xs font-bold text-purple-900 dark:text-purple-300 hover:bg-purple-500/20 transition shadow-xs flex items-center gap-1.5 cursor-pointer"
-                        title="Ajukan materi promosi acara (Poster 3:4 dan deskripsi maksimal 1000 karakter)"
-                      >
-                        <Megaphone className="h-3.5 w-3.5 text-purple-600" />
-                        <span>Promosi Acara (3:4)</span>
-                        {event.promotionStatus === 'REQUESTED' && (
-                          <span className="rounded-full bg-purple-600 text-white text-[9px] px-1.5 py-0.2">Diajukan</span>
-                        )}
-                      </button>
-                      {event.status === 'PUBLISHED' && (
+                        {/* Row 2: Event Studio & Configuration */}
                         <button
                           type="button"
-                          onClick={() => {
-                            setSelectedEventId(event.id);
-                            setConfirmModalConfig({
-                              isOpen: true,
-                              title: 'Konfirmasi Tandai Event Selesai',
-                              description: `Anda akan menandai event "${event.title}" sebagai telah selesai. Semua operasional tiket dan gate scanner akan ditutup.`,
-                              expectedPhrase: `saya yakin menandai selesai event "${event.title}"`,
-                              confirmButtonLabel: 'Tandai Selesai',
-                              variant: 'primary',
-                              onConfirm: () => {
-                                updateEventMutation.mutate({ eventId: event.id, payload: { status: 'COMPLETED' } });
-                                setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
-                              },
-                            });
-                          }}
-                          title="Tandai Event Selesai"
-                          className="rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 transition shadow-xs cursor-pointer"
+                          onClick={() => handleOpenEditStudio(event)}
+                          className="w-full flex items-center justify-center space-x-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 px-3 py-2 text-xs font-bold text-amber-900 dark:text-amber-300 transition-all active:scale-95 cursor-pointer shadow-2xs"
+                          title="Buka Event Studio untuk konfigurasi & edit detail acara"
                         >
-                          Tandai Selesai
+                          <Edit3 className="h-3.5 w-3.5 text-amber-600" />
+                          <span>⚙️ Edit / Pengaturan Event</span>
                         </button>
-                      )}
-                      {event.status !== 'CANCELLED' && event.status !== 'COMPLETED' && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedEventId(event.id);
-                            setConfirmModalConfig({
-                              isOpen: true,
-                              title: 'Konfirmasi Pembatalan Event',
-                              description: `Anda akan membatalkan event "${event.title}". Tindakan pembatalan ini bersifat permanen.`,
-                              expectedPhrase: `saya yakin membatalkan event "${event.title}"`,
-                              confirmButtonLabel: 'Batalkan Event',
-                              variant: 'danger',
-                              onConfirm: () => {
-                                updateEventMutation.mutate({ eventId: event.id, payload: { status: 'CANCELLED' } });
-                                setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
-                              },
-                            });
-                          }}
-                          title="Batalkan Event"
-                          className="rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300 transition cursor-pointer"
-                        >
-                          Batalkan
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setSelectedEventId(event.id)}
-                        className={`rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
-                          isSelected
-                            ? 'bg-red-600 text-white font-black shadow-sm'
-                            : 'border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] hover:bg-[#f7edd9] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa]'
-                        }`}
-                      >
-                        {isSelected ? '✓ Sedang Dikelola' : 'Pilih Event'}
-                      </button>
+
+                        {/* Row 3: Secondary Features (Promosi 3:4 & Ajukan Review) */}
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedEventId(event.id);
+                              setPromotionModalEvent(event);
+                              setPromotionBannerUrl(event.promotionBannerUrl || event.bannerUrl || '');
+                              setPromotionDescription(event.promotionDescription || '');
+                            }}
+                            className="flex-1 flex items-center justify-center space-x-1 rounded-xl border border-purple-500/30 bg-purple-500/10 hover:bg-purple-500/20 px-2.5 py-1.5 text-xs font-bold text-purple-900 dark:text-purple-300 transition-all active:scale-95 cursor-pointer shadow-2xs"
+                            title="Ajukan materi promosi acara (Poster 3:4 dan deskripsi)"
+                          >
+                            <Megaphone className="h-3 w-3 text-purple-600 shrink-0" />
+                            <span className="truncate">Promosi (3:4)</span>
+                            {event.promotionStatus === 'REQUESTED' && (
+                              <span className="rounded-full bg-purple-600 text-white text-[9px] px-1 font-black shrink-0">✓</span>
+                            )}
+                          </button>
+
+                          {/* Tombol Ajukan Review ke Superadmin untuk DRAFT */}
+                          {event.status === 'DRAFT' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedEventId(event.id);
+                                setConfirmModalConfig({
+                                  isOpen: true,
+                                  title: 'Ajukan Review ke Superadmin',
+                                  description: `Event "${event.title}" akan diajukan ke Superadmin. Admin akan memverifikasi dokumen 3:4, venue, tiket, dan gate scanner sebelum dipublikasikan ke publik.`,
+                                  expectedPhrase: `saya yakin ajukan review event "${event.title}"`,
+                                  confirmButtonLabel: 'Ajukan Review ke Superadmin',
+                                  variant: 'primary',
+                                  onConfirm: async () => {
+                                    try {
+                                      await organizerService.requestEventReview(event.id);
+                                      refetchEvents();
+                                      setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
+                                      alert(`Event "${event.title}" berhasil diajukan ke Superadmin untuk direview!`);
+                                    } catch (err: any) {
+                                      alert(err?.response?.data?.error?.message || err.message || 'Gagal mengajukan review');
+                                    }
+                                  },
+                                });
+                              }}
+                              title="Ajukan Review ke Superadmin"
+                              className="flex-1 flex items-center justify-center space-x-1 rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1.5 text-xs font-black transition-all active:scale-95 shadow-xs cursor-pointer"
+                            >
+                              <Send className="h-3 w-3" />
+                              <span>Review</span>
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Row 4: Lifecycle Controls (Tandai Selesai / Batalkan) */}
+                        <div className="flex items-center gap-1.5 pt-1 border-t border-[#ebdcc4]/50 dark:border-[#381015]/50">
+                          {event.status === 'PUBLISHED' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedEventId(event.id);
+                                setConfirmModalConfig({
+                                  isOpen: true,
+                                  title: 'Konfirmasi Tandai Event Selesai',
+                                  description: `Anda akan menandai event "${event.title}" sebagai telah selesai. Semua operasional tiket dan gate scanner akan ditutup.`,
+                                  expectedPhrase: `saya yakin menandai selesai event "${event.title}"`,
+                                  confirmButtonLabel: 'Tandai Selesai',
+                                  variant: 'primary',
+                                  onConfirm: () => {
+                                    updateEventMutation.mutate({ eventId: event.id, payload: { status: 'COMPLETED' } });
+                                    setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
+                                  },
+                                });
+                              }}
+                              title="Tandai Event Selesai"
+                              className="flex-1 flex items-center justify-center space-x-1 rounded-xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/30 px-2 py-1.5 text-[11px] font-bold text-blue-700 dark:text-blue-300 transition cursor-pointer"
+                            >
+                              <Check className="h-3 w-3" />
+                              <span className="truncate">Selesai</span>
+                            </button>
+                          )}
+
+                          {(event.status as any) !== 'CANCELLED' && (event.status as any) !== 'COMPLETED' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedEventId(event.id);
+                                setConfirmModalConfig({
+                                  isOpen: true,
+                                  title: 'Konfirmasi Pembatalan Event',
+                                  description: `Anda akan membatalkan event "${event.title}". Tindakan pembatalan ini bersifat permanen.`,
+                                  expectedPhrase: `saya yakin membatalkan event "${event.title}"`,
+                                  confirmButtonLabel: 'Batalkan Event',
+                                  variant: 'danger',
+                                  onConfirm: () => {
+                                    updateEventMutation.mutate({ eventId: event.id, payload: { status: 'CANCELLED' } });
+                                    setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
+                                  },
+                                });
+                              }}
+                              title="Batalkan Event"
+                              className="flex-1 flex items-center justify-center space-x-1 rounded-xl border border-red-200 bg-red-50/70 hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/30 px-2 py-1.5 text-[11px] font-bold text-red-600 dark:text-red-400 transition cursor-pointer"
+                            >
+                              <XCircle className="h-3 w-3" />
+                              <span className="truncate">Batalkan</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     </div>
                   </div>
                 );
