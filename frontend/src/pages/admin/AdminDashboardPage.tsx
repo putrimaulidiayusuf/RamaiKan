@@ -131,10 +131,30 @@ export const AdminDashboardPage = () => {
             badge: promotions.length > 0 ? promotions.length : undefined,
           },
           { id: 'health', label: 'Health & Monitoring', icon: Activity },
-          { id: 'tenants', label: 'Tenant Directory', icon: Building },
-          { id: 'organizers', label: 'Organizers', icon: Users },
-          { id: 'subscriptions', label: 'SaaS Subscriptions', icon: CreditCard },
-          { id: 'audit', label: 'Security Audit Logs', icon: FileText },
+          {
+            id: 'tenants',
+            label: 'Tenant Directory',
+            icon: Building,
+            badge: tenantsPag?.totalItems ?? tenants.length,
+          },
+          {
+            id: 'organizers',
+            label: 'Organizers',
+            icon: Users,
+            badge: organizersPag?.totalItems ?? organizers.length,
+          },
+          {
+            id: 'subscriptions',
+            label: 'SaaS Subscriptions',
+            icon: CreditCard,
+            badge: subsPag?.totalItems ?? subscriptions.length,
+          },
+          {
+            id: 'audit',
+            label: 'Security Audit Logs',
+            icon: FileText,
+            badge: auditPag?.totalItems ?? auditLogs.length,
+          },
         ].map((tab) => {
           const Icon = tab.icon;
           return (

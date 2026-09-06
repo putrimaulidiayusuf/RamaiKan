@@ -638,9 +638,32 @@ export const OrganizerDashboardPage = () => {
     );
   };
 
-  // Calculate overall metrics
-  const totalSalesOverall = salesReport?.totalSales ?? 0;
-  const ticketsSoldOverall = salesReport?.ticketsSold ?? 0;
+  // Calculate category-derived sales if salesReport is 0 or pending
+  const categoriesSoldTickets = useMemo(() => {
+    if (!categoriesData || categoriesData.length === 0) return 0;
+    return categoriesData.reduce((acc: number, c: any) => {
+      const sold = Math.max(0, (c.capacity || 0) - (c.available ?? c.capacity ?? 0));
+      return acc + sold;
+    }, 0);
+  }, [categoriesData]);
+
+  const categoriesTotalSales = useMemo(() => {
+    if (!categoriesData || categoriesData.length === 0) return 0;
+    return categoriesData.reduce((acc: number, c: any) => {
+      const sold = Math.max(0, (c.capacity || 0) - (c.available ?? c.capacity ?? 0));
+      return acc + (sold * (c.price || 0));
+    }, 0);
+  }, [categoriesData]);
+
+  // Overall metrics synchronized with either sales report or categories calculation
+  const ticketsSoldOverall = (salesReport?.ticketsSold && salesReport.ticketsSold > 0)
+    ? salesReport.ticketsSold
+    : categoriesSoldTickets;
+
+  const totalSalesOverall = (salesReport?.totalSales && salesReport.totalSales > 0)
+    ? salesReport.totalSales
+    : categoriesTotalSales;
+
   const totalAttendeesOverall = analytics?.checkInCount ?? 0;
   const targetCapacityOverall = salesReport?.targetCapacity ?? 0;
   const effectiveCapacity = (categoriesData && categoriesData.length > 0)
@@ -649,17 +672,20 @@ export const OrganizerDashboardPage = () => {
     ? targetCapacityOverall
     : (activeEventVenue?.capacity ?? 0);
 
+  const totalEventsCount = eventsData?.pagination?.totalItems ?? events.length;
+  const totalVenuesCount = venuesData?.pagination?.totalItems ?? venues.length;
+
   // Navigation Items for the unified Organizer Sidebar
   const organizerNavItems = [
     { id: 'overview', label: 'Ringkasan', icon: LayoutDashboard },
-    { id: 'events', label: 'Event', icon: Calendar, count: events.length },
+    { id: 'events', label: 'Event', icon: Calendar, count: totalEventsCount },
     { id: 'tickets', label: 'Tiket & Jadwal', icon: Ticket, count: (categoriesData || []).length },
-    { id: 'venues', label: 'Venue & Denah', icon: Building2, count: venues.length },
+    { id: 'venues', label: 'Venue & Denah', icon: Building2, count: totalVenuesCount },
     { id: 'seats', label: 'Atur Kursi', icon: Grid3X3 },
     { id: 'gates', label: 'Pintu Gate', icon: Shield, count: (gatesData || []).length },
     { id: 'vendors', label: 'Tenant Vendor', icon: Store, count: (vendorsData || []).length },
-    { id: 'attendees', label: 'Pengunjung', icon: Users, count: attendeesData?.pagination?.totalItems },
-    { id: 'payouts', label: 'Pencairan Dana', icon: DollarSign },
+    { id: 'attendees', label: 'Pengunjung', icon: Users, count: attendeesData?.pagination?.totalItems ?? (attendeesData?.data || []).length },
+    { id: 'payouts', label: 'Pencairan Dana', icon: DollarSign, count: payoutsData?.pagination?.totalItems ?? (payoutsData?.data || []).length },
   ];
 
   return (
@@ -1199,7 +1225,7 @@ export const OrganizerDashboardPage = () => {
                 <Calendar className="h-5 w-5 text-amber-500" />
               </div>
               <p className="text-3xl font-black text-[#2c1710] dark:text-[#fff8eb]">
-                {events.length}
+                {totalEventsCount}
               </p>
               <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Event di bawah akun organizer</p>
             </div>

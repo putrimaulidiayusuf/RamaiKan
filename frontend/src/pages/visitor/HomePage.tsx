@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import useAuthStore from '../../stores/useAuthStore';
 import useFavoriteStore from '../../stores/useFavoriteStore';
 import { useWallet } from '../../hooks/useCashless';
-import { useTickets } from '../../hooks/useTicketing';
+import { useMyActiveTickets } from '../../hooks/useTicketing';
 import { useEvents } from '../../hooks/useEvents';
 import { useOrganizers } from '../../hooks/useOrganizers';
 import { formatCurrency } from '../../utils';
@@ -29,7 +29,7 @@ export const HomePage = () => {
   const { isAuthenticated, user } = useAuthStore();
   const { favoriteIds, isFavorited, toggleFavorite } = useFavoriteStore();
   const { data: wallet } = useWallet({ enabled: isAuthenticated });
-  const { data: ticketData } = useTickets(1, 10, { enabled: isAuthenticated });
+  const { data: ticketData } = useMyActiveTickets({ enabled: isAuthenticated });
   const { data: eventData } = useEvents({ limit: 4 });
   const { data: organizerData } = useOrganizers(1, 6);
 
@@ -41,6 +41,7 @@ export const HomePage = () => {
   );
 
   const events = eventData?.data || [];
+  const totalEventsCount = eventData?.pagination?.totalItems ?? events.length;
   const organizers = organizerData?.data || [];
 
   return (
@@ -210,7 +211,7 @@ export const HomePage = () => {
                   Katalog Konser & Festival
                 </p>
                 <p className="text-2xl sm:text-3xl font-black text-[#2c1710] dark:text-[#fff8eb]">
-                  {events.length} <span className="text-sm font-semibold text-[#8c715e] dark:text-[#c4a993]">Event Tayang</span>
+                  {totalEventsCount} <span className="text-sm font-semibold text-[#8c715e] dark:text-[#c4a993]">Event Tayang</span>
                 </p>
                 <p className="text-[11px] text-[#8c715e] dark:text-[#c4a993]">
                   Jelajahi konser dengan visual seatmap & kategori standing/seated.

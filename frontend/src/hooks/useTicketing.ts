@@ -83,6 +83,14 @@ export const useMyTickets = (page = 1, limit = 10, options?: { enabled?: boolean
   });
 };
 
+export const useMyActiveTickets = (options?: { enabled?: boolean }) => {
+  return useQuery({
+    queryKey: ['my-active-tickets-summary'],
+    queryFn: () => ticketingService.listMyTickets(1, 100),
+    enabled: options?.enabled,
+  });
+};
+
 export const useTickets = useMyTickets;
 
 export const useTicket = (ticketId: string) => {

@@ -2,6 +2,16 @@ import { create } from 'zustand';
 import authService from '../api/authService';
 import type { LoginRequest, RegisterRequest, User } from '../types';
 import axios from 'axios';
+import { queryClient } from '../queryClient';
+
+const getStoredUser = (): User | null => {
+  try {
+    const raw = localStorage.getItem('user');
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
 
 interface AuthState {
   user: User | null;
@@ -21,7 +31,7 @@ interface AuthState {
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
-  user: null,
+  user: getStoredUser(),
   accessToken: localStorage.getItem('token'),
   refreshToken: localStorage.getItem('refreshToken'),
   isAuthenticated: !!localStorage.getItem('token'),
@@ -37,6 +47,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const data = await authService.login(credentials);
       localStorage.setItem('token', data.accessToken);
       localStorage.setItem('refreshToken', data.refreshToken);
+      localStorage.setItem('user', JSON.stringify(data.user));
+
+      // Clear any cached queries from prior role/user sessions
+      queryClient.clear();
 
       set({
         user: data.user,
@@ -62,6 +76,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       localStorage.setItem('token', accessToken);
       localStorage.setItem('refreshToken', refreshToken);
       const user = await authService.getMe();
+      localStorage.setItem('user', JSON.stringify(user));
+      queryClient.clear();
       set({
         user,
         accessToken,
@@ -74,6 +90,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch (err) {
       localStorage.removeItem('token');
       localStorage.removeItem('refreshToken');
+      localStorage.removeItem('user');
+      queryClient.clear();
       set({
         user: null,
         accessToken: null,
@@ -110,6 +128,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } finally {
       localStorage.removeItem('token');
       localStorage.removeItem('refreshToken');
+      localStorage.removeItem('user');
+      queryClient.clear();
       set({
         user: null,
         accessToken: null,
@@ -126,6 +146,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     const refreshToken = localStorage.getItem('refreshToken');
 
     if (!token) {
+      localStorage.removeItem('user');
       set({ isInitialized: true, isAuthenticated: false, user: null });
       return;
     }
@@ -133,6 +154,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ isLoading: true });
     try {
       const user = await authService.getMe();
+      localStorage.setItem('user', JSON.stringify(user));
       set({
         user,
         accessToken: token,
@@ -149,6 +171,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           localStorage.setItem('token', refreshData.accessToken);
           localStorage.setItem('refreshToken', refreshData.refreshToken);
           const user = await authService.getMe();
+          localStorage.setItem('user', JSON.stringify(user));
 
           set({
             user,
@@ -167,6 +190,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       // Invalidate invalid/expired session
       localStorage.removeItem('token');
       localStorage.removeItem('refreshToken');
+      localStorage.removeItem('user');
+      queryClient.clear();
       set({
         user: null,
         accessToken: null,
