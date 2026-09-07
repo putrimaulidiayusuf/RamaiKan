@@ -37,6 +37,11 @@ type Config struct {
 	TikTokClientKey    string
 	TikTokClientSecret string
 	TikTokRedirectURL  string
+
+	// Midtrans Payment Gateway
+	MidtransServerKey    string
+	MidtransClientKey    string
+	MidtransIsProduction bool
 }
 
 // Load reads the .env file and returns a populated Config struct.
@@ -73,6 +78,11 @@ func Load() (*Config, error) {
 		TikTokClientKey:    getEnv("TIKTOK_CLIENT_KEY", ""),
 		TikTokClientSecret: getEnv("TIKTOK_CLIENT_SECRET", ""),
 		TikTokRedirectURL:  getEnv("TIKTOK_REDIRECT_URL", "http://localhost:8080/api/v1/auth/oauth/tiktok/callback"),
+
+		// Midtrans
+		MidtransServerKey:    getEnv("MIDTRANS_SERVER_KEY", ""),
+		MidtransClientKey:    getEnv("MIDTRANS_CLIENT_KEY", ""),
+		MidtransIsProduction: getEnv("MIDTRANS_IS_PRODUCTION", "false") == "true",
 	}
 
 	if cfg.DBName == "" {

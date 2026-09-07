@@ -66,6 +66,8 @@ export interface Payment {
   transactionId?: string | null;
   paidAt?: string | null;
   createdAt: string;
+  snapToken?: string | null;
+  redirectUrl?: string | null;
 }
 
 export interface InitiatePaymentPayload {

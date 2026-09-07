@@ -17,7 +17,6 @@ import {
   useCreateUser,
   useUpdateUser,
   useDeleteUser,
-  useRestoreUser,
 } from '../../hooks/useAdmin';
 import adminService from '../../api/adminService';
 import type { SubscriptionAdmin, UserAdmin } from '../../types';
@@ -33,7 +32,7 @@ import {
   Upload, Store,
   FileCheck, ArrowUpRight, Check,
   Eye, EyeOff, LayoutGrid, Trash2, Edit3, AlertTriangle, KeyRound, UserPlus, Ticket, MapPin,
-  ChevronLeft, Menu, ExternalLink, Download, Clock, RotateCcw,
+  ChevronLeft, Menu, ExternalLink, Download, Clock,
   Sun, Moon, LogOut,
 } from 'lucide-react';
 
@@ -155,9 +154,6 @@ export const AdminDashboardPage = () => {
     status: 'ACTIVE' as any,
   });
   const [deleteUserTarget, setDeleteUserTarget] = useState<UserAdmin | null>(null);
-  const [restoreUserTarget, setRestoreUserTarget] = useState<UserAdmin | null>(null);
-  const [permanentDeleteTarget, setPermanentDeleteTarget] = useState<UserAdmin | null>(null);
-  const restoreUserMutation = useRestoreUser();
 
   // Grid layout toggle for Event Reviews (1 vs 2 cols)
   const [eventGridCols, setEventGridCols] = useState<1 | 2>(() => {
@@ -3747,30 +3743,6 @@ export const AdminDashboardPage = () => {
       {/* MODAL: KONFIRMASI HAPUS PENGGUNA (SUPER ADMIN CRUD USER) */}
       {/* ========================================================================= */}
       {deleteUserTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-3xl bg-[#fffdfa] p-6 shadow-2xl dark:bg-[#1a0a0d] border border-[#ebdcc4] dark:border-[#45141b] space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="rounded-full bg-rose-100 p-2 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400">
-                <AlertTriangle className="h-6 w-6" />
-              </div>
-              <div>
-                <h3 className="text-base font-black text-[#2c1710] dark:text-[#fceddd]">Hapus Akun Pengguna</h3>
-                <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Tindakan ini tidak dapat dibatalkan.</p>
-              </div>
-            </div>
-
-            <p className="text-xs text-[#5a3825] dark:text-[#decbaa] leading-relaxed">
-              Apakah Anda yakin ingin menghapus akun pengguna{' '}
-              <strong className="text-[#2c1710] dark:text-[#fceddd]">"{deleteUserTarget.name}"</strong> (
-              <span className="font-mono">{deleteUserTarget.email}</span>) dengan peran{' '}
-              <span className="font-bold text-red-600">{deleteUserTarget.role}</span>?
-            </p>
-
-            <div className="flex justify-end gap-3 pt-2">
-              <button
-                type="button"
-                onClick={() => setDeleteUserTarget(null)}
-                className="rounded-xl border border-[#ebdcc4] px-4 py-2 text-xs font-bold text-[#5a3825] hover:bg-[#f5ebd9] dark:border-[#45141b] dark:text-[#decbaa] cursor-pointer"
         <ConfirmActionModal
           isOpen={!!deleteUserTarget}
           onClose={() => setDeleteUserTarget(null)}

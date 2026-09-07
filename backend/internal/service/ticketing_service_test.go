@@ -3,6 +3,7 @@ package service
 import (
 	"crypto/hmac"
 	"crypto/sha256"
+	"crypto/sha512"
 	"errors"
 	"fmt"
 	"testing"
@@ -296,9 +297,10 @@ func (m *MockTicketRepository) FindByCode(code string) (*model.Ticket, error) {
 }
 
 type MockPaymentRepository struct {
-	payments map[string]*model.Payment
-	orders   *MockOrderRepository
-	tickets  *MockTicketRepository
+	payments  map[string]*model.Payment
+	orders    *MockOrderRepository
+	tickets   *MockTicketRepository
+	callbacks map[string]*model.PaymentCallback
 }
 
 func (m *MockPaymentRepository) Create(payment *model.Payment) error {
@@ -326,6 +328,23 @@ func (m *MockPaymentRepository) UpdatePaymentAndSettleOrder(payment *model.Payme
 		_ = m.tickets.Create(tickets)
 	}
 	return nil
+}
+
+func (m *MockPaymentRepository) SaveCallback(callback *model.PaymentCallback) error {
+	if m.callbacks == nil {
+		m.callbacks = make(map[string]*model.PaymentCallback)
+	}
+	m.callbacks[callback.ID] = callback
+	return nil
+}
+
+func (m *MockPaymentRepository) FindCallback(transactionID string, status string) (*model.PaymentCallback, error) {
+	for _, cb := range m.callbacks {
+		if cb.TransactionID == transactionID && cb.Status == status {
+			return cb, nil
+		}
+	}
+	return nil, nil
 }
 
 type MockTicketingUserRepository struct {
@@ -441,7 +460,10 @@ func TestTicketingService_CreateOrderAndPayment(t *testing.T) {
 	ticketRepo := &MockTicketRepository{tickets: make(map[string]*model.Ticket), orders: orderRepo}
 	payRepo := &MockPaymentRepository{payments: make(map[string]*model.Payment), orders: orderRepo, tickets: ticketRepo}
 	userRepo := &MockTicketingUserRepository{users: make(map[string]*model.User)}
-	cfg := &config.Config{JWTSecret: "test-secret"}
+	cfg := &config.Config{
+		JWTSecret:         "test-secret",
+		MidtransServerKey: "test-midtrans-server-key",
+	}
 
 	svc := NewTicketingService(cache, seatRepo, catRepo, schedRepo, orderRepo, ticketRepo, payRepo, userRepo, cfg, nil)
 
@@ -538,6 +560,101 @@ func TestTicketingService_CreateOrderAndPayment(t *testing.T) {
 	}
 	if tickets[0].TicketCategoryID != "cat-1" {
 		t.Errorf("Expected ticket for cat-1, got %s", tickets[0].TicketCategoryID)
+	}
+
+	// -------------------------------------------------------------
+	// Test Midtrans Webhook Notification
+	// -------------------------------------------------------------
+	// 1. Create a second order for Midtrans testing
+	hold2, err := svc.CreateHold("user-1", &CreateHoldRequest{
+		ScheduleID:       "sched-1",
+		TicketCategoryID: stringPtr("cat-1"),
+		Quantity:         1,
+	})
+	if err != nil {
+		t.Fatalf("Failed to create hold2: %v", err)
+	}
+
+	order2, err := svc.CreateOrder("user-1", &CreateOrderRequest{
+		HoldID:        hold2.ID,
+		PaymentMethod: "VIRTUAL_ACCOUNT",
+	}, "idem-midtrans-1")
+	if err != nil {
+		t.Fatalf("Failed to create order2: %v", err)
+	}
+
+	payment2, err := svc.InitiatePayment("user-1", &InitiatePaymentRequest{
+		OrderID: order2.ID,
+	}, "idem-pay-midtrans-1")
+	if err != nil {
+		t.Fatalf("Failed to initiate payment2: %v", err)
+	}
+	if payment2.SnapToken == nil || *payment2.SnapToken == "" {
+		t.Errorf("Expected SnapToken to be present on initiated payment")
+	}
+
+	// Calculate Midtrans signature for order2: SHA512(order_id + status_code + gross_amount + server_key)
+	statusCode := "200"
+	grossAmount := fmt.Sprintf("%.2f", order2.TotalAmount)
+	h512 := sha512.New()
+	h512.Write([]byte(order2.ID + statusCode + grossAmount + cfg.MidtransServerKey))
+	midtransSig := fmt.Sprintf("%x", h512.Sum(nil))
+
+	midtransPayload := &MidtransNotificationPayload{
+		TransactionID:     "midtrans-tx-001",
+		OrderID:           order2.ID,
+		StatusCode:        statusCode,
+		GrossAmount:       grossAmount,
+		TransactionStatus: "settlement",
+		PaymentType:       "qris",
+		SignatureKey:      midtransSig,
+	}
+
+	// Test Invalid Signature Rejection
+	badPayload := *midtransPayload
+	badPayload.SignatureKey = "invalid-sig"
+	err = svc.ProcessMidtransNotification(&badPayload, []byte("{}"))
+	if err == nil {
+		t.Errorf("Expected invalid signature to be rejected")
+	}
+
+	// Test Valid Midtrans Settlement
+	err = svc.ProcessMidtransNotification(midtransPayload, []byte(`{"order_id":"`+order2.ID+`"}`))
+	if err != nil {
+		t.Fatalf("Expected valid midtrans notification to succeed, got %v", err)
+	}
+
+	// Verify order2 is PAID
+	o2, _ := orderRepo.FindByID(order2.ID, "user-1")
+	if o2.Status != model.OrderStatusPaid {
+		t.Errorf("Expected order2 status PAID, got %s", o2.Status)
+	}
+
+	// Verify payment2 is SETTLED and payment method mapped to QRIS
+	p2, _ := payRepo.FindByID(payment2.ID)
+	if p2.Status != model.PaymentStatusSettled {
+		t.Errorf("Expected payment2 status SETTLED, got %s", p2.Status)
+	}
+	if p2.PaymentMethod != model.PaymentMethodQris {
+		t.Errorf("Expected payment method QRIS, got %s", p2.PaymentMethod)
+	}
+
+	// Verify ticket count increased
+	ticketsAfter, _, _ := ticketRepo.FindAllByUserID("user-1", 1, 10)
+	if len(ticketsAfter) != 2 {
+		t.Errorf("Expected 2 tickets after second order settled, got %d", len(ticketsAfter))
+	}
+
+	// Test Webhook Idempotency: Sending the same notification a second time
+	err = svc.ProcessMidtransNotification(midtransPayload, []byte(`{"order_id":"`+order2.ID+`"}`))
+	if err != nil {
+		t.Fatalf("Expected duplicate notification to succeed idempotently, got %v", err)
+	}
+
+	// Ticket count must NOT increase on duplicate notification
+	ticketsAfterDup, _, _ := ticketRepo.FindAllByUserID("user-1", 1, 10)
+	if len(ticketsAfterDup) != 2 {
+		t.Errorf("Duplicate webhook must not issue duplicate tickets! Expected 2, got %d", len(ticketsAfterDup))
 	}
 }
 

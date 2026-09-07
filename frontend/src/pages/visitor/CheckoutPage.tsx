@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useCreateOrder, useInitiatePayment } from '../../hooks/useTicketing';
 import { useAuthStore } from '../../stores/useAuthStore';
-import { formatCurrency } from '../../utils';
+import { formatCurrency, loadMidtransSnapScript, openMidtransSnap } from '../../utils';
 import {
   Clock, ShieldCheck, CreditCard, Building2, Smartphone,
   AlertCircle, ArrowLeft, Loader2, CheckCircle2, Ticket
@@ -102,6 +102,11 @@ export const CheckoutPage = () => {
     );
   };
 
+  // Preload Midtrans Snap SDK script
+  useEffect(() => {
+    loadMidtransSnapScript();
+  }, []);
+
   // Step 2: Initiate Payment
   const handleInitiatePayment = () => {
     if (!order) return;
@@ -116,8 +121,26 @@ export const CheckoutPage = () => {
         idempotencyKey,
       },
       {
-        onSuccess: (payment) => {
-          navigate(`/payment/${payment.id}`);
+        onSuccess: async (payment) => {
+          if (payment.snapToken) {
+            // Open Midtrans Snap UI popup
+            await openMidtransSnap(payment.snapToken, {
+              onSuccess: () => {
+                navigate(`/payment/${payment.id}`);
+              },
+              onPending: () => {
+                navigate(`/payment/${payment.id}`);
+              },
+              onError: () => {
+                navigate(`/payment/${payment.id}`);
+              },
+              onClose: () => {
+                navigate(`/payment/${payment.id}`);
+              },
+            });
+          } else {
+            navigate(`/payment/${payment.id}`);
+          }
         },
       }
     );

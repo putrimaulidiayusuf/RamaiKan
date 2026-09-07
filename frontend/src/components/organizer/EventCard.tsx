@@ -1,6 +1,6 @@
 // EventCard component for premium event UI
 import React from 'react';
-import type { Event } from '../../types/organizer';
+import type { Event } from '../../types/event';
 
 interface EventCardProps {
   event: Event;
@@ -30,7 +30,7 @@ export const EventCard: React.FC<EventCardProps> = ({
 
   const statusBadge = () => {
     let bg = 'bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300';
-    let label = event.status;
+    let label: string = event.status;
     if (event.status === 'PUBLISHED') {
       bg = event.isVerified
         ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300/40'

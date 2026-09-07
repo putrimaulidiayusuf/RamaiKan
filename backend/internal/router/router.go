@@ -135,8 +135,9 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			organizers.GET("/:id", organizerRatingHandler.GetOrganizerProfile)
 		}
 
-		// Public Payment Callback (webhook — no JWT)
+		// Public Payment Callback & Webhook (no JWT required)
 		v1.POST("/payments/callback", ticketingHandler.PaymentCallback)
+		v1.POST("/payments/midtrans/notification", ticketingHandler.MidtransNotification)
 
 		// Authenticated Visitor Routes (JWT required, any role)
 		authed := v1.Group("")

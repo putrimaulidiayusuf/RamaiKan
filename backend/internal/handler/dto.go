@@ -410,6 +410,8 @@ type PaymentDTO struct {
 	TransactionID *string    `json:"transactionId"`
 	PaidAt        *time.Time `json:"paidAt"`
 	CreatedAt     time.Time  `json:"createdAt"`
+	SnapToken     *string    `json:"snapToken,omitempty"`
+	RedirectURL   *string    `json:"redirectUrl,omitempty"`
 }
 
 func mapPaymentDTO(p *model.Payment) PaymentDTO {
@@ -422,6 +424,8 @@ func mapPaymentDTO(p *model.Payment) PaymentDTO {
 		TransactionID: p.TransactionID,
 		PaidAt:        p.PaidAt,
 		CreatedAt:     p.CreatedAt,
+		SnapToken:     p.SnapToken,
+		RedirectURL:   p.RedirectURL,
 	}
 }
 

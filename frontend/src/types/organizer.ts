@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 // Organizer & Event Management Types
+export type { Event } from './event';
 
 export const createEventSchema = z.object({
   title: z.string().min(3, 'Judul event minimal 3 karakter'),

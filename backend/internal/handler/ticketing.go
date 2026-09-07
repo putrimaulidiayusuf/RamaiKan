@@ -1,9 +1,12 @@
 package handler
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -261,9 +264,69 @@ func (h *TicketingHandler) InitiatePayment(c *gin.Context) {
 	})
 }
 
-// PaymentCallback handles simulated payment gateway webhooks.
+// MidtransNotification handles official Midtrans webhook notifications.
+// POST /api/v1/payments/midtrans/notification
+func (h *TicketingHandler) MidtransNotification(c *gin.Context) {
+	rawBody, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		h.respondError(c, http.StatusBadRequest, "INVALID_BODY", "Failed to read notification body.")
+		return
+	}
+
+	var payload service.MidtransNotificationPayload
+	if err := json.Unmarshal(rawBody, &payload); err != nil {
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", "Invalid JSON payload.")
+		return
+	}
+
+	if err := h.ticketingSvc.ProcessMidtransNotification(&payload, rawBody); err != nil {
+		if strings.Contains(err.Error(), "signature") {
+			h.respondError(c, http.StatusUnauthorized, "INVALID_SIGNATURE", err.Error())
+			return
+		}
+		if errors.Is(err, service.ErrPaymentAlreadyPaid) {
+			c.JSON(http.StatusOK, gin.H{"success": true, "message": "Payment already settled"})
+			return
+		}
+		h.respondError(c, http.StatusBadRequest, "NOTIFICATION_PROCESSING_FAILED", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "Notification successfully processed",
+	})
+}
+
+// PaymentCallback handles payment gateway webhooks (both Midtrans and legacy simulation).
 // POST /api/v1/payments/callback
 func (h *TicketingHandler) PaymentCallback(c *gin.Context) {
+	rawBody, err := io.ReadAll(c.Request.Body)
+	if err != nil {
+		h.respondError(c, http.StatusBadRequest, "INVALID_BODY", "Failed to read request body.")
+		return
+	}
+
+	// Check if this is a Midtrans webhook notification (contains signature_key)
+	var midtransPayload service.MidtransNotificationPayload
+	if err := json.Unmarshal(rawBody, &midtransPayload); err == nil && midtransPayload.SignatureKey != "" {
+		if err := h.ticketingSvc.ProcessMidtransNotification(&midtransPayload, rawBody); err != nil {
+			if strings.Contains(err.Error(), "signature") {
+				h.respondError(c, http.StatusUnauthorized, "INVALID_SIGNATURE", err.Error())
+				return
+			}
+			if errors.Is(err, service.ErrPaymentAlreadyPaid) {
+				c.JSON(http.StatusOK, gin.H{"success": true})
+				return
+			}
+			h.respondError(c, http.StatusBadRequest, "NOTIFICATION_PROCESSING_FAILED", err.Error())
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"success": true})
+		return
+	}
+
+	// Legacy / simulation callback format
 	signatureHeader := c.GetHeader("X-Payment-Signature")
 	if signatureHeader == "" {
 		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", "X-Payment-Signature header is required.")
@@ -271,12 +334,12 @@ func (h *TicketingHandler) PaymentCallback(c *gin.Context) {
 	}
 
 	var req service.PaymentCallbackRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := json.Unmarshal(rawBody, &req); err != nil {
 		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
 
-	err := h.ticketingSvc.ProcessPaymentCallback(&req, signatureHeader)
+	err = h.ticketingSvc.ProcessPaymentCallback(&req, signatureHeader)
 	if err != nil {
 		if errors.Is(err, service.ErrPaymentAlreadyPaid) {
 			// Already settled — respond 200 OK to avoid gateway retries

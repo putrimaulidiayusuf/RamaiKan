@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useCallback } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -84,10 +84,16 @@ export const OrganizerDashboardPage = () => {
 
   const [searchParams, setSearchParams] = useSearchParams();
   const rawTab = searchParams.get('tab');
+  const [, setEventsSubTab] = useState<'details' | 'invitations'>('details');
 
   // Handle backwards-compatible redirect for consolidated tabs (seats -> tickets, attendees -> overview)
   useEffect(() => {
-    if (rawTab === 'seats') {
+    if (rawTab === 'invitations') {
+      const next = new URLSearchParams(searchParams);
+      next.set('tab', 'events');
+      setSearchParams(next, { replace: true });
+      setEventsSubTab('invitations');
+    } else if (rawTab === 'seats') {
       const next = new URLSearchParams(searchParams);
       next.set('tab', 'tickets');
       setSearchParams(next, { replace: true });
@@ -96,7 +102,7 @@ export const OrganizerDashboardPage = () => {
       next.delete('tab');
       setSearchParams(next, { replace: true });
     }
-  }, [rawTab, searchParams, setSearchParams]);
+  }, [rawTab, searchParams, setSearchParams, setEventsSubTab]);
 
   const activeTab: OrganizerTab = (rawTab && [
     'overview', 'events', 'tickets', 'venues', 'gates', 'vendors', 'payouts'
@@ -332,11 +338,13 @@ export const OrganizerDashboardPage = () => {
   const [bulkCount, setBulkCount] = useState(10);
   const [bulkCatId, setBulkCatId] = useState('');
 
+  // Ensure default venue is set when venues are loaded – eventForm is stable, no need in deps
   useEffect(() => {
     if (venues.length > 0 && !eventForm.getValues('venueId')) {
       eventForm.setValue('venueId', venues[0].id);
     }
-  }, [venues, eventForm]);
+  }, [venues]);
+
 
   useEffect(() => {
     if (venueSeatMaps && venueSeatMaps.length > 0 && !bulkSeatMapId) {
@@ -360,7 +368,7 @@ export const OrganizerDashboardPage = () => {
   const draftKey = user?.id ? `ramaikan_event_studio_draft_${user.id}` : 'ramaikan_event_studio_draft_anon';
   const [savedDraftData, setSavedDraftData] = useState<any>(null);
 
-  const checkSavedDraft = () => {
+  const checkSavedDraft = useCallback(() => {
     try {
       const raw = localStorage.getItem(draftKey);
       if (raw) {
@@ -371,13 +379,13 @@ export const OrganizerDashboardPage = () => {
     } catch {
       setSavedDraftData(null);
     }
-  };
+  }, [draftKey]);
 
   useEffect(() => {
     checkSavedDraft();
     const interval = setInterval(checkSavedDraft, 2000);
     return () => clearInterval(interval);
-  }, [user?.id]);
+  }, [checkSavedDraft]);
 
   const seatMapForm = useForm<CreateSeatMapFormValues>({
     resolver: zodResolver(createSeatMapSchema) as any,

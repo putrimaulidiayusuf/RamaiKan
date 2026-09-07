@@ -228,7 +228,7 @@ func (m *mockCashierRepo) GetVendorCashierSalesBreakdown(vendorID string) ([]rep
 func TestCashierService_POSFlowAndAssignment(t *testing.T) {
 	cfg := &config.Config{JWTSecret: "test-jwt-secret"}
 	cashierRepo := newMockCashierRepo()
-	userRepo := &MockUserRepository{users: make(map[string]*model.User)}
+	userRepo := NewMockUserRepository()
 	vendorRepo := &MockVendorRepository{
 		vendors: make(map[string]*model.Vendor),
 		booths:  make(map[string]*model.Booth),
