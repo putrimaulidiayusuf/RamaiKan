@@ -8,6 +8,8 @@ export interface Venue {
   latitude?: number | null;
   longitude?: number | null;
   capacity: number;
+  openingTime?: string;
+  closingTime?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -23,6 +25,8 @@ export interface ComplianceItem {
   checked: boolean;
 }
 
+export type EventStatus = 'DRAFT' | 'PENDING_REVIEW' | 'PUBLISHED' | 'COMPLETED' | 'CANCELLED';
+
 export interface Event {
   id: string;
   title: string;
@@ -31,13 +35,28 @@ export interface Event {
   scale?: EventScale;
   category?: EventCategoryType;
   complianceChecklist?: string | null;
-  status: 'DRAFT' | 'PUBLISHED' | 'COMPLETED' | 'CANCELLED';
+  promotionBannerUrl?: string | null;
+  promotionDescription?: string | null;
+  promotionStatus?: 'NONE' | 'REQUESTED' | 'APPROVED' | 'REJECTED';
+  adminReviewChecklist?: string | null;
+  status: EventStatus;
   venueId: string;
   venue?: Venue;
   startAt: string;
   endAt: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface AdminReviewEventItem extends Event {
+  ticketsCount: number;
+  schedulesCount: number;
+  gatesCount: number;
+}
+
+export interface EventPromotionPayload {
+  bannerUrl: string;
+  description: string;
 }
 
 export interface EventSchedule {

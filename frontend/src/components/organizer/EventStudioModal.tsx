@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   CheckCircle2,
@@ -19,12 +19,22 @@ import {
   Trash2,
   ExternalLink,
   Lock,
+  Upload,
+  FileText,
+  Image as ImageIcon,
+  Link as LinkIcon,
+  AlertTriangle,
+  Calendar,
+  AlertCircle,
+  Eye,
 } from 'lucide-react';
 import {
   EVENT_SCALES,
   EVENT_CATEGORIES,
   COMPLIANCE_RULES,
   type ComplianceRequirement,
+  type ComplianceUploadData,
+  type ComplianceUploadType,
 } from '../../constants/eventCompliance';
 import type { EventScale, EventCategoryType, Venue } from '../../types/event';
 import { ConfirmActionModal } from '../common/ConfirmActionModal';
@@ -37,10 +47,11 @@ export interface EventStudioData {
   scale: EventScale;
   category: EventCategoryType;
   complianceChecklist: Record<string, boolean>;
+  complianceUploads?: Record<string, ComplianceUploadData>;
   venueId: string;
   startAt: string;
   endAt: string;
-  status: 'DRAFT' | 'PUBLISHED' | 'COMPLETED' | 'CANCELLED';
+  status: 'DRAFT' | 'PENDING_REVIEW' | 'PUBLISHED' | 'COMPLETED' | 'CANCELLED';
   ticketCategories: Array<{
     name: string;
     section: string;
@@ -48,6 +59,8 @@ export interface EventStudioData {
     price: number;
     capacity: number;
     perks: string;
+    saleStartAt?: string;
+    saleEndAt?: string;
   }>;
   seatRows: number;
   seatCols: number;
@@ -63,6 +76,8 @@ export interface EventStudioData {
     accessCode: string;
     staffName: string;
     staffPhone: string;
+    scanStartTime?: string;
+    scanEndTime?: string;
   }>;
   vendors: Array<{
     name: string;
@@ -78,7 +93,9 @@ interface EventStudioModalProps {
   venues: Venue[];
   initialData?: Partial<EventStudioData> | null;
   onSave: (data: EventStudioData, isPublish: boolean) => Promise<void>;
-  onCreateVenue?: (venue: { name: string; address: string; city: string; capacity: number }) => Promise<string>;
+  onCreateVenue?: (venue: { name: string; address: string; city: string; capacity: number; openingTime?: string; closingTime?: string }) => Promise<string>;
+  onNavigateToVenues?: () => void;
+  confirmedVendors?: Array<{ id: string; name: string; category?: string; picName?: string; picPhone?: string }>;
 }
 
 const STEPS = [
@@ -98,18 +115,24 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
   initialData,
   onSave,
   onCreateVenue,
+  onNavigateToVenues,
+  confirmedVendors = [],
 }) => {
   const [currentStep, setCurrentStep] = useState(1);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [showPublishConfirm, setShowPublishConfirm] = useState(false);
+  const [showVenueRedirectConfirm, setShowVenueRedirectConfirm] = useState(false);
 
   // Form states
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [bannerUrl, setBannerUrl] = useState('');
+  const [bannerUploadType, setBannerUploadType] = useState<'URL' | 'FILE'>('URL');
   const [scale, setScale] = useState<EventScale>('LARGE');
   const [category, setCategory] = useState<EventCategoryType>('CONCERT');
   const [complianceChecklist, setComplianceChecklist] = useState<Record<string, boolean>>({});
+  const [complianceUploads, setComplianceUploads] = useState<Record<string, ComplianceUploadData>>({});
+  const [activeUploadTabs, setActiveUploadTabs] = useState<Record<string, ComplianceUploadType>>({});
   const [venueId, setVenueId] = useState('');
   const [startDate, setStartDate] = useState('');
   const [startTime, setStartTime] = useState('18:00');
@@ -122,9 +145,11 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
   const [newVenueAddress, setNewVenueAddress] = useState('');
   const [newVenueCity, setNewVenueCity] = useState('Jakarta');
   const [newVenueCapacity, setNewVenueCapacity] = useState(5000);
+  const [newVenueOpeningTime, setNewVenueOpeningTime] = useState('08:00');
+  const [newVenueClosingTime, setNewVenueClosingTime] = useState('23:00');
   const [isCreatingVenue, setIsCreatingVenue] = useState(false);
 
-  // Ticket Categories & Seating
+  // Ticket Categories & Seating (Starts EMPTY for new event - no dummy data)
   const [ticketCategories, setTicketCategories] = useState<
     Array<{
       name: string;
@@ -133,43 +158,24 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
       price: number;
       capacity: number;
       perks: string;
+      saleStartAt?: string;
+      saleEndAt?: string;
     }>
-  >([
-    {
-      name: 'VIP Diamond',
-      section: 'Tribun VIP Tengah',
-      posture: 'DUDUK',
-      price: 1500000,
-      capacity: 250,
-      perks: 'Free Merchandise, Snack Box & Fast Track Gate',
-    },
-    {
-      name: 'Festival Standing',
-      section: 'Front Stage Area',
-      posture: 'BERDIRI',
-      price: 650000,
-      capacity: 1000,
-      perks: 'Akses dekat panggung utama',
-    },
-  ]);
+  >([]);
   const [seatRows, setSeatRows] = useState(10);
   const [seatCols, setSeatCols] = useState(20);
   const [seatLayoutUrl, setSeatLayoutUrl] = useState('/layouts/seating_blueprint_3_4.jpg');
 
-  // Rundown Schedules
+  // Rundown Schedules (Starts EMPTY for new event - no dummy data)
   const [schedules, setSchedules] = useState<
     Array<{
       name: string;
       startTime: string;
       endTime: string;
     }>
-  >([
-    { name: 'Sesi 1: Open Gate & Warm-Up DJ Set', startTime: '17:00', endTime: '18:30' },
-    { name: 'Sesi 2: Main Performance & Headline Band', startTime: '19:00', endTime: '21:30' },
-    { name: 'Sesi 3: Special Encore & Firework Celebration', startTime: '21:45', endTime: '22:30' },
-  ]);
+  >([]);
 
-  // Gates
+  // Gates (Starts EMPTY for new event - no dummy data)
   const [gates, setGates] = useState<
     Array<{
       name: string;
@@ -177,25 +183,12 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
       accessCode: string;
       staffName: string;
       staffPhone: string;
+      scanStartTime?: string;
+      scanEndTime?: string;
     }>
-  >([
-    {
-      name: 'Gate 1 - VIP & Media Access',
-      location: 'Lobby Barat Ground Floor (Dekat Drop-off VIP)',
-      accessCode: 'GATE-VIP-01',
-      staffName: 'Budi Santoso',
-      staffPhone: '081234567890',
-    },
-    {
-      name: 'Gate 2 - Festival Standing Timur',
-      location: 'Pintu Masuk Sayap Timur Plaza',
-      accessCode: 'GATE-FEST-02',
-      staffName: 'Rian Pratama',
-      staffPhone: '081987654321',
-    },
-  ]);
+  >([]);
 
-  // Vendors
+  // Vendors (Starts EMPTY for new event - no dummy data)
   const [vendors, setVendors] = useState<
     Array<{
       name: string;
@@ -203,20 +196,33 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
       picName: string;
       picPhone: string;
     }>
-  >([
-    {
-      name: 'Kopi Kenangan & Artisan Tea',
-      category: 'F&B Kuliner',
-      picName: 'Andi Saputra',
-      picPhone: '6281234567891',
-    },
-    {
-      name: 'RamaiMerch Official Merchandise',
-      category: 'Merchandise & Apparel',
-      picName: 'Siti Rahma',
-      picPhone: '6285712345678',
-    },
-  ]);
+  >([]);
+
+  // Save current form state to localStorage as DRAFT
+  const saveCurrentToDraft = () => {
+    const draftData: EventStudioData = {
+      id: initialData?.id,
+      title,
+      description,
+      bannerUrl,
+      scale,
+      category,
+      complianceChecklist,
+      complianceUploads,
+      venueId,
+      startAt: startDate && startTime ? `${startDate}T${startTime}:00Z` : '',
+      endAt: endDate && endTime ? `${endDate}T${endTime}:00Z` : '',
+      status: 'DRAFT',
+      ticketCategories,
+      seatRows,
+      seatCols,
+      seatLayoutUrl,
+      schedules,
+      gates,
+      vendors,
+    };
+    localStorage.setItem('ramaikan_event_studio_draft', JSON.stringify(draftData));
+  };
 
   // Initialize or reset form when modal opens
   useEffect(() => {
@@ -228,6 +234,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
         setScale(initialData.scale || 'LARGE');
         setCategory(initialData.category || 'CONCERT');
         setComplianceChecklist(initialData.complianceChecklist || {});
+        setComplianceUploads(initialData.complianceUploads || {});
         setVenueId(initialData.venueId || (venues[0]?.id || ''));
         if (initialData.startAt) {
           const start = new Date(initialData.startAt);
@@ -243,47 +250,179 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
         } else {
           setEndDate(new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0]);
         }
-        if (initialData.ticketCategories && initialData.ticketCategories.length > 0) {
-          setTicketCategories(initialData.ticketCategories);
-        }
-        if (initialData.schedules && initialData.schedules.length > 0) {
-          setSchedules(initialData.schedules);
-        }
-        if (initialData.gates && initialData.gates.length > 0) {
-          setGates(initialData.gates);
-        }
-        if (initialData.vendors && initialData.vendors.length > 0) {
-          setVendors(initialData.vendors);
-        }
+        setTicketCategories(initialData.ticketCategories || []);
+        setSchedules(initialData.schedules || []);
+        setGates(initialData.gates || []);
+        setVendors(initialData.vendors || []);
       } else {
-        // Default values for new event
-        setTitle('');
-        setDescription('');
-        setBannerUrl('');
-        setScale('LARGE');
-        setCategory('CONCERT');
-        setComplianceChecklist({});
-        setVenueId(venues[0]?.id || '');
-        const nextWeek = new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0];
-        setStartDate(nextWeek);
-        setEndDate(nextWeek);
-        setStartTime('18:00');
-        setEndTime('23:00');
+        // Check if there is an active draft in localStorage
+        const savedDraft = localStorage.getItem('ramaikan_event_studio_draft');
+        if (savedDraft) {
+          try {
+            const draft = JSON.parse(savedDraft);
+            setTitle(draft.title || '');
+            setDescription(draft.description || '');
+            setBannerUrl(draft.bannerUrl || '');
+            setScale(draft.scale || 'LARGE');
+            setCategory(draft.category || 'CONCERT');
+            setComplianceChecklist(draft.complianceChecklist || {});
+            setComplianceUploads(draft.complianceUploads || {});
+            setVenueId(draft.venueId || (venues[0]?.id || ''));
+            if (draft.startAt) {
+              const start = new Date(draft.startAt);
+              setStartDate(start.toISOString().split('T')[0]);
+              setStartTime(start.toTimeString().slice(0, 5));
+            } else {
+              const nextWeek = new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0];
+              setStartDate(nextWeek);
+              setStartTime('18:00');
+            }
+            if (draft.endAt) {
+              const end = new Date(draft.endAt);
+              setEndDate(end.toISOString().split('T')[0]);
+              setEndTime(end.toTimeString().slice(0, 5));
+            } else {
+              const nextWeek = new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0];
+              setEndDate(nextWeek);
+              setEndTime('23:00');
+            }
+            setTicketCategories(draft.ticketCategories || []);
+            setSchedules(draft.schedules || []);
+            setGates(draft.gates || []);
+            setVendors(draft.vendors || []);
+          } catch {
+            // Fresh clean setup
+            initCleanForm();
+          }
+        } else {
+          // Fresh clean setup (0 templates, 0 dummy items)
+          initCleanForm();
+        }
       }
       setCurrentStep(1);
     }
   }, [isOpen, initialData, venues]);
 
+  const initCleanForm = () => {
+    setTitle('');
+    setDescription('');
+    setBannerUrl('');
+    setScale('LARGE');
+    setCategory('CONCERT');
+    setComplianceChecklist({});
+    setComplianceUploads({});
+    setVenueId(venues[0]?.id || '');
+    const nextWeek = new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0];
+    setStartDate(nextWeek);
+    setEndDate(nextWeek);
+    setStartTime('18:00');
+    setEndTime('23:00');
+    setTicketCategories([]);
+    setSchedules([]);
+    setGates([]);
+    setVendors([]);
+  };
+
   // Sync compliance requirements when scale or category changes
   const activeRequirements: ComplianceRequirement[] =
     COMPLIANCE_RULES[category]?.[scale] || [];
 
-  const handleToggleCompliance = (reqId: string) => {
+  // Handlers for Compliance Uploads (URL, File, Image)
+  const handleComplianceUrlChange = (reqId: string, url: string) => {
+    setComplianceUploads((prev) => ({
+      ...prev,
+      [reqId]: {
+        type: 'URL',
+        value: url,
+        previewUrl: url,
+        uploadedAt: new Date().toISOString(),
+      },
+    }));
     setComplianceChecklist((prev) => ({
       ...prev,
-      [reqId]: !prev[reqId],
+      [reqId]: !!url.trim(),
     }));
   };
+
+  const handleComplianceFileUpload = (reqId: string, file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = reader.result as string;
+      const isImg = file.type.startsWith('image/');
+      setComplianceUploads((prev) => ({
+        ...prev,
+        [reqId]: {
+          type: isImg ? 'IMAGE' : 'FILE',
+          value: dataUrl,
+          fileName: file.name,
+          fileSize: file.size,
+          fileType: file.type,
+          previewUrl: dataUrl,
+          uploadedAt: new Date().toISOString(),
+        },
+      }));
+      setComplianceChecklist((prev) => ({
+        ...prev,
+        [reqId]: true,
+      }));
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const handleRemoveComplianceUpload = (reqId: string) => {
+    setComplianceUploads((prev) => {
+      const next = { ...prev };
+      delete next[reqId];
+      return next;
+    });
+    setComplianceChecklist((prev) => ({
+      ...prev,
+      [reqId]: false,
+    }));
+  };
+
+  const handleBannerFileUpload = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      setBannerUrl(reader.result as string);
+    };
+    reader.readAsDataURL(file);
+  };
+
+  // Venue Operating Hours Validation
+  const selectedVenue = venues.find((v) => v.id === venueId);
+  const venueOpening = selectedVenue?.openingTime || '08:00';
+  const venueClosing = selectedVenue?.closingTime || '23:00';
+
+  let venueTimeWarning = '';
+  if (selectedVenue && startTime && endTime) {
+    if (startTime < venueOpening) {
+      venueTimeWarning = `Jam mulai acara (${startTime} WIB) lebih awal dari jam sewa venue (${venueOpening} WIB).`;
+    } else if (endTime > venueClosing) {
+      venueTimeWarning = `Jam selesai acara (${endTime} WIB) melebihi batas jam sewa/tutup venue (${venueClosing} WIB).`;
+    }
+  }
+
+  // Mandatory Publication Audit
+  const unmetPublicationRequirements: string[] = [];
+  if (!title.trim()) unmetPublicationRequirements.push('Judul / Nama Acara masih kosong');
+  if (!description.trim()) unmetPublicationRequirements.push('Deskripsi Acara masih kosong');
+  if (!bannerUrl.trim()) unmetPublicationRequirements.push('Banner / Poster Acara wajib diunggah (URL atau File)');
+  if (!venueId) unmetPublicationRequirements.push('Master Venue Acara belum dipilih');
+  if (venueTimeWarning) unmetPublicationRequirements.push(venueTimeWarning);
+  if (ticketCategories.length === 0) unmetPublicationRequirements.push('Belum ada kategori tiket (wajib minimal 1 kategori tiket)');
+  if (schedules.length === 0) unmetPublicationRequirements.push('Belum ada jadwal rundown acara (wajib minimal 1 sesi rundown)');
+
+  activeRequirements.forEach((r) => {
+    if (r.mandatory) {
+      const upload = complianceUploads[r.id];
+      if (!upload || !upload.value || !upload.value.trim()) {
+        unmetPublicationRequirements.push(`Dokumen wajib belum diunggah: ${r.label}`);
+      }
+    }
+  });
+
+  const canPublish = unmetPublicationRequirements.length === 0;
 
   const handleCreateVenue = async () => {
     if (!newVenueName || !newVenueAddress || !onCreateVenue) return;
@@ -294,6 +433,8 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
         address: newVenueAddress,
         city: newVenueCity,
         capacity: Number(newVenueCapacity),
+        openingTime: newVenueOpeningTime,
+        closingTime: newVenueClosingTime,
       });
       setVenueId(createdId);
       setShowQuickVenue(false);
@@ -317,6 +458,11 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
       setCurrentStep(2);
       return;
     }
+    if (isPublish && !canPublish) {
+      alert(`Event belum dapat dipublikasikan! Masih terdapat ${unmetPublicationRequirements.length} data/berkas wajib yang belum lengkap.`);
+      setCurrentStep(7);
+      return;
+    }
 
     const fullStartAt = `${startDate}T${startTime}:00Z`;
     const fullEndAt = `${endDate}T${endTime}:00Z`;
@@ -329,10 +475,11 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
       scale,
       category,
       complianceChecklist,
+      complianceUploads,
       venueId,
       startAt: fullStartAt,
       endAt: fullEndAt,
-      status: isPublish ? 'PUBLISHED' : 'DRAFT',
+      status: isPublish ? 'PENDING_REVIEW' : 'DRAFT',
       ticketCategories,
       seatRows,
       seatCols,
@@ -345,6 +492,8 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
     try {
       setIsSubmitting(true);
       await onSave(payload, isPublish);
+      // Remove draft if saved/published successfully
+      localStorage.removeItem('ramaikan_event_studio_draft');
       onClose();
     } catch (err: any) {
       alert(err.message || 'Gagal menyimpan event');
@@ -358,7 +507,6 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
 
   const currentReqCheckedCount = activeRequirements.filter((r) => complianceChecklist[r.id]).length;
   const isAllComplianceMet = currentReqCheckedCount === activeRequirements.length;
-  const selectedVenue = venues.find((v) => v.id === venueId);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-2 sm:p-4 backdrop-blur-md animate-fadeIn">
@@ -520,59 +668,206 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                 </div>
               </div>
 
-              {/* Checklist Legalitas & Regulasi */}
+              {/* Checklist Legalitas & Regulasi - Universal Uploader (URL, File, Image) with 3:4 Preview */}
               <div className="rounded-2xl border border-[#ebdcc4] dark:border-[#381015] bg-white dark:bg-[#1a0a0d] p-5 space-y-4">
                 <div className="flex items-center justify-between border-b border-[#ebdcc4]/50 dark:border-[#381015] pb-3">
                   <div>
                     <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb] flex items-center gap-2">
                       <FileCheck className="h-4 w-4 text-red-600" />
-                      Checklist Regulasi & Dokumen Wajib ({EVENT_CATEGORIES.find((c) => c.id === category)?.name} - {scale === 'LARGE' ? 'Skala Besar' : 'Skala Kecil'})
+                      Upload Dokumen Wajib & Regulasi ({EVENT_CATEGORIES.find((c) => c.id === category)?.name} - {scale === 'LARGE' ? 'Skala Besar' : 'Skala Kecil'})
                     </h4>
                     <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                      Centang dokumen yang telah diurus atau dipenuhi panitia penyelenggara.
+                      Wajib mengunggah berkas untuk setiap regulasi: Tautan URL, File Berkas (PDF/DOCX), atau Foto/Gambar Bukti (Minimal Rasio 3:4).
                     </p>
                   </div>
                   <div className="text-right">
                     <span className="text-xs font-black px-3 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30">
-                      {currentReqCheckedCount} / {activeRequirements.length} Terverifikasi
+                      {currentReqCheckedCount} / {activeRequirements.length} Terpenuhi
                     </span>
                   </div>
                 </div>
 
-                <div className="grid gap-3">
+                <div className="grid gap-4">
                   {activeRequirements.map((req) => {
-                    const isChecked = !!complianceChecklist[req.id];
+                    const upload = complianceUploads[req.id];
+                    const activeTab = activeUploadTabs[req.id] || upload?.type || 'FILE';
+                    const hasUploaded = !!(upload && upload.value && upload.value.trim());
+
                     return (
                       <div
                         key={req.id}
-                        onClick={() => handleToggleCompliance(req.id)}
-                        className={`flex items-start gap-3.5 p-4 rounded-xl border transition cursor-pointer ${
-                          isChecked
-                            ? 'border-emerald-500/40 bg-emerald-50/60 dark:bg-emerald-950/20'
-                            : 'border-neutral-200 dark:border-neutral-800 bg-neutral-50/50 dark:bg-neutral-900/30 hover:border-amber-400'
+                        className={`p-4 rounded-2xl border transition ${
+                          hasUploaded
+                            ? 'border-emerald-500/40 bg-emerald-50/40 dark:bg-emerald-950/20'
+                            : 'border-red-300/80 dark:border-red-900/50 bg-red-50/30 dark:bg-red-950/10'
                         }`}
                       >
-                        <div
-                          className={`flex h-5 w-5 items-center justify-center rounded-md border mt-0.5 transition ${
-                            isChecked
-                              ? 'border-emerald-600 bg-emerald-600 text-white'
-                              : 'border-neutral-400 dark:border-neutral-600 bg-white dark:bg-neutral-800'
-                          }`}
-                        >
-                          {isChecked && <Check className="h-3.5 w-3.5" />}
-                        </div>
-                        <div className="flex-1 text-left">
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-xs text-[#2c1710] dark:text-[#fff8eb]">
-                              {req.label}
-                            </span>
-                            <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-800 dark:text-amber-300">
-                              Wajib Regulasi
-                            </span>
+                        <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+                          <div className="flex-1 space-y-2">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="font-bold text-xs text-[#2c1710] dark:text-[#fff8eb]">
+                                {req.label}
+                              </span>
+                              {req.mandatory && (
+                                <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded-full bg-red-500/15 text-red-700 dark:text-red-400 border border-red-500/30">
+                                  Wajib Diunggah
+                                </span>
+                              )}
+                              {hasUploaded ? (
+                                <span className="text-[10px] font-black flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+                                  <Check className="h-3.5 w-3.5" /> Terverifikasi ({upload?.type})
+                                </span>
+                              ) : (
+                                <span className="text-[10px] font-bold text-red-600 flex items-center gap-1">
+                                  <AlertTriangle className="h-3.5 w-3.5" /> Belum Diunggah
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                              {req.description}
+                            </p>
+
+                            {/* 3 Upload Modes Switcher Tabs: URL, FILE, IMAGE */}
+                            <div className="flex items-center gap-2 pt-1 flex-wrap">
+                              <span className="text-[10px] font-bold text-neutral-500">Pilih Tipe Upload:</span>
+                              <div className="inline-flex rounded-xl p-0.5 bg-neutral-200/80 dark:bg-neutral-800 text-xs">
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveUploadTabs((prev) => ({ ...prev, [req.id]: 'FILE' }))}
+                                  className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
+                                    activeTab === 'FILE'
+                                      ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white shadow-xs'
+                                      : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900'
+                                  }`}
+                                >
+                                  <FileText className="h-3.5 w-3.5" /> File Dokumen
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveUploadTabs((prev) => ({ ...prev, [req.id]: 'IMAGE' }))}
+                                  className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
+                                    activeTab === 'IMAGE'
+                                      ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white shadow-xs'
+                                      : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900'
+                                  }`}
+                                >
+                                  <ImageIcon className="h-3.5 w-3.5" /> Foto / Gambar
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveUploadTabs((prev) => ({ ...prev, [req.id]: 'URL' }))}
+                                  className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${
+                                    activeTab === 'URL'
+                                      ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white shadow-xs'
+                                      : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900'
+                                  }`}
+                                >
+                                  <LinkIcon className="h-3.5 w-3.5" /> Tautan URL
+                                </button>
+                              </div>
+                            </div>
+
+                            {/* Input Form based on Active Tab */}
+                            <div className="pt-1">
+                              {activeTab === 'URL' ? (
+                                <div className="flex gap-2">
+                                  <input
+                                    type="url"
+                                    value={upload?.type === 'URL' ? upload.value : ''}
+                                    onChange={(e) => handleComplianceUrlChange(req.id, e.target.value)}
+                                    placeholder="https://drive.google.com/... atau tautan izin resmi"
+                                    className="flex-1 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-2 text-xs text-neutral-900 dark:text-white"
+                                  />
+                                </div>
+                              ) : activeTab === 'IMAGE' ? (
+                                <div className="flex items-center gap-2">
+                                  <label className="flex items-center gap-2 px-3 py-2 rounded-xl border border-dashed border-red-400 dark:border-red-700 bg-red-500/5 hover:bg-red-500/10 cursor-pointer text-xs font-bold text-red-700 dark:text-red-400">
+                                    <Upload className="h-4 w-4" />
+                                    <span>Pilih Gambar / Foto Bukti (JPG, PNG, WebP)</span>
+                                    <input
+                                      type="file"
+                                      accept="image/*"
+                                      className="hidden"
+                                      onChange={(e) => e.target.files?.[0] && handleComplianceFileUpload(req.id, e.target.files[0])}
+                                    />
+                                  </label>
+                                </div>
+                              ) : (
+                                <div className="flex items-center gap-2">
+                                  <label className="flex items-center gap-2 px-3 py-2 rounded-xl border border-dashed border-blue-400 dark:border-blue-700 bg-blue-500/5 hover:bg-blue-500/10 cursor-pointer text-xs font-bold text-blue-700 dark:text-blue-400">
+                                    <Upload className="h-4 w-4" />
+                                    <span>Pilih Berkas Dokumen (PDF, DOCX, ZIP)</span>
+                                    <input
+                                      type="file"
+                                      accept=".pdf,.doc,.docx,.zip,image/*"
+                                      className="hidden"
+                                      onChange={(e) => e.target.files?.[0] && handleComplianceFileUpload(req.id, e.target.files[0])}
+                                    />
+                                  </label>
+                                </div>
+                              )}
+                            </div>
                           </div>
-                          <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] mt-0.5">
-                            {req.description}
-                          </p>
+
+                          {/* Visual Preview Box (Mandatory Aspect Ratio 3:4 / 4:3) */}
+                          <div className="shrink-0 flex flex-col items-center">
+                            <span className="text-[10px] font-bold text-neutral-500 mb-1">
+                              Preview Rasio 3:4
+                            </span>
+                            {hasUploaded ? (
+                              <div className="relative aspect-[3/4] w-24 rounded-xl overflow-hidden border-2 border-emerald-500/50 bg-neutral-900 shadow-md flex flex-col items-center justify-between p-1.5 group">
+                                {upload?.type === 'IMAGE' || (upload?.type === 'FILE' && upload.previewUrl && upload.fileType?.startsWith('image/')) ? (
+                                  <img
+                                    src={upload.previewUrl || upload.value}
+                                    alt={req.label}
+                                    className="absolute inset-0 w-full h-full object-cover"
+                                  />
+                                ) : upload?.type === 'FILE' ? (
+                                  <div className="flex flex-col items-center justify-center h-full w-full text-center p-1">
+                                    <FileText className="h-7 w-7 text-blue-400 mb-1" />
+                                    <span className="text-[8px] font-bold text-white line-clamp-2 leading-tight">
+                                      {upload.fileName || 'Berkas Dokumen'}
+                                    </span>
+                                    <span className="text-[7px] text-neutral-400 mt-1">
+                                      {upload.fileSize ? `${(upload.fileSize / 1024).toFixed(0)} KB` : 'PDF'}
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <div className="flex flex-col items-center justify-center h-full w-full text-center p-1">
+                                    <LinkIcon className="h-7 w-7 text-amber-400 mb-1" />
+                                    <span className="text-[8px] font-mono text-amber-200 line-clamp-3 leading-tight break-all">
+                                      {upload?.value}
+                                    </span>
+                                    <a
+                                      href={upload?.value}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="text-[8px] underline text-sky-400 mt-1"
+                                    >
+                                      Buka URL
+                                    </a>
+                                  </div>
+                                )}
+                                <div className="relative z-10 w-full flex items-center justify-between mt-auto bg-black/60 backdrop-blur-xs px-1 py-0.5 rounded text-[8px] text-white">
+                                  <span>{upload?.type}</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveComplianceUpload(req.id)}
+                                    className="text-red-400 hover:text-red-200"
+                                    title="Hapus / Ganti Unggahan"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="aspect-[3/4] w-24 rounded-xl border-2 border-dashed border-neutral-300 dark:border-neutral-700 bg-neutral-100/50 dark:bg-neutral-900/50 flex flex-col items-center justify-center p-2 text-center text-neutral-400">
+                                <Upload className="h-5 w-5 mb-1 opacity-50" />
+                                <span className="text-[8px] font-bold">Wajib 3:4</span>
+                                <span className="text-[7px] opacity-75">Kosong</span>
+                              </div>
+                            )}
+                          </div>
                         </div>
                       </div>
                     );
@@ -619,19 +914,53 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                   </div>
 
                   <div className="space-y-1">
-                    <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
-                      Banner / Poster Event URL
-                    </label>
-                    <input
-                      type="text"
-                      value={bannerUrl}
-                      onChange={(e) => setBannerUrl(e.target.value)}
-                      placeholder="https://images.unsplash.com/... atau URL banner resmi"
-                      className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                    />
+                    <div className="flex items-center justify-between">
+                      <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                        Banner / Poster Event *
+                      </label>
+                      <div className="flex items-center gap-1 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => setBannerUploadType('URL')}
+                          className={`px-2 py-0.5 rounded-md font-bold transition ${bannerUploadType === 'URL' ? 'bg-red-600 text-white' : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-white'}`}
+                        >
+                          Tautan URL
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setBannerUploadType('FILE')}
+                          className={`px-2 py-0.5 rounded-md font-bold transition ${bannerUploadType === 'FILE' ? 'bg-red-600 text-white' : 'text-neutral-500 hover:text-neutral-900 dark:hover:text-white'}`}
+                        >
+                          Upload File
+                        </button>
+                      </div>
+                    </div>
+                    {bannerUploadType === 'URL' ? (
+                      <input
+                        type="text"
+                        value={bannerUrl}
+                        onChange={(e) => setBannerUrl(e.target.value)}
+                        placeholder="https://images.unsplash.com/... atau URL banner resmi"
+                        className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                      />
+                    ) : (
+                      <label className="flex items-center justify-center gap-2 p-3 rounded-xl border-2 border-dashed border-red-300 dark:border-red-900 bg-red-50/20 hover:bg-red-50/40 cursor-pointer text-xs font-bold text-red-600">
+                        <Upload className="h-4 w-4" />
+                        <span>Pilih File Banner / Poster Event (JPG, PNG)</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => e.target.files?.[0] && handleBannerFileUpload(e.target.files[0])}
+                        />
+                      </label>
+                    )}
                     {bannerUrl && (
-                      <div className="mt-2 h-28 w-full rounded-xl overflow-hidden border border-[#ebdcc4] dark:border-[#381015]">
+                      <div className="mt-2 h-32 w-full rounded-xl overflow-hidden border border-[#ebdcc4] dark:border-[#381015] relative group">
                         <img src={bannerUrl} alt="Preview Banner" className="h-full w-full object-cover" />
+                        <div className="absolute bottom-2 right-2 bg-black/70 backdrop-blur-xs text-white text-[9px] font-bold px-2 py-0.5 rounded">
+                          Rasio 16:9 / 3:4 Preview
+                        </div>
                       </div>
                     )}
                   </div>
@@ -686,15 +1015,41 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                       onClick={() => setShowQuickVenue(!showQuickVenue)}
                       className="text-xs font-bold text-red-600 hover:text-red-700 underline"
                     >
-                      {showQuickVenue ? 'Pilih Venue yang Ada' : '+ Buat Venue Baru'}
+                      {showQuickVenue ? 'Pilih Venue yang Ada' : '+ Form Cepat Venue'}
                     </button>
                   </div>
 
+                  {/* Warning Box for Venue Operating Hours if violated */}
+                  {venueTimeWarning && (
+                    <div className="p-3.5 rounded-xl border border-red-500/40 bg-red-500/10 text-red-800 dark:text-red-300 text-xs flex items-start gap-2.5 animate-fadeIn">
+                      <AlertTriangle className="h-5 w-5 shrink-0 text-red-600 mt-0.5" />
+                      <div className="space-y-0.5">
+                        <span className="font-bold">Peringatan Batas Jam Sewa Venue:</span>
+                        <p>{venueTimeWarning}</p>
+                        <p className="text-[11px] text-neutral-600 dark:text-neutral-400">
+                          Batas sewa master venue: <strong>{venueOpening} s/d {venueClosing} WIB</strong>. Publikasi akan diblokir jika jam acara melebihi batas ini.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
                   {!showQuickVenue ? (
                     <div className="space-y-3">
-                      <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
-                        Pilih dari Master Venue Terdaftar
-                      </label>
+                      <div className="flex items-center justify-between">
+                        <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                          Pilih dari Master Venue Terdaftar
+                        </label>
+                        {/* Redirection button with Auto-Draft confirmation */}
+                        <button
+                          type="button"
+                          onClick={() => setShowVenueRedirectConfirm(true)}
+                          className="flex items-center gap-1 text-[11px] font-bold text-amber-700 dark:text-amber-400 hover:underline"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>Ke Menu Venue (Auto Simpan Draf)</span>
+                        </button>
+                      </div>
+
                       <div className="grid gap-2.5 max-h-72 overflow-y-auto pr-1">
                         {venues.map((v) => {
                           const isSelected = venueId === v.id;
@@ -720,6 +1075,10 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                 <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa] mt-0.5">
                                   {v.address}, {v.city || 'Indonesia'}
                                 </p>
+                                <p className="text-[10px] font-semibold text-neutral-500 dark:text-neutral-400 mt-1 flex items-center gap-1">
+                                  <Clock className="h-3 w-3 text-neutral-400" />
+                                  Jam Sewa Operasional: <span className="font-bold text-neutral-700 dark:text-neutral-200">{v.openingTime || '08:00'} - {v.closingTime || '23:00'} WIB</span>
+                                </p>
                               </div>
                               {isSelected && <CheckCircle2 className="h-4 w-4 text-red-600 shrink-0" />}
                             </div>
@@ -731,7 +1090,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                     /* Inline Quick Venue Form */
                     <div className="space-y-3 rounded-xl border border-red-500/30 bg-red-500/5 p-4 text-xs">
                       <h5 className="font-bold text-red-700 dark:text-red-400">
-                        Tambah Master Venue Baru
+                        Tambah Master Venue Baru (Langsung Disini)
                       </h5>
                       <div className="space-y-1">
                         <label className="font-bold text-[#5a3825] dark:text-[#decbaa]">Nama Gedung / Venue</label>
@@ -773,6 +1132,26 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                           />
                         </div>
                       </div>
+                      <div className="grid grid-cols-2 gap-2">
+                        <div className="space-y-1">
+                          <label className="font-bold text-[#5a3825] dark:text-[#decbaa]">Jam Mulai Sewa</label>
+                          <input
+                            type="time"
+                            value={newVenueOpeningTime}
+                            onChange={(e) => setNewVenueOpeningTime(e.target.value)}
+                            className="w-full rounded-lg border border-[#ebdcc4] p-2 text-xs dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                          />
+                        </div>
+                        <div className="space-y-1">
+                          <label className="font-bold text-[#5a3825] dark:text-[#decbaa]">Jam Selesai Sewa</label>
+                          <input
+                            type="time"
+                            value={newVenueClosingTime}
+                            onChange={(e) => setNewVenueClosingTime(e.target.value)}
+                            className="w-full rounded-lg border border-[#ebdcc4] p-2 text-xs dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                          />
+                        </div>
+                      </div>
                       <div className="flex justify-end gap-2 pt-2">
                         <button
                           type="button"
@@ -796,10 +1175,13 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                   {selectedVenue && (
                     <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs">
                       <p className="font-bold text-amber-900 dark:text-amber-300">
-                        Venue Aktif: {selectedVenue.name}
+                        Venue Aktif Terpilih: {selectedVenue.name}
                       </p>
                       <p className="text-[#7a5c48] dark:text-[#decbaa] mt-0.5">
-                        {selectedVenue.address} · Total Kapasitas: {selectedVenue.capacity.toLocaleString('id-ID')} penonton
+                        {selectedVenue.address} · Kapasitas: {selectedVenue.capacity.toLocaleString('id-ID')} pax
+                      </p>
+                      <p className="text-xs text-neutral-600 dark:text-neutral-300 mt-1 font-semibold">
+                        ⏰ Jam Operasional Sewa: {venueOpening} - {venueClosing} WIB
                       </p>
                     </div>
                   )}
@@ -808,60 +1190,183 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
             </div>
           )}
 
-          {/* STEP 3: TIKET & KURSI (RASIO 3:4) */}
+          {/* STEP 3: TIKET & KURSI (RASIO 3:4 & PEMBEDAAN SESI TAMPIL VS SESI WAR TIKET) */}
           {currentStep === 3 && (
             <div className="space-y-6 animate-fadeIn">
-              <div className="rounded-2xl bg-gradient-to-r from-red-600/10 to-amber-600/10 border border-red-500/20 p-4 text-xs flex items-center justify-between">
-                <div>
-                  <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
-                    Hubungan Kategori Tiket & Layout Denah Kursi (Rasio 3:4)
-                  </h4>
-                  <p className="text-[#7a5c48] dark:text-[#decbaa] mt-0.5">
-                    Setiap kategori tiket dihubungkan ke section tribun / standing area dan denah template layout panggung.
-                  </p>
+              {/* Header Banner: Pembedaan Sesi Tampil vs Sesi War Tiket */}
+              <div className="rounded-2xl bg-gradient-to-r from-amber-500/15 via-red-500/10 to-amber-500/15 border border-amber-500/30 p-4 text-xs space-y-2">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Ticket className="h-5 w-5 text-red-600" />
+                    <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
+                      Pengaturan Tiket: Pembedaan Sesi Tampil Panggung vs Sesi War Tiket
+                    </h4>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setTicketCategories([
+                        ...ticketCategories,
+                        {
+                          name: `Kategori Baru ${ticketCategories.length + 1}`,
+                          section: 'Tribun Reguler',
+                          posture: 'DUDUK',
+                          price: 350000,
+                          capacity: 300,
+                          perks: 'Akses masuk reguler',
+                          saleStartAt: startDate && startTime ? `${startDate}T${startTime}` : '',
+                          saleEndAt: endDate && endTime ? `${endDate}T${endTime}` : '',
+                        },
+                      ])
+                    }
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-600 text-white font-bold hover:bg-red-700 shadow-sm"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Tambah Kategori Tiket</span>
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setTicketCategories([
-                      ...ticketCategories,
-                      {
-                        name: `Kategori Baru ${ticketCategories.length + 1}`,
-                        section: 'Tribun Reguler',
-                        posture: 'DUDUK',
-                        price: 350000,
-                        capacity: 300,
-                        perks: 'Akses masuk reguler',
-                      },
-                    ])
-                  }
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-600 text-white font-bold hover:bg-red-700 shadow-sm"
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>Tambah Kategori Tiket</span>
-                </button>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] pt-1 border-t border-amber-500/20">
+                  <div className="p-2 rounded-xl bg-white/70 dark:bg-black/30 border border-amber-500/20">
+                    <p className="font-bold text-amber-900 dark:text-amber-300">
+                      🎭 Sesi Tampil Acara (Panggung):
+                    </p>
+                    <p className="text-neutral-600 dark:text-neutral-400 mt-0.5">
+                      {startDate ? `${startDate} (${startTime} WIB) s/d ${endDate} (${endTime} WIB)` : 'Belum diatur pada Langkah 2'}. Waktu artis tampil, terikat batas sewa venue ({venueOpening} - {venueClosing} WIB).
+                    </p>
+                  </div>
+                  <div className="p-2 rounded-xl bg-white/70 dark:bg-black/30 border border-amber-500/20">
+                    <p className="font-bold text-red-900 dark:text-red-300">
+                      ⚡ Sesi War Tiket (Penjualan Publik):
+                    </p>
+                    <p className="text-neutral-600 dark:text-neutral-400 mt-0.5">
+                      Masa di mana calon penonton dapat berebut checkout tiket online. Bisa dimulai berminggu-minggu sebelum sesi tampil.
+                    </p>
+                  </div>
+                </div>
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 {/* List of Ticket Categories */}
                 <div className="lg:col-span-7 space-y-3">
-                  <h4 className="font-bold text-xs text-[#5a3825] dark:text-[#decbaa] uppercase tracking-wider">
-                    Daftar Kategori Tiket ({ticketCategories.length})
+                  <h4 className="font-bold text-xs text-[#5a3825] dark:text-[#decbaa] uppercase tracking-wider flex items-center justify-between">
+                    <span>Daftar Kategori Tiket ({ticketCategories.length})</span>
+                    {ticketCategories.length === 0 && (
+                      <span className="text-[10px] font-bold text-red-600">Wajib minimal 1 kategori tiket</span>
+                    )}
                   </h4>
-                  <div className="space-y-3 max-h-[500px] overflow-y-auto pr-1">
-                    {ticketCategories.map((tc, idx) => (
-                      <div
-                        key={idx}
-                        className="rounded-2xl border border-[#ebdcc4] dark:border-[#381015] bg-white dark:bg-[#1a0a0d] p-4 space-y-3 shadow-xs"
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className="flex items-center gap-2 font-black text-xs text-[#2c1710] dark:text-[#fff8eb]">
-                            <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-red-600 text-white text-[11px]">
-                              {idx + 1}
+
+                  {ticketCategories.length === 0 ? (
+                    <div className="p-6 rounded-2xl border-2 border-dashed border-neutral-300 dark:border-neutral-800 bg-white/60 dark:bg-[#1a0a0d]/60 text-center space-y-3">
+                      <Ticket className="h-8 w-8 text-neutral-400 mx-auto" />
+                      <div>
+                        <p className="text-xs font-bold text-[#2c1710] dark:text-[#fff8eb]">
+                          Belum ada kategori tiket
+                        </p>
+                        <p className="text-[11px] text-neutral-500 mt-0.5">
+                          Event dimulai tanpa template bawaan. Silakan tambahkan kategori tiket sesuai kebutuhan acara Anda:
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap justify-center gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTicketCategories([
+                              ...ticketCategories,
+                              {
+                                name: 'VIP Seated',
+                                section: 'VIP Seated (Row 1-5)',
+                                posture: 'DUDUK',
+                                price: 1250000,
+                                capacity: 150,
+                                perks: 'Kursi bernomor, Snack box, Merchandise eksklusif',
+                                saleStartAt: startDate ? `${startDate}T10:00` : '',
+                                saleEndAt: endDate ? `${endDate}T20:00` : '',
+                              },
+                            ])
+                          }
+                          className="px-3 py-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-xs font-bold text-amber-900 dark:text-amber-300"
+                        >
+                          + Tier VIP (Kursi Duduk)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTicketCategories([
+                              ...ticketCategories,
+                              {
+                                name: 'Festival Standing',
+                                section: 'Festival Front Stage',
+                                posture: 'BERDIRI',
+                                price: 450000,
+                                capacity: 800,
+                                perks: 'Standing area dekat panggung utama, wristband',
+                                saleStartAt: startDate ? `${startDate}T10:00` : '',
+                                saleEndAt: endDate ? `${endDate}T20:00` : '',
+                              },
+                            ])
+                          }
+                          className="px-3 py-1.5 rounded-xl border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-xs font-bold text-red-900 dark:text-red-300"
+                        >
+                          + Tier Festival (Berdiri)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTicketCategories([
+                              ...ticketCategories,
+                              {
+                                name: 'Presale / Early Bird',
+                                section: 'Reguler Tribun',
+                                posture: 'DUDUK',
+                                price: 250000,
+                                capacity: 200,
+                                perks: 'Harga spesial kuota terbatas',
+                                saleStartAt: startDate ? `${startDate}T08:00` : '',
+                                saleEndAt: startDate ? `${startDate}T23:59` : '',
+                              },
+                            ])
+                          }
+                          className="px-3 py-1.5 rounded-xl border border-blue-500/40 bg-blue-500/10 hover:bg-blue-500/20 text-xs font-bold text-blue-900 dark:text-blue-300"
+                        >
+                          + Tier Presale / Early Bird
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setTicketCategories([
+                              ...ticketCategories,
+                              {
+                                name: 'Kategori Kustom',
+                                section: 'Area Umum',
+                                posture: 'DUDUK',
+                                price: 300000,
+                                capacity: 100,
+                                perks: 'Akses standar',
+                                saleStartAt: startDate ? `${startDate}T10:00` : '',
+                                saleEndAt: endDate ? `${endDate}T20:00` : '',
+                              },
+                            ])
+                          }
+                          className="px-3 py-1.5 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 hover:bg-neutral-100 text-xs font-bold"
+                        >
+                          + Kustom Kosong
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="space-y-3 max-h-[500px] overflow-y-auto pr-1">
+                      {ticketCategories.map((tc, idx) => (
+                        <div
+                          key={idx}
+                          className="rounded-2xl border border-[#ebdcc4] dark:border-[#381015] bg-white dark:bg-[#1a0a0d] p-4 space-y-3 shadow-xs"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="flex items-center gap-2 font-black text-xs text-[#2c1710] dark:text-[#fff8eb]">
+                              <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-red-600 text-white text-[11px]">
+                                #{idx + 1}
+                              </span>
+                              {tc.name}
                             </span>
-                            {tc.name}
-                          </span>
-                          {ticketCategories.length > 1 && (
                             <button
                               type="button"
                               onClick={() => setTicketCategories(ticketCategories.filter((_, i) => i !== idx))}
@@ -870,112 +1375,152 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                             >
                               <Trash2 className="h-4 w-4" />
                             </button>
-                          )}
+                          </div>
+
+                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                            <div>
+                              <label className="text-[11px] font-bold text-neutral-500 dark:text-neutral-400">
+                                Nama Kategori
+                              </label>
+                              <input
+                                type="text"
+                                value={tc.name}
+                                onChange={(e) => {
+                                  const next = [...ticketCategories];
+                                  next[idx].name = e.target.value;
+                                  setTicketCategories(next);
+                                }}
+                                className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="text-[11px] font-bold text-neutral-500 dark:text-neutral-400">
+                                Section / Zona
+                              </label>
+                              <input
+                                type="text"
+                                value={tc.section}
+                                onChange={(e) => {
+                                  const next = [...ticketCategories];
+                                  next[idx].section = e.target.value;
+                                  setTicketCategories(next);
+                                }}
+                                className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="text-[11px] font-bold text-neutral-500 dark:text-neutral-400">
+                                Postur Penonton
+                              </label>
+                              <select
+                                value={tc.posture}
+                                onChange={(e) => {
+                                  const next = [...ticketCategories];
+                                  next[idx].posture = e.target.value as 'DUDUK' | 'BERDIRI';
+                                  setTicketCategories(next);
+                                }}
+                                className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                              >
+                                <option value="DUDUK">Kursi Duduk (Numbered Seat)</option>
+                                <option value="BERDIRI">Festival Berdiri (Free Standing)</option>
+                              </select>
+                            </div>
+
+                            <div>
+                              <label className="text-[11px] font-bold text-neutral-500 dark:text-neutral-400">
+                                Harga (Rp)
+                              </label>
+                              <input
+                                type="number"
+                                value={tc.price}
+                                onChange={(e) => {
+                                  const next = [...ticketCategories];
+                                  next[idx].price = Number(e.target.value);
+                                  setTicketCategories(next);
+                                }}
+                                className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="text-[11px] font-bold text-neutral-500 dark:text-neutral-400">
+                                Kuota Tiket
+                              </label>
+                              <input
+                                type="number"
+                                value={tc.capacity}
+                                onChange={(e) => {
+                                  const next = [...ticketCategories];
+                                  next[idx].capacity = Number(e.target.value);
+                                  setTicketCategories(next);
+                                }}
+                                className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="text-[11px] font-bold text-neutral-500 dark:text-neutral-400">
+                                Perks / Keuntungan
+                              </label>
+                              <input
+                                type="text"
+                                value={tc.perks}
+                                onChange={(e) => {
+                                  const next = [...ticketCategories];
+                                  next[idx].perks = e.target.value;
+                                  setTicketCategories(next);
+                                }}
+                                placeholder="Snack, Wristband, Fast-track"
+                                className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                              />
+                            </div>
+                          </div>
+
+                          {/* Periode War Tiket Input */}
+                          <div className="p-3 rounded-xl bg-neutral-50 dark:bg-neutral-900/60 border border-neutral-200 dark:border-neutral-800 space-y-2">
+                            <div className="flex items-center justify-between">
+                              <span className="text-[10px] font-black uppercase text-red-600 dark:text-red-400 flex items-center gap-1">
+                                <Clock className="h-3 w-3" /> Periode Sesi War Tiket
+                              </span>
+                              <span className="text-[9px] text-neutral-500">
+                                Penjualan dibuka s/d ditutup
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                              <div>
+                                <label className="text-[10px] font-bold text-neutral-500">Mulai War Tiket</label>
+                                <input
+                                  type="datetime-local"
+                                  value={tc.saleStartAt || ''}
+                                  onChange={(e) => {
+                                    const next = [...ticketCategories];
+                                    next[idx].saleStartAt = e.target.value;
+                                    setTicketCategories(next);
+                                  }}
+                                  className="w-full rounded-lg border border-[#ebdcc4] p-1.5 text-xs dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                                />
+                              </div>
+                              <div>
+                                <label className="text-[10px] font-bold text-neutral-500">Selesai War Tiket</label>
+                                <input
+                                  type="datetime-local"
+                                  value={tc.saleEndAt || ''}
+                                  onChange={(e) => {
+                                    const next = [...ticketCategories];
+                                    next[idx].saleEndAt = e.target.value;
+                                    setTicketCategories(next);
+                                  }}
+                                  className="w-full rounded-lg border border-[#ebdcc4] p-1.5 text-xs dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                                />
+                              </div>
+                            </div>
+                          </div>
                         </div>
-
-                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
-                          <div>
-                            <label className="text-[11px] font-bold text-neutral-500 dark:text-neutral-400">
-                              Nama Kategori
-                            </label>
-                            <input
-                              type="text"
-                              value={tc.name}
-                              onChange={(e) => {
-                                const next = [...ticketCategories];
-                                next[idx].name = e.target.value;
-                                setTicketCategories(next);
-                              }}
-                              className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                            />
-                          </div>
-
-                          <div>
-                            <label className="text-[11px] font-bold text-neutral-500 dark:text-neutral-400">
-                              Section / Zona
-                            </label>
-                            <input
-                              type="text"
-                              value={tc.section}
-                              onChange={(e) => {
-                                const next = [...ticketCategories];
-                                next[idx].section = e.target.value;
-                                setTicketCategories(next);
-                              }}
-                              className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                            />
-                          </div>
-
-                          <div>
-                            <label className="text-[11px] font-bold text-neutral-500 dark:text-neutral-400">
-                              Postur Penonton
-                            </label>
-                            <select
-                              value={tc.posture}
-                              onChange={(e) => {
-                                const next = [...ticketCategories];
-                                next[idx].posture = e.target.value as 'DUDUK' | 'BERDIRI';
-                                setTicketCategories(next);
-                              }}
-                              className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                            >
-                              <option value="DUDUK">Kursi Duduk (Numbered Seat)</option>
-                              <option value="BERDIRI">Festival Berdiri (Free Standing)</option>
-                            </select>
-                          </div>
-
-                          <div>
-                            <label className="text-[11px] font-bold text-neutral-500 dark:text-neutral-400">
-                              Harga (Rp)
-                            </label>
-                            <input
-                              type="number"
-                              value={tc.price}
-                              onChange={(e) => {
-                                const next = [...ticketCategories];
-                                next[idx].price = Number(e.target.value);
-                                setTicketCategories(next);
-                              }}
-                              className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                            />
-                          </div>
-
-                          <div>
-                            <label className="text-[11px] font-bold text-neutral-500 dark:text-neutral-400">
-                              Kuota Tiket
-                            </label>
-                            <input
-                              type="number"
-                              value={tc.capacity}
-                              onChange={(e) => {
-                                const next = [...ticketCategories];
-                                next[idx].capacity = Number(e.target.value);
-                                setTicketCategories(next);
-                              }}
-                              className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                            />
-                          </div>
-
-                          <div>
-                            <label className="text-[11px] font-bold text-neutral-500 dark:text-neutral-400">
-                              Perks / Keuntungan
-                            </label>
-                            <input
-                              type="text"
-                              value={tc.perks}
-                              onChange={(e) => {
-                                const next = [...ticketCategories];
-                                next[idx].perks = e.target.value;
-                                setTicketCategories(next);
-                              }}
-                              placeholder="Snack, Wristband, Fast-track"
-                              className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {/* Seating Layout Blueprint (3:4 Aspect Ratio) */}
@@ -1173,16 +1718,17 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
             </div>
           )}
 
-          {/* STEP 5: PINTU GATE & AKSES SCANNER */}
+          {/* STEP 5: PINTU GATE & AKSES SCANNER DENGAN MASA SCAN */}
           {currentStep === 5 && (
             <div className="space-y-6 animate-fadeIn">
               <div className="rounded-2xl bg-amber-500/10 border border-amber-500/25 p-4 text-xs flex items-center justify-between">
                 <div>
-                  <h4 className="font-black text-sm text-amber-900 dark:text-amber-300">
-                    Sistem Kontrol Pintu Gate Masuk (Strict Access & Scanner Barcode)
+                  <h4 className="font-black text-sm text-amber-900 dark:text-amber-300 flex items-center gap-2">
+                    <Lock className="h-4 w-4" />
+                    Sistem Kontrol Pintu Gate & Masa Waktu Scan Barcode
                   </h4>
                   <p className="text-neutral-600 dark:text-neutral-300 mt-0.5">
-                    Setiap pintu gate dilengkapi kode akses unik, identitas staff jaga, dan login barcode otomatis untuk audit scan pengunjung.
+                    Pintu gate wajib didaftarkan untuk verifikasi tiket pengunjung. Scanner hanya dapat memvalidasi barcode pada rentang jam scan buka hingga acara berakhir.
                   </p>
                 </div>
                 <button
@@ -1191,43 +1737,76 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                     setGates([
                       ...gates,
                       {
-                        name: `Gate ${gates.length + 1} - Akses Tambahan`,
-                        location: 'Pintu Masuk Sayap Selatan',
+                        name: `Gate ${gates.length + 1} - Akses Utama`,
+                        location: 'Pintu Masuk Utama',
                         accessCode: `GATE-AC-0${gates.length + 1}`,
-                        staffName: 'Petugas Scanner',
-                        staffPhone: '08123400000',
+                        staffName: 'Staff Scanner',
+                        staffPhone: '081234567890',
+                        scanStartTime: startTime || '16:00',
+                        scanEndTime: endTime || '23:00',
                       },
                     ])
                   }
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-600 text-white font-bold hover:bg-amber-700 shadow-sm"
+                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-600 text-white font-bold hover:bg-amber-700 shadow-sm shrink-0"
                 >
                   <Plus className="h-4 w-4" />
                   <span>Tambah Pintu Gate</span>
                 </button>
               </div>
 
-              <div className="grid gap-4">
-                {gates.map((gt, idx) => (
-                  <div
-                    key={idx}
-                    className="rounded-2xl border border-[#ebdcc4] dark:border-[#381015] bg-white dark:bg-[#1a0a0d] p-5 space-y-4 shadow-xs"
+              {gates.length === 0 ? (
+                <div className="p-8 rounded-2xl border-2 border-dashed border-neutral-300 dark:border-neutral-800 bg-white/60 dark:bg-[#1a0a0d]/60 text-center space-y-3">
+                  <Lock className="h-8 w-8 text-neutral-400 mx-auto" />
+                  <div>
+                    <p className="text-xs font-bold text-[#2c1710] dark:text-[#fff8eb]">
+                      Belum ada pintu gate masuk terdaftar
+                    </p>
+                    <p className="text-[11px] text-neutral-500 mt-0.5">
+                      Event membutuhkan minimal 1 pintu gate aktif untuk scanner tiket saat hari-H acara.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setGates([
+                        {
+                          name: 'Gate 1 - Pintu Masuk Utama',
+                          location: 'Lobby Barat / Entrance Utama',
+                          accessCode: 'GATE-UTAMA-01',
+                          staffName: 'Staff Scanner 1',
+                          staffPhone: '081234567890',
+                          scanStartTime: startTime || '16:00',
+                          scanEndTime: endTime || '23:00',
+                        },
+                      ])
+                    }
+                    className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm"
                   >
-                    <div className="flex items-center justify-between border-b border-[#ebdcc4]/50 dark:border-[#381015] pb-3">
-                      <div className="flex items-center gap-3">
-                        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-neutral-900 text-amber-400 font-mono font-bold text-xs shadow-xs">
-                          🚪 #{idx + 1}
+                    + Daftarkan Pintu Gate Masuk Utama
+                  </button>
+                </div>
+              ) : (
+                <div className="grid gap-4">
+                  {gates.map((gt, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-2xl border border-[#ebdcc4] dark:border-[#381015] bg-white dark:bg-[#1a0a0d] p-5 space-y-4 shadow-xs"
+                    >
+                      <div className="flex items-center justify-between border-b border-[#ebdcc4]/50 dark:border-[#381015] pb-3">
+                        <div className="flex items-center gap-3">
+                          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-neutral-900 text-amber-400 font-mono font-bold text-xs shadow-xs">
+                            🚪 #{idx + 1}
+                          </div>
+                          <div>
+                            <h5 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
+                              {gt.name}
+                            </h5>
+                            <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                              Kode Akses Scanner: <span className="font-mono font-bold text-amber-600">{gt.accessCode}</span>
+                            </p>
+                          </div>
                         </div>
-                        <div>
-                          <h5 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
-                            {gt.name}
-                          </h5>
-                          <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                            Kode Akses Scanner: <span className="font-mono font-bold text-amber-600">{gt.accessCode}</span>
-                          </p>
-                        </div>
-                      </div>
 
-                      {gates.length > 1 && (
                         <button
                           type="button"
                           onClick={() => setGates(gates.filter((_, i) => i !== idx))}
@@ -1236,138 +1815,233 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
-                      )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                        <div>
+                          <label className="text-[11px] font-bold text-neutral-500">Nama Pintu Gate</label>
+                          <input
+                            type="text"
+                            value={gt.name}
+                            onChange={(e) => {
+                              const next = [...gates];
+                              next[idx].name = e.target.value;
+                              setGates(next);
+                            }}
+                            className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="text-[11px] font-bold text-neutral-500">Lokasi Penempatan</label>
+                          <input
+                            type="text"
+                            value={gt.location}
+                            onChange={(e) => {
+                              const next = [...gates];
+                              next[idx].location = e.target.value;
+                              setGates(next);
+                            }}
+                            className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="text-[11px] font-bold text-neutral-500">Staff PIC Jaga Gate</label>
+                          <input
+                            type="text"
+                            value={gt.staffName}
+                            onChange={(e) => {
+                              const next = [...gates];
+                              next[idx].staffName = e.target.value;
+                              setGates(next);
+                            }}
+                            className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="text-[11px] font-bold text-neutral-500">Nomor WhatsApp Staff</label>
+                          <input
+                            type="text"
+                            value={gt.staffPhone}
+                            onChange={(e) => {
+                              const next = [...gates];
+                              next[idx].staffPhone = e.target.value;
+                              setGates(next);
+                            }}
+                            className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                          />
+                        </div>
+
+                        {/* Masa Waktu Buka Scan */}
+                        <div>
+                          <label className="text-[11px] font-bold text-neutral-500">Jam Mulai Buka Scan</label>
+                          <input
+                            type="time"
+                            value={gt.scanStartTime || startTime || '16:00'}
+                            onChange={(e) => {
+                              const next = [...gates];
+                              next[idx].scanStartTime = e.target.value;
+                              setGates(next);
+                            }}
+                            className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="text-[11px] font-bold text-neutral-500">Jam Selesai Scan</label>
+                          <input
+                            type="time"
+                            value={gt.scanEndTime || endTime || '23:00'}
+                            onChange={(e) => {
+                              const next = [...gates];
+                              next[idx].scanEndTime = e.target.value;
+                              setGates(next);
+                            }}
+                            className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="p-2.5 rounded-xl bg-neutral-100 dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-800 text-[11px] text-neutral-600 dark:text-neutral-400 flex items-center gap-2">
+                        <Clock className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                        <span>Masa Aktif Scanner: <strong>{gt.scanStartTime || startTime || '16:00'} s/d {gt.scanEndTime || endTime || '23:00'} WIB</strong>. Validasi sebelum jam mulai akan ditolak otomatis.</span>
+                      </div>
                     </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-                      <div>
-                        <label className="text-[11px] font-bold text-neutral-500">Nama Pintu Gate</label>
-                        <input
-                          type="text"
-                          value={gt.name}
-                          onChange={(e) => {
-                            const next = [...gates];
-                            next[idx].name = e.target.value;
-                            setGates(next);
-                          }}
-                          className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="text-[11px] font-bold text-neutral-500">Lokasi Penempatan Spesifik</label>
-                        <input
-                          type="text"
-                          value={gt.location}
-                          onChange={(e) => {
-                            const next = [...gates];
-                            next[idx].location = e.target.value;
-                            setGates(next);
-                          }}
-                          className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="text-[11px] font-bold text-neutral-500">Staff PIC Jaga Gate</label>
-                        <input
-                          type="text"
-                          value={gt.staffName}
-                          onChange={(e) => {
-                            const next = [...gates];
-                            next[idx].staffName = e.target.value;
-                            setGates(next);
-                          }}
-                          className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="text-[11px] font-bold text-neutral-500">Nomor WhatsApp Staff</label>
-                        <input
-                          type="text"
-                          value={gt.staffPhone}
-                          onChange={(e) => {
-                            const next = [...gates];
-                            next[idx].staffPhone = e.target.value;
-                            setGates(next);
-                          }}
-                          className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
-          {/* STEP 6: MITRA VENDOR & BOOTH */}
+          {/* STEP 6: MITRA VENDOR EKSKLUSIF TERKONFIRMASI */}
           {currentStep === 6 && (
             <div className="space-y-6 animate-fadeIn">
-              <div className="rounded-2xl bg-emerald-500/10 border border-emerald-500/25 p-4 text-xs flex items-center justify-between">
-                <div>
-                  <h4 className="font-black text-sm text-emerald-900 dark:text-emerald-300">
-                    Kolaborasi Mitra Vendor & Alokasi Booth (Direct WhatsApp)
+              <div className="rounded-2xl bg-emerald-500/10 border border-emerald-500/25 p-4 text-xs space-y-1">
+                <div className="flex items-center justify-between">
+                  <h4 className="font-black text-sm text-emerald-900 dark:text-emerald-300 flex items-center gap-2">
+                    <Store className="h-4 w-4 text-emerald-600" />
+                    Mitra Vendor Eksklusif Event (Terkonfirmasi)
                   </h4>
-                  <p className="text-neutral-600 dark:text-neutral-300 mt-0.5">
-                    Hubungan dua arah antara Organizer dan Vendor. Setelah terkonfirmasi, kontak PIC langsung terhubung ke WhatsApp.
-                  </p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setVendors([
+                        ...vendors,
+                        {
+                          name: `Tenant Vendor ${vendors.length + 1}`,
+                          category: 'F&B Kuliner',
+                          picName: 'PIC Vendor',
+                          picPhone: '628123456789',
+                        },
+                      ])
+                    }
+                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 text-white font-bold hover:bg-emerald-700 shadow-sm"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>+ Daftarkan Vendor Resmi</span>
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setVendors([
-                      ...vendors,
-                      {
-                        name: `Tenant Vendor ${vendors.length + 1}`,
-                        category: 'F&B Kuliner',
-                        picName: 'PIC Vendor',
-                        picPhone: '628123456789',
-                      },
-                    ])
-                  }
-                  className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-600 text-white font-bold hover:bg-emerald-700 shadow-sm"
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>Tambah Alokasi Vendor</span>
-                </button>
+                <p className="text-neutral-600 dark:text-neutral-300">
+                  Vendor yang terdaftar di sini adalah vendor yang telah disetujui (proposal/undangan terkonfirmasi). Vendor hanya berhak membuka booth dan berjualan secara eksklusif di event ini, tidak dapat beroperasi di event lain tanpa izin resmi.
+                </p>
               </div>
 
-              <div className="grid gap-4">
-                {vendors.map((vn, idx) => (
-                  <div
-                    key={idx}
-                    className="rounded-2xl border border-[#ebdcc4] dark:border-[#381015] bg-white dark:bg-[#1a0a0d] p-5 space-y-3 shadow-xs"
-                  >
-                    <div className="flex items-center justify-between border-b border-[#ebdcc4]/50 dark:border-[#381015] pb-3">
-                      <div className="flex items-center gap-3">
-                        <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-bold text-base">
-                          🏪
+              {/* If there are confirmed vendors from the system, allow attaching them */}
+              {confirmedVendors && confirmedVendors.length > 0 && (
+                <div className="p-4 rounded-2xl border border-emerald-500/20 bg-emerald-50/40 dark:bg-emerald-950/20 space-y-2.5">
+                  <h5 className="font-bold text-xs text-emerald-900 dark:text-emerald-300">
+                    Mitra Vendor Terkonfirmasi di Sistem RamaiKan ({confirmedVendors.length} Mitra)
+                  </h5>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                    {confirmedVendors.map((cv) => {
+                      const isAdded = vendors.some((v) => v.name.toLowerCase() === cv.name.toLowerCase());
+                      return (
+                        <div
+                          key={cv.id}
+                          className="p-2.5 rounded-xl border border-emerald-500/30 bg-white dark:bg-[#1a0a0d] flex items-center justify-between gap-2 text-xs"
+                        >
+                          <div>
+                            <p className="font-bold text-[#2c1710] dark:text-[#fff8eb]">{cv.name}</p>
+                            <p className="text-[10px] text-neutral-500">{cv.category || 'Vendor'}</p>
+                          </div>
+                          {isAdded ? (
+                            <span className="text-[10px] font-bold text-emerald-600 px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950">
+                              Terpasang
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setVendors([
+                                  ...vendors,
+                                  {
+                                    name: cv.name,
+                                    category: cv.category || 'Tenant Booth',
+                                    picName: cv.picName || 'PIC',
+                                    picPhone: cv.picPhone || '628123456789',
+                                  },
+                                ])
+                              }
+                              className="text-[10px] font-bold px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white"
+                            >
+                              + Pasang Booth
+                            </button>
+                          )}
                         </div>
-                        <div>
-                          <h5 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
-                            {vn.name}
-                          </h5>
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-neutral-200 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300">
-                            {vn.category}
-                          </span>
-                        </div>
-                      </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
-                      <div className="flex items-center gap-2">
-                        {vn.picPhone && (
-                          <a
-                            href={`https://wa.me/${vn.picPhone.replace(/\D/g, '')}?text=Halo%20${encodeURIComponent(vn.picName)}%2C%20kami%20dari%20tim%20penyelenggara%20event%20${encodeURIComponent(title || 'RamaiKan')}%20mengonfirmasi%20kehadiran%20booth%20Anda.`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 px-3 py-1 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 shadow-xs"
-                          >
-                            <span>Hubungi WhatsApp</span>
-                            <ExternalLink className="h-3.5 w-3.5" />
-                          </a>
-                        )}
-                        {vendors.length > 1 && (
+              {vendors.length === 0 ? (
+                <div className="p-8 rounded-2xl border-2 border-dashed border-neutral-300 dark:border-neutral-800 bg-white/60 dark:bg-[#1a0a0d]/60 text-center space-y-3">
+                  <Store className="h-8 w-8 text-neutral-400 mx-auto" />
+                  <div>
+                    <p className="text-xs font-bold text-[#2c1710] dark:text-[#fff8eb]">
+                      Belum ada alokasi booth vendor untuk event ini
+                    </p>
+                    <p className="text-[11px] text-neutral-500 mt-0.5">
+                      Vendor dapat diundang atau mengajukan proposal melalui menu Mitra Vendor.
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="grid gap-4">
+                  {vendors.map((vn, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-2xl border border-[#ebdcc4] dark:border-[#381015] bg-white dark:bg-[#1a0a0d] p-5 space-y-3 shadow-xs"
+                    >
+                      <div className="flex items-center justify-between border-b border-[#ebdcc4]/50 dark:border-[#381015] pb-3">
+                        <div className="flex items-center gap-3">
+                          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-bold text-base">
+                            🏪
+                          </div>
+                          <div>
+                            <h5 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
+                              {vn.name}
+                            </h5>
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300">
+                              Eksklusif Event Ini ({vn.category})
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          {vn.picPhone && (
+                            <a
+                              href={`https://wa.me/${vn.picPhone.replace(/\D/g, '')}?text=Halo%20${encodeURIComponent(vn.picName)}%2C%20kami%20dari%20tim%20penyelenggara%20event%20${encodeURIComponent(title || 'RamaiKan')}%20mengonfirmasi%20kehadiran%20booth%20Anda.`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-3 py-1 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 shadow-xs"
+                            >
+                              <span>Hubungi WhatsApp</span>
+                              <ExternalLink className="h-3.5 w-3.5" />
+                            </a>
+                          )}
                           <button
                             type="button"
                             onClick={() => setVendors(vendors.filter((_, i) => i !== idx))}
@@ -1376,86 +2050,109 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
-                        )}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+                        <div>
+                          <label className="text-[11px] font-bold text-neutral-500">Nama Usaha Vendor</label>
+                          <input
+                            type="text"
+                            value={vn.name}
+                            onChange={(e) => {
+                              const next = [...vendors];
+                              next[idx].name = e.target.value;
+                              setVendors(next);
+                            }}
+                            className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="text-[11px] font-bold text-neutral-500">Kategori Booth</label>
+                          <input
+                            type="text"
+                            value={vn.category}
+                            onChange={(e) => {
+                              const next = [...vendors];
+                              next[idx].category = e.target.value;
+                              setVendors(next);
+                            }}
+                            className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="text-[11px] font-bold text-neutral-500">Nama PIC Vendor</label>
+                          <input
+                            type="text"
+                            value={vn.picName}
+                            onChange={(e) => {
+                              const next = [...vendors];
+                              next[idx].picName = e.target.value;
+                              setVendors(next);
+                            }}
+                            className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="text-[11px] font-bold text-neutral-500">Nomor WhatsApp PIC</label>
+                          <input
+                            type="text"
+                            value={vn.picPhone}
+                            onChange={(e) => {
+                              const next = [...vendors];
+                              next[idx].picPhone = e.target.value;
+                              setVendors(next);
+                            }}
+                            placeholder="628123456789"
+                            className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                          />
+                        </div>
                       </div>
                     </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-                      <div>
-                        <label className="text-[11px] font-bold text-neutral-500">Nama Usaha Vendor</label>
-                        <input
-                          type="text"
-                          value={vn.name}
-                          onChange={(e) => {
-                            const next = [...vendors];
-                            next[idx].name = e.target.value;
-                            setVendors(next);
-                          }}
-                          className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="text-[11px] font-bold text-neutral-500">Kategori Booth</label>
-                        <input
-                          type="text"
-                          value={vn.category}
-                          onChange={(e) => {
-                            const next = [...vendors];
-                            next[idx].category = e.target.value;
-                            setVendors(next);
-                          }}
-                          className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="text-[11px] font-bold text-neutral-500">Nama PIC Vendor</label>
-                        <input
-                          type="text"
-                          value={vn.picName}
-                          onChange={(e) => {
-                            const next = [...vendors];
-                            next[idx].picName = e.target.value;
-                            setVendors(next);
-                          }}
-                          className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                        />
-                      </div>
-
-                      <div>
-                        <label className="text-[11px] font-bold text-neutral-500">Nomor WhatsApp PIC</label>
-                        <input
-                          type="text"
-                          value={vn.picPhone}
-                          onChange={(e) => {
-                            const next = [...vendors];
-                            next[idx].picPhone = e.target.value;
-                            setVendors(next);
-                          }}
-                          placeholder="628123456789"
-                          className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
-          {/* STEP 7: REVIEW & TERBITKAN */}
+          {/* STEP 7: REVIEW & TERBITKAN (STRICT PUBLICATION GATEKEEPING) */}
           {currentStep === 7 && (
             <div className="space-y-6 animate-fadeIn">
-              <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-5 text-xs text-emerald-950 dark:text-emerald-200 space-y-1">
-                <h4 className="font-black text-sm flex items-center gap-2">
-                  <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-                  Semua Komponen Event Terintegrasi & Siap Dipublikasikan
-                </h4>
-                <p className="leading-relaxed">
-                  Periksa ringkasan seluruh aspek acara di bawah ini. Anda dapat menyimpannya terlebih dahulu sebagai <strong>DRAFT</strong> agar tetap bisa diedit sewaktu-waktu, atau langsung klik <strong>Publikasikan Event</strong> dengan konfirmasi keamanan ketat.
-                </p>
-              </div>
+              {/* Mandatory Checklist & Gatekeeping Box */}
+              {!canPublish ? (
+                <div className="rounded-2xl border-2 border-red-500/50 bg-red-500/10 p-5 space-y-3 animate-fadeIn">
+                  <div className="flex items-center gap-2">
+                    <AlertTriangle className="h-5 w-5 text-red-600 shrink-0" />
+                    <h4 className="font-black text-sm text-red-900 dark:text-red-300">
+                      Event Belum Dapat Dipublikasikan ({unmetPublicationRequirements.length} Syarat Belum Lengkap)
+                    </h4>
+                  </div>
+                  <p className="text-xs text-red-800 dark:text-red-300">
+                    Sesuai sistem regulasi RamaiKan, event hanya dapat dipublikasikan jika seluruh data utama, regulasi dokumen (URL/File/Foto), master venue, dan tiket telah terisi lengkap. Anda tetap dapat menyimpan event ini sebagai <strong>DRAFT</strong> kapan saja.
+                  </p>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1">
+                    {unmetPublicationRequirements.map((item, i) => (
+                      <div key={i} className="flex items-center gap-2 p-2.5 rounded-xl bg-white/80 dark:bg-black/40 border border-red-500/20 text-xs text-red-700 dark:text-red-400">
+                        <span className="text-red-500 font-bold shrink-0">❌</span>
+                        <span>{item}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-5 text-xs text-emerald-950 dark:text-emerald-200 space-y-1">
+                  <h4 className="font-black text-sm flex items-center gap-2">
+                    <CheckCircle2 className="h-5 w-5 text-emerald-600" />
+                    Semua Komponen Event Terintegrasi & Siap Diajukan Review
+                  </h4>
+                  <p className="leading-relaxed">
+                    Seluruh persyaratan wajib dan dokumen regulasi telah lengkap. Anda dapat mengajukan review event ini ke Superadmin untuk verifikasi kelayakan publikasi.
+                  </p>
+                </div>
+              )}
 
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="p-4 rounded-2xl border border-[#ebdcc4] dark:border-[#381015] bg-white dark:bg-[#1a0a0d] space-y-1">
@@ -1571,30 +2268,82 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                 <ChevronRight className="h-4 w-4" />
               </button>
             ) : (
-              /* Tombol Publikasikan Event (KANAN - DIBUAT BERJAUHAN DENGAN DRAFT) */
+              {/* Tombol Ajukan Review ke Superadmin (KANAN - DIBUAT BERJAUHAN DENGAN DRAFT) */}
               <button
                 type="button"
                 onClick={() => setShowPublishConfirm(true)}
-                disabled={isSubmitting || !title}
-                className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 text-white text-xs font-black hover:from-red-700 hover:to-rose-700 transition shadow-lg shadow-red-500/30"
+                disabled={isSubmitting || !canPublish}
+                title={!canPublish ? 'Lengkapi semua syarat publikasi di atas' : 'Ajukan Review ke Superadmin'}
+                className={`flex items-center gap-2 px-6 py-2.5 rounded-xl text-xs font-black transition shadow-lg ${
+                  canPublish
+                    ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white hover:from-red-700 hover:to-rose-700 shadow-red-500/30 cursor-pointer'
+                    : 'bg-neutral-300 text-neutral-500 dark:bg-neutral-800 dark:text-neutral-500 cursor-not-allowed shadow-none'
+                }`}
               >
                 <Rocket className="h-4 w-4" />
-                <span>🚀 Publikasikan Event Sekarang</span>
+                <span>{canPublish ? '🚀 Ajukan Review ke Superadmin' : '🔒 Lengkapi Syarat untuk Ajukan Review'}</span>
               </button>
             )}
           </div>
         </div>
       </div>
 
-      {/* GitHub-style Type to Confirm Modal for Publishing Event */}
+      {/* Modal Konfirmasi Pindah ke Tambah Venue & Auto Simpan Draf */}
+      {showVenueRedirectConfirm && (
+        <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm animate-fadeIn">
+          <div className="bg-white dark:bg-[#1c0c0f] rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-6 max-w-md w-full shadow-2xl space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-500/20 text-amber-700 dark:text-amber-400">
+                <MapPin className="h-5 w-5" />
+              </div>
+              <div>
+                <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
+                  Lanjutkan ke Halaman Tambah Venue?
+                </h4>
+                <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                  Navigasi ke Menu Master Venue
+                </p>
+              </div>
+            </div>
+
+            <p className="text-xs text-neutral-600 dark:text-neutral-300 leading-relaxed">
+              Progress pengisian event Anda akan <strong>otomatis disimpan sebagai DRAFT</strong> di browser. Anda tidak akan kehilangan data yang sudah diisi. Setelah selesai mendaftarkan master venue di halaman Venue, Anda dapat kembali melanjutkan draf event ini kapan saja.
+            </p>
+
+            <div className="flex items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setShowVenueRedirectConfirm(false)}
+                className="px-4 py-2 rounded-xl border border-neutral-300 dark:border-neutral-700 text-xs font-bold text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  saveCurrentToDraft();
+                  setShowVenueRedirectConfirm(false);
+                  onNavigateToVenues?.();
+                  onClose();
+                }}
+                className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-sm"
+              >
+                Simpan Draf & Buka Menu Venue →
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Konfirmasi Ajukan Review ke Superadmin */}
       <ConfirmActionModal
         isOpen={showPublishConfirm}
         onClose={() => setShowPublishConfirm(false)}
         onConfirm={() => handleSaveAction(true)}
-        title="Konfirmasi Publikasi Event"
-        description={`Anda akan mempublikasikan event "${title || 'Event Ini'}". Setelah dipublikasikan, tiket akan aktif dijual kepada publik di platform RamaiKan.`}
-        expectedPhrase={`saya yakin mempublikasikan event "${title}"`}
-        confirmButtonLabel="Publikasikan Event"
+        title="Konfirmasi Pengajuan Review ke Superadmin"
+        description={`Event "${title || 'Event Ini'}" akan diajukan ke Superadmin. Admin akan memverifikasi izin kepatuhan dokumen 3:4, venue, dan gate sebelum event dipublikasikan ke publik.`}
+        expectedPhrase={`saya yakin ajukan review event "${title}"`}
+        confirmButtonLabel="Ajukan Review ke Superadmin"
         variant="primary"
         isLoading={isSubmitting}
       />

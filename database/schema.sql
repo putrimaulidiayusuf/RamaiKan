@@ -216,6 +216,7 @@ CREATE TABLE events (
     end_at DATETIME NOT NULL,
     status ENUM(
         'DRAFT',
+        'PENDING_REVIEW',
         'PUBLISHED',
         'CANCELLED',
         'COMPLETED'
@@ -223,6 +224,10 @@ CREATE TABLE events (
     scale VARCHAR(30) NOT NULL DEFAULT 'LARGE_COMMERCIAL',
     category VARCHAR(50) NOT NULL DEFAULT 'CONCERT_MUSIC',
     compliance_checklist TEXT NULL,
+    promotion_banner_url VARCHAR(500) NULL,
+    promotion_description VARCHAR(1000) NULL,
+    promotion_status VARCHAR(50) NOT NULL DEFAULT 'NONE',
+    admin_review_checklist TEXT NULL,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
 
@@ -816,6 +821,7 @@ CREATE TABLE IF NOT EXISTS products (
     id VARCHAR(36) NOT NULL,
     vendor_id VARCHAR(36) NOT NULL,
     booth_id VARCHAR(36) NULL,
+    master_product_id VARCHAR(36) NULL,
     name VARCHAR(150) NOT NULL,
     sku VARCHAR(50) NULL,
     category VARCHAR(50) NOT NULL DEFAULT 'FOOD',

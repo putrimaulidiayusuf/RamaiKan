@@ -708,3 +708,56 @@ func (h *EventHandler) DeleteEventSchedule(c *gin.Context) {
 		},
 	})
 }
+
+// RequestReview handles POST /api/v1/organizer/events/:id/request-review
+func (h *EventHandler) RequestReview(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	eventID := c.Param("id")
+
+	event, err := h.eventSvc.RequestEventReview(userID, eventID)
+	if err != nil {
+		if errors.Is(err, service.ErrEventNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", "Event not found or access denied.")
+			return
+		}
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    mapEventDTO(event),
+		"message": "Pengajuan publikasi event berhasil dikirim ke Superadmin untuk direview.",
+	})
+}
+
+// SubmitPromotion handles POST /api/v1/organizer/events/:id/promote
+func (h *EventHandler) SubmitPromotion(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	eventID := c.Param("id")
+
+	var req service.SubmitPromotionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	event, err := h.eventSvc.SubmitEventPromotion(userID, eventID, &req)
+	if err != nil {
+		if errors.Is(err, service.ErrEventNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", "Event not found or access denied.")
+			return
+		}
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    mapEventDTO(event),
+		"message": "Materi promosi event (foto 3:4 dan deskripsi) berhasil diajukan ke Admin.",
+	})
+}
+

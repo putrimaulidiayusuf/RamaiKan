@@ -22,6 +22,8 @@ export const createVenueSchema = z.object({
   address: z.string().min(5, 'Alamat venue minimal 5 karakter'),
   city: z.string().min(2, 'Kota venue minimal 2 karakter'),
   capacity: z.coerce.number().min(1, 'Kapasitas minimal 1 orang'),
+  openingTime: z.string().optional(),
+  closingTime: z.string().optional(),
   latitude: z.coerce.number().optional(),
   longitude: z.coerce.number().optional(),
 });
@@ -91,6 +93,8 @@ export interface RegisterGatePayload {
   name: string;
   location?: string;
   accessCode?: string;
+  scanStartTime?: string;
+  scanEndTime?: string;
 }
 
 export interface Gate {
@@ -105,6 +109,8 @@ export interface Gate {
   currentStaffName?: string;
   staffPhone?: string;
   currentLocation?: string;
+  scanStartTime?: string;
+  scanEndTime?: string;
   createdAt?: string;
   updatedAt?: string;
   event?: {
@@ -124,6 +130,8 @@ export interface CreateVendorGatePayload {
   currentStaffName?: string;
   staffPhone?: string;
   currentLocation?: string;
+  scanStartTime?: string;
+  scanEndTime?: string;
 }
 
 export interface RegisterVendorPayload {

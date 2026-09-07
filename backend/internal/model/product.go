@@ -21,9 +21,10 @@ const (
 // Product represents an item sold by a vendor at their booth.
 type Product struct {
 	ID            string    `gorm:"primaryKey;type:varchar(36)" json:"id"`
-	VendorID      string    `gorm:"column:vendor_id;type:varchar(36);not null" json:"vendorId"`
-	BoothID       *string   `gorm:"column:booth_id;type:varchar(36)" json:"boothId,omitempty"`
-	Name          string    `gorm:"type:varchar(150);not null" json:"name"`
+	VendorID        string    `gorm:"column:vendor_id;type:varchar(36);not null" json:"vendorId"`
+	BoothID         *string   `gorm:"column:booth_id;type:varchar(36)" json:"boothId,omitempty"`
+	MasterProductID *string   `gorm:"column:master_product_id;type:varchar(36)" json:"masterProductId,omitempty"`
+	Name            string    `gorm:"type:varchar(150);not null" json:"name"`
 	SKU           *string   `gorm:"column:sku;type:varchar(50)" json:"sku,omitempty"`
 	Category      string    `gorm:"type:varchar(50);default:'FOOD';not null" json:"category"`
 	Description   *string   `gorm:"type:text" json:"description,omitempty"`

@@ -235,3 +235,16 @@ export const useAdjustStock = () => {
   });
 };
 
+export const useAssignProductToBooth = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ boothId, payload }: { boothId: string; payload: import('../types/product').AssignProductToBoothPayload }) =>
+      vendorService.assignProductToBooth(boothId, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['vendor', 'products'] });
+      queryClient.invalidateQueries({ queryKey: ['vendor', 'booths'] });
+    },
+  });
+};
+
+

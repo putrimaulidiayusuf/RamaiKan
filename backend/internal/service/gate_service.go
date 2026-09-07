@@ -20,15 +20,19 @@ var (
 	ErrInvalidQRToken    = errors.New("the scanned QR token has expired or is invalid")
 	ErrTicketAlreadyUsed = errors.New("ticket has already been validated and marked as USED")
 	ErrTenantMismatch    = errors.New("access denied: tenant isolation violation")
+	ErrGateNotOpenYet    = errors.New("gate belum dibuka untuk pemindaian tiket")
+	ErrGateAlreadyClosed = errors.New("gate pemindaian telah ditutup")
 )
 
 // Request/Response DTOs
 
 type RegisterGateRequest struct {
-	EventID    string  `json:"eventId" binding:"required,uuid"`
-	Name       string  `json:"name" binding:"required"`
-	Location   *string `json:"location"`
-	AccessCode *string `json:"accessCode"`
+	EventID       string  `json:"eventId" binding:"required,uuid"`
+	Name          string  `json:"name" binding:"required"`
+	Location      *string `json:"location"`
+	AccessCode    *string `json:"accessCode"`
+	ScanStartTime *string `json:"scanStartTime"`
+	ScanEndTime   *string `json:"scanEndTime"`
 }
 
 type OnlineValidateRequest struct {
@@ -150,14 +154,16 @@ func (s *gateService) RegisterGate(userID string, req *RegisterGateRequest) (*mo
 	barcodeToken := fmt.Sprintf("GATE_AUTH_%s_%s", evPrefix, uuid.NewString()[:8])
 
 	gate := &model.Gate{
-		ID:           uuid.NewString(),
-		VenueID:      &event.VenueID,
-		EventID:      &req.EventID,
-		Name:         req.Name,
-		Location:     req.Location,
-		AccessCode:   accessCode,
-		BarcodeToken: &barcodeToken,
-		Status:       model.GateStatusActive,
+		ID:            uuid.NewString(),
+		VenueID:       &event.VenueID,
+		EventID:       &req.EventID,
+		Name:          req.Name,
+		Location:      req.Location,
+		AccessCode:    accessCode,
+		BarcodeToken:  &barcodeToken,
+		ScanStartTime: req.ScanStartTime,
+		ScanEndTime:   req.ScanEndTime,
+		Status:        model.GateStatusActive,
 	}
 
 	if err := s.gateRepo.CreateGate(gate); err != nil {
@@ -281,6 +287,31 @@ func (s *gateService) ValidateTicketOnline(userID string, req *OnlineValidateReq
 		if venue == nil || user == nil || user.TenantID == nil || *user.TenantID != venue.TenantID {
 			return nil, ErrTenantMismatch
 		}
+	}
+
+	// 3b. Verify gate scanning operating window if configured
+	currentHourMin := now.Format("15:04")
+	if gate.ScanStartTime != nil && *gate.ScanStartTime != "" && len(*gate.ScanStartTime) == 5 && currentHourMin < *gate.ScanStartTime {
+		reason := fmt.Sprintf("GATE_NOT_OPEN_YET (Scan dimulai pukul %s)", *gate.ScanStartTime)
+		return &GateValidationResponse{
+			TicketCode:     "",
+			IsValid:        false,
+			ValidationTime: now,
+			GateName:       gate.Name,
+			DeviceName:     device.DeviceName,
+			ErrorReason:    &reason,
+		}, ErrGateNotOpenYet
+	}
+	if gate.ScanEndTime != nil && *gate.ScanEndTime != "" && len(*gate.ScanEndTime) == 5 && currentHourMin > *gate.ScanEndTime {
+		reason := fmt.Sprintf("GATE_ALREADY_CLOSED (Scan berakhir pukul %s)", *gate.ScanEndTime)
+		return &GateValidationResponse{
+			TicketCode:     "",
+			IsValid:        false,
+			ValidationTime: now,
+			GateName:       gate.Name,
+			DeviceName:     device.DeviceName,
+			ErrorReason:    &reason,
+		}, ErrGateAlreadyClosed
 	}
 
 	// 4. Lookup ticket by dynamic QR token

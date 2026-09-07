@@ -199,6 +199,10 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 
 			// Gates per event
 			orgEvents.GET("/:id/gates", gateHandler.ListGates)
+
+			// Review Request & Promotion
+			orgEvents.POST("/:id/request-review", eventHandler.RequestReview)
+			orgEvents.POST("/:id/promote", eventHandler.SubmitPromotion)
 		}
 
 		// Organizer Management Routes (authenticated + isolated)
@@ -271,6 +275,7 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			vendorGroup.PATCH("/products/:id", vendorHandler.UpdateProduct)
 			vendorGroup.DELETE("/products/:id", vendorHandler.DeleteProduct)
 			vendorGroup.POST("/products/:id/adjust-stock", vendorHandler.AdjustStock)
+			vendorGroup.POST("/booths/:boothId/assign-product", vendorHandler.AssignProductToBooth)
 		}
 
 		// Gate Staff Routes (JWT + GATE_STAFF role only for scanning and syncing)
@@ -292,6 +297,11 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			adminGroup.GET("/subscriptions", adminHandler.ListSubscriptions)
 			adminGroup.GET("/audit-logs", adminHandler.ListAuditLogs)
 			adminGroup.GET("/system/health", adminHandler.SystemHealth)
+
+			// Event Reviews & Promotions
+			adminGroup.GET("/events", adminHandler.ListEventsForReview)
+			adminGroup.POST("/events/:id/publish", adminHandler.ReviewAndPublishEvent)
+			adminGroup.GET("/promotions", adminHandler.ListPromotions)
 		}
 	}
 

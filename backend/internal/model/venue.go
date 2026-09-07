@@ -11,6 +11,8 @@ type Venue struct {
 	Address     string    `gorm:"type:text;not null" json:"address"`
 	City        string    `gorm:"type:varchar(50);not null" json:"city"`
 	Capacity    int       `gorm:"type:int(11);not null" json:"capacity"`
+	OpeningTime *string   `gorm:"column:opening_time;type:varchar(10)" json:"openingTime,omitempty"`
+	ClosingTime *string   `gorm:"column:closing_time;type:varchar(10)" json:"closingTime,omitempty"`
 	Latitude    *float64  `gorm:"type:double" json:"latitude,omitempty"`
 	Longitude   *float64  `gorm:"type:double" json:"longitude,omitempty"`
 	Status      string    `gorm:"type:enum('ACTIVE','INACTIVE');default:'ACTIVE';not null" json:"status"`

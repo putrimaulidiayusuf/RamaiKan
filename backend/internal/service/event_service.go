@@ -45,7 +45,7 @@ type CreateEventRequest struct {
 	ComplianceChecklist *string   `json:"complianceChecklist"`
 	StartAt             time.Time `json:"startAt" binding:"required"`
 	EndAt               time.Time `json:"endAt" binding:"required"`
-	Status              string    `json:"status" binding:"omitempty,oneof=DRAFT PUBLISHED"`
+	Status              string    `json:"status" binding:"omitempty,oneof=DRAFT PENDING_REVIEW PUBLISHED"`
 }
 
 // UpdateEventRequest holds payload for updating event details.
@@ -59,7 +59,12 @@ type UpdateEventRequest struct {
 	ComplianceChecklist *string    `json:"complianceChecklist"`
 	StartAt             *time.Time `json:"startAt"`
 	EndAt               *time.Time `json:"endAt"`
-	Status              *string    `json:"status" binding:"omitempty,oneof=DRAFT PUBLISHED CANCELLED COMPLETED"`
+	Status              *string    `json:"status" binding:"omitempty,oneof=DRAFT PENDING_REVIEW PUBLISHED CANCELLED COMPLETED"`
+}
+
+type SubmitPromotionRequest struct {
+	BannerURL   string `json:"bannerUrl" binding:"required"`
+	Description string `json:"description" binding:"required,max=1000"`
 }
 
 type CreateTicketCategoryRequest struct {
@@ -120,6 +125,10 @@ type EventService interface {
 	ListEventSchedules(userID string, eventID string) ([]model.EventSchedule, error)
 	UpdateEventSchedule(userID string, eventID string, scheduleID string, req *UpdateEventScheduleRequest) (*model.EventSchedule, error)
 	DeleteEventSchedule(userID string, eventID string, scheduleID string) error
+
+	// Event Review & Promotion
+	RequestEventReview(userID string, eventID string) (*model.Event, error)
+	SubmitEventPromotion(userID string, eventID string, req *SubmitPromotionRequest) (*model.Event, error)
 }
 
 type eventService struct {
@@ -320,7 +329,7 @@ func (s *eventService) UpdateEvent(userID string, id string, req *UpdateEventReq
 
 	if req.Status != nil {
 		switch *req.Status {
-		case model.EventStatusDraft, model.EventStatusPublished, model.EventStatusCancelled, model.EventStatusCompleted:
+		case model.EventStatusDraft, model.EventStatusPendingReview, model.EventStatusPublished, model.EventStatusCancelled, model.EventStatusCompleted:
 			event.Status = *req.Status
 		default:
 			return nil, ErrInvalidStatus
@@ -634,3 +643,59 @@ func (s *eventService) DeleteEventSchedule(userID string, eventID string, schedu
 	}
 	return s.eventScheduleRepo.Delete(scheduleID)
 }
+
+// RequestEventReview submits an event to Superadmin for publication review.
+func (s *eventService) RequestEventReview(userID string, eventID string) (*model.Event, error) {
+	organizer, err := s.organizerRepo.FindContextByUserID(userID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to find organizer: %w", err)
+	}
+	if organizer == nil {
+		return nil, ErrEventNotFound
+	}
+
+	event, err := s.eventRepo.FindByID(eventID, organizer.TenantID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to find event: %w", err)
+	}
+	if event == nil || event.OrganizerID != organizer.ID {
+		return nil, ErrEventNotFound
+	}
+
+	event.Status = model.EventStatusPendingReview
+	if err := s.eventRepo.Update(event); err != nil {
+		return nil, fmt.Errorf("failed to submit review: %w", err)
+	}
+
+	return event, nil
+}
+
+// SubmitEventPromotion submits promotion materials (3:4 photo and <= 1000 char description).
+func (s *eventService) SubmitEventPromotion(userID string, eventID string, req *SubmitPromotionRequest) (*model.Event, error) {
+	organizer, err := s.organizerRepo.FindContextByUserID(userID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to find organizer: %w", err)
+	}
+	if organizer == nil {
+		return nil, ErrEventNotFound
+	}
+
+	event, err := s.eventRepo.FindByID(eventID, organizer.TenantID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to find event: %w", err)
+	}
+	if event == nil || event.OrganizerID != organizer.ID {
+		return nil, ErrEventNotFound
+	}
+
+	event.PromotionBannerURL = &req.BannerURL
+	event.PromotionDescription = &req.Description
+	event.PromotionStatus = model.PromotionStatusRequested
+
+	if err := s.eventRepo.Update(event); err != nil {
+		return nil, fmt.Errorf("failed to submit promotion: %w", err)
+	}
+
+	return event, nil
+}
+

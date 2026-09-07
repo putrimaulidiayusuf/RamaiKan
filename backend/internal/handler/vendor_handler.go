@@ -710,13 +710,14 @@ func (h *VendorHandler) CreateProduct(c *gin.Context) {
 	})
 }
 
-// GET /vendors/products - List products with optional category/status filter
+// GET /vendors/products - List products with optional category/status/boothId filter
 func (h *VendorHandler) ListProducts(c *gin.Context) {
 	userIDVal, _ := c.Get("userId")
 	userID := userIDVal.(string)
 
 	category := c.Query("category")
 	status := c.Query("status")
+	boothID := c.Query("boothId")
 
 	products, err := h.vendorSvc.ListProducts(userID, category, status)
 	if err != nil {
@@ -726,6 +727,24 @@ func (h *VendorHandler) ListProducts(c *gin.Context) {
 		}
 		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
+	}
+
+	if boothID == "master" {
+		var filtered []model.Product
+		for _, p := range products {
+			if p.BoothID == nil {
+				filtered = append(filtered, p)
+			}
+		}
+		products = filtered
+	} else if boothID != "" {
+		var filtered []model.Product
+		for _, p := range products {
+			if p.BoothID != nil && *p.BoothID == boothID {
+				filtered = append(filtered, p)
+			}
+		}
+		products = filtered
 	}
 
 	c.JSON(http.StatusOK, gin.H{
@@ -832,5 +851,36 @@ func (h *VendorHandler) AdjustStock(c *gin.Context) {
 		"data":    product,
 	})
 }
+
+// POST /vendors/booths/:boothId/assign-product - Assign a master catalog product to a specific booth
+func (h *VendorHandler) AssignProductToBooth(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	boothID := c.Param("boothId")
+
+	var req service.AssignProductToBoothRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+	req.BoothID = boothID
+
+	product, err := h.vendorSvc.AssignProductToBooth(userID, &req)
+	if err != nil {
+		if errors.Is(err, service.ErrVendorNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusBadRequest, "ASSIGN_PRODUCT_FAILED", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"success": true,
+		"data":    product,
+		"message": "Produk dari Master Katalog berhasil ditambahkan ke Booth!",
+	})
+}
+
 
 

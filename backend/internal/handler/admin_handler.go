@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"encoding/json"
 	"math"
 	"net/http"
 	"strconv"
@@ -213,3 +214,101 @@ func (h *AdminHandler) SystemHealth(c *gin.Context) {
 		},
 	})
 }
+
+// ListEventsForReview returns events awaiting superadmin review or all events with status filter.
+// GET /admin/events
+func (h *AdminHandler) ListEventsForReview(c *gin.Context) {
+	statusFilter := c.DefaultQuery("status", model.EventStatusPendingReview)
+	var events []model.Event
+	q := h.db.Preload("Venue")
+	if statusFilter != "ALL" {
+		q = q.Where("status = ?", statusFilter)
+	}
+	if err := q.Order("updated_at DESC").Find(&events).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	type EventReviewItem struct {
+		model.Event
+		TicketsCount   int64 `json:"ticketsCount"`
+		SchedulesCount int64 `json:"schedulesCount"`
+		GatesCount     int64 `json:"gatesCount"`
+	}
+
+	responseItems := make([]EventReviewItem, 0, len(events))
+	for _, ev := range events {
+		var tCount, sCount, gCount int64
+		h.db.Model(&model.TicketCategory{}).Where("event_id = ?", ev.ID).Count(&tCount)
+		h.db.Model(&model.EventSchedule{}).Where("event_id = ?", ev.ID).Count(&sCount)
+		h.db.Model(&model.Gate{}).Where("event_id = ?", ev.ID).Count(&gCount)
+		responseItems = append(responseItems, EventReviewItem{
+			Event:          ev,
+			TicketsCount:   tCount,
+			SchedulesCount: sCount,
+			GatesCount:     gCount,
+		})
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    responseItems,
+	})
+}
+
+type AdminReviewRequest struct {
+	Checklist []string `json:"checklist" binding:"required"`
+}
+
+// ReviewAndPublishEvent verifies checklist and transitions event to PUBLISHED.
+// POST /admin/events/:id/publish
+func (h *AdminHandler) ReviewAndPublishEvent(c *gin.Context) {
+	id := c.Param("id")
+	var req AdminReviewRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "INVALID_REQUEST", "Checklist verifikasi wajib diisi.")
+		return
+	}
+
+	if len(req.Checklist) < 4 {
+		h.respondError(c, http.StatusBadRequest, "CHECKLIST_INCOMPLETE", "Semua 4 poin ceklist verifikasi wajib dicentang sebelum publikasi event.")
+		return
+	}
+
+	var event model.Event
+	if err := h.db.Where("id = ?", id).First(&event).Error; err != nil {
+		h.respondError(c, http.StatusNotFound, "NOT_FOUND", "Event tidak ditemukan.")
+		return
+	}
+
+	checklistJSON, _ := json.Marshal(req.Checklist)
+	checklistStr := string(checklistJSON)
+	event.Status = model.EventStatusPublished
+	event.AdminReviewChecklist = &checklistStr
+
+	if err := h.db.Save(&event).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    event,
+		"message": "Event berhasil diverifikasi dan dipublikasikan ke publik!",
+	})
+}
+
+// ListPromotions lists events with submitted promotional materials.
+// GET /admin/promotions
+func (h *AdminHandler) ListPromotions(c *gin.Context) {
+	var events []model.Event
+	if err := h.db.Preload("Venue").Where("promotion_status != ?", model.PromotionStatusNone).Order("updated_at DESC").Find(&events).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    events,
+	})
+}
+

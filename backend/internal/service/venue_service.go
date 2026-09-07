@@ -16,23 +16,27 @@ var (
 
 // CreateVenueRequest holds payload for creating a venue.
 type CreateVenueRequest struct {
-	Name      string   `json:"name" binding:"required"`
-	Address   string   `json:"address" binding:"required"`
-	City      string   `json:"city" binding:"required"`
-	Capacity  int      `json:"capacity" binding:"required,gt=0"`
-	Latitude  *float64 `json:"latitude"`
-	Longitude *float64 `json:"longitude"`
+	Name        string   `json:"name" binding:"required"`
+	Address     string   `json:"address" binding:"required"`
+	City        string   `json:"city" binding:"required"`
+	Capacity    int      `json:"capacity" binding:"required,gt=0"`
+	OpeningTime *string  `json:"openingTime"`
+	ClosingTime *string  `json:"closingTime"`
+	Latitude    *float64 `json:"latitude"`
+	Longitude   *float64 `json:"longitude"`
 }
 
 // UpdateVenueRequest holds payload for updating a venue.
 type UpdateVenueRequest struct {
-	Name      *string  `json:"name"`
-	Address   *string  `json:"address"`
-	City      *string  `json:"city"`
-	Capacity  *int     `json:"capacity" binding:"omitempty,gt=0"`
-	Latitude  *float64 `json:"latitude"`
-	Longitude *float64 `json:"longitude"`
-	Status    *string  `json:"status" binding:"omitempty,oneof=ACTIVE INACTIVE"`
+	Name        *string  `json:"name"`
+	Address     *string  `json:"address"`
+	City        *string  `json:"city"`
+	Capacity    *int     `json:"capacity" binding:"omitempty,gt=0"`
+	OpeningTime *string  `json:"openingTime"`
+	ClosingTime *string  `json:"closingTime"`
+	Latitude    *float64 `json:"latitude"`
+	Longitude   *float64 `json:"longitude"`
+	Status      *string  `json:"status" binding:"omitempty,oneof=ACTIVE INACTIVE"`
 }
 
 // VenueService defines business operations for venues.
@@ -82,6 +86,8 @@ func (s *venueService) CreateVenue(userID string, req *CreateVenueRequest) (*mod
 		Address:     req.Address,
 		City:        req.City,
 		Capacity:    req.Capacity,
+		OpeningTime: req.OpeningTime,
+		ClosingTime: req.ClosingTime,
 		Latitude:    req.Latitude,
 		Longitude:   req.Longitude,
 		Status:      "ACTIVE",
@@ -157,6 +163,12 @@ func (s *venueService) UpdateVenue(userID string, id string, req *UpdateVenueReq
 	}
 	if req.Capacity != nil {
 		venue.Capacity = *req.Capacity
+	}
+	if req.OpeningTime != nil {
+		venue.OpeningTime = req.OpeningTime
+	}
+	if req.ClosingTime != nil {
+		venue.ClosingTime = req.ClosingTime
 	}
 	if req.Latitude != nil {
 		venue.Latitude = req.Latitude
