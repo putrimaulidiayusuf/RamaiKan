@@ -204,12 +204,13 @@ func (m *mockCashierRepo) GetVendorSalesOverview(vendorID string) (float64, int6
 	for _, o := range m.orders {
 		if o.VendorID == vendorID {
 			total++
-			if o.Status == model.PosOrderStatusCompleted {
+			switch o.Status {
+			case model.PosOrderStatusCompleted:
 				rev += o.TotalAmount
 				succ++
-			} else if o.Status == model.PosOrderStatusCancelled {
+			case model.PosOrderStatusCancelled:
 				canc++
-			} else if o.Status == model.PosOrderStatusExpired {
+			case model.PosOrderStatusExpired:
 				fail++
 			}
 		}
