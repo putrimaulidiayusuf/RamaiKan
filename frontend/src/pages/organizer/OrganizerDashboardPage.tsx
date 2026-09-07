@@ -136,7 +136,7 @@ export const OrganizerDashboardPage = () => {
   const [selectedSeatRow, setSelectedSeatRow] = useState<string>('ALL');
 
   // Queries
-  const { data: eventsData, isLoading: isEventsLoading } = useOrganizerEvents(eventPage, 10);
+  const { data: eventsData, isLoading: isEventsLoading, refetch: refetchEvents } = useOrganizerEvents(eventPage, 10);
   const { data: venuesData, isLoading: isVenuesLoading } = useVenues(1, 10);
 
   const events = eventsData?.data ?? [];
@@ -1499,8 +1499,8 @@ export const OrganizerDashboardPage = () => {
                       {event.status === 'DRAFT' && (
                         <button
                           type="button"
-                          disabled={!isSelected}
                           onClick={() => {
+                            setSelectedEventId(event.id);
                             setConfirmModalConfig({
                               isOpen: true,
                               title: 'Ajukan Review ke Superadmin',
@@ -1520,8 +1520,8 @@ export const OrganizerDashboardPage = () => {
                               },
                             });
                           }}
-                          title={!isSelected ? 'Pilih event ini terlebih dahulu' : 'Ajukan Review ke Superadmin'}
-                          className="rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+                          title="Ajukan Review ke Superadmin"
+                          className="rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 transition shadow-xs flex items-center gap-1.5 cursor-pointer"
                         >
                           <span>🚀 Ajukan Review</span>
                         </button>
@@ -1538,6 +1538,7 @@ export const OrganizerDashboardPage = () => {
                       <button
                         type="button"
                         onClick={() => {
+                          setSelectedEventId(event.id);
                           setPromotionModalEvent(event);
                           setPromotionBannerUrl(event.promotionBannerUrl || event.bannerUrl || '');
                           setPromotionDescription(event.promotionDescription || '');
@@ -1554,8 +1555,8 @@ export const OrganizerDashboardPage = () => {
                       {event.status === 'PUBLISHED' && (
                         <button
                           type="button"
-                          disabled={!isSelected}
                           onClick={() => {
+                            setSelectedEventId(event.id);
                             setConfirmModalConfig({
                               isOpen: true,
                               title: 'Konfirmasi Tandai Event Selesai',
@@ -1569,8 +1570,8 @@ export const OrganizerDashboardPage = () => {
                               },
                             });
                           }}
-                          title={!isSelected ? 'Pilih event ini terlebih dahulu' : 'Tandai Event Selesai'}
-                          className="rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-blue-600 transition shadow-xs"
+                          title="Tandai Event Selesai"
+                          className="rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 transition shadow-xs cursor-pointer"
                         >
                           Tandai Selesai
                         </button>
@@ -1578,8 +1579,8 @@ export const OrganizerDashboardPage = () => {
                       {event.status !== 'CANCELLED' && event.status !== 'COMPLETED' && (
                         <button
                           type="button"
-                          disabled={!isSelected}
                           onClick={() => {
+                            setSelectedEventId(event.id);
                             setConfirmModalConfig({
                               isOpen: true,
                               title: 'Konfirmasi Pembatalan Event',
@@ -1593,8 +1594,8 @@ export const OrganizerDashboardPage = () => {
                               },
                             });
                           }}
-                          title={!isSelected ? 'Pilih event ini terlebih dahulu' : 'Batalkan Event'}
-                          className="rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-100 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-red-50 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300 transition"
+                          title="Batalkan Event"
+                          className="rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300 transition cursor-pointer"
                         >
                           Batalkan
                         </button>
@@ -4020,6 +4021,17 @@ export const OrganizerDashboardPage = () => {
                 className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
               />
             </div>
+
+            <button
+              type="submit"
+              disabled={inviteVendorMutation.isPending}
+              className="w-full rounded-xl bg-gradient-to-r from-red-600 to-rose-600 py-3 text-xs font-black text-white hover:from-red-700 hover:to-rose-700 transition disabled:opacity-50"
+            >
+              {inviteVendorMutation.isPending ? 'Mengirim Undangan...' : 'Kirim Undangan Resmi →'}
+            </button>
+          </form>
+        </div>
+      )}
 
       {/* MODAL PENGAJUAN PROMOSI ACARA (RASIO 3:4 & MAX 1000 KARAKTER) */}
       {promotionModalEvent && (

@@ -269,6 +269,8 @@ export const VendorDashboardPage = () => {
   // Master Product -> Booth Assignment State
   const assignProductMutation = useAssignProductToBooth();
   const [assignBoothTarget, setAssignBoothTarget] = useState<any | null>(null);
+  const [assignFromMasterProduct, setAssignFromMasterProduct] = useState<Product | null>(null);
+  const [selectedBoothIdForAssign, setSelectedBoothIdForAssign] = useState<string>('');
   const [assignMasterProductId, setAssignMasterProductId] = useState<string>('');
   const [assignStock, setAssignStock] = useState<number>(10);
   const [assignPrice, setAssignPrice] = useState<number | ''>('');
@@ -278,9 +280,32 @@ export const VendorDashboardPage = () => {
   // Event Detail Modal State
   const [selectedEventForDetail, setSelectedEventForDetail] = useState<any | null>(null);
 
+  const handleOpenAssignFromMasterProduct = (p: Product) => {
+    setAssignFromMasterProduct(p);
+    setAssignMasterProductId(p.id);
+    setAssignPrice(p.price);
+    setAssignStock(Math.min(p.stock || 10, 10));
+    if (activeBooths.length > 0) {
+      setAssignBoothTarget(activeBooths[0]);
+      setSelectedBoothIdForAssign(activeBooths[0].id);
+    } else {
+      setAssignBoothTarget(null);
+      setSelectedBoothIdForAssign('');
+    }
+    setAssignErrorMsg(null);
+    setAssignSuccessMsg(null);
+  };
+
   const handleAssignProductSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!assignBoothTarget || !assignMasterProductId || Number(assignStock) <= 0) {
+    const targetBooth = assignBoothTarget || activeBooths.find((b) => b.id === selectedBoothIdForAssign);
+    const targetMasterProductId = assignFromMasterProduct ? assignFromMasterProduct.id : assignMasterProductId;
+
+    if (!targetBooth) {
+      setAssignErrorMsg('Pilih booth tujuan yang valid terlebih dahulu.');
+      return;
+    }
+    if (!targetMasterProductId || Number(assignStock) <= 0) {
       setAssignErrorMsg('Pilih produk master dan masukkan alokasi stok minimal 1.');
       return;
     }
@@ -288,9 +313,9 @@ export const VendorDashboardPage = () => {
     setAssignErrorMsg(null);
     assignProductMutation.mutate(
       {
-        boothId: assignBoothTarget.id,
+        boothId: targetBooth.id,
         payload: {
-          masterProductId: assignMasterProductId,
+          masterProductId: targetMasterProductId,
           stock: Number(assignStock),
           price: assignPrice !== '' ? Number(assignPrice) : undefined,
         },
@@ -302,6 +327,8 @@ export const VendorDashboardPage = () => {
           setTimeout(() => {
             setAssignSuccessMsg(null);
             setAssignBoothTarget(null);
+            setAssignFromMasterProduct(null);
+            setSelectedBoothIdForAssign('');
             setAssignMasterProductId('');
             setAssignStock(10);
             setAssignPrice('');
@@ -322,9 +349,7 @@ export const VendorDashboardPage = () => {
     setProdFormCostPrice(15000);
     setProdFormStock(20);
     setProdFormMinStock(5);
-    setProdFormBoothId(
-      selectedBoothFilter !== 'ALL' && selectedBoothFilter !== 'CENTRAL' ? selectedBoothFilter : ''
-    );
+    setProdFormBoothId(''); // Produk selalu masuk ke Katalog Master Pusat terlebih dahulu
     setProdFormSku('');
     setProdFormDescription('');
     setProdFormImageUrl('');
@@ -1323,9 +1348,20 @@ export const VendorDashboardPage = () => {
                               </div>
                             </td>
 
-                            {/* Quick Actions */}
                             <td className="p-3.5 text-right">
                               <div className="inline-flex items-center space-x-1.5">
+                                {!p.boothId && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenAssignFromMasterProduct(p)}
+                                    title="Alokasikan Produk Master ke Booth"
+                                    className="flex items-center space-x-1 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 px-2.5 py-1.5 text-[11px] font-black text-white hover:brightness-105 transition active:scale-95 cursor-pointer shadow-xs"
+                                  >
+                                    <Store className="h-3.5 w-3.5" />
+                                    <span>+ Ke Booth</span>
+                                  </button>
+                                )}
+
                                 <button
                                   type="button"
                                   onClick={() => handleOpenAdjustStockModal(p)}
@@ -2849,26 +2885,19 @@ export const VendorDashboardPage = () => {
               </div>
             </div>
 
-            {/* Booth Selector & SKU */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
-                  Salurkan ke Booth (Opsional)
-                </label>
-                <select
-                  value={prodFormBoothId}
-                  onChange={(e) => setProdFormBoothId(e.target.value)}
-                  className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs font-bold text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                >
-                  <option value="">Gudang Pusat Vendor (Belum Disalurkan)</option>
-                  {activeBooths.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.boothName} ({b.boothLocation || 'Lokasi Booth'})
-                    </option>
-                  ))}
-                </select>
+            {/* Notice: Master Catalog CRUD */}
+            <div className="rounded-2xl bg-amber-500/10 border border-amber-500/25 p-3 text-xs text-[#5a3825] dark:text-[#decbaa] space-y-1">
+              <div className="flex items-center space-x-1.5 font-bold text-amber-800 dark:text-amber-300">
+                <Package className="h-4 w-4 shrink-0" />
+                <span>Katalog Master Produk Vendor</span>
               </div>
+              <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+                Produk ini akan disimpan ke Katalog Master Pusat Anda terlebih dahulu. Setelah tersimpan, Anda dapat mengalokasikan stoknya ke satu atau beberapa booth event yang aktif.
+              </p>
+            </div>
 
+            {/* Kode SKU & URL Foto Produk */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
                   Kode SKU (Opsional)
@@ -2881,20 +2910,19 @@ export const VendorDashboardPage = () => {
                   className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs font-mono text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
                 />
               </div>
-            </div>
 
-            {/* URL Gambar */}
-            <div className="space-y-1">
-              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
-                URL Foto Produk (Opsional)
-              </label>
-              <input
-                type="url"
-                placeholder="https://images.unsplash.com/photo-..."
-                value={prodFormImageUrl}
-                onChange={(e) => setProdFormImageUrl(e.target.value)}
-                className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-              />
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                  URL Foto Produk (Opsional)
+                </label>
+                <input
+                  type="url"
+                  placeholder="https://images.unsplash.com/photo-..."
+                  value={prodFormImageUrl}
+                  onChange={(e) => setProdFormImageUrl(e.target.value)}
+                  className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                />
+              </div>
             </div>
 
             {/* Deskripsi */}
@@ -2919,12 +2947,12 @@ export const VendorDashboardPage = () => {
               {createProductMutation.isPending ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Menyimpan Produk...</span>
+                  <span>Menyimpan Produk ke Master...</span>
                 </>
               ) : (
                 <>
                   <Check className="h-4 w-4" />
-                  <span>Simpan Produk ke Katalog Booth</span>
+                  <span>Simpan ke Katalog Master Vendor</span>
                 </>
               )}
             </button>
@@ -3282,7 +3310,10 @@ export const VendorDashboardPage = () => {
       {/* ========================================================= */}
       {/* MODAL: ALOKASIKAN PRODUK DARI MASTER KATALOG KE BOOTH    */}
       {/* ========================================================= */}
-      {assignBoothTarget && (
+      {/* ========================================================= */}
+      {/* MODAL: ALOKASIKAN PRODUK DARI MASTER KATALOG KE BOOTH    */}
+      {/* ========================================================= */}
+      {(assignBoothTarget || assignFromMasterProduct) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/50 dark:bg-black/70 p-4 backdrop-blur-sm animate-fadeIn">
           <form
             onSubmit={handleAssignProductSubmit}
@@ -3292,6 +3323,8 @@ export const VendorDashboardPage = () => {
               type="button"
               onClick={() => {
                 setAssignBoothTarget(null);
+                setAssignFromMasterProduct(null);
+                setSelectedBoothIdForAssign('');
                 setAssignErrorMsg(null);
                 setAssignSuccessMsg(null);
               }}
@@ -3309,7 +3342,9 @@ export const VendorDashboardPage = () => {
                   Alokasikan Produk ke Booth
                 </h3>
                 <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                  Pilih produk dari Master Katalog untuk dijual di booth: <strong className="text-red-600">{assignBoothTarget.boothName}</strong>
+                  {assignFromMasterProduct
+                    ? `Pilih booth tujuan untuk mendistribusikan: ${assignFromMasterProduct.name}`
+                    : `Pilih produk dari Master Katalog untuk dijual di booth: ${assignBoothTarget?.boothName || ''}`}
                 </p>
               </div>
             </div>
@@ -3328,24 +3363,71 @@ export const VendorDashboardPage = () => {
 
             <div className="rounded-2xl bg-amber-500/10 border border-amber-500/20 p-3 text-xs text-[#5a3825] dark:text-[#decbaa] space-y-1">
               <div className="flex items-center space-x-1.5 font-bold text-amber-800 dark:text-amber-300">
-                <Info className="h-4 w-4" />
-                <span>Konsep Master Katalog & Distribusi Booth</span>
+                <Info className="h-4 w-4 shrink-0" />
+                <span>Distribusi dari Master Katalog ke Booth</span>
               </div>
               <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
-                Produk di-CRUD terlebih dahulu di Master Katalog. Saat dialokasikan ke booth, stok master akan didistribusikan ke booth ini dan dapat disesuaikan harga jualnya.
+                Produk di-CRUD di Master Katalog pusat. Saat dialokasikan ke booth, stok master didistribusikan ke booth acara yang dipilih dan harga jual dapat disesuaikan.
               </p>
             </div>
 
-            {/* Select Master Product */}
+            {/* Booth Tujuan */}
             <div className="space-y-1">
               <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
-                Pilih Produk dari Master Katalog *
+                Booth Tujuan Penjualan *
               </label>
-              {productsList.filter((p) => !p.boothId).length === 0 ? (
+              {assignFromMasterProduct ? (
+                activeBooths.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-rose-500/30 bg-rose-500/5 p-3 text-xs text-rose-700 dark:text-rose-300">
+                    Anda belum memiliki booth event aktif. Ajukan partisipasi event terlebih dahulu agar organizer dapat menugaskan booth.
+                  </div>
+                ) : (
+                  <select
+                    value={selectedBoothIdForAssign || assignBoothTarget?.id || ''}
+                    onChange={(e) => {
+                      setSelectedBoothIdForAssign(e.target.value);
+                      const b = activeBooths.find((ab) => ab.id === e.target.value);
+                      setAssignBoothTarget(b || null);
+                    }}
+                    required
+                    className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs font-bold text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                  >
+                    {activeBooths.map((b) => (
+                      <option key={b.id} value={b.id}>
+                        {b.boothName} ({b.boothLocation || 'Lokasi Booth'}) · Event: {b.event?.title || 'Acara'}
+                      </option>
+                    ))}
+                  </select>
+                )
+              ) : (
+                <div className="rounded-2xl border border-[#ebdcc4] bg-amber-500/5 p-3 text-xs font-bold text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white flex items-center justify-between">
+                  <span>{assignBoothTarget?.boothName}</span>
+                  <span className="text-[11px] text-[#7a5c48] dark:text-[#decbaa] font-normal">{assignBoothTarget?.boothLocation || 'Lokasi Aktif'}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Produk dari Master Katalog */}
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                Produk dari Master Katalog *
+              </label>
+              {assignFromMasterProduct ? (
+                <div className="rounded-2xl border border-[#ebdcc4] bg-amber-500/5 p-3 text-xs dark:border-[#45141b] dark:bg-[#200c10] space-y-1">
+                  <div className="flex items-center justify-between font-black text-[#2c1710] dark:text-[#fff8eb]">
+                    <span>{assignFromMasterProduct.name}</span>
+                    <span className="text-emerald-700 dark:text-emerald-400">{formatCurrency(assignFromMasterProduct.price)}</span>
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+                    <span>SKU: {assignFromMasterProduct.sku || '-'}</span>
+                    <span>Stok Master Tersedia: <strong>{assignFromMasterProduct.stock} unit</strong></span>
+                  </div>
+                </div>
+              ) : productsList.filter((p) => !p.boothId).length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-amber-500/30 bg-amber-500/5 p-4 text-center text-xs text-[#7a5c48] dark:text-[#decbaa] space-y-2">
                   <Package className="mx-auto h-6 w-6 text-amber-600 opacity-60" />
                   <p className="font-bold">Belum ada produk di Master Katalog Pusat.</p>
-                  <p className="text-[11px]">Tambahkan produk baru di tab Katalog & Stok dengan memilih opsi "Master Katalog".</p>
+                  <p className="text-[11px]">Tambahkan produk baru di tab Katalog & Stok dengan tombol "Tambah Produk Baru".</p>
                 </div>
               ) : (
                 <select
@@ -3416,6 +3498,8 @@ export const VendorDashboardPage = () => {
                 type="button"
                 onClick={() => {
                   setAssignBoothTarget(null);
+                  setAssignFromMasterProduct(null);
+                  setSelectedBoothIdForAssign('');
                   setAssignErrorMsg(null);
                   setAssignSuccessMsg(null);
                 }}
@@ -3426,7 +3510,11 @@ export const VendorDashboardPage = () => {
 
               <button
                 type="submit"
-                disabled={assignProductMutation.isPending || !assignMasterProductId || productsList.filter((p) => !p.boothId).length === 0}
+                disabled={
+                  assignProductMutation.isPending ||
+                  (!assignBoothTarget && !selectedBoothIdForAssign) ||
+                  (!assignMasterProductId && !assignFromMasterProduct)
+                }
                 className="w-2/3 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 py-3 text-xs font-black text-white shadow-md hover:brightness-105 transition active:scale-95 disabled:opacity-50 flex items-center justify-center space-x-2 cursor-pointer"
               >
                 {assignProductMutation.isPending ? (
