@@ -34,6 +34,12 @@ type VendorRepository interface {
 	GetVendorOverviewMetrics(boothIDs []string) (todaySales float64, totalTx int64, successTx int64, refundTx int64, err error)
 	SearchVendorsInTenant(tenantID string, query string) ([]model.Vendor, error)
 	ListPublishedEventsInTenant(tenantID string) ([]model.Event, error)
+	CreateVendorGate(gate *model.Gate) error
+	FindGatesByVendorID(vendorID string) ([]model.Gate, error)
+	FindGatesByEventID(eventID string) ([]model.Gate, error)
+	FindGateByID(id string) (*model.Gate, error)
+	FindEventByID(id string) (*model.Event, error)
+	DeleteGate(id string) error
 }
 
 type vendorRepository struct {
@@ -262,4 +268,50 @@ func (r *vendorRepository) ListPublishedEventsInTenant(tenantID string) ([]model
 		Find(&events).Error
 	return events, err
 }
+
+func (r *vendorRepository) CreateVendorGate(gate *model.Gate) error {
+	return r.db.Create(gate).Error
+}
+
+func (r *vendorRepository) FindGatesByVendorID(vendorID string) ([]model.Gate, error) {
+	var gates []model.Gate
+	err := r.db.Where("vendor_id = ?", vendorID).Preload("Event").Order("created_at DESC").Find(&gates).Error
+	return gates, err
+}
+
+func (r *vendorRepository) FindGateByID(id string) (*model.Gate, error) {
+	var gate model.Gate
+	err := r.db.Where("id = ?", id).Preload("Event").First(&gate).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &gate, nil
+}
+
+func (r *vendorRepository) FindGatesByEventID(eventID string) ([]model.Gate, error) {
+	var gates []model.Gate
+	err := r.db.Where("event_id = ?", eventID).Preload("Event").Order("created_at ASC").Find(&gates).Error
+	return gates, err
+}
+
+func (r *vendorRepository) FindEventByID(id string) (*model.Event, error) {
+	var event model.Event
+	err := r.db.Where("id = ?", id).Preload("Venue").First(&event).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &event, nil
+}
+
+func (r *vendorRepository) DeleteGate(id string) error {
+	return r.db.Where("id = ?", id).Delete(&model.Gate{}).Error
+}
+
+
 

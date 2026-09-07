@@ -135,3 +135,42 @@ export const useAssignVendorBooth = () => {
     },
   });
 };
+
+// ==========================================
+// Vendor Gate Management Hooks
+// ==========================================
+
+export const useVendorGates = () => {
+  return useQuery({
+    queryKey: ['vendor', 'gates'],
+    queryFn: vendorService.listGates,
+  });
+};
+
+export const useConnectedEventGates = () => {
+  return useQuery({
+    queryKey: ['vendor', 'connected-gates'],
+    queryFn: vendorService.listConnectedGates,
+  });
+};
+
+export const useCreateVendorGate = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: vendorService.createGate,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['vendor', 'gates'] });
+    },
+  });
+};
+
+export const useDeleteVendorGate = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: vendorService.deleteGate,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['vendor', 'gates'] });
+    },
+  });
+};
+

@@ -151,7 +151,7 @@ func (s *gateService) RegisterGate(userID string, req *RegisterGateRequest) (*mo
 
 	gate := &model.Gate{
 		ID:           uuid.NewString(),
-		VenueID:      event.VenueID,
+		VenueID:      &event.VenueID,
 		EventID:      &req.EventID,
 		Name:         req.Name,
 		Location:     req.Location,
@@ -273,12 +273,14 @@ func (s *gateService) ValidateTicketOnline(userID string, req *OnlineValidateReq
 	if err != nil {
 		return nil, err
 	}
-	venue, err := s.gateRepo.FindVenueByID(gate.VenueID)
-	if err != nil {
-		return nil, err
-	}
-	if venue == nil || user == nil || user.TenantID == nil || *user.TenantID != venue.TenantID {
-		return nil, ErrTenantMismatch
+	if gate.VenueID != nil {
+		venue, err := s.gateRepo.FindVenueByID(*gate.VenueID)
+		if err != nil {
+			return nil, err
+		}
+		if venue == nil || user == nil || user.TenantID == nil || *user.TenantID != venue.TenantID {
+			return nil, ErrTenantMismatch
+		}
 	}
 
 	// 4. Lookup ticket by dynamic QR token

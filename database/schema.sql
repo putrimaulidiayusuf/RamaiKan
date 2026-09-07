@@ -861,13 +861,15 @@ CREATE TABLE booth_transactions (
 
 CREATE TABLE gates (
     id VARCHAR(36) NOT NULL,
-    venue_id VARCHAR(36) NOT NULL,
+    venue_id VARCHAR(36) NULL,
     event_id VARCHAR(36) NULL,
+    vendor_id VARCHAR(36) NULL,
     name VARCHAR(100) NOT NULL,
     location VARCHAR(100) NULL,
     access_code VARCHAR(50) NULL,
     barcode_token VARCHAR(255) NULL,
     current_staff_name VARCHAR(100) NULL,
+    staff_phone VARCHAR(50) NULL,
     current_location VARCHAR(150) NULL,
     status ENUM('ACTIVE', 'INACTIVE') NOT NULL DEFAULT 'ACTIVE',
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -876,6 +878,7 @@ CREATE TABLE gates (
     PRIMARY KEY (id),
     KEY idx_gates_venue_id (venue_id),
     KEY idx_gates_event_id (event_id),
+    KEY idx_gates_vendor_id (vendor_id),
 
     CONSTRAINT fk_gates_venue
         FOREIGN KEY (venue_id)
@@ -887,7 +890,13 @@ CREATE TABLE gates (
         FOREIGN KEY (event_id)
         REFERENCES events(id)
         ON UPDATE CASCADE
-        ON DELETE SET NULL
+        ON DELETE SET NULL,
+
+    CONSTRAINT fk_gates_vendor
+        FOREIGN KEY (vendor_id)
+        REFERENCES vendors(id)
+        ON UPDATE CASCADE
+        ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
 

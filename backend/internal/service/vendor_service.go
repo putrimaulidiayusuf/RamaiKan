@@ -43,6 +43,22 @@ type VendorService interface {
 	ListAvailableEventsForVendor(vendorUserID string) ([]map[string]any, error)
 	SearchVendorsForOrganizer(organizerUserID string, search string) ([]model.Vendor, error)
 	GetVendorProfile(vendorUserID string) (*model.Vendor, error)
+
+	// Vendor Gate Management
+	CreateVendorGate(vendorUserID string, req *CreateVendorGateRequest) (*model.Gate, error)
+	ListVendorGates(vendorUserID string) ([]model.Gate, error)
+	ListConnectedEventGates(vendorUserID string) ([]model.Gate, error)
+	DeleteVendorGate(vendorUserID string, gateID string) error
+}
+
+type CreateVendorGateRequest struct {
+	EventID          *string `json:"eventId"`
+	Name             string  `json:"name" binding:"required"`
+	Location         *string `json:"location"`
+	AccessCode       *string `json:"accessCode"`
+	CurrentStaffName *string `json:"currentStaffName"`
+	StaffPhone       *string `json:"staffPhone"`
+	CurrentLocation  *string `json:"currentLocation"`
 }
 
 type vendorService struct {
@@ -767,4 +783,149 @@ func (s *vendorService) GetVendorProfile(vendorUserID string) (*model.Vendor, er
 		return nil, ErrVendorNotFound
 	}
 	return vendor, nil
+}
+
+// =========================================================================
+// Vendor Gate Access Management (Own Booth Gates & Connected Event Gates)
+// =========================================================================
+
+func (s *vendorService) CreateVendorGate(vendorUserID string, req *CreateVendorGateRequest) (*model.Gate, error) {
+	vendor, err := s.vendorRepo.FindVendorByOwnerID(vendorUserID)
+	if err != nil {
+		return nil, err
+	}
+	if vendor == nil {
+		return nil, ErrVendorNotFound
+	}
+
+	var venueID *string
+	var eventID *string
+	if req.EventID != nil && *req.EventID != "" {
+		eventID = req.EventID
+		event, err := s.vendorRepo.FindEventByID(*req.EventID)
+		if err == nil && event != nil {
+			venueID = &event.VenueID
+		}
+	}
+
+	accessCode := ""
+	if req.AccessCode != nil && *req.AccessCode != "" {
+		accessCode = *req.AccessCode
+	} else {
+		prefix := strings.ToUpper(strings.ReplaceAll(req.Name, " ", ""))
+		if len(prefix) > 8 {
+			prefix = prefix[:8]
+		}
+		if prefix == "" {
+			prefix = "BOOTH"
+		}
+		accessCode = fmt.Sprintf("GATE-VND-%s-%s", prefix, strings.ToUpper(uuid.NewString()[:6]))
+	}
+
+	tokenPrefix := vendor.ID
+	if len(tokenPrefix) > 8 {
+		tokenPrefix = tokenPrefix[:8]
+	}
+	barcodeToken := fmt.Sprintf("GATE_VND_AUTH_%s_%s", tokenPrefix, strings.ToUpper(uuid.NewString()[:8]))
+
+	currentStaffName := "Staff Scanner Vendor"
+	if req.CurrentStaffName != nil && *req.CurrentStaffName != "" {
+		currentStaffName = *req.CurrentStaffName
+	}
+
+	currentLocation := "Standby di Posisi Booth Gate"
+	if req.CurrentLocation != nil && *req.CurrentLocation != "" {
+		currentLocation = *req.CurrentLocation
+	} else if req.Location != nil && *req.Location != "" {
+		currentLocation = *req.Location
+	}
+
+	gate := &model.Gate{
+		ID:               uuid.NewString(),
+		VenueID:          venueID,
+		EventID:          eventID,
+		VendorID:         &vendor.ID,
+		Name:             req.Name,
+		Location:         req.Location,
+		AccessCode:       accessCode,
+		BarcodeToken:     &barcodeToken,
+		CurrentStaffName: &currentStaffName,
+		StaffPhone:       req.StaffPhone,
+		CurrentLocation:  &currentLocation,
+		Status:           model.GateStatusActive,
+	}
+
+	if err := s.vendorRepo.CreateVendorGate(gate); err != nil {
+		return nil, err
+	}
+
+	return gate, nil
+}
+
+func (s *vendorService) ListVendorGates(vendorUserID string) ([]model.Gate, error) {
+	vendor, err := s.vendorRepo.FindVendorByOwnerID(vendorUserID)
+	if err != nil {
+		return nil, err
+	}
+	if vendor == nil {
+		return nil, ErrVendorNotFound
+	}
+
+	return s.vendorRepo.FindGatesByVendorID(vendor.ID)
+}
+
+func (s *vendorService) ListConnectedEventGates(vendorUserID string) ([]model.Gate, error) {
+	vendor, err := s.vendorRepo.FindVendorByOwnerID(vendorUserID)
+	if err != nil {
+		return nil, err
+	}
+	if vendor == nil {
+		return nil, ErrVendorNotFound
+	}
+
+	booths, err := s.vendorRepo.FindBoothsByVendorID(vendor.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	seenEvents := make(map[string]bool)
+	var allGates []model.Gate
+
+	for _, b := range booths {
+		if b.EventID == "" || seenEvents[b.EventID] {
+			continue
+		}
+		seenEvents[b.EventID] = true
+
+		gates, err := s.vendorRepo.FindGatesByEventID(b.EventID)
+		if err == nil && len(gates) > 0 {
+			allGates = append(allGates, gates...)
+		}
+	}
+
+	return allGates, nil
+}
+
+func (s *vendorService) DeleteVendorGate(vendorUserID string, gateID string) error {
+	vendor, err := s.vendorRepo.FindVendorByOwnerID(vendorUserID)
+	if err != nil {
+		return err
+	}
+	if vendor == nil {
+		return ErrVendorNotFound
+	}
+
+	gate, err := s.vendorRepo.FindGateByID(gateID)
+	if err != nil {
+		return err
+	}
+	if gate == nil {
+		return errors.New("gate not found")
+	}
+
+	if gate.VendorID == nil || *gate.VendorID != vendor.ID {
+		return errors.New("unauthorized to delete this gate")
+	}
+
+	return s.vendorRepo.DeleteGate(gateID)
 }
