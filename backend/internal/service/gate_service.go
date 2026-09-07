@@ -23,6 +23,7 @@ var (
 	ErrTenantMismatch    = errors.New("access denied: tenant isolation violation")
 	ErrGateNotOpenYet    = errors.New("gate belum dibuka untuk pemindaian tiket")
 	ErrGateAlreadyClosed = errors.New("gate pemindaian telah ditutup")
+	ErrEventMismatch     = errors.New("tiket bukan untuk event penugasan Anda")
 )
 
 // Request/Response DTOs
@@ -297,13 +298,32 @@ func (s *gateService) ValidateTicketOnline(userID string, req *OnlineValidateReq
 		return nil, ErrGateNotFound
 	}
 
-	// 2. Verify device exists
+	// 2. Verify device exists (with auto-provision fallback if device is missing or default)
 	device, err := s.gateRepo.FindDeviceByID(req.DeviceID)
 	if err != nil {
 		return nil, err
 	}
 	if device == nil {
-		return nil, ErrDeviceNotFound
+		if gate.VenueID != nil && *gate.VenueID != "" {
+			device, _ = s.gateRepo.FindDefaultDeviceForVenue(*gate.VenueID)
+		}
+		if device == nil {
+			venueID := "v-default"
+			if gate.VenueID != nil && *gate.VenueID != "" {
+				venueID = *gate.VenueID
+			}
+			newDevice := &model.GateDevice{
+				ID:         "dev-gate-" + gate.ID,
+				VenueID:    venueID,
+				DeviceName: "Mobile Scanner - " + gate.Name,
+				DeviceType: model.DeviceTypeQrScanner,
+				Status:     model.DeviceStatusActive,
+				CreatedAt:  now,
+				UpdatedAt:  now,
+			}
+			_ = s.gateRepo.CreateDevice(newDevice)
+			device = newDevice
+		}
 	}
 
 	// 3. Tenant isolation via gate's venue
@@ -362,6 +382,20 @@ func (s *gateService) ValidateTicketOnline(userID string, req *OnlineValidateReq
 			DeviceName:     device.DeviceName,
 			ErrorReason:    &reason,
 		}, ErrInvalidQRToken
+	}
+
+	// 4b. Verify event scoping: staff cannot scan tickets for an event they are not assigned to
+	if gate.EventID != nil && *gate.EventID != "" && ticket.EventID != "" && ticket.EventID != *gate.EventID {
+		reason := "EVENT_MISMATCH: Tiket bukan untuk event penugasan Anda"
+		s.logGateScan(ticket.ID, device.ID, req.GateID, &userID, model.ActionReject, model.ResultFailed, now)
+		return &GateValidationResponse{
+			TicketCode:     ticket.TicketCode,
+			IsValid:        false,
+			ValidationTime: now,
+			GateName:       gate.Name,
+			DeviceName:     device.DeviceName,
+			ErrorReason:    &reason,
+		}, ErrEventMismatch
 	}
 
 	// 5. Check token expiration
@@ -640,6 +674,23 @@ func (s *gateService) GetStaffAssignment(userID string) (*StaffAssignmentRespons
 		dev, _ := s.gateRepo.FindDefaultDeviceForVenue(*targetGate.VenueID)
 		defaultDevice = dev
 	}
+	if defaultDevice == nil {
+		venueID := "v-default"
+		if targetGate.VenueID != nil && *targetGate.VenueID != "" {
+			venueID = *targetGate.VenueID
+		}
+		newDev := &model.GateDevice{
+			ID:         "dev-gate-" + targetGate.ID,
+			VenueID:    venueID,
+			DeviceName: "Mobile Scanner - " + targetGate.Name,
+			DeviceType: model.DeviceTypeQrScanner,
+			Status:     model.DeviceStatusActive,
+			CreatedAt:  now,
+			UpdatedAt:  now,
+		}
+		_ = s.gateRepo.CreateDevice(newDev)
+		defaultDevice = newDev
+	}
 
 	var staffCode, position *string
 	var organizerName string
@@ -733,7 +784,23 @@ func (s *gateService) CreateOrganizerStaff(organizerUserID string, req *CreateOr
 	if req.GateID != nil && *req.GateID != "" {
 		g, _ := s.gateRepo.FindGateByID(*req.GateID)
 		staff.Gate = g
+		if g != nil {
+			g.CurrentStaffName = &req.Name
+			_ = s.gateRepo.UpdateGate(g)
+		}
 	}
+
+	// Audit Log for staff creation
+	desc := fmt.Sprintf("Petugas gate %s (%s) dibuat oleh organizer %s dengan kode %s", req.Name, req.Email, org.CompanyName, req.StaffCode)
+	_ = s.gateRepo.CreateAuditLog(&model.AuditLog{
+		ID:          uuid.NewString(),
+		UserID:      &organizerUserID,
+		Action:      "STAFF_CREATED",
+		EntityType:  "ORGANIZER_STAFF",
+		EntityID:    &staff.ID,
+		Description: &desc,
+		CreatedAt:   time.Now(),
+	})
 
 	return staff, nil
 }
@@ -776,6 +843,18 @@ func (s *gateService) DeleteOrganizerStaff(organizerUserID string, staffID strin
 		user.Status = model.StatusInactive
 		_ = s.userRepo.Update(user)
 	}
+
+	// Audit Log for staff deletion
+	delDesc := fmt.Sprintf("Petugas gate ID %s dihapus oleh organizer %s", staffID, org.CompanyName)
+	_ = s.gateRepo.CreateAuditLog(&model.AuditLog{
+		ID:          uuid.NewString(),
+		UserID:      &organizerUserID,
+		Action:      "STAFF_DELETED",
+		EntityType:  "ORGANIZER_STAFF",
+		EntityID:    &staffID,
+		Description: &delDesc,
+		CreatedAt:   time.Now(),
+	})
 
 	return nil
 }

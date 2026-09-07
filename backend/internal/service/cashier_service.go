@@ -224,6 +224,18 @@ func (s *cashierService) CreateCashier(vendorUserID string, req *CreateCashierRe
 		return nil, fmt.Errorf("gagal menyimpan data kasir: %w", err)
 	}
 
+	// Audit Log
+	desc := fmt.Sprintf("Kasir %s (%s) dibuat oleh vendor %s dengan kode %s", newUser.Name, newUser.Email, vendor.Name, cashier.CashierCode)
+	_ = s.cashierRepo.CreateAuditLog(&model.AuditLog{
+		ID:          uuid.NewString(),
+		UserID:      &vendorUserID,
+		Action:      "CASHIER_CREATED",
+		EntityType:  "VENDOR_CASHIER",
+		EntityID:    &cashier.ID,
+		Description: &desc,
+		CreatedAt:   time.Now(),
+	})
+
 	return &CashierWithPlainCodeResponse{
 		ID:          cashier.ID,
 		CashierCode: cashier.CashierCode,
@@ -371,7 +383,20 @@ func (s *cashierService) DeleteCashier(vendorUserID string, cashierID string) er
 		return errors.New("akses ditolak: kasir bukan milik vendor Anda")
 	}
 
-	return s.cashierRepo.DeleteCashier(cashierID)
+	err = s.cashierRepo.DeleteCashier(cashierID)
+	if err == nil {
+		desc := fmt.Sprintf("Kasir %s dihapus oleh vendor %s", cashier.CashierCode, vendor.Name)
+		_ = s.cashierRepo.CreateAuditLog(&model.AuditLog{
+			ID:          uuid.NewString(),
+			UserID:      &vendorUserID,
+			Action:      "CASHIER_DELETED",
+			EntityType:  "VENDOR_CASHIER",
+			EntityID:    &cashierID,
+			Description: &desc,
+			CreatedAt:   time.Now(),
+		})
+	}
+	return err
 }
 
 func (s *cashierService) AssignCashierToBooth(vendorUserID string, cashierID string, boothID string) (*model.CashierAssignment, error) {
@@ -427,6 +452,23 @@ func (s *cashierService) AssignCashierToBooth(vendorUserID string, cashierID str
 
 	assignment.Cashier = cashier
 	assignment.Booth = booth
+
+	// Audit Log
+	loc := "-"
+	if booth.BoothLocation != nil {
+		loc = *booth.BoothLocation
+	}
+	desc := fmt.Sprintf("Kasir %s ditugaskan ke booth %s (%s)", cashier.CashierCode, booth.BoothName, loc)
+	_ = s.cashierRepo.CreateAuditLog(&model.AuditLog{
+		ID:          uuid.NewString(),
+		UserID:      &vendorUserID,
+		Action:      "CASHIER_ASSIGNED_BOOTH",
+		EntityType:  "VENDOR_CASHIER",
+		EntityID:    &cashierID,
+		Description: &desc,
+		CreatedAt:   now,
+	})
+
 	return assignment, nil
 }
 

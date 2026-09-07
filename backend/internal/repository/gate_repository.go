@@ -9,9 +9,11 @@ import (
 
 type GateRepository interface {
 	CreateGate(gate *model.Gate) error
+	UpdateGate(gate *model.Gate) error
 	FindGateByID(id string) (*model.Gate, error)
 	FindGatesByEventID(eventID string) ([]model.Gate, error)
 	FindDeviceByID(id string) (*model.GateDevice, error)
+	CreateDevice(device *model.GateDevice) error
 	FindEventByID(id string) (*model.Event, error)
 	FindVenueByID(id string) (*model.Venue, error)
 	FindTicketsForWhitelist(eventID string) ([]model.Ticket, error)
@@ -71,6 +73,10 @@ func (r *gateRepository) CreateGate(gate *model.Gate) error {
 	return r.db.Create(gate).Error
 }
 
+func (r *gateRepository) UpdateGate(gate *model.Gate) error {
+	return r.db.Save(gate).Error
+}
+
 func (r *gateRepository) FindGatesByEventID(eventID string) ([]model.Gate, error) {
 	var gates []model.Gate
 	err := r.db.Where("event_id = ?", eventID).Order("created_at ASC").Find(&gates).Error
@@ -99,6 +105,10 @@ func (r *gateRepository) FindDeviceByID(id string) (*model.GateDevice, error) {
 		return nil, err
 	}
 	return &device, nil
+}
+
+func (r *gateRepository) CreateDevice(device *model.GateDevice) error {
+	return r.db.Create(device).Error
 }
 
 func (r *gateRepository) FindEventByID(id string) (*model.Event, error) {

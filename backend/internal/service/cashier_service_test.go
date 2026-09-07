@@ -109,6 +109,10 @@ func (m *mockCashierRepo) CreateAssignment(assignment *model.CashierAssignment) 
 	return nil
 }
 
+func (m *mockCashierRepo) CreateAuditLog(auditLog *model.AuditLog) error {
+	return nil
+}
+
 func (m *mockCashierRepo) EndAssignment(assignmentID string, endAt time.Time) error {
 	if a, ok := m.assignments[assignmentID]; ok {
 		a.Status = model.AssignmentStatusEnded

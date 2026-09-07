@@ -41,6 +41,11 @@ func (m *MockGateRepository) CreateGate(gate *model.Gate) error {
 	return nil
 }
 
+func (m *MockGateRepository) UpdateGate(gate *model.Gate) error {
+	m.gates[gate.ID] = gate
+	return nil
+}
+
 func (m *MockGateRepository) FindGateByID(id string) (*model.Gate, error) {
 	return m.gates[id], nil
 }
@@ -57,6 +62,11 @@ func (m *MockGateRepository) FindGatesByEventID(eventID string) ([]model.Gate, e
 
 func (m *MockGateRepository) FindDeviceByID(id string) (*model.GateDevice, error) {
 	return m.devices[id], nil
+}
+
+func (m *MockGateRepository) CreateDevice(device *model.GateDevice) error {
+	m.devices[device.ID] = device
+	return nil
 }
 
 func (m *MockGateRepository) FindEventByID(id string) (*model.Event, error) {
@@ -426,5 +436,81 @@ func TestGateService_SyncOfflineLogs(t *testing.T) {
 	// Verify TCK-O1 status updated to USED
 	if t1.Status != model.TicketStatusUsed {
 		t.Errorf("Expected TCK-O1 to be marked USED")
+	}
+}
+
+func TestGateService_EventMismatchAndDeviceAutoProvision(t *testing.T) {
+	cfg := &config.Config{JWTSecret: "test-secret"}
+	gateRepo := NewMockGateRepository()
+	ticketRepo := &MockTicketRepository{tickets: make(map[string]*model.Ticket)}
+	userRepo := NewMockUserRepository()
+	orgRepo := NewMockOrganizerRepository()
+
+	svc := NewGateService(gateRepo, ticketRepo, userRepo, orgRepo, cfg)
+
+	tenantID := "tenant-1"
+	userID := "staff-1"
+	eventID := "event-rock"
+	venueID := "venue-gbk"
+	gateID := "gate-vip"
+
+	_ = userRepo.Create(&model.User{
+		ID:       userID,
+		TenantID: &tenantID,
+		Name:     "Gate Officer",
+	})
+	gateRepo.venues[venueID] = &model.Venue{ID: venueID, TenantID: tenantID}
+	gateRepo.events[eventID] = &model.Event{ID: eventID, TenantID: tenantID, VenueID: venueID}
+	gateRepo.gates[gateID] = &model.Gate{
+		ID:       gateID,
+		EventID:  &eventID,
+		VenueID:  &venueID,
+		Name:     "Gate VIP",
+		Status:   model.GateStatusActive,
+	}
+
+	// 1. Ticket for event-other (should be rejected with ErrEventMismatch)
+	qrOther := "qr-token-jazz-event"
+	ticketRepo.tickets["t-jazz"] = &model.Ticket{
+		ID:             "t-jazz",
+		TicketCode:     "TIX-JAZZ-01",
+		DynamicQRToken: &qrOther,
+		EventID:        "event-jazz-different",
+		Status:         model.TicketStatusUnused,
+	}
+
+	// Device ID is not yet registered (should trigger auto-provision fallback!)
+	resp, err := svc.ValidateTicketOnline(userID, &OnlineValidateRequest{
+		DynamicQRToken: qrOther,
+		GateID:         gateID,
+		DeviceID:       "device-default", // unprovisioned device
+	})
+	if !errors.Is(err, ErrEventMismatch) {
+		t.Errorf("Expected ErrEventMismatch for foreign event ticket, got %v (resp: %+v)", err, resp)
+	}
+
+	// 2. Ticket for correct event (should succeed with auto-provisioned device)
+	qrCorrect := "qr-token-rock-event"
+	ticketRepo.tickets["t-rock"] = &model.Ticket{
+		ID:             "t-rock",
+		TicketCode:     "TIX-ROCK-01",
+		DynamicQRToken: &qrCorrect,
+		EventID:        eventID,
+		Status:         model.TicketStatusUnused,
+	}
+
+	respCorrect, err := svc.ValidateTicketOnline(userID, &OnlineValidateRequest{
+		DynamicQRToken: qrCorrect,
+		GateID:         gateID,
+		DeviceID:       "device-default",
+	})
+	if err != nil {
+		t.Fatalf("Expected valid ticket to succeed with auto-provisioned device, got %v", err)
+	}
+	if !respCorrect.IsValid {
+		t.Errorf("Expected ticket to be valid")
+	}
+	if respCorrect.GateName != "Gate VIP" {
+		t.Errorf("Expected Gate VIP, got %s", respCorrect.GateName)
 	}
 }

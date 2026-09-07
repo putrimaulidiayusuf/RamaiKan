@@ -77,3 +77,44 @@ export interface AvailableEventItem {
   event: Event;
   participation: EventVendor | null;
 }
+
+export interface CashierItem {
+  id: string;
+  cashierCode: string;
+  name: string;
+  email: string;
+  phone?: string | null;
+  status: 'ACTIVE' | 'INACTIVE';
+  currentBoothId?: string | null;
+  currentBoothName?: string | null;
+  todayTransactions: number;
+  createdAt: string;
+  activeAssignment?: {
+    id: string;
+    cashierId: string;
+    boothId: string;
+    startAt: string;
+    endAt?: string | null;
+    status: string;
+    booth?: Booth;
+  } | null;
+}
+
+export interface CashierWithPlainCode {
+  id: string;
+  cashierCode: string;
+  loginCode: string;
+  name: string;
+  email: string;
+  phone?: string | null;
+  status: string;
+  createdAt: string;
+}
+
+export interface CreateCashierPayload {
+  name: string;
+  email?: string;
+  phone?: string;
+  boothId?: string;
+}
+

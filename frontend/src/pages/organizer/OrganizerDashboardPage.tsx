@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useQueryClient } from '@tanstack/react-query';
+import { QRCodeSVG } from 'qrcode.react';
 import useAuthStore from '../../stores/useAuthStore';
 import useThemeStore from '../../stores/useThemeStore';
 import {
@@ -405,6 +406,7 @@ export const OrganizerDashboardPage = () => {
   const [gateStaffEmail, setGateStaffEmail] = useState('');
   const [gateStaffPassword, setGateStaffPassword] = useState('');
   const [gateStaffCode, setGateStaffCode] = useState('');
+  const [gateStaffPhone, setGateStaffPhone] = useState('');
   const [isSubmittingGateStaff, setIsSubmittingGateStaff] = useState(false);
 
   // Vendor state
@@ -2846,6 +2848,8 @@ export const OrganizerDashboardPage = () => {
                               barcodeToken,
                               location,
                               staffName,
+                              staffEmail,
+                              staffCode,
                               currentLocation: 'Standby di Posisi Gate',
                             })
                           }
@@ -3788,8 +3792,8 @@ export const OrganizerDashboardPage = () => {
 
       {/* Modal: Barcode Login Scanner for Gate Staff */}
       {selectedGateForQR && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm animate-fadeIn">
-          <div className="relative w-full max-w-md rounded-3xl border border-amber-500/30 bg-[#fffdfa] dark:bg-[#1a0a0d] p-6 shadow-2xl space-y-4 text-center">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm animate-fadeIn overflow-y-auto">
+          <div className="relative w-full max-w-md rounded-3xl border border-amber-500/30 bg-[#fffdfa] dark:bg-[#1a0a0d] p-6 shadow-2xl space-y-4 text-center my-8">
             <button
               type="button"
               onClick={() => setSelectedGateForQR(null)}
@@ -3799,58 +3803,70 @@ export const OrganizerDashboardPage = () => {
             </button>
 
             <div className="flex justify-center">
-              <div className="p-3 rounded-2xl bg-neutral-900 text-amber-400 border border-amber-500/30">
-                <QrCode className="h-10 w-10" />
+              <div className="p-2 rounded-2xl bg-gradient-to-tr from-[#EC5B13] to-red-600 text-white shadow-lg">
+                <QrCode className="h-8 w-8" />
               </div>
             </div>
 
             <div>
               <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">
-                {selectedGateForQR.name}
+                Kartu ID Petugas — {selectedGateForQR.name}
               </h3>
               <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                Akses Khusus Login Petugas Scanner Pintu Gerbang
+                Scan QR berikut di Aplikasi Gate Scanner Flutter untuk login otomatis
               </p>
             </div>
 
-            {/* Visual Barcode Token Box */}
-            <div className="p-4 rounded-2xl bg-white dark:bg-black/40 border-2 border-dashed border-amber-500/40 space-y-3">
-              <div className="p-3 bg-neutral-950 rounded-xl flex flex-col items-center justify-center text-amber-400 font-mono">
-                <div className="text-2xl tracking-widest font-black py-2 select-all">
-                  ||||| | |||| ||| |||| |
-                </div>
-                <span className="text-xs font-bold">{selectedGateForQR.barcodeToken}</span>
+            {/* Real QR Code */}
+            <div className="flex flex-col items-center gap-3 p-5 rounded-2xl bg-white dark:bg-neutral-950 border-2 border-dashed border-amber-500/40">
+              <div className="p-3 bg-white rounded-xl shadow-sm">
+                <QRCodeSVG
+                  value={JSON.stringify({
+                    type: 'RAMAIKAN_STAFF_BADGE',
+                    email: selectedGateForQR.staffEmail || '',
+                    staffCode: selectedGateForQR.staffCode || '',
+                    gateName: selectedGateForQR.name,
+                    gateId: selectedGateForQR.id,
+                  })}
+                  size={180}
+                  level="H"
+                  includeMargin
+                />
               </div>
-              <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                Arahkan smartphone staff scanner gate pada barcode ini di aplikasi Scanner untuk verifikasi gate otomatis.
+              <p className="text-[11px] text-neutral-500 dark:text-neutral-400 max-w-xs">
+                QR ini berisi identitas petugas. Scan menggunakan tombol <strong>"Scan QR Kartu Tugas"</strong> di halaman login aplikasi Gate Scanner Flutter.
               </p>
             </div>
 
-            <div className="rounded-xl bg-amber-500/10 border border-amber-500/20 p-3 text-left text-xs space-y-1">
+            <div className="rounded-xl bg-amber-500/10 border border-amber-500/20 p-3 text-left text-xs space-y-1.5">
               <div className="flex justify-between">
-                <span className="text-neutral-500">Kode Akses Gate:</span>
-                <span className="font-mono font-bold text-red-600">{selectedGateForQR.accessCode}</span>
+                <span className="text-neutral-500">Gate:</span>
+                <span className="font-mono font-bold text-red-600 dark:text-red-400">{selectedGateForQR.name}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-neutral-500">Staff Scanner:</span>
                 <span className="font-bold text-[#2c1710] dark:text-[#fff8eb]">{selectedGateForQR.staffName}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-neutral-500">Lokasi Penempatan:</span>
-                <span className="font-bold text-[#2c1710] dark:text-[#fff8eb]">{selectedGateForQR.location}</span>
+                <span className="text-neutral-500">Email Login:</span>
+                <span className="font-mono text-[11px] text-[#2c1710] dark:text-[#fff8eb] truncate max-w-[200px]">{selectedGateForQR.staffEmail || '-'}</span>
               </div>
               <div className="flex justify-between">
-                <span className="text-neutral-500">Posisi Saat Ini:</span>
-                <span className="text-emerald-600 font-bold">{selectedGateForQR.currentLocation}</span>
+                <span className="text-neutral-500">Kode Staff:</span>
+                <span className="font-mono font-bold text-amber-700 dark:text-amber-300">{selectedGateForQR.staffCode || '-'}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-neutral-500">Lokasi:</span>
+                <span className="font-bold text-[#2c1710] dark:text-[#fff8eb]">{selectedGateForQR.location}</span>
               </div>
             </div>
 
             <button
               type="button"
               onClick={() => setSelectedGateForQR(null)}
-              className="w-full py-2.5 rounded-xl bg-neutral-900 text-white dark:bg-amber-600 font-bold text-xs hover:opacity-90 transition"
+              className="w-full py-2.5 rounded-xl bg-[#EC5B13] text-white font-bold text-xs hover:bg-[#d44d0f] transition"
             >
-              Tutup QR Login
+              Tutup Kartu ID
             </button>
           </div>
         </div>

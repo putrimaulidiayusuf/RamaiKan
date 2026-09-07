@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../core/network_service.dart';
+import '../main.dart';
 import '../models/gate_assignment.dart';
 import '../models/user_model.dart';
 import '../services/auth_service.dart';
@@ -158,6 +160,17 @@ class _HomeAssignmentScreenState extends State<HomeAssignmentScreen> {
             icon: const Icon(Icons.refresh_rounded, color: Color(0xFFEC5B13)),
             onPressed: _loadData,
             tooltip: 'Perbarui Data',
+          ),
+          IconButton(
+            icon: const Icon(Icons.brightness_6_rounded, color: Color(0xFFFFD580)),
+            tooltip: 'Toggle Tema',
+            onPressed: () async {
+              final prefs = await SharedPreferences.getInstance();
+              final current = prefs.getBool('gate_dark_theme') ?? true;
+              await prefs.setBool('gate_dark_theme', !current);
+              if (!mounted) return;
+              GateStaffApp.of(context)?.setTheme(!current);
+            },
           ),
           IconButton(
             icon: const Icon(Icons.logout_rounded, color: Color(0xFFFCA5A5)),

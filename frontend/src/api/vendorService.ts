@@ -8,6 +8,9 @@ import type {
   EventVendor,
   VendorOverview,
   AvailableEventItem,
+  CashierItem,
+  CashierWithPlainCode,
+  CreateCashierPayload,
 } from '../types/vendor';
 import type { Gate, CreateVendorGatePayload } from '../types/organizer';
 import type {
@@ -172,6 +175,39 @@ export const vendorService = {
 
   deleteGate: async (gateId: string): Promise<void> => {
     await apiClient.delete(`/vendors/gates/${gateId}`);
+  },
+
+  // Cashier & POS Management
+  listCashiers: async (): Promise<CashierItem[]> => {
+    const res = await apiClient.get<ApiResponse<CashierItem[]>>('/vendors/cashiers');
+    return res.data.data;
+  },
+
+  createCashier: async (payload: CreateCashierPayload): Promise<CashierWithPlainCode> => {
+    const res = await apiClient.post<ApiResponse<CashierWithPlainCode>>('/vendors/cashiers', payload);
+    return res.data.data;
+  },
+
+  setCashierStatus: async (cashierId: string, active: boolean): Promise<void> => {
+    await apiClient.patch(`/vendors/cashiers/${cashierId}/status`, { active });
+  },
+
+  resetCashierCode: async (cashierId: string): Promise<{ loginCode: string }> => {
+    const res = await apiClient.post<ApiResponse<{ loginCode: string }>>(`/vendors/cashiers/${cashierId}/reset-code`);
+    return (res.data as any).data || res.data;
+  },
+
+  deleteCashier: async (cashierId: string): Promise<void> => {
+    await apiClient.delete(`/vendors/cashiers/${cashierId}`);
+  },
+
+  assignCashierToBooth: async (cashierId: string, boothId: string): Promise<any> => {
+    const res = await apiClient.post<ApiResponse<any>>(`/vendors/cashiers/${cashierId}/assign`, { boothId });
+    return res.data.data;
+  },
+
+  unassignCashier: async (cashierId: string): Promise<void> => {
+    await apiClient.post(`/vendors/cashiers/${cashierId}/unassign`);
   },
 };
 

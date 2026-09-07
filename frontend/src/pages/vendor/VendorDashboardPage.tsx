@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { QRCodeSVG } from 'qrcode.react';
 import useAuthStore from '../../stores/useAuthStore';
 import useThemeStore from '../../stores/useThemeStore';
 import { useBoothSales, useRefundBoothTransaction } from '../../hooks/useCashless';
@@ -25,6 +26,10 @@ import {
   useDeleteProduct,
   useAdjustStock,
   useAssignProductToBooth,
+  useVendorCashiers,
+  useCreateVendorCashier,
+  useDeleteVendorCashier,
+  useResetCashierCode,
 } from '../../hooks/useVendor';
 import type { Booth } from '../../types/vendor';
 import { ConfirmActionModal } from '../../components/common/ConfirmActionModal';
@@ -59,7 +64,7 @@ const formatDate = (iso?: string) =>
 
 // Tabs ordered by vendor operational priorities:
 // 1. Ringkasan Dashboard -> 2. Katalog & Stok -> 3. Booth Saya -> 4. Pintu Gate Booth -> 5. Penjualan & Refund -> 6. Partisipasi Event -> 7. Profil
-type VendorTab = 'overview' | 'products' | 'booths' | 'gates' | 'sales' | 'events' | 'profile';
+type VendorTab = 'overview' | 'products' | 'booths' | 'gates' | 'cashiers' | 'sales' | 'events' | 'profile';
 
 export const VendorDashboardPage = () => {
   const navigate = useNavigate();
@@ -90,7 +95,7 @@ export const VendorDashboardPage = () => {
   }, [rawTab, searchParams, setSearchParams]);
 
   const activeTab: VendorTab = (rawTab && [
-    'overview', 'products', 'booths', 'gates', 'sales', 'events', 'profile'
+    'overview', 'products', 'booths', 'gates', 'cashiers', 'sales', 'events', 'profile'
   ].includes(rawTab as VendorTab))
     ? (rawTab as VendorTab)
     : 'overview';
@@ -114,6 +119,18 @@ export const VendorDashboardPage = () => {
   const { data: availableEventsData, isLoading: isEventsLoading } = useAvailableEvents();
   const { data: applicationsData, isLoading: isAppsLoading } = useVendorApplications();
   const { data: invitationsData, isLoading: isInvitesLoading, refetch: refetchInvites } = useVendorInvitations();
+  const { data: cashiersData, isLoading: isCashiersLoading } = useVendorCashiers();
+
+  // Cashier state
+  const [showCreateCashierModal, setShowCreateCashierModal] = useState(false);
+  const [cashierFormName, setCashierFormName] = useState('');
+  const [cashierFormEmail, setCashierFormEmail] = useState('');
+  const [cashierFormPhone, setCashierFormPhone] = useState('');
+  const [selectedCashierQR, setSelectedCashierQR] = useState<{ loginCode: string; cashierCode: string; name: string; email: string } | null>(null);
+  const [revealedCodes, setRevealedCodes] = useState<Record<string, string>>({}); // cashierId -> plain loginCode
+  const createCashierMutation = useCreateVendorCashier();
+  const deleteCashierMutation = useDeleteVendorCashier();
+  const resetCodeMutation = useResetCashierCode();
 
   // Booth Selection & Product Distribution Filter State
   const [selectedBoothFilter, setSelectedBoothFilter] = useState<string>('ALL');
@@ -705,6 +722,7 @@ export const VendorDashboardPage = () => {
     { id: 'products', label: 'Katalog & Stok', icon: Package, count: productsList.length, badge: lowStockCount > 0 ? `${lowStockCount} Menipis` : undefined },
     { id: 'booths', label: 'Booth Saya', icon: MapPin, count: activeBooths.length },
     { id: 'gates', label: 'Pintu Gate Booth', icon: Shield, count: (vendorGatesData || []).length },
+    { id: 'cashiers', label: 'Kasir POS', icon: KeyRound, count: (cashiersData || []).length },
     { id: 'sales', label: 'Penjualan & Refund', icon: Receipt, count: effectiveTotalTransactions },
     { id: 'events', label: 'Partisipasi Event', icon: Calendar, count: (applicationsData || []).length, badge: pendingInvitesCount > 0 ? `${pendingInvitesCount} Undangan` : undefined },
     { id: 'profile', label: 'Profil Toko', icon: Store },
@@ -1761,6 +1779,135 @@ export const VendorDashboardPage = () => {
                     pageSize={productPageSize}
                     paginationId="vendor-products-pagination"
                   />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* =========================================================
+              TAB: KASIR POS MANAGEMENT
+             ========================================================= */}
+          {activeTab === 'cashiers' && (
+            <div className="space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-tr from-[#EC5B13] to-amber-500 text-white shadow-xs">
+                      <KeyRound className="h-4 w-4" />
+                    </div>
+                    <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Manajemen Kasir POS</h3>
+                  </div>
+                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] mt-1">
+                    Buat akun kasir dan berikan Login Code untuk masuk ke aplikasi mobile kasir.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCashierFormName('');
+                    setCashierFormEmail('');
+                    setCashierFormPhone('');
+                    setShowCreateCashierModal(true);
+                  }}
+                  className="flex items-center space-x-1.5 rounded-xl bg-[#EC5B13] px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-[#d44d0f] cursor-pointer self-start sm:self-auto"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>+ Tambah Kasir</span>
+                </button>
+              </div>
+
+              {isCashiersLoading ? (
+                <div className="h-24 animate-pulse rounded-2xl bg-[#ebdcc4]/40" />
+              ) : !cashiersData || cashiersData.length === 0 ? (
+                <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] space-y-2">
+                  <KeyRound className="mx-auto h-8 w-8 opacity-40 text-[#EC5B13]" />
+                  <p className="font-bold">Belum ada kasir yang terdaftar.</p>
+                  <p className="text-[11px] text-neutral-500">Klik "Tambah Kasir" untuk membuat akun kasir POS booth Anda.</p>
+                </div>
+              ) : (
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {(cashiersData || []).map((c: any) => (
+                    <div key={c.id} className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3">
+                      <div className="flex items-start justify-between">
+                        <div className="flex items-center space-x-2.5">
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EC5B13]/10 text-[#EC5B13] font-black text-sm">
+                            {c.name?.[0]?.toUpperCase() ?? 'K'}
+                          </div>
+                          <div>
+                            <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">{c.name}</h4>
+                            <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">Kode: <span className="font-mono font-bold text-[#EC5B13]">{c.cashierCode}</span></p>
+                          </div>
+                        </div>
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${c.status === 'ACTIVE' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300'}`}>
+                          {c.status === 'ACTIVE' ? 'AKTIF' : 'NONAKTIF'}
+                        </span>
+                      </div>
+
+                      <div className="p-3 rounded-2xl bg-[#ebdcc4]/20 dark:bg-[#250d11]/40 text-xs space-y-1.5">
+                        <div className="flex justify-between">
+                          <span className="text-neutral-500">Email:</span>
+                          <span className="font-mono text-[11px] truncate max-w-[160px]">{c.email || '-'}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-neutral-500">Booth Aktif:</span>
+                          <span className="font-bold">{c.currentBoothName || 'Belum ditugaskan'}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span className="text-neutral-500">Transaksi Hari Ini:</span>
+                          <span className="font-bold text-[#EC5B13]">{c.todayTransactions ?? 0}</span>
+                        </div>
+                      </div>
+
+                      {revealedCodes[c.id] && (
+                        <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300/50 text-xs">
+                          <p className="text-neutral-500 mb-0.5">Login Code (sekali tampil):</p>
+                          <p className="font-mono font-black text-lg text-amber-700 dark:text-amber-300 tracking-widest select-all">{revealedCodes[c.id]}</p>
+                        </div>
+                      )}
+
+                      <div className="space-y-2">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedCashierQR({ loginCode: revealedCodes[c.id] || c.cashierCode, cashierCode: c.cashierCode, name: c.name, email: c.email || '' })}
+                          className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl bg-neutral-900 dark:bg-[#2c1710] text-amber-400 text-xs font-bold hover:opacity-90 transition cursor-pointer"
+                        >
+                          <QrCode className="h-4 w-4" />
+                          <span>QR Login Kasir</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!confirm(`Reset login code kasir ${c.name}?`)) return;
+                            try {
+                              const res = await resetCodeMutation.mutateAsync(c.id);
+                              const newCode = res?.loginCode || '';
+                              if (newCode) {
+                                setRevealedCodes(prev => ({ ...prev, [c.id]: newCode }));
+                                setSelectedCashierQR({ loginCode: newCode, cashierCode: c.cashierCode, name: c.name, email: c.email || '' });
+                              }
+                            } catch (e: any) {
+                              alert(e?.message || 'Gagal reset kode');
+                            }
+                          }}
+                          className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-xl border border-amber-500/30 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30 text-xs font-bold transition cursor-pointer"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" />
+                          <span>Reset Login Code</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!confirm(`Hapus kasir ${c.name}?`)) return;
+                            deleteCashierMutation.mutate(c.id);
+                          }}
+                          className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-xl border border-red-500/30 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 text-xs font-bold transition cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Hapus Kasir</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
@@ -2976,6 +3123,134 @@ export const VendorDashboardPage = () => {
               <span>{applyMutation.isPending ? 'Mengirimkan Pengajuan...' : 'Kirim Pengajuan Vendor →'}</span>
             </button>
           </form>
+        </div>
+      )}
+
+      {/* ── Modal: Create Cashier ──────────────────────────────── */}
+      {showCreateCashierModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!cashierFormName.trim()) return;
+              try {
+                const result = await createCashierMutation.mutateAsync({
+                  name: cashierFormName.trim(),
+                  email: cashierFormEmail.trim() || undefined,
+                  phone: cashierFormPhone.trim() || undefined,
+                });
+                setShowCreateCashierModal(false);
+                setRevealedCodes(prev => ({ ...prev, [result.id]: result.loginCode }));
+                setSelectedCashierQR({ loginCode: result.loginCode, cashierCode: result.cashierCode, name: result.name, email: result.email });
+              } catch (err: any) {
+                alert(err?.response?.data?.message || err?.message || 'Gagal membuat kasir');
+              }
+            }}
+            className="relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4"
+          >
+            <button type="button" onClick={() => setShowCreateCashierModal(false)} className="absolute right-4 top-4 rounded-full p-1 text-neutral-400 hover:text-neutral-600 cursor-pointer">
+              <X className="h-5 w-5" />
+            </button>
+            <div className="flex items-center gap-2">
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#EC5B13] text-white">
+                <KeyRound className="h-4 w-4" />
+              </div>
+              <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Tambah Kasir Baru</h3>
+            </div>
+            <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Login Code akan ditampilkan sekali setelah kasir dibuat. Scan QR atau catat kodenya.</p>
+
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Nama Kasir *</label>
+                <input type="text" required value={cashierFormName} onChange={e => setCashierFormName(e.target.value)} placeholder="Contoh: Budi Santoso" className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white" />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Email (opsional)</label>
+                <input type="email" value={cashierFormEmail} onChange={e => setCashierFormEmail(e.target.value)} placeholder="kasir@booth.com" className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white" />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">No. Telp (opsional)</label>
+                <input type="tel" value={cashierFormPhone} onChange={e => setCashierFormPhone(e.target.value)} placeholder="08xxxxxxxxxx" className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white" />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={createCashierMutation.isPending}
+              className="w-full py-2.5 rounded-xl bg-[#EC5B13] text-white font-bold text-xs hover:bg-[#d44d0f] disabled:opacity-60 transition"
+            >
+              {createCashierMutation.isPending ? 'Membuat...' : 'Buat Kasir & Lihat QR Login'}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* ── Modal: Cashier QR Login Badge ─────────────────────── */}
+      {selectedCashierQR && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm overflow-y-auto">
+          <div className="relative w-full max-w-md rounded-3xl border border-[#EC5B13]/30 bg-[#fffdfa] dark:bg-[#1a0a0d] p-6 shadow-2xl space-y-4 text-center my-8">
+            <button type="button" onClick={() => setSelectedCashierQR(null)} className="absolute right-4 top-4 rounded-full p-1.5 text-neutral-400 hover:text-neutral-600 dark:hover:text-white cursor-pointer">
+              <X className="h-5 w-5" />
+            </button>
+
+            <div className="flex justify-center">
+              <div className="p-2 rounded-2xl bg-gradient-to-tr from-[#EC5B13] to-amber-500 text-white shadow-lg">
+                <QrCode className="h-8 w-8" />
+              </div>
+            </div>
+
+            <div>
+              <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Kartu Kasir — {selectedCashierQR.name}</h3>
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Scan QR ini di aplikasi Kasir Flutter untuk login otomatis</p>
+            </div>
+
+            <div className="flex flex-col items-center gap-3 p-5 rounded-2xl bg-white dark:bg-neutral-950 border-2 border-dashed border-[#EC5B13]/40">
+              <div className="p-3 bg-white rounded-xl shadow-sm">
+                <QRCodeSVG
+                  value={JSON.stringify({
+                    type: 'RAMAIKAN_CASHIER_BADGE',
+                    cashierCode: selectedCashierQR.cashierCode,
+                    loginCode: selectedCashierQR.loginCode,
+                  })}
+                  size={180}
+                  level="H"
+                  includeMargin
+                />
+              </div>
+              <p className="text-[11px] text-neutral-500 dark:text-neutral-400 max-w-xs">
+                Scan menggunakan tombol <strong>"Scan Barcode / QR Kasir"</strong> di halaman login aplikasi kasir.
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-[#EC5B13]/10 border border-[#EC5B13]/20 p-3 text-left text-xs space-y-1.5">
+              <div className="flex justify-between">
+                <span className="text-neutral-500">Nama:</span>
+                <span className="font-bold text-[#2c1710] dark:text-[#fff8eb]">{selectedCashierQR.name}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-neutral-500">Kode Kasir:</span>
+                <span className="font-mono font-bold text-[#EC5B13]">{selectedCashierQR.cashierCode}</span>
+              </div>
+              <div className="flex justify-between items-center">
+                <span className="text-neutral-500">Login Code:</span>
+                <span className="font-mono font-black text-base text-amber-700 dark:text-amber-300 tracking-widest select-all">{selectedCashierQR.loginCode}</span>
+              </div>
+              {selectedCashierQR.email && (
+                <div className="flex justify-between">
+                  <span className="text-neutral-500">Email:</span>
+                  <span className="font-mono text-[11px] truncate max-w-[200px]">{selectedCashierQR.email}</span>
+                </div>
+              )}
+            </div>
+
+            <p className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold">
+              ⚠️ Login Code hanya ditampilkan sekali. Simpan atau scan QR sekarang.
+            </p>
+
+            <button type="button" onClick={() => setSelectedCashierQR(null)} className="w-full py-2.5 rounded-xl bg-[#EC5B13] text-white font-bold text-xs hover:bg-[#d44d0f] transition">
+              Tutup Kartu Kasir
+            </button>
+          </div>
         </div>
       )}
 
