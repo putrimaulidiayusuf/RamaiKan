@@ -16,6 +16,11 @@ import {
   useConnectedEventGates,
   useCreateVendorGate,
   useDeleteVendorGate,
+  useVendorProducts,
+  useCreateProduct,
+  useUpdateProduct,
+  useDeleteProduct,
+  useAdjustStock,
 } from '../../hooks/useVendor';
 import { ConfirmActionModal } from '../../components/common/ConfirmActionModal';
 import { formatCurrency } from '../../utils';
@@ -24,9 +29,16 @@ import {
   AlertCircle, X, Loader2, RotateCcw, ChevronLeft, ChevronRight,
   DollarSign, Calendar, MapPin, Inbox, Send, Receipt,
   Check, XCircle, ShieldCheck, LayoutDashboard, Menu,
-  Sparkles, Sun, Moon, LogOut, Shield, Plus, Trash2, Phone
+  Sparkles, Sun, Moon, LogOut, Shield, Plus, Trash2, Phone,
+  Package, Search, Edit3, SlidersHorizontal,
+  ShoppingBag, AlertTriangle, Layers
 } from 'lucide-react';
-import type { BoothTransaction } from '../../types';
+import type {
+  BoothTransaction,
+  Product,
+  AdjustStockPayload,
+  ProductCategory,
+} from '../../types';
 
 const formatDate = (iso?: string) =>
   iso
@@ -40,8 +52,8 @@ const formatDate = (iso?: string) =>
     : '-';
 
 // Tabs ordered from most important operational priorities:
-// 1. Kasir POS -> 2. Penjualan & Refund -> 3. Ringkasan -> 4. Booth Saya -> 5. Pintu Gate Booth -> 6. Partisipasi Event -> 7. Undangan -> 8. Profil
-type VendorTab = 'pos' | 'sales' | 'overview' | 'booths' | 'gates' | 'events' | 'invitations' | 'profile';
+// 1. Kasir POS -> 2. Katalog & Stok -> 3. Penjualan & Refund -> 4. Ringkasan -> 5. Booth Saya -> 6. Pintu Gate Booth -> 7. Partisipasi Event -> 8. Undangan -> 9. Profil
+type VendorTab = 'pos' | 'products' | 'sales' | 'overview' | 'booths' | 'gates' | 'events' | 'invitations' | 'profile';
 
 export const VendorDashboardPage = () => {
   const navigate = useNavigate();
@@ -56,7 +68,7 @@ export const VendorDashboardPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const rawTab = searchParams.get('tab') as VendorTab | null;
   const activeTab: VendorTab = (rawTab && [
-    'pos', 'sales', 'overview', 'booths', 'gates', 'events', 'invitations', 'profile'
+    'pos', 'products', 'sales', 'overview', 'booths', 'gates', 'events', 'invitations', 'profile'
   ].includes(rawTab)) ? rawTab : 'pos';
 
   const setActiveTab = (tab: VendorTab) => {
@@ -133,8 +145,10 @@ export const VendorDashboardPage = () => {
         onSuccess: (tx) => {
           setLastTx(tx);
           setQrToken('');
+          setPosCart([]);
           refetchSales();
           refetchOverview();
+          refetchProducts();
         },
       }
     );
@@ -245,9 +259,257 @@ export const VendorDashboardPage = () => {
   const activeBooths = boothsData || [];
   const pendingInvitesCount = (invitationsData || []).filter((inv) => inv.status === 'PENDING').length;
 
+  // ==========================================
+  // Product & Stock Inventory Management
+  // ==========================================
+  const { data: productsData, isLoading: isProductsLoading, refetch: refetchProducts } = useVendorProducts();
+  const createProductMutation = useCreateProduct();
+  const updateProductMutation = useUpdateProduct();
+  const deleteProductMutation = useDeleteProduct();
+  const adjustStockMutation = useAdjustStock();
+
+  const productsList = productsData || [];
+  const totalProductsCount = productsList.length;
+  const totalUnitsCount = productsList.reduce((acc, p) => acc + (p.stock || 0), 0);
+  const lowStockCount = productsList.filter((p) => p.stock > 0 && p.stock <= p.minStockAlert).length;
+  const outOfStockCount = productsList.filter((p) => p.stock <= 0 || p.status === 'OUT_OF_STOCK').length;
+
+  // Search & Filters
+  const [productSearch, setProductSearch] = useState('');
+  const [productCategoryFilter, setProductCategoryFilter] = useState<string>('ALL');
+  const [productStockFilter, setProductStockFilter] = useState<'ALL' | 'IN_STOCK' | 'LOW_STOCK' | 'OUT_OF_STOCK'>('ALL');
+  const [productPage, setProductPage] = useState(1);
+
+  // Modals state
+  const [showCreateProductModal, setShowCreateProductModal] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [adjustingProduct, setAdjustingProduct] = useState<Product | null>(null);
+  const [productToDelete, setProductToDelete] = useState<Product | null>(null);
+
+  // Form states
+  const [prodFormName, setProdFormName] = useState('');
+  const [prodFormCategory, setProdFormCategory] = useState<ProductCategory>('FOOD');
+  const [prodFormPrice, setProdFormPrice] = useState<number>(25000);
+  const [prodFormCostPrice, setProdFormCostPrice] = useState<number | ''>('');
+  const [prodFormStock, setProdFormStock] = useState<number>(20);
+  const [prodFormMinStock, setProdFormMinStock] = useState<number>(5);
+  const [prodFormBoothId, setProdFormBoothId] = useState<string>('');
+  const [prodFormSku, setProdFormSku] = useState('');
+  const [prodFormDescription, setProdFormDescription] = useState('');
+  const [prodFormImageUrl, setProdFormImageUrl] = useState('');
+  const [prodFormStatus, setProdFormStatus] = useState<string>('ACTIVE');
+
+  // Stock Adjustment Form State
+  const [adjMode, setAdjMode] = useState<'ADD' | 'SUBTRACT' | 'SET'>('ADD');
+  const [adjQty, setAdjQty] = useState<number>(10);
+  const [adjReason, setAdjReason] = useState<string>('');
+
+  // POS Cart State
+  interface CartItem {
+    product: Product;
+    quantity: number;
+  }
+  const [posCart, setPosCart] = useState<CartItem[]>([]);
+
+  const handleAddToCart = (product: Product) => {
+    if (product.stock <= 0) return;
+    setPosCart((prev) => {
+      const existing = prev.find((item) => item.product.id === product.id);
+      let nextCart: CartItem[];
+      if (existing) {
+        if (existing.quantity >= product.stock) return prev; // Do not exceed available stock
+        nextCart = prev.map((item) =>
+          item.product.id === product.id ? { ...item, quantity: item.quantity + 1 } : item
+        );
+      } else {
+        nextCart = [...prev, { product, quantity: 1 }];
+      }
+      const total = nextCart.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
+      setAmount(total);
+      return nextCart;
+    });
+  };
+
+  const handleRemoveFromCart = (productId: string) => {
+    setPosCart((prev) => {
+      const existing = prev.find((item) => item.product.id === productId);
+      if (!existing) return prev;
+      let nextCart: CartItem[];
+      if (existing.quantity > 1) {
+        nextCart = prev.map((item) =>
+          item.product.id === productId ? { ...item, quantity: item.quantity - 1 } : item
+        );
+      } else {
+        nextCart = prev.filter((item) => item.product.id !== productId);
+      }
+      const total = nextCart.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
+      setAmount(total > 0 ? total : 25000);
+      return nextCart;
+    });
+  };
+
+  const handleClearCart = () => {
+    setPosCart([]);
+    setAmount(25000);
+  };
+
+  // Open Handlers
+  const handleOpenCreateProductModal = () => {
+    setProdFormName('');
+    setProdFormCategory('FOOD');
+    setProdFormPrice(25000);
+    setProdFormCostPrice(15000);
+    setProdFormStock(20);
+    setProdFormMinStock(5);
+    setProdFormBoothId(selectedBoothId || '');
+    setProdFormSku('');
+    setProdFormDescription('');
+    setProdFormImageUrl('');
+    setProdFormStatus('ACTIVE');
+    setShowCreateProductModal(true);
+  };
+
+  const handleOpenEditProductModal = (p: Product) => {
+    setEditingProduct(p);
+    setProdFormName(p.name);
+    setProdFormCategory((p.category as ProductCategory) || 'FOOD');
+    setProdFormPrice(p.price);
+    setProdFormCostPrice(p.costPrice !== undefined && p.costPrice !== null ? p.costPrice : '');
+    setProdFormStock(p.stock);
+    setProdFormMinStock(p.minStockAlert);
+    setProdFormBoothId(p.boothId || '');
+    setProdFormSku(p.sku || '');
+    setProdFormDescription(p.description || '');
+    setProdFormImageUrl(p.imageUrl || '');
+    setProdFormStatus(p.status || 'ACTIVE');
+  };
+
+  const handleOpenAdjustStockModal = (p: Product) => {
+    setAdjustingProduct(p);
+    setAdjMode('ADD');
+    setAdjQty(10);
+    setAdjReason('Restock pasokan baru');
+  };
+
+  // Submit Handlers
+  const handleCreateProductSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!prodFormName.trim() || prodFormPrice < 0 || prodFormStock < 0) return;
+    createProductMutation.mutate(
+      {
+        name: prodFormName.trim(),
+        category: prodFormCategory,
+        price: Number(prodFormPrice),
+        costPrice: prodFormCostPrice === '' ? undefined : Number(prodFormCostPrice),
+        stock: Number(prodFormStock),
+        minStockAlert: Number(prodFormMinStock) || 5,
+        boothId: prodFormBoothId ? prodFormBoothId : undefined,
+        sku: prodFormSku.trim() || undefined,
+        description: prodFormDescription.trim() || undefined,
+        imageUrl: prodFormImageUrl.trim() || undefined,
+      },
+      {
+        onSuccess: () => {
+          setShowCreateProductModal(false);
+          refetchProducts();
+        },
+      }
+    );
+  };
+
+  const handleUpdateProductSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingProduct || !prodFormName.trim() || prodFormPrice < 0) return;
+    updateProductMutation.mutate(
+      {
+        productId: editingProduct.id,
+        payload: {
+          name: prodFormName.trim(),
+          category: prodFormCategory,
+          price: Number(prodFormPrice),
+          costPrice: prodFormCostPrice === '' ? undefined : Number(prodFormCostPrice),
+          stock: Number(prodFormStock),
+          minStockAlert: Number(prodFormMinStock) || 5,
+          boothId: prodFormBoothId ? prodFormBoothId : undefined,
+          sku: prodFormSku.trim() || undefined,
+          description: prodFormDescription.trim() || undefined,
+          imageUrl: prodFormImageUrl.trim() || undefined,
+          status: prodFormStatus,
+        },
+      },
+      {
+        onSuccess: () => {
+          setEditingProduct(null);
+          refetchProducts();
+        },
+      }
+    );
+  };
+
+  const handleAdjustStockSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adjustingProduct) return;
+    let payload: AdjustStockPayload;
+    if (adjMode === 'ADD') {
+      payload = { adjustment: Math.abs(adjQty), reason: adjReason.trim() || undefined };
+    } else if (adjMode === 'SUBTRACT') {
+      payload = { adjustment: -Math.abs(adjQty), reason: adjReason.trim() || undefined };
+    } else {
+      payload = { newStock: Math.max(0, adjQty), reason: adjReason.trim() || undefined };
+    }
+    adjustStockMutation.mutate(
+      {
+        productId: adjustingProduct.id,
+        payload,
+      },
+      {
+        onSuccess: () => {
+          setAdjustingProduct(null);
+          refetchProducts();
+        },
+      }
+    );
+  };
+
+  const handleConfirmDeleteProduct = () => {
+    if (!productToDelete) return;
+    deleteProductMutation.mutate(productToDelete.id, {
+      onSuccess: () => {
+        setProductToDelete(null);
+        refetchProducts();
+      },
+    });
+  };
+
+  // Filtered & Paginated Products (Max 10 rows per page with row numbers #1, #2, ...)
+  const filteredProducts = productsList.filter((p) => {
+    const matchesSearch =
+      p.name.toLowerCase().includes(productSearch.toLowerCase()) ||
+      (p.sku && p.sku.toLowerCase().includes(productSearch.toLowerCase())) ||
+      (p.description && p.description.toLowerCase().includes(productSearch.toLowerCase()));
+    const matchesCategory = productCategoryFilter === 'ALL' || p.category === productCategoryFilter;
+    let matchesStock = true;
+    if (productStockFilter === 'IN_STOCK') {
+      matchesStock = p.stock > p.minStockAlert;
+    } else if (productStockFilter === 'LOW_STOCK') {
+      matchesStock = p.stock > 0 && p.stock <= p.minStockAlert;
+    } else if (productStockFilter === 'OUT_OF_STOCK') {
+      matchesStock = p.stock <= 0 || p.status === 'OUT_OF_STOCK';
+    }
+    return matchesSearch && matchesCategory && matchesStock;
+  });
+
+  const productPageSize = 10;
+  const productTotalPages = Math.ceil(filteredProducts.length / productPageSize) || 1;
+  const paginatedProducts = filteredProducts.slice(
+    (productPage - 1) * productPageSize,
+    productPage * productPageSize
+  );
+
   // Ordered strictly from most critical operational priorities:
   const vendorNavItems = [
     { id: 'pos', label: 'Kasir POS', icon: QrCode, badge: activeBooths.length > 0 ? undefined : 'Perlu Booth' },
+    { id: 'products', label: 'Katalog & Stok', icon: Package, count: productsList.length, badge: lowStockCount > 0 ? `${lowStockCount} Menipis` : undefined },
     { id: 'sales', label: 'Penjualan & Refund', icon: Receipt, count: overviewData?.total_transactions },
     { id: 'overview', label: 'Ringkasan', icon: LayoutDashboard },
     { id: 'booths', label: 'Booth Saya', icon: MapPin, count: activeBooths.length },
@@ -704,6 +966,120 @@ export const VendorDashboardPage = () => {
                         </select>
                       </div>
 
+                      {/* POS Quick Product Catalogue Grid */}
+                      <div className="space-y-2 rounded-2xl bg-amber-50/40 p-4 border border-[#ebdcc4] dark:bg-[#1a0a0d]/50 dark:border-[#381015]">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center space-x-2">
+                            <ShoppingBag className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                            <span className="text-xs font-black uppercase tracking-wider text-[#2c1710] dark:text-[#fff8eb]">
+                              Pilih Produk Booth (Katalog Cepat)
+                            </span>
+                          </div>
+                          {posCart.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={handleClearCart}
+                              className="text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
+                            >
+                              Reset ({posCart.reduce((sum, i) => sum + i.quantity, 0)} item)
+                            </button>
+                          )}
+                        </div>
+
+                        {isProductsLoading ? (
+                          <div className="h-20 animate-pulse rounded-xl bg-[#ebdcc4]/40" />
+                        ) : productsList.length === 0 ? (
+                          <div className="text-center py-4 px-3 rounded-xl border border-dashed border-[#ebdcc4] text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa]">
+                            <p className="font-bold">Belum ada produk di katalog booth.</p>
+                            <p className="text-[11px] mt-0.5">
+                              Tambahkan produk di tab <strong className="text-red-600 dark:text-red-400 cursor-pointer" onClick={() => setActiveTab('products')}>Katalog & Stok</strong> untuk kemudahan 1-klik kasir.
+                            </p>
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-h-56 overflow-y-auto pr-1">
+                            {productsList.map((prod) => {
+                              const cartItem = posCart.find((i) => i.product.id === prod.id);
+                              const isOutOfStock = prod.stock <= 0;
+                              return (
+                                <div
+                                  key={prod.id}
+                                  onClick={() => !isOutOfStock && handleAddToCart(prod)}
+                                  className={`relative flex flex-col justify-between p-2.5 rounded-xl border text-left transition-all ${
+                                    isOutOfStock
+                                      ? 'opacity-40 border-dashed border-gray-300 dark:border-neutral-800 cursor-not-allowed bg-neutral-100 dark:bg-neutral-900/50'
+                                      : cartItem
+                                      ? 'border-emerald-500 bg-emerald-50/70 shadow-xs dark:bg-emerald-950/30 dark:border-emerald-500 cursor-pointer'
+                                      : 'border-[#ebdcc4] bg-[#fffdfa] hover:border-emerald-400 hover:bg-emerald-50/30 dark:border-[#45141b] dark:bg-[#200c10] cursor-pointer'
+                                  }`}
+                                >
+                                  <div>
+                                    <div className="flex items-start justify-between gap-1">
+                                      <h5 className="font-black text-xs text-[#2c1710] dark:text-[#fff8eb] line-clamp-1">
+                                        {prod.name}
+                                      </h5>
+                                      {cartItem && (
+                                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white font-black text-[10px] shadow-xs">
+                                          {cartItem.quantity}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="text-[11px] font-black text-emerald-700 dark:text-emerald-400 mt-0.5">
+                                      {formatCurrency(prod.price)}
+                                    </p>
+                                  </div>
+
+                                  <div className="mt-2 flex items-center justify-between border-t border-[#ebdcc4]/40 pt-1.5 dark:border-[#45141b]/40">
+                                    <span className="text-[10px] text-[#7a5c48] dark:text-[#decbaa]">
+                                      {isOutOfStock ? (
+                                        <span className="font-bold text-rose-600 dark:text-rose-400">Habis</span>
+                                      ) : (
+                                        <span>Stok: {prod.stock}</span>
+                                      )}
+                                    </span>
+                                    {cartItem ? (
+                                      <div className="flex items-center space-x-1" onClick={(e) => e.stopPropagation()}>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleRemoveFromCart(prod.id)}
+                                          className="flex h-5 w-5 items-center justify-center rounded-md bg-rose-100 text-rose-700 hover:bg-rose-200 dark:bg-rose-950 dark:text-rose-300"
+                                        >
+                                          -
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => handleAddToCart(prod)}
+                                          disabled={cartItem.quantity >= prod.stock}
+                                          className="flex h-5 w-5 items-center justify-center rounded-md bg-emerald-100 text-emerald-800 hover:bg-emerald-200 disabled:opacity-40 dark:bg-emerald-950 dark:text-emerald-300"
+                                        >
+                                          +
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      !isOutOfStock && (
+                                        <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                                          + Tambah
+                                        </span>
+                                      )
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {posCart.length > 0 && (
+                          <div className="border-t border-[#ebdcc4]/60 pt-2 text-[11px] text-[#5a3825] dark:text-[#decbaa] flex items-center justify-between">
+                            <span className="truncate">
+                              Keranjang: {posCart.map((i) => `${i.quantity}x ${i.product.name}`).join(', ')}
+                            </span>
+                            <span className="font-black text-emerald-700 dark:text-emerald-400 shrink-0 ml-2">
+                              Total: {formatCurrency(amount)}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
                       {/* Nominal Input */}
                       <div>
                         <div className="flex items-center justify-between mb-1">
@@ -865,7 +1241,475 @@ export const VendorDashboardPage = () => {
           )}
 
           {/* =========================================================
-              TAB 2: RIWAYAT PENJUALAN & REFUND (PRIORITY 2)
+              TAB 2: KATALOG & PENGELOLAAN STOK BOOTH (PRIORITY 2)
+             ========================================================= */}
+          {activeTab === 'products' && (
+            <div className="space-y-6">
+              {/* Header & Quick Action */}
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <div className="flex items-center space-x-2.5">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-tr from-red-600 via-rose-600 to-amber-500 text-white shadow-md shadow-red-500/20">
+                      <Package className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">
+                        Katalog & Pengelolaan Stok Booth
+                      </h3>
+                      <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                        Kelola produk yang dijual di booth Anda, pantau level inventaris stok secara real-time, dan restock pasokan.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center space-x-2.5">
+                  <button
+                    type="button"
+                    onClick={() => refetchProducts()}
+                    className="flex items-center space-x-1.5 rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] px-3.5 py-2.5 text-xs font-bold text-[#5a3825] hover:bg-[#ebdcc4]/30 dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#decbaa] transition active:scale-95 cursor-pointer shadow-xs"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Perbarui</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleOpenCreateProductModal}
+                    className="flex items-center space-x-2 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 px-4 py-2.5 text-xs font-black text-white shadow-md shadow-red-500/25 hover:brightness-105 transition active:scale-95 cursor-pointer"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Tambah Produk Baru</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* 4 Summary Metric Cards */}
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="glass-card rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-4.5 dark:border-[#381015] dark:bg-[#1a0a0d] shadow-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-[#7a5c48] dark:text-[#decbaa] uppercase tracking-wider">
+                      Total Produk
+                    </span>
+                    <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/10 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+                      <Package className="h-4 w-4" />
+                    </div>
+                  </div>
+                  <div className="mt-2 flex items-baseline space-x-1.5">
+                    <span className="text-2xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                      {totalProductsCount}
+                    </span>
+                    <span className="text-xs text-[#7a5c48] dark:text-[#decbaa]">SKU</span>
+                  </div>
+                  <span className="text-[10px] text-[#7a5c48] dark:text-[#decbaa]">Terdaftar di katalog</span>
+                </div>
+
+                <div className="glass-card rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-4.5 dark:border-[#381015] dark:bg-[#1a0a0d] shadow-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-[#7a5c48] dark:text-[#decbaa] uppercase tracking-wider">
+                      Total Stok Fisik
+                    </span>
+                    <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-500/10 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300">
+                      <Layers className="h-4 w-4" />
+                    </div>
+                  </div>
+                  <div className="mt-2 flex items-baseline space-x-1.5">
+                    <span className="text-2xl font-black text-blue-700 dark:text-blue-400">
+                      {totalUnitsCount}
+                    </span>
+                    <span className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Unit</span>
+                  </div>
+                  <span className="text-[10px] text-[#7a5c48] dark:text-[#decbaa]">Siap dijual di booth</span>
+                </div>
+
+                <div className="glass-card rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-4.5 dark:border-[#381015] dark:bg-[#1a0a0d] shadow-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-[#7a5c48] dark:text-[#decbaa] uppercase tracking-wider">
+                      Stok Menipis
+                    </span>
+                    <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/15 text-amber-800 dark:bg-amber-500/25 dark:text-amber-300">
+                      <AlertTriangle className="h-4 w-4" />
+                    </div>
+                  </div>
+                  <div className="mt-2 flex items-baseline space-x-1.5">
+                    <span className={`text-2xl font-black ${lowStockCount > 0 ? 'text-amber-600 dark:text-amber-400 animate-pulse' : 'text-[#2c1710] dark:text-[#fff8eb]'}`}>
+                      {lowStockCount}
+                    </span>
+                    <span className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Item</span>
+                  </div>
+                  <span className="text-[10px] text-amber-700 dark:text-amber-400 font-bold">
+                    {lowStockCount > 0 ? 'Perlu restock pasokan!' : 'Semua aman di atas batas'}
+                  </span>
+                </div>
+
+                <div className="glass-card rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-4.5 dark:border-[#381015] dark:bg-[#1a0a0d] shadow-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-[#7a5c48] dark:text-[#decbaa] uppercase tracking-wider">
+                      Stok Habis
+                    </span>
+                    <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-rose-500/10 text-rose-700 dark:bg-rose-500/20 dark:text-rose-300">
+                      <XCircle className="h-4 w-4" />
+                    </div>
+                  </div>
+                  <div className="mt-2 flex items-baseline space-x-1.5">
+                    <span className={`text-2xl font-black ${outOfStockCount > 0 ? 'text-rose-600 dark:text-rose-400' : 'text-[#2c1710] dark:text-[#fff8eb]'}`}>
+                      {outOfStockCount}
+                    </span>
+                    <span className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Item</span>
+                  </div>
+                  <span className="text-[10px] text-rose-700 dark:text-rose-400 font-bold">
+                    {outOfStockCount > 0 ? 'Tidak dapat dipesan kasir' : 'Tidak ada produk kosong'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Filter, Search & Status Pills */}
+              <div className="glass-card rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3 shadow-xs">
+                <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+                  {/* Search Bar */}
+                  <div className="relative flex-1">
+                    <Search className="absolute left-3.5 top-3 h-4 w-4 text-[#7a5c48] dark:text-[#decbaa]" />
+                    <input
+                      type="text"
+                      placeholder="Cari nama produk, SKU, atau deskripsi..."
+                      value={productSearch}
+                      onChange={(e) => {
+                        setProductSearch(e.target.value);
+                        setProductPage(1);
+                      }}
+                      className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] py-2.5 pl-10 pr-4 text-xs text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                    />
+                    {productSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setProductSearch('')}
+                        className="absolute right-3 top-2.5 text-xs text-[#7a5c48] hover:text-[#2c1710] dark:text-[#decbaa]"
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Stock Status Pills */}
+                  <div className="flex items-center space-x-1.5 overflow-x-auto no-scrollbar pb-1 sm:pb-0">
+                    {[
+                      { key: 'ALL', label: 'Semua Status' },
+                      { key: 'IN_STOCK', label: 'Tersedia' },
+                      { key: 'LOW_STOCK', label: `Menipis ${lowStockCount > 0 ? `(${lowStockCount})` : ''}` },
+                      { key: 'OUT_OF_STOCK', label: `Habis ${outOfStockCount > 0 ? `(${outOfStockCount})` : ''}` },
+                    ].map((st) => (
+                      <button
+                        key={st.key}
+                        type="button"
+                        onClick={() => {
+                          setProductStockFilter(st.key as any);
+                          setProductPage(1);
+                        }}
+                        className={`rounded-xl px-3 py-1.5 text-xs font-bold transition-all shrink-0 cursor-pointer ${
+                          productStockFilter === st.key
+                            ? 'bg-neutral-900 text-white dark:bg-amber-600 dark:text-white shadow-xs'
+                            : 'bg-amber-50/60 text-[#5a3825] hover:bg-amber-100/60 dark:bg-[#200c10] dark:text-[#decbaa]'
+                        }`}
+                      >
+                        {st.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Category Pills */}
+                <div className="flex items-center space-x-1.5 overflow-x-auto no-scrollbar pt-2 border-t border-[#ebdcc4]/60 dark:border-[#381015]/60">
+                  <span className="text-[11px] font-bold text-[#7a5c48] dark:text-[#decbaa] mr-1 shrink-0">
+                    Kategori:
+                  </span>
+                  {[
+                    { key: 'ALL', label: 'Semua' },
+                    { key: 'FOOD', label: '🍲 Makanan' },
+                    { key: 'BEVERAGE', label: '🧋 Minuman' },
+                    { key: 'SNACK', label: '🍿 Camilan' },
+                    { key: 'MERCHANDISE', label: '👕 Merchandise' },
+                    { key: 'OTHER', label: '📦 Lainnya' },
+                  ].map((cat) => (
+                    <button
+                      key={cat.key}
+                      type="button"
+                      onClick={() => {
+                        setProductCategoryFilter(cat.key);
+                        setProductPage(1);
+                      }}
+                      className={`rounded-xl px-3 py-1 text-[11px] font-black transition-all shrink-0 cursor-pointer ${
+                        productCategoryFilter === cat.key
+                          ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white shadow-xs'
+                          : 'border border-[#ebdcc4] bg-[#fffdfa] text-[#5a3825] hover:bg-amber-50 dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#decbaa]'
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Products Table */}
+              {isProductsLoading ? (
+                <div className="h-64 animate-pulse rounded-3xl bg-[#ebdcc4]/40" />
+              ) : filteredProducts.length === 0 ? (
+                <div className="glass-card rounded-3xl border border-dashed border-[#ebdcc4] p-12 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] shadow-md space-y-3">
+                  <Package className="mx-auto h-12 w-12 text-[#ebdcc4] dark:text-[#45141b]" />
+                  <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
+                    {productSearch || productCategoryFilter !== 'ALL' || productStockFilter !== 'ALL'
+                      ? 'Tidak ada produk yang cocok dengan filter pencarian.'
+                      : 'Belum ada produk yang didaftarkan di katalog booth merchant.'}
+                  </h4>
+                  <p className="max-w-md mx-auto text-[11px]">
+                    Tambahkan menu makanan, minuman, atau merchandise yang akan Anda jual di booth untuk dipindai kasir POS.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleOpenCreateProductModal}
+                    className="inline-flex items-center space-x-2 rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 px-5 py-2.5 text-xs font-black text-white shadow-md shadow-red-500/25 hover:from-red-700 hover:to-rose-700 transition active:scale-95 cursor-pointer"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Tambah Produk Pertama</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="glass-card overflow-x-auto rounded-3xl border border-[#ebdcc4] dark:border-[#381015] shadow-md">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-[#ebdcc4] bg-gradient-to-r from-amber-500/10 via-rose-500/5 to-amber-500/10 text-[#5a3825] dark:border-[#381015] dark:text-[#decbaa]">
+                      <tr>
+                        <th className="p-3.5 font-black w-14">#</th>
+                        <th className="p-3.5 font-black">Produk & SKU</th>
+                        <th className="p-3.5 font-black">Kategori</th>
+                        <th className="p-3.5 font-black">Harga Jual & Margin</th>
+                        <th className="p-3.5 font-black">Lokasi Booth</th>
+                        <th className="p-3.5 font-black">Stok & Status</th>
+                        <th className="p-3.5 font-black text-right">Aksi Cepat</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#ebdcc4]/40 dark:divide-[#381015]/40 text-[#2c1710] dark:text-[#fff8eb]">
+                      {paginatedProducts.map((p, index) => {
+                        const rowNumber = (productPage - 1) * productPageSize + index + 1;
+                        const isOutOfStock = p.stock <= 0 || p.status === 'OUT_OF_STOCK';
+                        const isLowStock = !isOutOfStock && p.stock <= p.minStockAlert;
+                        const marginAmount = p.costPrice ? p.price - p.costPrice : null;
+                        const marginPercent = p.costPrice && p.costPrice > 0 ? Math.round(((p.price - p.costPrice) / p.costPrice) * 100) : null;
+
+                        const categoryBadges: Record<string, { label: string; bg: string; text: string }> = {
+                          FOOD: { label: '🍲 Makanan', bg: 'bg-emerald-500/10 dark:bg-emerald-500/20', text: 'text-emerald-700 dark:text-emerald-300' },
+                          BEVERAGE: { label: '🧋 Minuman', bg: 'bg-blue-500/10 dark:bg-blue-500/20', text: 'text-blue-700 dark:text-blue-300' },
+                          SNACK: { label: '🍿 Camilan', bg: 'bg-amber-500/10 dark:bg-amber-500/20', text: 'text-amber-800 dark:text-amber-300' },
+                          MERCHANDISE: { label: '👕 Merch', bg: 'bg-purple-500/10 dark:bg-purple-500/20', text: 'text-purple-700 dark:text-purple-300' },
+                          OTHER: { label: '📦 Lainnya', bg: 'bg-neutral-500/10 dark:bg-neutral-500/20', text: 'text-neutral-700 dark:text-neutral-300' },
+                        };
+                        const catBadge = categoryBadges[p.category] || categoryBadges['OTHER'];
+
+                        return (
+                          <tr key={p.id} className="hover:bg-amber-500/5 dark:hover:bg-white/5 transition-colors">
+                            {/* Row Number (strict format #1, #2, ...) */}
+                            <td className="p-3.5">
+                              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500/10 font-mono text-[11px] font-black text-amber-800 dark:bg-amber-500/20 dark:text-amber-300">
+                                #{rowNumber}
+                              </div>
+                            </td>
+
+                            {/* Product Info & SKU */}
+                            <td className="p-3.5">
+                              <div className="flex items-center space-x-3">
+                                {p.imageUrl ? (
+                                  <img
+                                    src={p.imageUrl}
+                                    alt={p.name}
+                                    className="h-10 w-10 shrink-0 rounded-xl object-cover border border-[#ebdcc4] dark:border-[#381015]"
+                                    onError={(e) => {
+                                      // Fallback on error
+                                      (e.target as HTMLElement).style.display = 'none';
+                                    }}
+                                  />
+                                ) : (
+                                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 font-black text-amber-700 dark:bg-[#200c10] dark:text-amber-400">
+                                    <Package className="h-5 w-5" />
+                                  </div>
+                                )}
+                                <div className="truncate max-w-xs">
+                                  <span className="font-black text-xs text-[#2c1710] dark:text-[#fff8eb] block truncate">
+                                    {p.name}
+                                  </span>
+                                  <div className="flex items-center space-x-1.5 mt-0.5">
+                                    <span className="font-mono text-[10px] text-[#7a5c48] dark:text-[#decbaa]">
+                                      {p.sku || 'SKU-N/A'}
+                                    </span>
+                                  </div>
+                                  {p.description && (
+                                    <p className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] truncate mt-0.5">
+                                      {p.description}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            </td>
+
+                            {/* Category */}
+                            <td className="p-3.5">
+                              <span className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-black ${catBadge.bg} ${catBadge.text}`}>
+                                {catBadge.label}
+                              </span>
+                            </td>
+
+                            {/* Price & Margin */}
+                            <td className="p-3.5">
+                              <div>
+                                <span className="font-black text-emerald-700 dark:text-emerald-400 block text-xs">
+                                  {formatCurrency(p.price)}
+                                </span>
+                                {p.costPrice ? (
+                                  <div className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] flex items-center space-x-1 mt-0.5">
+                                    <span>Modal: {formatCurrency(p.costPrice)}</span>
+                                    {marginAmount !== null && (
+                                      <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                                        (+{marginPercent}%)
+                                      </span>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="text-[10px] text-neutral-400">-</span>
+                                )}
+                              </div>
+                            </td>
+
+                            {/* Booth Location */}
+                            <td className="p-3.5 text-[#5a3825] dark:text-[#decbaa]">
+                              {p.booth ? (
+                                <span className="font-bold text-xs">
+                                  {p.booth.boothName}
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center rounded-md bg-neutral-500/10 px-2 py-0.5 text-[10px] font-bold text-neutral-600 dark:text-neutral-400">
+                                  Semua Booth
+                                </span>
+                              )}
+                            </td>
+
+                            {/* Stock Level & Status */}
+                            <td className="p-3.5">
+                              <div className="space-y-1.5 min-w-[120px]">
+                                <div className="flex items-center justify-between text-xs">
+                                  <span className="font-mono font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
+                                    {p.stock}{' '}
+                                    <span className="text-[10px] font-normal text-[#7a5c48] dark:text-[#decbaa]">
+                                      Unit
+                                    </span>
+                                  </span>
+                                  <span
+                                    className={`rounded-full px-2 py-0.5 text-[9px] font-black border ${
+                                      isOutOfStock
+                                        ? 'bg-rose-500/15 text-rose-700 border-rose-500/30 dark:text-rose-300'
+                                        : isLowStock
+                                        ? 'bg-amber-500/15 text-amber-800 border-amber-500/30 dark:text-amber-300 animate-pulse'
+                                        : 'bg-emerald-500/15 text-emerald-700 border-emerald-500/30 dark:text-emerald-300'
+                                    }`}
+                                  >
+                                    {isOutOfStock ? 'HABIS' : isLowStock ? 'MENIPIS' : 'TERSEDIA'}
+                                  </span>
+                                </div>
+
+                                {/* Mini visual progress bar */}
+                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-black/5 dark:bg-white/10">
+                                  <div
+                                    className={`h-full rounded-full transition-all ${
+                                      isOutOfStock
+                                        ? 'bg-rose-500 w-0'
+                                        : isLowStock
+                                        ? 'bg-amber-500'
+                                        : 'bg-emerald-500'
+                                    }`}
+                                    style={{
+                                      width: isOutOfStock
+                                        ? '0%'
+                                        : `${Math.min(100, Math.max(10, (p.stock / (p.minStockAlert * 3 || 15)) * 100))}%`,
+                                    }}
+                                  />
+                                </div>
+                                <span className="text-[9px] text-[#7a5c48] dark:text-[#decbaa] block">
+                                  Batas Peringatan: Min. {p.minStockAlert} unit
+                                </span>
+                              </div>
+                            </td>
+
+                            {/* Quick Actions */}
+                            <td className="p-3.5 text-right">
+                              <div className="inline-flex items-center space-x-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenAdjustStockModal(p)}
+                                  title="Atur Stok Cepat"
+                                  className="flex items-center space-x-1 rounded-xl border border-amber-300 bg-amber-50/80 px-2.5 py-1.5 text-[11px] font-bold text-amber-800 hover:bg-amber-100 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300 transition active:scale-95 cursor-pointer shadow-xs"
+                                >
+                                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                                  <span>Atur Stok</span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditProductModal(p)}
+                                  title="Edit Produk"
+                                  className="rounded-xl border border-[#ebdcc4] bg-[#fffdfa] p-1.5 text-[#5a3825] hover:bg-amber-500/10 dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#decbaa] transition active:scale-95 cursor-pointer shadow-xs"
+                                >
+                                  <Edit3 className="h-3.5 w-3.5" />
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => setProductToDelete(p)}
+                                  title="Hapus Produk"
+                                  className="rounded-xl border border-rose-200 bg-rose-50/80 p-1.5 text-rose-600 hover:bg-rose-100 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-400 transition active:scale-95 cursor-pointer shadow-xs"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+
+                  {/* Pagination Bar (Strict max 10 rows per page) */}
+                  {filteredProducts.length > productPageSize && (
+                    <div className="flex items-center justify-between border-t border-[#ebdcc4] p-4 dark:border-[#381015]">
+                      <span className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                        Menampilkan <strong className="text-[#2c1710] dark:text-[#fff8eb]">{(productPage - 1) * productPageSize + 1}</strong> - <strong className="text-[#2c1710] dark:text-[#fff8eb]">{Math.min(productPage * productPageSize, filteredProducts.length)}</strong> dari <strong className="text-[#2c1710] dark:text-[#fff8eb]">{filteredProducts.length}</strong> produk
+                      </span>
+
+                      <div className="flex items-center space-x-2">
+                        <button
+                          type="button"
+                          onClick={() => setProductPage((p) => Math.max(1, p - 1))}
+                          disabled={productPage <= 1}
+                          className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdfa] text-xs font-bold text-[#5a3825] disabled:opacity-40 hover:bg-[#ebdcc4]/30 dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#decbaa] cursor-pointer"
+                        >
+                          <ChevronLeft className="h-4 w-4" />
+                        </button>
+                        <span className="text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                          {productPage} / {productTotalPages}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setProductPage((p) => Math.min(productTotalPages, p + 1))}
+                          disabled={productPage >= productTotalPages}
+                          className="flex h-8 w-8 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdfa] text-xs font-bold text-[#5a3825] disabled:opacity-40 hover:bg-[#ebdcc4]/30 dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#decbaa] cursor-pointer"
+                        >
+                          <ChevronRight className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* =========================================================
+              TAB 3: RIWAYAT PENJUALAN & REFUND (PRIORITY 3)
              ========================================================= */}
           {activeTab === 'sales' && (
             <div className="space-y-6">
@@ -2092,6 +2936,583 @@ export const VendorDashboardPage = () => {
           confirmButtonLabel="Hapus Gate Sekarang"
           variant="danger"
           isLoading={deleteGateMutation.isPending}
+        />
+      )}
+
+      {/* ========================================================= */}
+      {/* MODAL 1: TAMBAH PRODUK BARU                               */}
+      {/* ========================================================= */}
+      {showCreateProductModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/50 dark:bg-black/70 p-4 backdrop-blur-sm animate-fadeIn">
+          <form
+            onSubmit={handleCreateProductSubmit}
+            className="glass-card relative w-full max-w-lg rounded-3xl border border-[#ebdcc4] bg-[#fffdfa]/98 p-6 sm:p-7 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d]/98 space-y-4 max-h-[90vh] overflow-y-auto"
+          >
+            <button
+              type="button"
+              onClick={() => setShowCreateProductModal(false)}
+              className="absolute right-4 top-4 rounded-xl p-1.5 text-[#7a5c48] hover:bg-amber-500/10 dark:text-[#decbaa] transition cursor-pointer"
+            >
+              <X className="h-5 w-5" />
+            </button>
+
+            <div className="flex items-center space-x-3 border-b border-[#ebdcc4]/60 pb-3 dark:border-[#381015]/60">
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-tr from-red-600 via-rose-600 to-amber-500 text-white shadow-md shadow-red-500/20">
+                <Package className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-black text-[#2c1710] dark:text-[#fff8eb]">
+                  Tambah Produk Booth Baru
+                </h3>
+                <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                  Daftarkan item menu atau produk yang dijual di booth Anda
+                </p>
+              </div>
+            </div>
+
+            {/* Nama Produk & Kategori */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2 space-y-1">
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                  Nama Produk *
+                </label>
+                <input
+                  type="text"
+                  placeholder="Contoh: Nasi Goreng Spesial / Iced Matcha Latte"
+                  value={prodFormName}
+                  onChange={(e) => setProdFormName(e.target.value)}
+                  required
+                  className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                  Kategori *
+                </label>
+                <select
+                  value={prodFormCategory}
+                  onChange={(e) => setProdFormCategory(e.target.value as ProductCategory)}
+                  className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs font-bold text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                >
+                  <option value="FOOD">🍲 Makanan</option>
+                  <option value="BEVERAGE">🧋 Minuman</option>
+                  <option value="SNACK">🍿 Camilan</option>
+                  <option value="MERCHANDISE">👕 Merchandise</option>
+                  <option value="OTHER">📦 Lainnya</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Harga Jual & Harga Modal */}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                  Harga Jual (Rp) *
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="500"
+                  placeholder="25000"
+                  value={prodFormPrice}
+                  onChange={(e) => setProdFormPrice(Number(e.target.value))}
+                  required
+                  className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs font-black text-emerald-700 dark:text-emerald-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10]"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                  Harga Modal Pokok (Rp)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="500"
+                  placeholder="15000 (Opsional)"
+                  value={prodFormCostPrice}
+                  onChange={(e) => setProdFormCostPrice(e.target.value === '' ? '' : Number(e.target.value))}
+                  className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                />
+              </div>
+            </div>
+
+            {/* Stok Awal & Min Stock Alert */}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                  Stok Awal Fisik *
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={prodFormStock}
+                  onChange={(e) => setProdFormStock(Number(e.target.value))}
+                  required
+                  className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs font-mono font-black text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                  Batas Peringatan Stok Menipis
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  value={prodFormMinStock}
+                  onChange={(e) => setProdFormMinStock(Number(e.target.value))}
+                  required
+                  className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs font-mono text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                />
+              </div>
+            </div>
+
+            {/* Booth Selector & SKU */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                  Tugaskan ke Booth (Opsional)
+                </label>
+                <select
+                  value={prodFormBoothId}
+                  onChange={(e) => setProdFormBoothId(e.target.value)}
+                  className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs font-bold text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                >
+                  <option value="">Semua Booth Merchant</option>
+                  {activeBooths.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.boothName} ({b.boothLocation || 'Lokasi Booth'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                  Kode SKU (Opsional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="Auto-generate jika kosong"
+                  value={prodFormSku}
+                  onChange={(e) => setProdFormSku(e.target.value)}
+                  className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs font-mono text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                />
+              </div>
+            </div>
+
+            {/* URL Gambar */}
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                URL Foto Produk (Opsional)
+              </label>
+              <input
+                type="url"
+                placeholder="https://images.unsplash.com/photo-..."
+                value={prodFormImageUrl}
+                onChange={(e) => setProdFormImageUrl(e.target.value)}
+                className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              />
+            </div>
+
+            {/* Deskripsi */}
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                Deskripsi Singkat (Opsional)
+              </label>
+              <textarea
+                rows={2}
+                placeholder="Deskripsi bahan, varian, atau catatan penyajian..."
+                value={prodFormDescription}
+                onChange={(e) => setProdFormDescription(e.target.value)}
+                className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={createProductMutation.isPending}
+              className="w-full rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 py-3.5 text-xs font-black text-white shadow-md hover:brightness-105 transition active:scale-95 disabled:opacity-50 flex items-center justify-center space-x-2 cursor-pointer"
+            >
+              {createProductMutation.isPending ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Menyimpan Produk...</span>
+                </>
+              ) : (
+                <>
+                  <Check className="h-4 w-4" />
+                  <span>Simpan Produk ke Katalog Booth</span>
+                </>
+              )}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* MODAL 2: EDIT PRODUK                                      */}
+      {/* ========================================================= */}
+      {editingProduct && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/50 dark:bg-black/70 p-4 backdrop-blur-sm animate-fadeIn">
+          <form
+            onSubmit={handleUpdateProductSubmit}
+            className="glass-card relative w-full max-w-lg rounded-3xl border border-[#ebdcc4] bg-[#fffdfa]/98 p-6 sm:p-7 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d]/98 space-y-4 max-h-[90vh] overflow-y-auto"
+          >
+            <button
+              type="button"
+              onClick={() => setEditingProduct(null)}
+              className="absolute right-4 top-4 rounded-xl p-1.5 text-[#7a5c48] hover:bg-amber-500/10 dark:text-[#decbaa] transition cursor-pointer"
+            >
+              <X className="h-5 w-5" />
+            </button>
+
+            <div className="flex items-center space-x-3 border-b border-[#ebdcc4]/60 pb-3 dark:border-[#381015]/60">
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-tr from-amber-500 to-red-600 text-white shadow-md shadow-amber-500/20">
+                <Edit3 className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-black text-[#2c1710] dark:text-[#fff8eb]">
+                  Edit Produk: {editingProduct.name}
+                </h3>
+                <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                  Perbarui detail informasi, harga, dan pengaturan produk
+                </p>
+              </div>
+            </div>
+
+            {/* Nama Produk & Kategori */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="sm:col-span-2 space-y-1">
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                  Nama Produk *
+                </label>
+                <input
+                  type="text"
+                  value={prodFormName}
+                  onChange={(e) => setProdFormName(e.target.value)}
+                  required
+                  className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                  Kategori *
+                </label>
+                <select
+                  value={prodFormCategory}
+                  onChange={(e) => setProdFormCategory(e.target.value as ProductCategory)}
+                  className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs font-bold text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                >
+                  <option value="FOOD">🍲 Makanan</option>
+                  <option value="BEVERAGE">🧋 Minuman</option>
+                  <option value="SNACK">🍿 Camilan</option>
+                  <option value="MERCHANDISE">👕 Merchandise</option>
+                  <option value="OTHER">📦 Lainnya</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Harga Jual & Harga Modal */}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                  Harga Jual (Rp) *
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="500"
+                  value={prodFormPrice}
+                  onChange={(e) => setProdFormPrice(Number(e.target.value))}
+                  required
+                  className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs font-black text-emerald-700 dark:text-emerald-400 focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10]"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                  Harga Modal Pokok (Rp)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="500"
+                  placeholder="Opsional"
+                  value={prodFormCostPrice}
+                  onChange={(e) => setProdFormCostPrice(e.target.value === '' ? '' : Number(e.target.value))}
+                  className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                />
+              </div>
+            </div>
+
+            {/* Stok Fisik & Min Stock Alert */}
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                  Stok Fisik Saat Ini *
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  value={prodFormStock}
+                  onChange={(e) => setProdFormStock(Number(e.target.value))}
+                  required
+                  className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs font-mono font-black text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                  Batas Peringatan Stok Menipis
+                </label>
+                <input
+                  type="number"
+                  min="1"
+                  value={prodFormMinStock}
+                  onChange={(e) => setProdFormMinStock(Number(e.target.value))}
+                  required
+                  className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs font-mono text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                />
+              </div>
+            </div>
+
+            {/* Booth Selector & Status */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                  Tugaskan ke Booth
+                </label>
+                <select
+                  value={prodFormBoothId}
+                  onChange={(e) => setProdFormBoothId(e.target.value)}
+                  className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs font-bold text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                >
+                  <option value="">Semua Booth Merchant</option>
+                  {activeBooths.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.boothName} ({b.boothLocation || 'Lokasi Booth'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                  Status Produk
+                </label>
+                <select
+                  value={prodFormStatus}
+                  onChange={(e) => setProdFormStatus(e.target.value)}
+                  className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs font-bold text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                >
+                  <option value="ACTIVE">🟢 Aktif (Dijual)</option>
+                  <option value="INACTIVE">⚪ Non-Aktif (Disembunyikan)</option>
+                  <option value="OUT_OF_STOCK">🔴 Stok Habis</option>
+                </select>
+              </div>
+            </div>
+
+            {/* URL Gambar */}
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                URL Foto Produk
+              </label>
+              <input
+                type="url"
+                value={prodFormImageUrl}
+                onChange={(e) => setProdFormImageUrl(e.target.value)}
+                className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              />
+            </div>
+
+            {/* Deskripsi */}
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                Deskripsi Singkat
+              </label>
+              <textarea
+                rows={2}
+                value={prodFormDescription}
+                onChange={(e) => setProdFormDescription(e.target.value)}
+                className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={updateProductMutation.isPending}
+              className="w-full rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 py-3.5 text-xs font-black text-white shadow-md hover:brightness-105 transition active:scale-95 disabled:opacity-50 flex items-center justify-center space-x-2 cursor-pointer"
+            >
+              {updateProductMutation.isPending ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Menyimpan Perubahan...</span>
+                </>
+              ) : (
+                <>
+                  <Check className="h-4 w-4" />
+                  <span>Simpan Perubahan Produk</span>
+                </>
+              )}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* MODAL 3: ATUR STOK CEPAT (RESTOCK / ADJUSTMENT)           */}
+      {/* ========================================================= */}
+      {adjustingProduct && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/50 dark:bg-black/70 p-4 backdrop-blur-sm animate-fadeIn">
+          <form
+            onSubmit={handleAdjustStockSubmit}
+            className="glass-card relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa]/98 p-6 sm:p-7 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d]/98 space-y-4"
+          >
+            <button
+              type="button"
+              onClick={() => setAdjustingProduct(null)}
+              className="absolute right-4 top-4 rounded-xl p-1.5 text-[#7a5c48] hover:bg-amber-500/10 dark:text-[#decbaa] transition cursor-pointer"
+            >
+              <X className="h-5 w-5" />
+            </button>
+
+            <div className="flex items-center space-x-3 border-b border-[#ebdcc4]/60 pb-3 dark:border-[#381015]/60">
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-tr from-amber-500 to-teal-600 text-white shadow-md shadow-amber-500/20">
+                <SlidersHorizontal className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-base font-black text-[#2c1710] dark:text-[#fff8eb]">
+                  Atur Stok: {adjustingProduct.name}
+                </h3>
+                <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                  Restock pasokan baru atau sesuaikan jumlah inventaris
+                </p>
+              </div>
+            </div>
+
+            {/* Current Stock Banner */}
+            <div className="flex items-center justify-between p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200/80 dark:bg-[#200c10] dark:border-[#45141b]">
+              <span className="text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                Stok Fisik Saat Ini:
+              </span>
+              <span className="font-mono font-black text-base text-[#2c1710] dark:text-[#fff8eb]">
+                {adjustingProduct.stock} Unit
+              </span>
+            </div>
+
+            {/* Mode Tabs */}
+            <div className="space-y-1.5">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                Tipe Penyesuaian *
+              </label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {[
+                  { mode: 'ADD', label: '+ Tambah', desc: 'Restock' },
+                  { mode: 'SUBTRACT', label: '- Kurangi', desc: 'Rusak/Hilang' },
+                  { mode: 'SET', label: '= Set Baru', desc: 'Opname' },
+                ].map((item) => (
+                  <button
+                    key={item.mode}
+                    type="button"
+                    onClick={() => setAdjMode(item.mode as any)}
+                    className={`py-2 px-1.5 rounded-xl border text-center transition-all cursor-pointer ${
+                      adjMode === item.mode
+                        ? 'border-emerald-500 bg-emerald-50 text-emerald-800 font-black shadow-xs dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-600'
+                        : 'border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] hover:bg-amber-50 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa]'
+                    }`}
+                  >
+                    <span className="block text-xs">{item.label}</span>
+                    <span className="block text-[9px] opacity-75">{item.desc}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Jumlah Input */}
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                {adjMode === 'ADD'
+                  ? 'Jumlah Tambahan Stok Masuk *'
+                  : adjMode === 'SUBTRACT'
+                  ? 'Jumlah Stok Yang Dikurangkan *'
+                  : 'Jumlah Stok Baru Sebenarnya *'}
+              </label>
+              <input
+                type="number"
+                min={adjMode === 'SET' ? '0' : '1'}
+                value={adjQty}
+                onChange={(e) => setAdjQty(Number(e.target.value))}
+                required
+                className="w-full rounded-2xl border-2 border-amber-400/80 bg-amber-50/40 p-3 text-lg font-mono font-black text-[#2c1710] focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 focus:outline-none dark:border-amber-800/80 dark:bg-amber-950/30 dark:text-white"
+              />
+            </div>
+
+            {/* Preview After Adjustment */}
+            <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-xs flex items-center justify-between text-emerald-800 dark:text-emerald-300">
+              <span>Estimasi Stok Baru:</span>
+              <span className="font-mono font-black text-sm">
+                {adjMode === 'ADD'
+                  ? adjustingProduct.stock + adjQty
+                  : adjMode === 'SUBTRACT'
+                  ? Math.max(0, adjustingProduct.stock - adjQty)
+                  : Math.max(0, adjQty)}{' '}
+                Unit
+              </span>
+            </div>
+
+            {/* Catatan / Alasan */}
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                Catatan Alasan (Opsional)
+              </label>
+              <input
+                type="text"
+                placeholder="Contoh: Pasokan baru tiba dari dapur / kadaluarsa"
+                value={adjReason}
+                onChange={(e) => setAdjReason(e.target.value)}
+                className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={adjustStockMutation.isPending}
+              className="w-full rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 py-3.5 text-xs font-black text-white shadow-md hover:brightness-105 transition active:scale-95 disabled:opacity-50 flex items-center justify-center space-x-2 cursor-pointer"
+            >
+              {adjustStockMutation.isPending ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Memperbarui Stok...</span>
+                </>
+              ) : (
+                <>
+                  <Check className="h-4 w-4" />
+                  <span>Simpan Perubahan Stok</span>
+                </>
+              )}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* ========================================================= */}
+      {/* CONFIRM MODAL: HAPUS PRODUK                               */}
+      {/* ========================================================= */}
+      {productToDelete && (
+        <ConfirmActionModal
+          isOpen={!!productToDelete}
+          onClose={() => setProductToDelete(null)}
+          onConfirm={handleConfirmDeleteProduct}
+          title="Hapus Produk dari Katalog Booth?"
+          description={`Tindakan ini akan menghapus produk '${productToDelete.name}' secara permanen dari katalog booth merchant Anda.`}
+          expectedPhrase="HAPUS PRODUK"
+          confirmButtonLabel="Hapus Produk Sekarang"
+          variant="danger"
+          isLoading={deleteProductMutation.isPending}
         />
       )}
     </div>

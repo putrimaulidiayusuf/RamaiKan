@@ -49,6 +49,14 @@ type VendorService interface {
 	ListVendorGates(vendorUserID string) ([]model.Gate, error)
 	ListConnectedEventGates(vendorUserID string) ([]model.Gate, error)
 	DeleteVendorGate(vendorUserID string, gateID string) error
+
+	// Product & Stock Inventory Management
+	CreateProduct(vendorUserID string, req *CreateProductRequest) (*model.Product, error)
+	ListProducts(vendorUserID string, category, status string) ([]model.Product, error)
+	GetProduct(vendorUserID string, productID string) (*model.Product, error)
+	UpdateProduct(vendorUserID string, productID string, req *UpdateProductRequest) (*model.Product, error)
+	DeleteProduct(vendorUserID string, productID string) error
+	AdjustStock(vendorUserID string, productID string, req *AdjustStockRequest) (*model.Product, error)
 }
 
 type CreateVendorGateRequest struct {
@@ -59,6 +67,39 @@ type CreateVendorGateRequest struct {
 	CurrentStaffName *string `json:"currentStaffName"`
 	StaffPhone       *string `json:"staffPhone"`
 	CurrentLocation  *string `json:"currentLocation"`
+}
+
+type CreateProductRequest struct {
+	BoothID       *string  `json:"boothId"`
+	Name          string   `json:"name" binding:"required"`
+	SKU           *string  `json:"sku"`
+	Category      string   `json:"category"`
+	Description   *string  `json:"description"`
+	Price         float64  `json:"price" binding:"required,gte=0"`
+	CostPrice     *float64 `json:"costPrice"`
+	Stock         int      `json:"stock" binding:"gte=0"`
+	MinStockAlert *int     `json:"minStockAlert"`
+	ImageURL      *string  `json:"imageUrl"`
+}
+
+type UpdateProductRequest struct {
+	BoothID       *string  `json:"boothId"`
+	Name          *string  `json:"name"`
+	SKU           *string  `json:"sku"`
+	Category      *string  `json:"category"`
+	Description   *string  `json:"description"`
+	Price         *float64 `json:"price"`
+	CostPrice     *float64 `json:"costPrice"`
+	Stock         *int     `json:"stock"`
+	MinStockAlert *int     `json:"minStockAlert"`
+	ImageURL      *string  `json:"imageUrl"`
+	Status        *string  `json:"status"`
+}
+
+type AdjustStockRequest struct {
+	Adjustment int    `json:"adjustment"`
+	NewStock   *int   `json:"newStock"`
+	Reason     string `json:"reason"`
 }
 
 type vendorService struct {
@@ -929,3 +970,239 @@ func (s *vendorService) DeleteVendorGate(vendorUserID string, gateID string) err
 
 	return s.vendorRepo.DeleteGate(gateID)
 }
+
+// =========================================================
+// Vendor Product & Stock Inventory Implementation
+// =========================================================
+
+func (s *vendorService) CreateProduct(vendorUserID string, req *CreateProductRequest) (*model.Product, error) {
+	vendor, err := s.vendorRepo.FindVendorByOwnerID(vendorUserID)
+	if err != nil {
+		return nil, err
+	}
+	if vendor == nil {
+		return nil, ErrVendorNotFound
+	}
+
+	minStock := 5
+	if req.MinStockAlert != nil && *req.MinStockAlert >= 0 {
+		minStock = *req.MinStockAlert
+	}
+	category := model.ProductCategoryFood
+	if req.Category != "" {
+		category = req.Category
+	}
+	status := model.ProductStatusActive
+	if req.Stock <= 0 {
+		status = model.ProductStatusOutOfStock
+	}
+
+	sku := req.SKU
+	if sku == nil || *sku == "" {
+		catPrefix := category
+		if len(catPrefix) > 4 {
+			catPrefix = catPrefix[:4]
+		}
+		generated := fmt.Sprintf("PRD-%s-%s", strings.ToUpper(catPrefix), strings.ToUpper(uuid.NewString()[:6]))
+		sku = &generated
+	}
+
+	product := &model.Product{
+		ID:            uuid.NewString(),
+		VendorID:      vendor.ID,
+		BoothID:       req.BoothID,
+		Name:          req.Name,
+		SKU:           sku,
+		Category:      category,
+		Description:   req.Description,
+		Price:         req.Price,
+		CostPrice:     req.CostPrice,
+		Stock:         req.Stock,
+		MinStockAlert: minStock,
+		ImageURL:      req.ImageURL,
+		Status:        status,
+	}
+
+	if err := s.vendorRepo.CreateProduct(product); err != nil {
+		return nil, err
+	}
+
+	return product, nil
+}
+
+func (s *vendorService) ListProducts(vendorUserID string, category, status string) ([]model.Product, error) {
+	vendor, err := s.vendorRepo.FindVendorByOwnerID(vendorUserID)
+	if err != nil {
+		return nil, err
+	}
+	if vendor == nil {
+		return nil, ErrVendorNotFound
+	}
+
+	return s.vendorRepo.FindProductsByVendorID(vendor.ID, category, status)
+}
+
+func (s *vendorService) GetProduct(vendorUserID string, productID string) (*model.Product, error) {
+	vendor, err := s.vendorRepo.FindVendorByOwnerID(vendorUserID)
+	if err != nil {
+		return nil, err
+	}
+	if vendor == nil {
+		return nil, ErrVendorNotFound
+	}
+
+	product, err := s.vendorRepo.FindProductByID(productID)
+	if err != nil {
+		return nil, err
+	}
+	if product == nil {
+		return nil, errors.New("product not found")
+	}
+	if product.VendorID != vendor.ID {
+		return nil, errors.New("unauthorized to view this product")
+	}
+
+	return product, nil
+}
+
+func (s *vendorService) UpdateProduct(vendorUserID string, productID string, req *UpdateProductRequest) (*model.Product, error) {
+	vendor, err := s.vendorRepo.FindVendorByOwnerID(vendorUserID)
+	if err != nil {
+		return nil, err
+	}
+	if vendor == nil {
+		return nil, ErrVendorNotFound
+	}
+
+	product, err := s.vendorRepo.FindProductByID(productID)
+	if err != nil {
+		return nil, err
+	}
+	if product == nil {
+		return nil, errors.New("product not found")
+	}
+	if product.VendorID != vendor.ID {
+		return nil, errors.New("unauthorized to update this product")
+	}
+
+	if req.BoothID != nil {
+		product.BoothID = req.BoothID
+	}
+	if req.Name != nil && *req.Name != "" {
+		product.Name = *req.Name
+	}
+	if req.SKU != nil {
+		product.SKU = req.SKU
+	}
+	if req.Category != nil && *req.Category != "" {
+		product.Category = *req.Category
+	}
+	if req.Description != nil {
+		product.Description = req.Description
+	}
+	if req.Price != nil && *req.Price >= 0 {
+		product.Price = *req.Price
+	}
+	if req.CostPrice != nil {
+		product.CostPrice = req.CostPrice
+	}
+	if req.Stock != nil {
+		if *req.Stock < 0 {
+			product.Stock = 0
+		} else {
+			product.Stock = *req.Stock
+		}
+		if product.Stock <= 0 {
+			product.Status = model.ProductStatusOutOfStock
+		} else if product.Status == model.ProductStatusOutOfStock {
+			product.Status = model.ProductStatusActive
+		}
+	}
+	if req.MinStockAlert != nil && *req.MinStockAlert >= 0 {
+		product.MinStockAlert = *req.MinStockAlert
+	}
+	if req.ImageURL != nil {
+		product.ImageURL = req.ImageURL
+	}
+	if req.Status != nil && *req.Status != "" {
+		product.Status = *req.Status
+	}
+
+	if err := s.vendorRepo.UpdateProduct(product); err != nil {
+		return nil, err
+	}
+
+	return product, nil
+}
+
+func (s *vendorService) DeleteProduct(vendorUserID string, productID string) error {
+	vendor, err := s.vendorRepo.FindVendorByOwnerID(vendorUserID)
+	if err != nil {
+		return err
+	}
+	if vendor == nil {
+		return ErrVendorNotFound
+	}
+
+	product, err := s.vendorRepo.FindProductByID(productID)
+	if err != nil {
+		return err
+	}
+	if product == nil {
+		return errors.New("product not found")
+	}
+	if product.VendorID != vendor.ID {
+		return errors.New("unauthorized to delete this product")
+	}
+
+	return s.vendorRepo.DeleteProduct(productID)
+}
+
+func (s *vendorService) AdjustStock(vendorUserID string, productID string, req *AdjustStockRequest) (*model.Product, error) {
+	vendor, err := s.vendorRepo.FindVendorByOwnerID(vendorUserID)
+	if err != nil {
+		return nil, err
+	}
+	if vendor == nil {
+		return nil, ErrVendorNotFound
+	}
+
+	product, err := s.vendorRepo.FindProductByID(productID)
+	if err != nil {
+		return nil, err
+	}
+	if product == nil {
+		return nil, errors.New("product not found")
+	}
+	if product.VendorID != vendor.ID {
+		return nil, errors.New("unauthorized to adjust stock for this product")
+	}
+
+	if req.NewStock != nil {
+		if *req.NewStock < 0 {
+			product.Stock = 0
+		} else {
+			product.Stock = *req.NewStock
+		}
+	} else {
+		newStock := product.Stock + req.Adjustment
+		if newStock < 0 {
+			product.Stock = 0
+		} else {
+			product.Stock = newStock
+		}
+	}
+
+	if product.Stock <= 0 {
+		product.Status = model.ProductStatusOutOfStock
+	} else if product.Status == model.ProductStatusOutOfStock {
+		product.Status = model.ProductStatusActive
+	}
+
+	if err := s.vendorRepo.UpdateProduct(product); err != nil {
+		return nil, err
+	}
+
+	return product, nil
+}
+

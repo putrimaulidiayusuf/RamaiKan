@@ -809,6 +809,47 @@ CREATE TABLE IF NOT EXISTS event_vendors (
 
 
 -- =========================================================
+-- 20c. PRODUCTS & STOCKS (Vendor Inventory & POS Catalog)
+-- =========================================================
+
+CREATE TABLE IF NOT EXISTS products (
+    id VARCHAR(36) NOT NULL,
+    vendor_id VARCHAR(36) NOT NULL,
+    booth_id VARCHAR(36) NULL,
+    name VARCHAR(150) NOT NULL,
+    sku VARCHAR(50) NULL,
+    category VARCHAR(50) NOT NULL DEFAULT 'FOOD',
+    description TEXT NULL,
+    price DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+    cost_price DECIMAL(12,2) NULL DEFAULT 0.00,
+    stock INT NOT NULL DEFAULT 0,
+    min_stock_alert INT NOT NULL DEFAULT 5,
+    image_url VARCHAR(500) NULL,
+    status ENUM('ACTIVE', 'INACTIVE', 'OUT_OF_STOCK') NOT NULL DEFAULT 'ACTIVE',
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+
+    PRIMARY KEY (id),
+    KEY idx_products_vendor_id (vendor_id),
+    KEY idx_products_booth_id (booth_id),
+    KEY idx_products_category (category),
+    KEY idx_products_status (status),
+
+    CONSTRAINT fk_products_vendor
+        FOREIGN KEY (vendor_id)
+        REFERENCES vendors(id)
+        ON UPDATE CASCADE
+        ON DELETE CASCADE,
+
+    CONSTRAINT fk_products_booth
+        FOREIGN KEY (booth_id)
+        REFERENCES booths(id)
+        ON UPDATE CASCADE
+        ON DELETE SET NULL
+) ENGINE=InnoDB;
+
+
+-- =========================================================
 -- 21. BOOTH TRANSACTIONS
 -- =========================================================
 

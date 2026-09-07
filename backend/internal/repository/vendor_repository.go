@@ -40,6 +40,14 @@ type VendorRepository interface {
 	FindGateByID(id string) (*model.Gate, error)
 	FindEventByID(id string) (*model.Event, error)
 	DeleteGate(id string) error
+
+	// Product & Stock Management
+	CreateProduct(product *model.Product) error
+	FindProductByID(id string) (*model.Product, error)
+	FindProductsByVendorID(vendorID string, category, status string) ([]model.Product, error)
+	UpdateProduct(product *model.Product) error
+	DeleteProduct(id string) error
+	AdjustProductStock(productID string, adjustment int) error
 }
 
 type vendorRepository struct {
@@ -312,6 +320,53 @@ func (r *vendorRepository) FindEventByID(id string) (*model.Event, error) {
 func (r *vendorRepository) DeleteGate(id string) error {
 	return r.db.Where("id = ?", id).Delete(&model.Gate{}).Error
 }
+
+// =========================================================
+// Products & Inventory Repository Implementation
+// =========================================================
+
+func (r *vendorRepository) CreateProduct(product *model.Product) error {
+	return r.db.Create(product).Error
+}
+
+func (r *vendorRepository) FindProductByID(id string) (*model.Product, error) {
+	var product model.Product
+	err := r.db.Where("id = ?", id).Preload("Booth").First(&product).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &product, nil
+}
+
+func (r *vendorRepository) FindProductsByVendorID(vendorID string, category, status string) ([]model.Product, error) {
+	var products []model.Product
+	query := r.db.Where("vendor_id = ?", vendorID).Preload("Booth")
+	if category != "" && category != "ALL" {
+		query = query.Where("category = ?", category)
+	}
+	if status != "" && status != "ALL" {
+		query = query.Where("status = ?", status)
+	}
+	err := query.Order("created_at DESC").Find(&products).Error
+	return products, err
+}
+
+func (r *vendorRepository) UpdateProduct(product *model.Product) error {
+	return r.db.Save(product).Error
+}
+
+func (r *vendorRepository) DeleteProduct(id string) error {
+	return r.db.Where("id = ?", id).Delete(&model.Product{}).Error
+}
+
+func (r *vendorRepository) AdjustProductStock(productID string, adjustment int) error {
+	return r.db.Model(&model.Product{}).Where("id = ?", productID).
+		UpdateColumn("stock", gorm.Expr("GREATEST(0, stock + ?)", adjustment)).Error
+}
+
 
 
 

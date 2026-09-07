@@ -8,8 +8,43 @@ import type {
   AvailableEventItem,
 } from '../types/vendor';
 import type { Gate, CreateVendorGatePayload } from '../types/organizer';
+import type {
+  Product,
+  CreateProductPayload,
+  UpdateProductPayload,
+  AdjustStockPayload,
+} from '../types/product';
 
 export const vendorService = {
+  // Product & Stock Management
+  listProducts: async (params?: { boothId?: string; category?: string; status?: string }): Promise<Product[]> => {
+    const res = await apiClient.get<ApiResponse<Product[]>>('/vendors/products', { params });
+    return res.data.data;
+  },
+
+  getProduct: async (productId: string): Promise<Product> => {
+    const res = await apiClient.get<ApiResponse<Product>>(`/vendors/products/${productId}`);
+    return res.data.data;
+  },
+
+  createProduct: async (payload: CreateProductPayload): Promise<Product> => {
+    const res = await apiClient.post<ApiResponse<Product>>('/vendors/products', payload);
+    return res.data.data;
+  },
+
+  updateProduct: async (productId: string, payload: UpdateProductPayload): Promise<Product> => {
+    const res = await apiClient.patch<ApiResponse<Product>>(`/vendors/products/${productId}`, payload);
+    return res.data.data;
+  },
+
+  deleteProduct: async (productId: string): Promise<void> => {
+    await apiClient.delete(`/vendors/products/${productId}`);
+  },
+
+  adjustProductStock: async (productId: string, payload: AdjustStockPayload): Promise<Product> => {
+    const res = await apiClient.post<ApiResponse<Product>>(`/vendors/products/${productId}/adjust-stock`, payload);
+    return res.data.data;
+  },
   // Vendor-side endpoints
   getOverview: async (): Promise<VendorOverview> => {
     const res = await apiClient.get<ApiResponse<VendorOverview>>('/vendors/overview');
