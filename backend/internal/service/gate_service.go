@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -24,8 +25,10 @@ var (
 // Request/Response DTOs
 
 type RegisterGateRequest struct {
-	EventID string `json:"eventId" binding:"required,uuid"`
-	Name    string `json:"name" binding:"required"`
+	EventID    string  `json:"eventId" binding:"required,uuid"`
+	Name       string  `json:"name" binding:"required"`
+	Location   *string `json:"location"`
+	AccessCode *string `json:"accessCode"`
 }
 
 type OnlineValidateRequest struct {
@@ -130,12 +133,31 @@ func (s *gateService) RegisterGate(userID string, req *RegisterGateRequest) (*mo
 		return nil, ErrTenantMismatch
 	}
 
+	accessCode := ""
+	if req.AccessCode != nil && *req.AccessCode != "" {
+		accessCode = *req.AccessCode
+	} else {
+		prefix := strings.ToUpper(strings.ReplaceAll(req.Name, " ", ""))
+		if len(prefix) > 10 {
+			prefix = prefix[:10]
+		}
+		accessCode = fmt.Sprintf("GATE-%s-%s", prefix, strings.ToUpper(uuid.NewString()[:6]))
+	}
+	evPrefix := req.EventID
+	if len(evPrefix) > 8 {
+		evPrefix = evPrefix[:8]
+	}
+	barcodeToken := fmt.Sprintf("GATE_AUTH_%s_%s", evPrefix, uuid.NewString()[:8])
+
 	gate := &model.Gate{
-		ID:      uuid.NewString(),
-		VenueID: event.VenueID,
-		EventID: &req.EventID,
-		Name:    req.Name,
-		Status:  model.GateStatusActive,
+		ID:           uuid.NewString(),
+		VenueID:      event.VenueID,
+		EventID:      &req.EventID,
+		Name:         req.Name,
+		Location:     req.Location,
+		AccessCode:   accessCode,
+		BarcodeToken: &barcodeToken,
+		Status:       model.GateStatusActive,
 	}
 
 	if err := s.gateRepo.CreateGate(gate); err != nil {
@@ -308,6 +330,8 @@ func (s *gateService) ValidateTicketOnline(userID string, req *OnlineValidateReq
 	// 7. Mark ticket as USED
 	ticket.Status = model.TicketStatusUsed
 	ticket.UsedAt = &now
+	ticket.ScannedBy = &user.Name
+	ticket.GateName = &gate.Name
 	if err := s.ticketRepo.Update(ticket); err != nil {
 		return nil, err
 	}

@@ -19,6 +19,19 @@ export const CheckoutPage = () => {
   const [selectedMethod, setSelectedMethod] = useState<PaymentMethod>('VIRTUAL_ACCOUNT');
   const [timeLeft, setTimeLeft] = useState<number>(600); // 10 minutes default countdown
 
+  // War Tiket Attendee Form State (KTP & NIK)
+  const [holderName, setHolderName] = useState(user?.name || '');
+  const [holderNik, setHolderNik] = useState('');
+  const [holderPhone, setHolderPhone] = useState(user?.phone || '');
+  const [nikError, setNikError] = useState('');
+
+  const handleUseMyData = () => {
+    if (user) {
+      setHolderName(user.name || '');
+      setHolderPhone(user.phone || '');
+    }
+  };
+
   const createOrderMutation = useCreateOrder();
   const initiatePaymentMutation = useInitiatePayment();
 
@@ -36,14 +49,36 @@ export const CheckoutPage = () => {
     return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   };
 
-  // Step 1: Create Order from Hold
+  // Step 1: Create Order from Hold with Attendee KTP & NIK Details
   const handleCreateOrder = () => {
     if (!holdId) return;
+
+    if (!holderName.trim()) {
+      alert('Nama lengkap penonton sesuai KTP wajib diisi!');
+      return;
+    }
+
+    const cleanNik = holderNik.trim().replace(/\D/g, '');
+    if (cleanNik.length !== 16) {
+      setNikError('NIK penonton wajib 16 digit sesuai KTP.');
+      return;
+    }
+    setNikError('');
 
     const idempotencyKey = `ord_${holdId}_${Date.now()}`;
     createOrderMutation.mutate(
       {
-        payload: { holdId, paymentMethod: selectedMethod },
+        payload: {
+          holdId,
+          paymentMethod: selectedMethod,
+          attendees: [
+            {
+              holderName: holderName.trim(),
+              holderNik: cleanNik,
+              holderPhone: holderPhone.trim() || undefined,
+            },
+          ],
+        },
         idempotencyKey,
       },
       {
@@ -139,6 +174,75 @@ export const CheckoutPage = () => {
             <div className="flex justify-between text-[#7a5c48] dark:text-[#decbaa]">
               <span>Biaya Penanganan</span>
               <span className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">Rp 0 (Termasuk)</span>
+            </div>
+          </div>
+
+          {/* Identitas Penonton War Tiket (KTP & NIK) */}
+          <div className="rounded-2xl border border-amber-500/30 bg-amber-500/5 p-4 space-y-3 dark:border-amber-500/20">
+            <div className="flex items-start justify-between">
+              <div>
+                <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb] flex items-center gap-2">
+                  <span>🎟️ Data Identitas Penonton (Wajib KTP)</span>
+                </h4>
+                <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa] mt-0.5">
+                  Sesuai ketentuan war tiket konser: Data penonton dicetak di e-voucher dan boleh berbeda dari nama pemilik akun login.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleUseMyData}
+                className="text-[11px] font-bold text-red-600 hover:underline dark:text-amber-400 cursor-pointer"
+              >
+                Gunakan Data Saya
+              </button>
+            </div>
+
+            <div className="space-y-2.5 pt-1">
+              <div>
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                  Nama Lengkap Penonton (Sesuai KTP) *
+                </label>
+                <input
+                  type="text"
+                  value={holderName}
+                  onChange={(e) => setHolderName(e.target.value)}
+                  placeholder="Contoh: Putri Maulidia Yusuf"
+                  className="mt-1 w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                  Nomor Induk Kependudukan (NIK - 16 Digit) *
+                </label>
+                <input
+                  type="text"
+                  maxLength={16}
+                  value={holderNik}
+                  onChange={(e) => {
+                    setHolderNik(e.target.value.replace(/\D/g, ''));
+                    setNikError('');
+                  }}
+                  placeholder="Contoh: 3171025501980001"
+                  className="mt-1 w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs font-mono text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                />
+                {nikError && (
+                  <p className="text-[11px] text-red-500 mt-1">{nikError}</p>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                  Nomor WhatsApp Penonton (Untuk E-Voucher & Notifikasi)
+                </label>
+                <input
+                  type="tel"
+                  value={holderPhone}
+                  onChange={(e) => setHolderPhone(e.target.value)}
+                  placeholder="Contoh: 081234567890"
+                  className="mt-1 w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                />
+              </div>
             </div>
           </div>
 

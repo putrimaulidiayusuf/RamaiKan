@@ -6,6 +6,9 @@ export const createEventSchema = z.object({
   title: z.string().min(3, 'Judul event minimal 3 karakter'),
   description: z.string().optional(),
   bannerUrl: z.string().optional().or(z.literal('')),
+  scale: z.enum(['LARGE', 'SMALL']).optional(),
+  category: z.enum(['CONCERT', 'CULINARY', 'WORKSHOP', 'EXHIBITION', 'SPORTS']).optional(),
+  complianceChecklist: z.string().optional(),
   venueId: z.string().min(1, 'Pilih venue event'),
   startAt: z.string().min(1, 'Waktu mulai wajib diisi'),
   endAt: z.string().min(1, 'Waktu selesai wajib diisi'),
@@ -58,8 +61,18 @@ export interface EventAnalytics {
 
 export interface Attendee {
   ticketId: string;
+  ticketCode?: string;
   holderName: string;
+  holderNik?: string;
+  holderPhone?: string;
+  holderEmail?: string;
+  emergencyContact?: string;
+  categoryName?: string;
+  sessionName?: string;
+  gateName?: string;
+  scannedBy?: string;
   status: string;
+  purchasedAt?: string;
   validatedAt?: string;
 }
 
@@ -76,6 +89,22 @@ export interface Payout {
 export interface RegisterGatePayload {
   eventId: string;
   name: string;
+  location?: string;
+  accessCode?: string;
+}
+
+export interface Gate {
+  id: string;
+  eventId: string;
+  name: string;
+  location?: string;
+  status: string;
+  accessCode?: string;
+  barcodeToken?: string;
+  currentStaffName?: string;
+  currentLocation?: string;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface RegisterVendorPayload {

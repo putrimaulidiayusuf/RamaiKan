@@ -40,9 +40,16 @@ export interface Order {
   createdAt: string;
 }
 
+export interface AttendeePayload {
+  holderName: string;
+  holderNik: string;
+  holderPhone?: string;
+}
+
 export interface CreateOrderPayload {
   holdId: string;
   paymentMethod?: PaymentMethod;
+  attendees?: AttendeePayload[];
 }
 
 export type PaymentMethod = 'VIRTUAL_ACCOUNT' | 'CREDIT_CARD' | 'QRIS' | 'BANK_TRANSFER' | 'E_WALLET' | 'CASHLESS_WALLET';

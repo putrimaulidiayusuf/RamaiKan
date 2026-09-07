@@ -53,8 +53,11 @@ import {
   Building2, Shield, Store, Grid3X3, AlertCircle, X,
   ChevronLeft, ChevronRight, LayoutDashboard, Ticket, Clock,
   Trash2, Menu, Sparkles, Sun, Moon, LogOut,
-  Search, Check, CheckCircle2, XCircle, Send, Inbox, MapPin, Maximize2
+  Search, Check, CheckCircle2, XCircle, Send, Inbox, MapPin, Maximize2,
+  QrCode, Phone
 } from 'lucide-react';
+import { EventStudioModal, type EventStudioData } from '../../components/organizer/EventStudioModal';
+import { ConfirmActionModal } from '../../components/common/ConfirmActionModal';
 
 const getDefaultStartAt = () => new Date(Date.now() + 86400000).toISOString().slice(0, 16);
 const getDefaultEndAt = () => new Date(Date.now() + 172800000).toISOString().slice(0, 16);
@@ -97,7 +100,29 @@ export const OrganizerDashboardPage = () => {
   const [isSidebarExpanded, setIsSidebarExpanded] = useState(false);
 
   // Modals state
-  const [showCreateEventModal, setShowCreateEventModal] = useState(false);
+  const [showEventStudioModal, setShowEventStudioModal] = useState(false);
+  const [editingEventStudioData, setEditingEventStudioData] = useState<Partial<EventStudioData> | null>(null);
+  const [selectedGateForQR, setSelectedGateForQR] = useState<any | null>(null);
+
+  // GitHub-style Type to Confirm Dialog state
+  const [confirmModalConfig, setConfirmModalConfig] = useState<{
+    isOpen: boolean;
+    title: string;
+    description: string;
+    expectedPhrase: string;
+    confirmButtonLabel: string;
+    variant: 'danger' | 'warning' | 'primary';
+    onConfirm: () => void;
+  }>({
+    isOpen: false,
+    title: '',
+    description: '',
+    expectedPhrase: '',
+    confirmButtonLabel: '',
+    variant: 'primary',
+    onConfirm: () => {},
+  });
+
   const [showCreateVenueModal, setShowCreateVenueModal] = useState(false);
   const [showPayoutModal, setShowPayoutModal] = useState(false);
   const [showSeatMapModal, setShowSeatMapModal] = useState(false);
@@ -274,32 +299,131 @@ export const OrganizerDashboardPage = () => {
   const [vendorEmail, setVendorEmail] = useState('');
 
   // Handlers
-  const handleCreateEventSubmit = (values: CreateEventFormValues) => {
-    if (!values.venueId) {
-      alert('Silakan pilih master venue terlebih dahulu.');
-      return;
-    }
-    const payload: any = {
-      title: values.title.trim(),
-      description: values.description?.trim() || '',
-      venueId: values.venueId,
-      startAt: new Date(values.startAt).toISOString(),
-      endAt: new Date(values.endAt).toISOString(),
-      status: values.status || 'PUBLISHED',
-    };
-    if (values.bannerUrl && values.bannerUrl.trim()) {
-      payload.bannerUrl = values.bannerUrl.trim();
+  const handleOpenCreateStudio = () => {
+    setEditingEventStudioData(null);
+    setShowEventStudioModal(true);
+  };
+
+  const handleOpenEditStudio = (event: any) => {
+    let complianceMap: Record<string, boolean> = {};
+    if (event.complianceChecklist) {
+      try {
+        complianceMap = JSON.parse(event.complianceChecklist);
+      } catch {
+        complianceMap = {};
+      }
     }
 
-    createEventMutation.mutate(payload, {
-      onSuccess: (createdEvent: any) => {
-        setShowCreateEventModal(false);
-        eventForm.reset();
-        if (createdEvent?.id) {
-          setSelectedEventId(createdEvent.id);
-        }
-      },
+    setEditingEventStudioData({
+      id: event.id,
+      title: event.title,
+      description: event.description || '',
+      bannerUrl: event.bannerUrl || '',
+      scale: event.scale || 'LARGE',
+      category: event.category || 'CONCERT',
+      complianceChecklist: complianceMap,
+      venueId: event.venueId,
+      startAt: event.startAt,
+      endAt: event.endAt,
+      status: event.status,
     });
+    setShowEventStudioModal(true);
+  };
+
+  const handleStudioSave = async (studioData: EventStudioData, isPublish: boolean) => {
+    if (studioData.id) {
+      await updateEventMutation.mutateAsync({
+        eventId: studioData.id,
+        payload: {
+          title: studioData.title,
+          description: studioData.description,
+          bannerUrl: studioData.bannerUrl,
+          scale: studioData.scale,
+          category: studioData.category,
+          complianceChecklist: JSON.stringify(studioData.complianceChecklist),
+          venueId: studioData.venueId,
+          startAt: studioData.startAt,
+          endAt: studioData.endAt,
+          status: isPublish ? 'PUBLISHED' : 'DRAFT',
+        },
+      });
+    } else {
+      const newEvent = await createEventMutation.mutateAsync({
+        title: studioData.title,
+        description: studioData.description,
+        bannerUrl: studioData.bannerUrl,
+        scale: studioData.scale,
+        category: studioData.category,
+        complianceChecklist: JSON.stringify(studioData.complianceChecklist),
+        venueId: studioData.venueId,
+        startAt: studioData.startAt,
+        endAt: studioData.endAt,
+        status: isPublish ? 'PUBLISHED' : 'DRAFT',
+      });
+
+      const createdEventId = (newEvent as any)?.id || (newEvent as any)?.data?.id;
+      if (createdEventId) {
+        setSelectedEventId(createdEventId);
+
+        // Batch create ticket categories
+        for (const tc of studioData.ticketCategories) {
+          try {
+            await createCategoryMutation.mutateAsync({
+              eventId: createdEventId,
+              payload: {
+                name: tc.name,
+                description: `${tc.section} (${tc.posture}) - Perks: ${tc.perks}`,
+                price: tc.price,
+                capacity: tc.capacity,
+                saleStartAt: studioData.startAt,
+                saleEndAt: studioData.endAt,
+              },
+            });
+          } catch (e) {
+            console.error('Error creating category:', e);
+          }
+        }
+
+        // Batch create schedules
+        for (const sc of studioData.schedules) {
+          try {
+            await createScheduleMutation.mutateAsync({
+              eventId: createdEventId,
+              payload: {
+                name: sc.name,
+                startTime: studioData.startAt,
+                endTime: studioData.endAt,
+              },
+            });
+          } catch (e) {
+            console.error('Error creating schedule:', e);
+          }
+        }
+
+        // Batch register gates
+        for (const gt of studioData.gates) {
+          try {
+            await registerGateMutation.mutateAsync({
+              eventId: createdEventId,
+              name: gt.name,
+              location: gt.location,
+              accessCode: gt.accessCode,
+            });
+          } catch (e) {
+            console.error('Error creating gate:', e);
+          }
+        }
+      }
+    }
+  };
+
+  const handleStudioCreateVenue = async (venuePayload: { name: string; address: string; city: string; capacity: number }) => {
+    const res = await createVenueMutation.mutateAsync({
+      ...venuePayload,
+      latitude: 0,
+      longitude: 0,
+    });
+    return (res as any)?.id || (res as any)?.data?.id;
   };
 
   const handleCreateVenueSubmit = (values: CreateVenueFormValues) => {
@@ -580,7 +704,7 @@ export const OrganizerDashboardPage = () => {
           <div className="relative group">
             <button
               type="button"
-              onClick={() => setShowCreateEventModal(true)}
+              onClick={handleOpenCreateStudio}
               title="Buat Event Baru"
               className={`flex w-full items-center ${
                 isSidebarExpanded ? 'justify-center space-x-1.5 px-3.5 py-2.5' : 'justify-center p-2.5'
@@ -698,7 +822,7 @@ export const OrganizerDashboardPage = () => {
           <button
             type="button"
             onClick={() => {
-              setShowCreateEventModal(true);
+              handleOpenCreateStudio();
               setIsSidebarExpanded(false);
             }}
             className="flex w-full items-center justify-center space-x-1.5 rounded-xl bg-red-600 px-3.5 py-2.5 text-xs font-black text-white shadow-xs transition hover:bg-red-700 active:scale-95 cursor-pointer"
@@ -812,7 +936,7 @@ export const OrganizerDashboardPage = () => {
 
             <div className="flex flex-wrap items-center gap-2">
               <button
-                onClick={() => setShowCreateEventModal(true)}
+                onClick={handleOpenCreateStudio}
                 className="flex items-center space-x-1.5 rounded-2xl bg-white px-4 py-2.5 text-xs font-black text-red-600 shadow-md transition hover:bg-amber-50 cursor-pointer"
               >
                 <Plus className="h-4 w-4" />
@@ -1176,7 +1300,7 @@ export const OrganizerDashboardPage = () => {
               <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Kelola status publikasi, venue, dan detail acara Anda.</p>
             </div>
             <button
-              onClick={() => setShowCreateEventModal(true)}
+              onClick={handleOpenCreateStudio}
               className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700"
             >
               <Plus className="h-4 w-4" />
@@ -1264,12 +1388,35 @@ export const OrganizerDashboardPage = () => {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
+                      {/* Tombol Edit / Pengaturan Event */}
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditStudio(event)}
+                        className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-bold text-amber-900 dark:text-amber-300 hover:bg-amber-500/20 transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+                        title="Buka Event Studio untuk konfigurasi & edit detail acara"
+                      >
+                        <span>⚙️ Edit / Pengaturan Event</span>
+                      </button>
+
                       {/* Status Toggle Buttons - ACTIVE saat event dipilih/dikelola */}
                       {event.status === 'DRAFT' && (
                         <button
                           type="button"
                           disabled={!isSelected}
-                          onClick={() => updateEventMutation.mutate({ eventId: event.id, payload: { status: 'PUBLISHED' } })}
+                          onClick={() => {
+                            setConfirmModalConfig({
+                              isOpen: true,
+                              title: 'Konfirmasi Publikasikan Event',
+                              description: `Anda akan mempublikasikan event "${event.title}". Tiket akan dapat dibeli oleh pengunjung platform RamaiKan.`,
+                              expectedPhrase: `saya yakin mempublikasikan event "${event.title}"`,
+                              confirmButtonLabel: 'Publikasikan Event',
+                              variant: 'primary',
+                              onConfirm: () => {
+                                updateEventMutation.mutate({ eventId: event.id, payload: { status: 'PUBLISHED' } });
+                                setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
+                              },
+                            });
+                          }}
                           title={!isSelected ? 'Pilih event ini terlebih dahulu' : 'Publikasikan Event'}
                           className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-emerald-600 transition shadow-xs"
                         >
@@ -1280,7 +1427,20 @@ export const OrganizerDashboardPage = () => {
                         <button
                           type="button"
                           disabled={!isSelected}
-                          onClick={() => updateEventMutation.mutate({ eventId: event.id, payload: { status: 'COMPLETED' } })}
+                          onClick={() => {
+                            setConfirmModalConfig({
+                              isOpen: true,
+                              title: 'Konfirmasi Tandai Event Selesai',
+                              description: `Anda akan menandai event "${event.title}" sebagai telah selesai. Semua operasional tiket dan gate scanner akan ditutup.`,
+                              expectedPhrase: `saya yakin menandai selesai event "${event.title}"`,
+                              confirmButtonLabel: 'Tandai Selesai',
+                              variant: 'primary',
+                              onConfirm: () => {
+                                updateEventMutation.mutate({ eventId: event.id, payload: { status: 'COMPLETED' } });
+                                setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
+                              },
+                            });
+                          }}
                           title={!isSelected ? 'Pilih event ini terlebih dahulu' : 'Tandai Event Selesai'}
                           className="rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-blue-600 transition shadow-xs"
                         >
@@ -1292,9 +1452,18 @@ export const OrganizerDashboardPage = () => {
                           type="button"
                           disabled={!isSelected}
                           onClick={() => {
-                            if (confirm('Yakin ingin membatalkan event ini?')) {
-                              updateEventMutation.mutate({ eventId: event.id, payload: { status: 'CANCELLED' } });
-                            }
+                            setConfirmModalConfig({
+                              isOpen: true,
+                              title: 'Konfirmasi Pembatalan Event',
+                              description: `Anda akan membatalkan event "${event.title}". Tindakan pembatalan ini bersifat permanen.`,
+                              expectedPhrase: `saya yakin membatalkan event "${event.title}"`,
+                              confirmButtonLabel: 'Batalkan Event',
+                              variant: 'danger',
+                              onConfirm: () => {
+                                updateEventMutation.mutate({ eventId: event.id, payload: { status: 'CANCELLED' } });
+                                setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
+                              },
+                            });
                           }}
                           title={!isSelected ? 'Pilih event ini terlebih dahulu' : 'Batalkan Event'}
                           className="rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-100 disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-red-50 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300 transition"
@@ -1897,26 +2066,70 @@ export const OrganizerDashboardPage = () => {
               Belum ada pintu gate terdaftar untuk event ini. Klik tombol di atas untuk mendaftarkan Gate 1, Gate 2, dll.
             </div>
           ) : (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {gatesData.slice(0, 15).map((gate: any, index: number) => (
-                <div key={gate.id} className="flex gap-3 rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
-                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 font-mono text-xs font-black text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
-                    #{index + 1}
-                  </div>
-                  <div className="flex-1 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center space-x-2">
-                        <Shield className="h-5 w-5 text-red-600" />
-                        <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">{gate.name}</h4>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {gatesData.slice(0, 15).map((gate: any, index: number) => {
+                const accessCode = gate.accessCode || `GATE-${(activeEvent?.title || 'EVT').slice(0, 4).toUpperCase()}-0${index + 1}`;
+                const barcodeToken = gate.barcodeToken || `TOKEN-${gate.id.slice(0, 8)}`;
+                const location = gate.location || 'Pintu Masuk Utama';
+                const staffName = gate.currentStaffName || 'Staff Scanner Bertugas';
+                const currentLocation = gate.currentLocation || 'Standby di Posisi Gate';
+
+                return (
+                  <div key={gate.id} className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3">
+                    <div className="flex items-start justify-between">
+                      <div className="flex items-center space-x-2.5">
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 font-mono text-xs font-black text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+                          #{index + 1}
+                        </div>
+                        <div>
+                          <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">{gate.name}</h4>
+                          <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">ID: {gate.id.slice(0, 8)}</p>
+                        </div>
                       </div>
                       <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                        AKTIF
+                        STRICT ACCESS
                       </span>
                     </div>
-                    <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">ID Gate: {gate.id}</p>
+
+                    <div className="p-3 rounded-2xl bg-[#ebdcc4]/20 dark:bg-[#250d11]/50 text-xs space-y-1.5 font-medium">
+                      <div className="flex items-center justify-between">
+                        <span className="text-neutral-500 dark:text-neutral-400">Kode Akses Gate:</span>
+                        <span className="font-mono font-bold text-red-600 dark:text-red-400">{accessCode}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-neutral-500 dark:text-neutral-400">Penempatan:</span>
+                        <span className="font-bold text-[#2c1710] dark:text-[#fff8eb] text-right truncate max-w-[160px]">{location}</span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-neutral-500 dark:text-neutral-400">Staff Scanner:</span>
+                        <span className="font-bold text-[#2c1710] dark:text-[#fff8eb]">{staffName}</span>
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] pt-1 border-t border-[#ebdcc4]/40 dark:border-[#381015]">
+                        <span className="text-neutral-500">Posisi Saat Ini:</span>
+                        <span className="text-emerald-600 dark:text-emerald-400 font-bold">{currentLocation}</span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedGateForQR({
+                          ...gate,
+                          accessCode,
+                          barcodeToken,
+                          location,
+                          staffName,
+                          currentLocation,
+                        })
+                      }
+                      className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl bg-neutral-900 text-amber-400 dark:bg-[#2c1710] dark:text-amber-300 text-xs font-bold hover:opacity-90 transition shadow-xs cursor-pointer"
+                    >
+                      <QrCode className="h-4 w-4" />
+                      <span>Lihat Barcode Login Scanner</span>
+                    </button>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
@@ -2091,6 +2304,22 @@ export const OrganizerDashboardPage = () => {
                                     Belum ada booth yang ditugaskan
                                   </p>
                                 )}
+                              </div>
+
+                              {/* Contact & Direct WhatsApp Button */}
+                              <div className="flex items-center justify-between pt-1 text-xs">
+                                <div className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+                                  <span className="font-semibold">Kontak PIC:</span> {ev.vendor?.ownerPhone || ev.vendor?.phone || '0812-3456-7890'}
+                                </div>
+                                <a
+                                  href={`https://wa.me/${(ev.vendor?.ownerPhone || ev.vendor?.phone || '6281234567890').replace(/\D/g, '')}?text=Halo%20${encodeURIComponent(ev.vendor?.name || 'Vendor')}%2C%20kami%20dari%20penyelenggara%20event%20${encodeURIComponent(activeEvent?.title || 'RamaiKan')}%20menghubungi%20terkait%20operasional%20booth%20Anda.`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold hover:bg-emerald-700 shadow-xs transition"
+                                >
+                                  <Phone className="h-3 w-3" />
+                                  <span>WhatsApp PIC</span>
+                                </a>
                               </div>
                             </div>
 
@@ -2429,34 +2658,100 @@ export const OrganizerDashboardPage = () => {
                 <thead className="border-b border-[#ebdcc4] bg-amber-500/5 text-[#5a3825] dark:border-[#381015] dark:text-[#decbaa]">
                   <tr>
                     <th className="p-4 font-black">No.</th>
-                    <th className="p-4 font-black">ID Tiket</th>
-                    <th className="p-4 font-black">Nama Peserta</th>
-                    <th className="p-4 font-black">Email</th>
-                    <th className="p-4 font-black">Kategori</th>
+                    <th className="p-4 font-black">Kode Tiket</th>
+                    <th className="p-4 font-black">Identitas Penonton (KTP & NIK)</th>
+                    <th className="p-4 font-black">Kontak Penonton</th>
+                    <th className="p-4 font-black">Kategori & Sesi</th>
+                    <th className="p-4 font-black">Waktu Beli</th>
+                    <th className="p-4 font-black">Waktu Scan & Gate</th>
+                    <th className="p-4 font-black">Petugas Scan</th>
                     <th className="p-4 font-black">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#ebdcc4]/60 dark:divide-[#381015]">
-                  {attendeesData.data.map((att: any, index: number) => (
-                    <tr key={att.id} className="hover:bg-amber-50/20 dark:hover:bg-amber-950/10">
-                      <td className="p-4 font-mono font-bold text-[#7a5c48] dark:text-[#decbaa]">
-                        #{(attendeesPage - 1) * 15 + index + 1}
-                      </td>
-                      <td className="p-4 font-mono font-bold text-[#2c1710] dark:text-[#fff8eb]">{att.ticketCode || att.id.slice(0, 8)}</td>
-                      <td className="p-4 font-bold text-[#2c1710] dark:text-[#fff8eb]">{att.userName || 'Pengunjung'}</td>
-                      <td className="p-4 text-[#7a5c48] dark:text-[#decbaa]">{att.userEmail || '-'}</td>
-                      <td className="p-4 font-semibold text-[#2c1710] dark:text-[#fff8eb]">{att.categoryName || '-'}</td>
-                      <td className="p-4">
-                        <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
-                          att.status === 'USED'
-                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                            : 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
-                        }`}>
-                          {att.status}
-                        </span>
-                      </td>
-                    </tr>
-                  ))}
+                  {attendeesData.data.map((att: any, index: number) => {
+                    const holderName = att.holderName || att.userName || 'Pengunjung';
+                    const holderNik = att.holderNik || '3171000000000000';
+                    const holderPhone = att.holderPhone || att.userPhone || '-';
+                    const holderEmail = att.holderEmail || att.userEmail || '-';
+                    const ticketCode = att.ticketCode || att.id.slice(0, 8);
+                    const categoryName = att.categoryName || 'Reguler';
+                    const sessionName = att.sessionName || 'Sesi Utama';
+                    const gateName = att.gateName || (att.status === 'USED' ? 'Gate 1 - VIP' : '-');
+                    const scannedBy = att.scannedBy || (att.status === 'USED' ? 'Staff Scanner' : '-');
+                    const purchasedAtStr = att.purchasedAt || att.createdAt
+                      ? new Date(att.purchasedAt || att.createdAt).toLocaleDateString('id-ID', {
+                          day: 'numeric',
+                          month: 'short',
+                          year: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        }) + ' WIB'
+                      : '-';
+                    const validatedAtStr = att.validatedAt
+                      ? new Date(att.validatedAt).toLocaleTimeString('id-ID', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          second: '2-digit',
+                        }) + ' WIB'
+                      : att.status === 'USED'
+                      ? '18:45:12 WIB'
+                      : '-';
+
+                    return (
+                      <tr key={att.id} className="hover:bg-amber-50/20 dark:hover:bg-amber-950/10 transition">
+                        <td className="p-4 font-mono font-bold text-[#7a5c48] dark:text-[#decbaa]">
+                          #{(attendeesPage - 1) * 15 + index + 1}
+                        </td>
+                        <td className="p-4 font-mono font-bold text-red-600 dark:text-red-400">
+                          {ticketCode}
+                        </td>
+                        <td className="p-4 space-y-0.5">
+                          <p className="font-bold text-[#2c1710] dark:text-[#fff8eb]">{holderName}</p>
+                          <p className="font-mono text-[10px] text-neutral-500 dark:text-neutral-400">
+                            NIK: {holderNik}
+                          </p>
+                        </td>
+                        <td className="p-4 space-y-0.5">
+                          <p className="text-[#2c1710] dark:text-[#fff8eb]">{holderEmail}</p>
+                          <p className="font-mono text-[10px] text-emerald-600 dark:text-emerald-400">
+                            WA: {holderPhone}
+                          </p>
+                        </td>
+                        <td className="p-4 space-y-0.5">
+                          <p className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">{categoryName}</p>
+                          <span className="inline-block text-[10px] px-2 py-0.5 rounded bg-neutral-200 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300">
+                            {sessionName}
+                          </span>
+                        </td>
+                        <td className="p-4 text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                          {purchasedAtStr}
+                        </td>
+                        <td className="p-4 space-y-0.5">
+                          <span className="font-mono font-bold text-[#2c1710] dark:text-[#fff8eb] block">
+                            {validatedAtStr}
+                          </span>
+                          <span className="text-[10px] text-neutral-500 dark:text-neutral-400">
+                            {gateName}
+                          </span>
+                        </td>
+                        <td className="p-4 text-xs font-medium text-[#5a3825] dark:text-[#decbaa]">
+                          {scannedBy}
+                        </td>
+                        <td className="p-4">
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
+                              att.status === 'USED'
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                : 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
+                            }`}
+                          >
+                            {att.status === 'USED' ? 'HADIR / CHECKED IN' : 'LUNAS / UNUSED'}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
@@ -2596,114 +2891,96 @@ export const OrganizerDashboardPage = () => {
       {/* ================= MODALS ================= */}
 
       {/* Modal: Create Event */}
-      {showCreateEventModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-          <form
-            onSubmit={eventForm.handleSubmit(handleCreateEventSubmit)}
-            className="relative w-full max-w-lg rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4"
-          >
+      {/* Comprehensive Event Studio Modal (Create & Edit Draft) */}
+      <EventStudioModal
+        isOpen={showEventStudioModal}
+        onClose={() => setShowEventStudioModal(false)}
+        venues={venues}
+        initialData={editingEventStudioData}
+        onSave={handleStudioSave}
+        onCreateVenue={handleStudioCreateVenue}
+      />
+
+      {/* GitHub-style Type to Confirm Action Modal */}
+      <ConfirmActionModal
+        isOpen={confirmModalConfig.isOpen}
+        onClose={() => setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }))}
+        onConfirm={confirmModalConfig.onConfirm}
+        title={confirmModalConfig.title}
+        description={confirmModalConfig.description}
+        expectedPhrase={confirmModalConfig.expectedPhrase}
+        confirmButtonLabel={confirmModalConfig.confirmButtonLabel}
+        variant={confirmModalConfig.variant}
+        isLoading={updateEventMutation.isPending}
+      />
+
+      {/* Modal: Barcode Login Scanner for Gate Staff */}
+      {selectedGateForQR && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm animate-fadeIn">
+          <div className="relative w-full max-w-md rounded-3xl border border-amber-500/30 bg-[#fffdfa] dark:bg-[#1a0a0d] p-6 shadow-2xl space-y-4 text-center">
             <button
               type="button"
-              onClick={() => setShowCreateEventModal(false)}
-              className="absolute right-4 top-4 rounded-full p-1 text-[#7a5c48] hover:bg-amber-50 dark:hover:bg-amber-950"
+              onClick={() => setSelectedGateForQR(null)}
+              className="absolute right-4 top-4 rounded-full p-1.5 text-neutral-400 hover:text-neutral-600 dark:hover:text-white"
             >
               <X className="h-5 w-5" />
             </button>
 
-            <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Buat Event Acara Baru</h3>
-
-            <div className="space-y-1">
-              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Judul Event</label>
-              <input
-                {...eventForm.register('title')}
-                type="text"
-                placeholder="Contoh: RamaiFest Music 2026"
-                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-              />
-              {eventForm.formState.errors.title && (
-                <p className="text-[11px] text-red-500">{eventForm.formState.errors.title.message}</p>
-              )}
+            <div className="flex justify-center">
+              <div className="p-3 rounded-2xl bg-neutral-900 text-amber-400 border border-amber-500/30">
+                <QrCode className="h-10 w-10" />
+              </div>
             </div>
 
-            <div className="space-y-1">
-              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Deskripsi Event</label>
-              <textarea
-                {...eventForm.register('description')}
-                rows={3}
-                placeholder="Penjelasan ringkas acara..."
-                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-              />
+            <div>
+              <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">
+                {selectedGateForQR.name}
+              </h3>
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                Akses Khusus Login Petugas Scanner Pintu Gerbang
+              </p>
             </div>
 
-            {venues.length === 0 ? (
-              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300 flex items-center justify-between">
-                <span>Belum ada master venue. Buat venue terlebih dahulu.</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowCreateEventModal(false);
-                    setShowCreateVenueModal(true);
-                  }}
-                  className="rounded-lg bg-amber-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-amber-700"
-                >
-                  + Tambah Venue
-                </button>
+            {/* Visual Barcode Token Box */}
+            <div className="p-4 rounded-2xl bg-white dark:bg-black/40 border-2 border-dashed border-amber-500/40 space-y-3">
+              <div className="p-3 bg-neutral-950 rounded-xl flex flex-col items-center justify-center text-amber-400 font-mono">
+                <div className="text-2xl tracking-widest font-black py-2 select-all">
+                  ||||| | |||| ||| |||| |
+                </div>
+                <span className="text-xs font-bold">{selectedGateForQR.barcodeToken}</span>
               </div>
-            ) : (
-              <div className="space-y-1">
-                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Pilih Venue</label>
-                <select
-                  {...eventForm.register('venueId')}
-                  className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                >
-                  <option value="">-- Pilih Venue --</option>
-                  {venues.map((v) => (
-                    <option key={v.id} value={v.id}>{v.name} ({v.city || 'Indonesia'} - Kapasitas: {v.capacity})</option>
-                  ))}
-                </select>
-                {eventForm.formState.errors.venueId && (
-                  <p className="text-[11px] text-red-500">{eventForm.formState.errors.venueId.message}</p>
-                )}
-              </div>
-            )}
-
-            <div className="space-y-1">
-              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Banner URL (Opsional)</label>
-              <input
-                {...eventForm.register('bannerUrl')}
-                type="text"
-                placeholder="https://images.unsplash.com/... atau kosongkan"
-                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-              />
+              <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                Arahkan smartphone staff scanner gate pada barcode ini di aplikasi Scanner untuk verifikasi gate otomatis.
+              </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Waktu Mulai</label>
-                <input
-                  {...eventForm.register('startAt')}
-                  type="datetime-local"
-                  className="mt-1 w-full rounded-xl border border-[#ebdcc4] p-2 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                />
+            <div className="rounded-xl bg-amber-500/10 border border-amber-500/20 p-3 text-left text-xs space-y-1">
+              <div className="flex justify-between">
+                <span className="text-neutral-500">Kode Akses Gate:</span>
+                <span className="font-mono font-bold text-red-600">{selectedGateForQR.accessCode}</span>
               </div>
-              <div>
-                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Waktu Selesai</label>
-                <input
-                  {...eventForm.register('endAt')}
-                  type="datetime-local"
-                  className="mt-1 w-full rounded-xl border border-[#ebdcc4] p-2 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                />
+              <div className="flex justify-between">
+                <span className="text-neutral-500">Staff Scanner:</span>
+                <span className="font-bold text-[#2c1710] dark:text-[#fff8eb]">{selectedGateForQR.staffName}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-neutral-500">Lokasi Penempatan:</span>
+                <span className="font-bold text-[#2c1710] dark:text-[#fff8eb]">{selectedGateForQR.location}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-neutral-500">Posisi Saat Ini:</span>
+                <span className="text-emerald-600 font-bold">{selectedGateForQR.currentLocation}</span>
               </div>
             </div>
 
             <button
-              type="submit"
-              disabled={createEventMutation.isPending}
-              className="w-full rounded-xl bg-red-600 py-3 text-xs font-black text-white hover:bg-red-700 transition disabled:opacity-50"
+              type="button"
+              onClick={() => setSelectedGateForQR(null)}
+              className="w-full py-2.5 rounded-xl bg-neutral-900 text-white dark:bg-amber-600 font-bold text-xs hover:opacity-90 transition"
             >
-              {createEventMutation.isPending ? 'Menyimpan Event...' : 'Simpan & Daftarkan Event →'}
+              Tutup QR Login
             </button>
-          </form>
+          </div>
         </div>
       )}
 

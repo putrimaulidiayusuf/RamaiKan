@@ -12,11 +12,25 @@ export interface Venue {
   updatedAt: string;
 }
 
+export type EventScale = 'LARGE' | 'SMALL';
+export type EventCategoryType = 'CONCERT' | 'CULINARY' | 'WORKSHOP' | 'EXHIBITION' | 'SPORTS';
+
+export interface ComplianceItem {
+  id: string;
+  label: string;
+  description: string;
+  required: boolean;
+  checked: boolean;
+}
+
 export interface Event {
   id: string;
   title: string;
   description?: string | null;
   bannerUrl?: string | null;
+  scale?: EventScale;
+  category?: EventCategoryType;
+  complianceChecklist?: string | null;
   status: 'DRAFT' | 'PUBLISHED' | 'COMPLETED' | 'CANCELLED';
   venueId: string;
   venue?: Venue;

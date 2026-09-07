@@ -11,6 +11,8 @@ export const GateDashboardPage = () => {
   const [isOnline, setIsOnline] = useState(true);
   const [ticketInput, setTicketInput] = useState('');
   const [gateId, setGateId] = useState('gate-main-01');
+  const [gateAccessCode, setGateAccessCode] = useState('GATE-VIP-01');
+  const [gateLocation] = useState('Lobby Barat Ground Floor (VIP Entrance)');
   const [deviceId, setDeviceId] = useState('device-scanner-01');
   const [eventId, setEventId] = useState('ev-001');
 
@@ -159,7 +161,21 @@ export const GateDashboardPage = () => {
             </div>
 
             <form onSubmit={handleValidateOnline} className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
+              <div className="rounded-2xl border border-indigo-500/20 bg-indigo-500/5 p-3 text-xs space-y-1 dark:border-indigo-500/30">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-indigo-950 dark:text-indigo-200">
+                    🚪 Pintu Gate Aktif: <span className="font-mono text-indigo-600 dark:text-indigo-400">{gateAccessCode}</span>
+                  </span>
+                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                    STRICT AUDIT ON
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Lokasi Pos: {gateLocation} · Setiap scan mencatat waktu presisi & identitas staff scanner.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400">Gate ID</label>
                   <input
@@ -167,6 +183,15 @@ export const GateDashboardPage = () => {
                     value={gateId}
                     onChange={(e) => setGateId(e.target.value)}
                     className="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs font-mono text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-400">Kode Akses Gate</label>
+                  <input
+                    type="text"
+                    value={gateAccessCode}
+                    onChange={(e) => setGateAccessCode(e.target.value)}
+                    className="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs font-mono font-bold text-red-600 dark:border-slate-800 dark:bg-slate-900 dark:text-red-400"
                   />
                 </div>
                 <div>

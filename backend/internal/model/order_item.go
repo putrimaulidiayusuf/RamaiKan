@@ -11,6 +11,9 @@ type OrderItem struct {
 	Price            float64   `gorm:"column:price;type:decimal(15,2);not null" json:"price"`
 	Quantity         int       `gorm:"column:quantity;type:int;default:1;not null" json:"quantity"`
 	Subtotal         float64   `gorm:"column:subtotal;type:decimal(15,2);not null" json:"subtotal"`
+	HolderName       *string   `gorm:"column:holder_name;type:varchar(100)" json:"holderName,omitempty"`
+	HolderNIK        *string   `gorm:"column:holder_nik;type:varchar(30)" json:"holderNik,omitempty"`
+	HolderPhone      *string   `gorm:"column:holder_phone;type:varchar(30)" json:"holderPhone,omitempty"`
 	CreatedAt        time.Time `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
 	UpdatedAt        time.Time `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
 }
