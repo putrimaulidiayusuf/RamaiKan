@@ -13,6 +13,9 @@ type UserRepository interface {
 	FindByEmail(email string) (*model.User, error)
 	FindByID(id string) (*model.User, error)
 	Update(user *model.User) error
+	FindStaffByUserID(userID string) (*model.OrganizerStaff, error)
+	FindLatestSubscriptionByUserID(userID string) (*model.Subscription, error)
+	UpdateSubscriptionStatus(subscriptionID string, status string) error
 }
 
 type userRepository struct {
@@ -59,3 +62,35 @@ func (r *userRepository) FindByID(id string) (*model.User, error) {
 func (r *userRepository) Update(user *model.User) error {
 	return r.db.Save(user).Error
 }
+
+// FindStaffByUserID retrieves the organizer staff record for a given user ID.
+func (r *userRepository) FindStaffByUserID(userID string) (*model.OrganizerStaff, error) {
+	var staff model.OrganizerStaff
+	err := r.db.Preload("Gate").Where("user_id = ?", userID).First(&staff).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &staff, nil
+}
+
+// FindLatestSubscriptionByUserID retrieves the most recent subscription for a user.
+func (r *userRepository) FindLatestSubscriptionByUserID(userID string) (*model.Subscription, error) {
+	var sub model.Subscription
+	err := r.db.Where("user_id = ?", userID).Order("created_at DESC").First(&sub).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &sub, nil
+}
+
+// UpdateSubscriptionStatus updates the status of a subscription.
+func (r *userRepository) UpdateSubscriptionStatus(subscriptionID string, status string) error {
+	return r.db.Model(&model.Subscription{}).Where("id = ?", subscriptionID).Update("status", status).Error
+}
+

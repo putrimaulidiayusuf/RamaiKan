@@ -14,12 +14,14 @@ import (
 type MockUserRepository struct {
 	usersByID    map[string]*model.User
 	usersByEmail map[string]*model.User
+	subsByUserID map[string]*model.Subscription
 }
 
 func NewMockUserRepository() *MockUserRepository {
 	return &MockUserRepository{
 		usersByID:    make(map[string]*model.User),
 		usersByEmail: make(map[string]*model.User),
+		subsByUserID: make(map[string]*model.Subscription),
 	}
 }
 
@@ -46,6 +48,24 @@ func (m *MockUserRepository) Update(user *model.User) error {
 	}
 	m.usersByID[user.ID] = user
 	m.usersByEmail[user.Email] = user
+	return nil
+}
+
+func (m *MockUserRepository) FindStaffByUserID(userID string) (*model.OrganizerStaff, error) {
+	return nil, nil
+}
+
+func (m *MockUserRepository) FindLatestSubscriptionByUserID(userID string) (*model.Subscription, error) {
+	return m.subsByUserID[userID], nil
+}
+
+func (m *MockUserRepository) UpdateSubscriptionStatus(subscriptionID string, status string) error {
+	for _, sub := range m.subsByUserID {
+		if sub.ID == subscriptionID {
+			sub.Status = status
+			return nil
+		}
+	}
 	return nil
 }
 
@@ -173,3 +193,78 @@ func TestAuthService_VerifyToken(t *testing.T) {
 		t.Errorf("Expected ErrInvalidToken, got %v", err)
 	}
 }
+
+func TestAuthService_SubscriptionLoginCheck(t *testing.T) {
+	cfg := &config.Config{JWTSecret: "test-secret"}
+	repo := NewMockUserRepository()
+	authSvc := NewAuthService(repo, cfg)
+
+	// Hash a standard password
+	pwd := "password123"
+	regReq := &RegisterRequest{
+		Email:    "organizer@test.com",
+		Password: pwd,
+		Name:     "Test Organizer",
+	}
+	user, err := authSvc.Register(regReq)
+	if err != nil {
+		t.Fatalf("Failed to register: %v", err)
+	}
+	// Change user role to ORGANIZER
+	user.Role = model.RoleOrganizer
+	_ = repo.Update(user)
+
+	// Scenario 1: Active Subscription -> Login succeeds
+	tenantID := "tenant-1"
+	futureDate := time.Now().Add(30 * 24 * time.Hour)
+	activeSub := &model.Subscription{
+		ID:        "sub-active-1",
+		TenantID:  &tenantID,
+		UserID:    &user.ID,
+		Status:    model.SubscriptionStatusActive,
+		StartDate: &time.Time{},
+		EndDate:   &futureDate,
+	}
+	repo.subsByUserID[user.ID] = activeSub
+
+	loginRes, err := authSvc.Login(&LoginRequest{Email: user.Email, Password: pwd})
+	if err != nil {
+		t.Fatalf("Expected successful login with active subscription, got error: %v", err)
+	}
+	if loginRes.User.ID != user.ID {
+		t.Errorf("Expected user ID %s, got %s", user.ID, loginRes.User.ID)
+	}
+
+	// Scenario 2: Expired Subscription -> Login rejected with ErrSubscriptionExpired
+	pastDate := time.Now().Add(-24 * time.Hour)
+	expiredSub := &model.Subscription{
+		ID:        "sub-expired-1",
+		TenantID:  &tenantID,
+		UserID:    &user.ID,
+		Status:    model.SubscriptionStatusActive, // Was active, but end date passed
+		StartDate: &time.Time{},
+		EndDate:   &pastDate,
+	}
+	repo.subsByUserID[user.ID] = expiredSub
+
+	_, err = authSvc.Login(&LoginRequest{Email: user.Email, Password: pwd})
+	if err == nil {
+		t.Fatalf("Expected login rejection for expired subscription, but login succeeded")
+	}
+	if !errors.Is(err, ErrSubscriptionExpired) {
+		t.Errorf("Expected ErrSubscriptionExpired, got %v", err)
+	}
+
+	// Verify that user status is now INACTIVE in repo
+	updatedUser, _ := repo.FindByID(user.ID)
+	if updatedUser.Status != model.StatusInactive {
+		t.Errorf("Expected user status to be INACTIVE, got %s", updatedUser.Status)
+	}
+
+	// Scenario 3: Login attempt when account status is INACTIVE
+	_, err = authSvc.Login(&LoginRequest{Email: user.Email, Password: pwd})
+	if err == nil || !errors.Is(err, ErrSubscriptionExpired) {
+		t.Errorf("Expected ErrSubscriptionExpired on subsequent inactive login attempt, got %v", err)
+	}
+}
+

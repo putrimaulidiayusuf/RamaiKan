@@ -11,6 +11,7 @@ import (
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/config"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/model"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/repository"
+	"golang.org/x/crypto/bcrypt"
 )
 
 // Sentinel errors for gate operations
@@ -33,6 +34,15 @@ type RegisterGateRequest struct {
 	AccessCode    *string `json:"accessCode"`
 	ScanStartTime *string `json:"scanStartTime"`
 	ScanEndTime   *string `json:"scanEndTime"`
+}
+
+type CreateOrganizerStaffRequest struct {
+	Name      string  `json:"name" binding:"required"`
+	Email     string  `json:"email" binding:"required,email"`
+	Password  string  `json:"password" binding:"required,min=6"`
+	StaffCode string  `json:"staffCode" binding:"required"`
+	Position  *string `json:"position"`
+	GateID    *string `json:"gateId"`
 }
 
 type OnlineValidateRequest struct {
@@ -86,6 +96,18 @@ type SyncResponse struct {
 	Anomalies       []SyncAnomaly `json:"anomalies"`
 }
 
+type StaffAssignmentResponse struct {
+	ServerTime    time.Time         `json:"serverTime"`
+	GateStatus    string            `json:"gateStatus"` // "OPEN" or "CLOSED"
+	Gate          *model.Gate       `json:"gate"`
+	Event         *model.Event      `json:"event"`
+	DefaultDevice *model.GateDevice `json:"defaultDevice"`
+	StaffCode     *string           `json:"staffCode,omitempty"`
+	Position      *string           `json:"position,omitempty"`
+	StaffName     string            `json:"staffName,omitempty"`
+	OrganizerName string            `json:"organizerName,omitempty"`
+}
+
 // Service interface
 
 type GateService interface {
@@ -94,26 +116,36 @@ type GateService interface {
 	DownloadWhitelist(userID string, deviceID string, eventID string) (*WhitelistResponse, error)
 	ValidateTicketOnline(userID string, req *OnlineValidateRequest) (*GateValidationResponse, error)
 	SyncOfflineLogs(userID string, req *SyncOfflineRequest) (*SyncResponse, error)
+	GetStaffAssignment(userID string) (*StaffAssignmentResponse, error)
+	GetMyGateLogs(userID string, limit int) ([]model.GateLog, error)
+	CreateOrganizerStaff(organizerUserID string, req *CreateOrganizerStaffRequest) (*model.OrganizerStaff, error)
+	ListOrganizerStaffs(organizerUserID string) ([]model.OrganizerStaff, error)
+	DeleteOrganizerStaff(organizerUserID string, staffID string) error
+	DeleteGate(organizerUserID string, gateID string) error
+	GetGateReport(organizerUserID string, eventID string) (*repository.GateScanReportData, error)
 }
 
 type gateService struct {
-	gateRepo   repository.GateRepository
-	ticketRepo repository.TicketRepository
-	userRepo   repository.UserRepository
-	cfg        *config.Config
+	gateRepo      repository.GateRepository
+	ticketRepo    repository.TicketRepository
+	userRepo      repository.UserRepository
+	organizerRepo repository.OrganizerRepository
+	cfg           *config.Config
 }
 
 func NewGateService(
 	gateRepo repository.GateRepository,
 	ticketRepo repository.TicketRepository,
 	userRepo repository.UserRepository,
+	organizerRepo repository.OrganizerRepository,
 	cfg *config.Config,
 ) GateService {
 	return &gateService{
-		gateRepo:   gateRepo,
-		ticketRepo: ticketRepo,
-		userRepo:   userRepo,
-		cfg:        cfg,
+		gateRepo:      gateRepo,
+		ticketRepo:    ticketRepo,
+		userRepo:      userRepo,
+		organizerRepo: organizerRepo,
+		cfg:           cfg,
 	}
 }
 
@@ -549,3 +581,257 @@ func (s *gateService) logGateScan(ticketID, deviceID, gateID string, userID *str
 		ScannedAt:    scannedAt,
 	})
 }
+
+func (s *gateService) GetStaffAssignment(userID string) (*StaffAssignmentResponse, error) {
+	now := time.Now()
+
+	user, err := s.userRepo.FindByID(userID)
+	if err != nil {
+		return nil, err
+	}
+	if user == nil {
+		return nil, errors.New("user not found")
+	}
+
+	staff, _ := s.userRepo.FindStaffByUserID(userID)
+
+	var targetGate *model.Gate
+	if staff != nil && staff.GateID != nil && *staff.GateID != "" {
+		g, err := s.gateRepo.FindGateByID(*staff.GateID)
+		if err == nil && g != nil {
+			targetGate = g
+		}
+	}
+
+	if targetGate == nil && user.TenantID != nil && *user.TenantID != "" {
+		gates, err := s.gateRepo.FindGatesByTenantID(*user.TenantID)
+		if err == nil && len(gates) > 0 {
+			targetGate = &gates[0]
+		}
+	}
+
+	if targetGate == nil {
+		return &StaffAssignmentResponse{
+			ServerTime: now,
+			GateStatus: "CLOSED",
+		}, nil
+	}
+
+	currentHourMin := now.Format("15:04")
+	gateStatus := "OPEN"
+	if targetGate.ScanStartTime != nil && *targetGate.ScanStartTime != "" && len(*targetGate.ScanStartTime) == 5 && currentHourMin < *targetGate.ScanStartTime {
+		gateStatus = "CLOSED"
+	}
+	if targetGate.ScanEndTime != nil && *targetGate.ScanEndTime != "" && len(*targetGate.ScanEndTime) == 5 && currentHourMin > *targetGate.ScanEndTime {
+		gateStatus = "CLOSED"
+	}
+	if targetGate.Status == model.GateStatusInactive {
+		gateStatus = "CLOSED"
+	}
+
+	var event *model.Event
+	if targetGate.EventID != nil && *targetGate.EventID != "" {
+		evt, _ := s.gateRepo.FindEventByID(*targetGate.EventID)
+		event = evt
+	}
+
+	var defaultDevice *model.GateDevice
+	if targetGate.VenueID != nil && *targetGate.VenueID != "" {
+		dev, _ := s.gateRepo.FindDefaultDeviceForVenue(*targetGate.VenueID)
+		defaultDevice = dev
+	}
+
+	var staffCode, position *string
+	var organizerName string
+	if staff != nil {
+		staffCode = staff.StaffCode
+		position = staff.Position
+		if staff.OrganizerID != "" && s.organizerRepo != nil {
+			org, _ := s.organizerRepo.FindContextByUserID(staff.OrganizerID)
+			if org != nil {
+				organizerName = org.CompanyName
+			}
+		}
+	}
+
+	return &StaffAssignmentResponse{
+		ServerTime:    now,
+		GateStatus:    gateStatus,
+		Gate:          targetGate,
+		Event:         event,
+		DefaultDevice: defaultDevice,
+		StaffCode:     staffCode,
+		Position:      position,
+		StaffName:     user.Name,
+		OrganizerName: organizerName,
+	}, nil
+}
+
+func (s *gateService) GetMyGateLogs(userID string, limit int) ([]model.GateLog, error) {
+	return s.gateRepo.FindGateLogsByUserID(userID, limit)
+}
+
+func (s *gateService) CreateOrganizerStaff(organizerUserID string, req *CreateOrganizerStaffRequest) (*model.OrganizerStaff, error) {
+	org, err := s.organizerRepo.FindContextByUserID(organizerUserID)
+	if err != nil {
+		return nil, err
+	}
+	if org == nil {
+		return nil, errors.New("organizer profile not found")
+	}
+
+	// Check if email already exists
+	existingUser, err := s.userRepo.FindByEmail(req.Email)
+	if err != nil {
+		return nil, err
+	}
+	if existingUser != nil {
+		return nil, errors.New("email sudah terdaftar sebagai pengguna lain")
+	}
+
+	// Check if staff code is already in use by this organizer
+	existingStaff, err := s.gateRepo.FindStaffByCode(org.ID, req.StaffCode)
+	if err == nil && existingStaff != nil {
+		return nil, errors.New("kode staff sudah digunakan oleh petugas lain di organizer Anda")
+	}
+
+	// Hash password
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	if err != nil {
+		return nil, fmt.Errorf("failed to hash password: %w", err)
+	}
+
+	// Create User with RoleGateStaff
+	newUser := &model.User{
+		ID:       uuid.New().String(),
+		TenantID: &org.TenantID,
+		Name:     req.Name,
+		Email:    req.Email,
+		Password: string(hashedPassword),
+		Role:     model.RoleGateStaff,
+		Status:   model.StatusActive,
+	}
+	if err := s.userRepo.Create(newUser); err != nil {
+		return nil, fmt.Errorf("failed to create staff user: %w", err)
+	}
+
+	// Create OrganizerStaff
+	staff := &model.OrganizerStaff{
+		ID:          uuid.New().String(),
+		OrganizerID: org.ID,
+		UserID:      newUser.ID,
+		StaffCode:   &req.StaffCode,
+		Position:    req.Position,
+		GateID:      req.GateID,
+		Status:      "ACTIVE",
+	}
+	if err := s.gateRepo.CreateOrganizerStaff(staff); err != nil {
+		return nil, fmt.Errorf("failed to save organizer staff record: %w", err)
+	}
+
+	staff.User = newUser
+	if req.GateID != nil && *req.GateID != "" {
+		g, _ := s.gateRepo.FindGateByID(*req.GateID)
+		staff.Gate = g
+	}
+
+	return staff, nil
+}
+
+func (s *gateService) ListOrganizerStaffs(organizerUserID string) ([]model.OrganizerStaff, error) {
+	org, err := s.organizerRepo.FindContextByUserID(organizerUserID)
+	if err != nil {
+		return nil, err
+	}
+	if org == nil {
+		return nil, errors.New("organizer profile not found")
+	}
+
+	return s.gateRepo.FindStaffsByOrganizerID(org.ID)
+}
+
+func (s *gateService) DeleteOrganizerStaff(organizerUserID string, staffID string) error {
+	org, err := s.organizerRepo.FindContextByUserID(organizerUserID)
+	if err != nil {
+		return err
+	}
+	if org == nil {
+		return errors.New("organizer profile not found")
+	}
+
+	staff, err := s.gateRepo.FindStaffByID(staffID)
+	if err != nil {
+		return err
+	}
+	if staff == nil || staff.OrganizerID != org.ID {
+		return errors.New("petugas tidak ditemukan pada organizer Anda")
+	}
+
+	if err := s.gateRepo.DeleteStaff(staffID); err != nil {
+		return err
+	}
+
+	user, _ := s.userRepo.FindByID(staff.UserID)
+	if user != nil {
+		user.Status = model.StatusInactive
+		_ = s.userRepo.Update(user)
+	}
+
+	return nil
+}
+
+func (s *gateService) DeleteGate(organizerUserID string, gateID string) error {
+	gate, err := s.gateRepo.FindGateByID(gateID)
+	if err != nil {
+		return err
+	}
+	if gate == nil {
+		return errors.New("gate not found")
+	}
+
+	if gate.EventID == nil {
+		return errors.New("event not associated with gate")
+	}
+
+	event, err := s.gateRepo.FindEventByID(*gate.EventID)
+	if err != nil {
+		return err
+	}
+	if event == nil {
+		return errors.New("event not found")
+	}
+
+	org, err := s.organizerRepo.FindContextByUserID(organizerUserID)
+	if err != nil {
+		return err
+	}
+	if org == nil || event.OrganizerID != org.ID {
+		return errors.New("access denied")
+	}
+
+	return s.gateRepo.DeleteGate(gateID)
+}
+
+func (s *gateService) GetGateReport(organizerUserID string, eventID string) (*repository.GateScanReportData, error) {
+	org, err := s.organizerRepo.FindContextByUserID(organizerUserID)
+	if err != nil {
+		return nil, err
+	}
+	if org == nil {
+		return nil, errors.New("organizer profile not found")
+	}
+
+	event, err := s.gateRepo.FindEventByID(eventID)
+	if err != nil {
+		return nil, err
+	}
+	if event == nil {
+		return nil, errors.New("event not found")
+	}
+	if event.OrganizerID != org.ID {
+		return nil, errors.New("access denied: event does not belong to your organizer")
+	}
+
+	return s.gateRepo.GetGateScanReport(eventID)
+}
+

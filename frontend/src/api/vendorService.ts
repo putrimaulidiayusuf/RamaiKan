@@ -3,6 +3,8 @@ import type { ApiResponse } from '../types';
 import type {
   Vendor,
   Booth,
+  CreateBoothPayload,
+  UpdateBoothPayload,
   EventVendor,
   VendorOverview,
   AvailableEventItem,
@@ -92,6 +94,20 @@ export const vendorService = {
   getMyBooths: async (): Promise<Booth[]> => {
     const res = await apiClient.get<ApiResponse<Booth[]>>('/vendors/booths');
     return res.data.data;
+  },
+
+  createBooth: async (payload: CreateBoothPayload): Promise<Booth> => {
+    const res = await apiClient.post<ApiResponse<Booth>>('/vendors/booths', payload);
+    return res.data.data;
+  },
+
+  updateBooth: async (boothId: string, payload: UpdateBoothPayload): Promise<Booth> => {
+    const res = await apiClient.patch<ApiResponse<Booth>>(`/vendors/booths/${boothId}`, payload);
+    return res.data.data;
+  },
+
+  deleteBooth: async (boothId: string): Promise<void> => {
+    await apiClient.delete(`/vendors/booths/${boothId}`);
   },
 
   // Organizer-side vendor management endpoints

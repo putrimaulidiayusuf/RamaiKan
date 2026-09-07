@@ -48,6 +48,17 @@ export const useUpdateEvent = () => {
   });
 };
 
+export const useDeleteEvent = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (eventId: string) => organizerService.deleteEvent(eventId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['organizer-events'] });
+      queryClient.invalidateQueries({ queryKey: ['events'] });
+    },
+  });
+};
+
 // Analytics & Reports
 export const useEventSalesReport = (eventId: string) =>
   useQuery({
@@ -141,6 +152,20 @@ export const useRegisterGate = () => {
     mutationFn: (payload: RegisterGatePayload) => organizerService.registerGate(payload),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['event-gates', variables.eventId] });
+    },
+  });
+};
+
+export const useDeleteGate = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ gateId }: { gateId: string; eventId?: string }) => organizerService.deleteGate(gateId),
+    onSuccess: (_, variables) => {
+      if (variables.eventId) {
+        queryClient.invalidateQueries({ queryKey: ['event-gates', variables.eventId] });
+      } else {
+        queryClient.invalidateQueries({ queryKey: ['event-gates'] });
+      }
     },
   });
 };
@@ -240,6 +265,40 @@ export const useDeleteEventSchedule = () => {
       organizerService.deleteEventSchedule(eventId, scheduleId),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['event-schedules', variables.eventId] });
+    },
+  });
+};
+
+// Staff Management (Gate Staff Mobile Accounts)
+export const useOrganizerStaffs = () =>
+  useQuery({
+    queryKey: ['organizer-staffs'],
+    queryFn: () => organizerService.listOrganizerStaffs(),
+  });
+
+export const useCreateOrganizerStaff = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: {
+      name: string;
+      email: string;
+      password: string;
+      staffCode: string;
+      position?: string;
+      gateId?: string;
+    }) => organizerService.createOrganizerStaff(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['organizer-staffs'] });
+    },
+  });
+};
+
+export const useDeleteOrganizerStaff = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (staffId: string) => organizerService.deleteOrganizerStaff(staffId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['organizer-staffs'] });
     },
   });
 };

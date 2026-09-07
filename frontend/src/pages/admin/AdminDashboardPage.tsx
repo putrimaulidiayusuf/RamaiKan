@@ -1,883 +1,3827 @@
-import { useState } from 'react';
+import React, { useState } from 'react';
+import { Pagination } from '../../components/common/Pagination';
 import { useQueryClient } from '@tanstack/react-query';
 import {
+  useAdminDashboardOverview,
   useSystemHealth,
-  useAdminTenants,
   useAdminOrganizers,
+  useCreateOrganizer,
+  useAdminVendors,
+  useCreateVendor,
   useAdminSubscriptions,
+  useUpdateSubscription,
   useAdminAuditLogs,
   useAdminEventsForReview,
   useAdminPromotions,
+  useAdminUsers,
+  useCreateUser,
+  useUpdateUser,
+  useDeleteUser,
+  useRestoreUser,
 } from '../../hooks/useAdmin';
 import adminService from '../../api/adminService';
+import type { SubscriptionAdmin, UserAdmin } from '../../types';
+import useAuthStore from '../../stores/useAuthStore';
+import useThemeStore from '../../stores/useThemeStore';
+import { ConfirmActionModal } from '../../components/common/ConfirmActionModal';
+import { Link, useNavigate } from 'react-router-dom';
 import {
-  Activity, Building, Users, Calendar, RefreshCw,
-  Database, Server, CreditCard, FileText, ChevronLeft, ChevronRight,
-  ShieldCheck, Megaphone, CheckCircle2, AlertTriangle, X, CheckSquare,
-  Ticket, Clock, DoorOpen
+  Activity, Users, RefreshCw, Database,
+  CreditCard, FileText,
+  ShieldCheck, Megaphone, CheckCircle2, X,
+  Plus, Search,
+  Upload, Store,
+  FileCheck, ArrowUpRight, Check,
+  Eye, EyeOff, LayoutGrid, Trash2, Edit3, AlertTriangle, KeyRound, UserPlus, Ticket, MapPin,
+  ChevronLeft, Menu, ExternalLink, Download, Clock, RotateCcw,
+  Sun, Moon, LogOut,
 } from 'lucide-react';
 
 const formatDate = (iso?: string) =>
+  iso ? new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' }) : '-';
+
+const formatDateTime = (iso?: string) =>
   iso ? new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-';
 
 export const AdminDashboardPage = () => {
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState<'health' | 'events' | 'promotions' | 'tenants' | 'organizers' | 'subscriptions' | 'audit'>('events');
+  const { user, logout } = useAuthStore();
+  const { theme, toggleTheme } = useThemeStore();
+  const navigate = useNavigate();
 
-  // Review event state
+  const handleLogout = async () => {
+    await logout();
+    navigate('/login');
+  };
+
+  const [activeNav, setActiveNav] = useState<
+    'overview' | 'events' | 'promotions' | 'organizers' | 'vendors' | 'subscriptions' | 'users' | 'health' | 'audit'
+  >('overview');
+  const [isSidebarExpanded, setIsSidebarExpanded] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('admin_sidebar_expanded') !== 'false';
+    }
+    return true;
+  });
+
+  // Overview stats
+  const { data: overview, isLoading: isOverviewLoading, refetch: refetchOverview } = useAdminDashboardOverview();
+  const { data: health, refetch: refetchHealth } = useSystemHealth();
+
+  // Search and filter states
+  const [orgSearch, setOrgSearch] = useState('');
+  const [orgStatus, setOrgStatus] = useState('ALL');
+  const [orgPage, setOrgPage] = useState(1);
+
+  const [vendorSearch, setVendorSearch] = useState('');
+  const [vendorStatus, setVendorStatus] = useState('ALL');
+  const [vendorType, setVendorType] = useState('ALL');
+  const [vendorPage, setVendorPage] = useState(1);
+
+  const [subStatus, setSubStatus] = useState('ALL');
+  const [subType, setSubType] = useState('ALL');
+  const [subSearch, setSubSearch] = useState('');
+  const [subPage, setSubPage] = useState(1);
+
+  // User Management State (CRUD)
+  const [userSearch, setUserSearch] = useState('');
+  const [userRoleFilter, setUserRoleFilter] = useState('ALL');
+  const [userStatusFilter, setUserStatusFilter] = useState('ALL');
+  const [userPage, setUserPage] = useState(1);
+
+  const [auditAction, setAuditAction] = useState('ALL');
+  const [auditPage, setAuditPage] = useState(1);
+
+  const [eventFilterStatus, setEventFilterStatus] = useState('PENDING_REVIEW');
+  const [eventReviewPage, setEventReviewPage] = useState(1);
+
+  // Queries
+  const { data: organizersData, isLoading: isOrgLoading, refetch: refetchOrganizers } = useAdminOrganizers(orgPage, 10, orgSearch, orgStatus);
+  const { data: vendorsData, isLoading: isVendorsLoading, refetch: refetchVendors } = useAdminVendors(vendorPage, 10, vendorSearch, vendorStatus, vendorType);
+  const { data: subsData, isLoading: isSubsLoading, refetch: refetchSubs } = useAdminSubscriptions(subPage, 10, subStatus, subType, subSearch);
+  const { data: usersData, isLoading: isUsersLoading, refetch: refetchUsers } = useAdminUsers(userPage, 10, userSearch, userRoleFilter, userStatusFilter);
+  const { data: auditData, isLoading: isAuditLoading, refetch: refetchAudit } = useAdminAuditLogs(auditPage, 10, auditAction);
+  const { data: eventsForReview, isLoading: isEventsLoading, refetch: refetchEvents } = useAdminEventsForReview(eventFilterStatus);
+  const { data: promotionsData, isLoading: isPromotionsLoading, refetch: refetchPromotions } = useAdminPromotions();
+
+  // Mutations
+  const createOrganizerMutation = useCreateOrganizer();
+  const createVendorMutation = useCreateVendor();
+  const updateSubscriptionMutation = useUpdateSubscription();
+  const createUserMutation = useCreateUser();
+  const updateUserMutation = useUpdateUser();
+  const deleteUserMutation = useDeleteUser();
+
+  // Modal States
+  const [isCreateOrgModalOpen, setIsCreateOrgModalOpen] = useState(false);
+  const [isCreateVendorModalOpen, setIsCreateVendorModalOpen] = useState(false);
+  const [renewalSub, setRenewalSub] = useState<SubscriptionAdmin | null>(null);
   const [selectedReviewEvent, setSelectedReviewEvent] = useState<any | null>(null);
+  const [eventDetailsData, setEventDetailsData] = useState<any | null>(null);
+  const [isEventDetailsLoading, setIsEventDetailsLoading] = useState(false);
+  const [rejectReason, setRejectReason] = useState('');
+  const [isRejectingEvent, setIsRejectingEvent] = useState(false);
+  const [viewContractUrl, setViewContractUrl] = useState<string | null>(null);
+
+  // Password Visibility states
+  const [showOrgPassword, setShowOrgPassword] = useState(false);
+  const [showVendorPassword, setShowVendorPassword] = useState(false);
+  const [showUserPassword, setShowUserPassword] = useState(false);
+  const [showEditUserPassword, setShowEditUserPassword] = useState(false);
+
+  // Contract Upload Attachment Modal for any subscription row
+  const [contractAttachSub, setContractAttachSub] = useState<SubscriptionAdmin | null>(null);
+  const [attachContractFileUrl, setAttachContractFileUrl] = useState('');
+  const [attachContractDuration, setAttachContractDuration] = useState('3 Months');
+  const [isUploadingAttachContract, setIsUploadingAttachContract] = useState(false);
+
+  // User Management Modals
+  const [isCreateUserModalOpen, setIsCreateUserModalOpen] = useState(false);
+  const [userForm, setUserForm] = useState({
+    name: '',
+    email: '',
+    phone: '',
+    password: '',
+    role: 'VISITOR' as any,
+    status: 'ACTIVE' as any,
+  });
+  const [selectedEditUser, setSelectedEditUser] = useState<UserAdmin | null>(null);
+  const [editUserForm, setEditUserForm] = useState({
+    name: '',
+    email: '',
+    phone: '',
+    password: '',
+    role: 'VISITOR' as any,
+    status: 'ACTIVE' as any,
+  });
+  const [deleteUserTarget, setDeleteUserTarget] = useState<UserAdmin | null>(null);
+  const [restoreUserTarget, setRestoreUserTarget] = useState<UserAdmin | null>(null);
+  const [permanentDeleteTarget, setPermanentDeleteTarget] = useState<UserAdmin | null>(null);
+  const restoreUserMutation = useRestoreUser();
+
+  // Grid layout toggle for Event Reviews (1 vs 2 cols)
+  const [eventGridCols, setEventGridCols] = useState<1 | 2>(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('admin_event_grid_cols') === '2' ? 2 : 1;
+    }
+    return 1;
+  });
+  const handleToggleEventGrid = () => {
+    const next = eventGridCols === 1 ? 2 : 1;
+    setEventGridCols(next);
+    localStorage.setItem('admin_event_grid_cols', String(next));
+  };
+
+  // Form State: Create Organizer
+  const [orgForm, setOrgForm] = useState({
+    name: '',
+    companyName: '',
+    idCard: '',
+    location: '',
+    email: '',
+    phone: '',
+    password: '',
+    subscriptionPlan: 'PRO',
+    subscriptionDuration: '1 Month',
+    startDate: new Date().toISOString().split('T')[0],
+    endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+    contractFile: '',
+  });
+  const [isUploadingContractOrg, setIsUploadingContractOrg] = useState(false);
+
+  // Form State: Create Vendor
+  const [vendorForm, setVendorForm] = useState({
+    name: '',
+    ownerName: '',
+    type: 'FOOD',
+    idCard: '',
+    location: '',
+    email: '',
+    phone: '',
+    password: '',
+    subscriptionPlan: 'PRO',
+    subscriptionDuration: '3 Months',
+    startDate: new Date().toISOString().split('T')[0],
+    endDate: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+    contractFile: '',
+  });
+  const [isUploadingContractVendor, setIsUploadingContractVendor] = useState(false);
+
+  // Form State: Renew Subscription
+  const [renewForm, setRenewForm] = useState({
+    endDate: '',
+    contractDuration: '3 Months',
+    contractFile: '',
+    status: 'ACTIVE',
+  });
+  const [isUploadingContractRenew, setIsUploadingContractRenew] = useState(false);
+
+  // Checklist for Review Event
   const [reviewChecklist, setReviewChecklist] = useState<Record<string, boolean>>({
     legalitas: false,
     venue: false,
     kuota: false,
     gate: false,
   });
-  const [isPublishing, setIsPublishing] = useState(false);
+  const [isSubmittingReview, setIsSubmittingReview] = useState(false);
 
-  // Pagination states
-  const [tenantPage, setTenantPage] = useState(1);
-  const [organizerPage, setOrganizerPage] = useState(1);
-  const [subPage, setSubPage] = useState(1);
-  const [auditPage, setAuditPage] = useState(1);
+  // Contract Upload Handler
+  const handleFileUpload = async (file: File, target: 'ORG' | 'VENDOR' | 'RENEW' | 'ATTACH') => {
+    try {
+      if (target === 'ORG') setIsUploadingContractOrg(true);
+      if (target === 'VENDOR') setIsUploadingContractVendor(true);
+      if (target === 'RENEW') setIsUploadingContractRenew(true);
+      if (target === 'ATTACH') setIsUploadingAttachContract(true);
 
-  // Queries
-  const { data: health, isLoading: isHealthLoading, refetch: refetchHealth } = useSystemHealth();
-  const { data: eventsForReview, isLoading: isEventsLoading, refetch: refetchEvents } = useAdminEventsForReview('PENDING_REVIEW');
-  const { data: promotionsData, isLoading: isPromotionsLoading, refetch: refetchPromotions } = useAdminPromotions();
-  const { data: tenantsData, isLoading: isTenantsLoading } = useAdminTenants(tenantPage, 10);
-  const { data: organizersData, isLoading: isOrganizersLoading } = useAdminOrganizers(organizerPage, 10);
-  const { data: subsData, isLoading: isSubsLoading } = useAdminSubscriptions(subPage, 10);
-  const { data: auditData, isLoading: isAuditLoading } = useAdminAuditLogs(auditPage, 10);
+      const res = await adminService.uploadContract(file);
+      if (target === 'ORG') setOrgForm((prev) => ({ ...prev, contractFile: res.fileUrl }));
+      if (target === 'VENDOR') setVendorForm((prev) => ({ ...prev, contractFile: res.fileUrl }));
+      if (target === 'RENEW') setRenewForm((prev) => ({ ...prev, contractFile: res.fileUrl }));
+      if (target === 'ATTACH') setAttachContractFileUrl(res.fileUrl);
+      alert(`File kontrak "${res.fileName}" berhasil diunggah!`);
+    } catch (err: any) {
+      alert(err?.response?.data?.error?.message || err.message || 'Gagal mengunggah file kontrak');
+    } finally {
+      if (target === 'ORG') setIsUploadingContractOrg(false);
+      if (target === 'VENDOR') setIsUploadingContractVendor(false);
+      if (target === 'RENEW') setIsUploadingContractRenew(false);
+      if (target === 'ATTACH') setIsUploadingAttachContract(false);
+    }
+  };
 
-  const pendingEvents = eventsForReview ?? [];
-  const promotions = promotionsData ?? [];
-  const tenants = tenantsData?.data ?? [];
-  const tenantsPag = tenantsData?.pagination;
+  // Submit Create Organizer (Contract is optional at creation)
+  const handleSubmitOrganizer = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await createOrganizerMutation.mutateAsync({
+        ...orgForm,
+        startDate: orgForm.startDate ? new Date(orgForm.startDate).toISOString() : undefined,
+        endDate: orgForm.endDate ? new Date(orgForm.endDate).toISOString() : undefined,
+        contractFile: orgForm.contractFile || undefined,
+      });
+      alert(`Akun Organizer "${orgForm.companyName}" dan Subscription berhasil dibuat!`);
+      setIsCreateOrgModalOpen(false);
+      setOrgForm({
+        name: '',
+        companyName: '',
+        idCard: '',
+        location: '',
+        email: '',
+        phone: '',
+        password: '',
+        subscriptionPlan: 'PRO',
+        subscriptionDuration: '1 Month',
+        startDate: new Date().toISOString().split('T')[0],
+        endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+        contractFile: '',
+      });
+    } catch (err: any) {
+      alert(err?.response?.data?.error?.message || err.message || 'Gagal membuat akun Organizer');
+    }
+  };
 
-  const organizers = organizersData?.data ?? [];
-  const organizersPag = organizersData?.pagination;
+  // Submit Create Vendor (Contract is optional at creation)
+  const handleSubmitVendor = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await createVendorMutation.mutateAsync({
+        ...vendorForm,
+        startDate: vendorForm.startDate ? new Date(vendorForm.startDate).toISOString() : undefined,
+        endDate: vendorForm.endDate ? new Date(vendorForm.endDate).toISOString() : undefined,
+        contractFile: vendorForm.contractFile || undefined,
+      });
+      alert(`Akun Vendor "${vendorForm.name}" dan Subscription berhasil dibuat!`);
+      setIsCreateVendorModalOpen(false);
+      setVendorForm({
+        name: '',
+        ownerName: '',
+        type: 'FOOD',
+        idCard: '',
+        location: '',
+        email: '',
+        phone: '',
+        password: '',
+        subscriptionPlan: 'PRO',
+        subscriptionDuration: '3 Months',
+        startDate: new Date().toISOString().split('T')[0],
+        endDate: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+        contractFile: '',
+      });
+    } catch (err: any) {
+      alert(err?.response?.data?.error?.message || err.message || 'Gagal membuat akun Vendor');
+    }
+  };
 
-  const subscriptions = subsData?.data ?? [];
-  const subsPag = subsData?.pagination;
+  // Submit Attach Contract for existing subscription
+  const handleSaveAttachContract = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!contractAttachSub) return;
+    if (!attachContractFileUrl) {
+      alert('Silakan pilih dan unggah file berkas kontrak terlebih dahulu.');
+      return;
+    }
+    try {
+      await updateSubscriptionMutation.mutateAsync({
+        id: contractAttachSub.id,
+        payload: {
+          contractFile: attachContractFileUrl,
+          contractDuration: attachContractDuration,
+        },
+      });
+      alert('File kontrak kerja sama berhasil ditautkan ke akun!');
+      setContractAttachSub(null);
+      setAttachContractFileUrl('');
+    } catch (err: any) {
+      alert(err?.response?.data?.error?.message || err.message || 'Gagal menautkan file kontrak');
+    }
+  };
 
-  const auditLogs = auditData?.data ?? [];
-  const auditPag = auditData?.pagination;
+  // Submit Create User (Admin CRUD)
+  const handleCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await createUserMutation.mutateAsync(userForm);
+      alert(`Pengguna baru "${userForm.name}" (${userForm.role}) berhasil ditambahkan!`);
+      setIsCreateUserModalOpen(false);
+      setUserForm({
+        name: '',
+        email: '',
+        phone: '',
+        password: '',
+        role: 'VISITOR',
+        status: 'ACTIVE',
+      });
+    } catch (err: any) {
+      alert(err?.response?.data?.error?.message || err.message || 'Gagal menambahkan pengguna baru');
+    }
+  };
 
-  const isAllChecklistChecked =
-    reviewChecklist.legalitas &&
-    reviewChecklist.venue &&
-    reviewChecklist.kuota &&
-    reviewChecklist.gate;
+  // Submit Edit User (Admin CRUD)
+  const handleUpdateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedEditUser) return;
+    try {
+      await updateUserMutation.mutateAsync({
+        id: selectedEditUser.id,
+        payload: {
+          name: editUserForm.name,
+          email: editUserForm.email,
+          phone: editUserForm.phone || undefined,
+          role: editUserForm.role,
+          status: editUserForm.status,
+          password: editUserForm.password && editUserForm.password.trim().length >= 6 ? editUserForm.password : undefined,
+        },
+      });
+      alert(`Data pengguna "${editUserForm.name}" berhasil diperbarui!`);
+      setSelectedEditUser(null);
+    } catch (err: any) {
+      alert(err?.response?.data?.error?.message || err.message || 'Gagal memperbarui pengguna');
+    }
+  };
 
-  const handleOpenReviewModal = (event: any) => {
-    setSelectedReviewEvent(event);
-    setReviewChecklist({
-      legalitas: false,
-      venue: false,
-      kuota: false,
-      gate: false,
+  // Confirm Delete User (Admin CRUD)
+  const handleDeleteUser = async () => {
+    if (!deleteUserTarget) return;
+    try {
+      await deleteUserMutation.mutateAsync(deleteUserTarget.id);
+      alert(`Pengguna "${deleteUserTarget.name}" berhasil dihapus dari platform.`);
+      setDeleteUserTarget(null);
+    } catch (err: any) {
+      alert(err?.response?.data?.error?.message || err.message || 'Gagal menghapus pengguna');
+    }
+  };
+
+  // Open Full Event Review Modal with complete venue, organizer, tickets, gates details
+  const handleOpenReviewEvent = async (ev: any) => {
+    setSelectedReviewEvent(ev);
+    setReviewChecklist({ legalitas: false, venue: false, kuota: false, gate: false });
+    setIsRejectingEvent(false);
+    setIsEventDetailsLoading(true);
+    try {
+      const details = await adminService.getEventDetails(ev.id);
+      setEventDetailsData(details);
+    } catch (e) {
+      console.error('Failed to load full event review details', e);
+      setEventDetailsData(null);
+    } finally {
+      setIsEventDetailsLoading(false);
+    }
+  };
+
+  // Submit Renewal
+  const handleOpenRenewal = (sub: SubscriptionAdmin) => {
+    setRenewalSub(sub);
+    const currEnd = sub.endDate ? new Date(sub.endDate) : new Date();
+    const nextEnd = new Date(currEnd.getTime() + 90 * 24 * 60 * 60 * 1000);
+    setRenewForm({
+      endDate: nextEnd.toISOString().split('T')[0],
+      contractDuration: '3 Months',
+      contractFile: sub.contractFile || '',
+      status: 'ACTIVE',
     });
   };
 
-  const handlePublishEvent = async () => {
-    if (!selectedReviewEvent || !isAllChecklistChecked) return;
+  const handleSubmitRenewal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!renewalSub) return;
     try {
-      setIsPublishing(true);
+      await updateSubscriptionMutation.mutateAsync({
+        id: renewalSub.id,
+        payload: {
+          endDate: renewForm.endDate ? new Date(renewForm.endDate).toISOString() : undefined,
+          contractDuration: renewForm.contractDuration,
+          contractFile: renewForm.contractFile || undefined,
+          status: 'ACTIVE',
+        },
+      });
+      alert(`Subscription untuk ${renewalSub.user?.name || 'akun'} berhasil diperpanjang dan akun aktif kembali!`);
+      setRenewalSub(null);
+    } catch (err: any) {
+      alert(err?.response?.data?.error?.message || err.message || 'Gagal memperbarui subscription');
+    }
+  };
+
+  // Event Approval / Rejection
+  const handleApproveEvent = async () => {
+    if (!selectedReviewEvent) return;
+    try {
+      setIsSubmittingReview(true);
       const checklistItems = [
         'Dokumen legalitas, izin keramaian Polda/Polres, & NIB terverifikasi valid',
         'Lokasi venue & jam sewa operasional telah terkonfirmasi',
         'Kuota kapasitas & skema tier tiket sesuai regulasi',
         'Kesiapan pintu gate scanner & pengamanan acara',
       ];
-      await adminService.reviewAndPublishEvent(selectedReviewEvent.id, checklistItems);
-      alert(`Event "${selectedReviewEvent.title}" berhasil diverifikasi dan DIPUBLIKASIKAN ke publik!`);
+      await adminService.approveEvent(selectedReviewEvent.id, checklistItems);
+      alert(`Event "${selectedReviewEvent.title}" berhasil disetujui & dipublikasikan ke publik!`);
       setSelectedReviewEvent(null);
       queryClient.invalidateQueries({ queryKey: ['admin-events-review'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-dashboard-overview'] });
     } catch (err: any) {
-      alert(err?.response?.data?.error?.message || err.message || 'Gagal mempublikasikan event');
+      alert(err?.response?.data?.error?.message || err.message || 'Gagal menyetujui event');
     } finally {
-      setIsPublishing(false);
+      setIsSubmittingReview(false);
     }
   };
 
-  return (
-    <div className="space-y-8">
-      {/* Header */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <h1 className="text-2xl font-extrabold text-slate-900 dark:text-white sm:text-3xl">Portal Platform Super Admin</h1>
-          <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
-            Supervisi Multi-Tenant SaaS, Verifikasi Publikasi Event, Materi Promosi 3:4, & Monitoring Platform.
-          </p>
-        </div>
-        <span className="rounded-full bg-red-100 px-3.5 py-1 text-xs font-bold text-red-700 dark:bg-red-950 dark:text-red-300">
-          ROLE: SUPER_ADMIN
-        </span>
-      </div>
+  const handleRejectEvent = async () => {
+    if (!selectedReviewEvent || !rejectReason.trim()) {
+      alert('Harap tuliskan alasan penolakan event secara spesifik.');
+      return;
+    }
+    try {
+      setIsSubmittingReview(true);
+      await adminService.rejectEvent(selectedReviewEvent.id, rejectReason.trim());
+      alert(`Event "${selectedReviewEvent.title}" telah ditolak dan dikembalikan ke status Draft organizer.`);
+      setSelectedReviewEvent(null);
+      setIsRejectingEvent(false);
+      setRejectReason('');
+      queryClient.invalidateQueries({ queryKey: ['admin-events-review'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-dashboard-overview'] });
+    } catch (err: any) {
+      alert(err?.response?.data?.error?.message || err.message || 'Gagal menolak event');
+    } finally {
+      setIsSubmittingReview(false);
+    }
+  };
 
-      {/* Navigation Tabs */}
-      <div className="flex space-x-1 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        {[
-          {
-            id: 'events',
-            label: 'Review & Approval Event',
-            icon: ShieldCheck,
-            badge: pendingEvents.length > 0 ? pendingEvents.length : undefined,
-          },
-          {
-            id: 'promotions',
-            label: 'Pengajuan Promosi Acara',
-            icon: Megaphone,
-            badge: promotions.length > 0 ? promotions.length : undefined,
-          },
-          { id: 'health', label: 'Health & Monitoring', icon: Activity },
-          {
-            id: 'tenants',
-            label: 'Tenant Directory',
-            icon: Building,
-            badge: tenantsPag?.totalItems ?? tenants.length,
-          },
-          {
-            id: 'organizers',
-            label: 'Organizers',
-            icon: Users,
-            badge: organizersPag?.totalItems ?? organizers.length,
-          },
-          {
-            id: 'subscriptions',
-            label: 'SaaS Subscriptions',
-            icon: CreditCard,
-            badge: subsPag?.totalItems ?? subscriptions.length,
-          },
-          {
-            id: 'audit',
-            label: 'Security Audit Logs',
-            icon: FileText,
-            badge: auditPag?.totalItems ?? auditLogs.length,
-          },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          return (
+  // Promotion Approval / Rejection
+  const handleApprovePromotion = async (eventId: string) => {
+    try {
+      await adminService.approvePromotion(eventId);
+      alert('Pengajuan promosi event berhasil disetujui!');
+      queryClient.invalidateQueries({ queryKey: ['admin-promotions'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-dashboard-overview'] });
+    } catch (err: any) {
+      alert(err?.response?.data?.error?.message || err.message || 'Gagal menyetujui promosi');
+    }
+  };
+
+  const handleRejectPromotion = async (eventId: string) => {
+    const reason = prompt('Masukkan alasan penolakan materi promosi:');
+    if (reason === null) return;
+    try {
+      await adminService.rejectPromotion(eventId, reason);
+      alert('Pengajuan promosi event ditolak.');
+      queryClient.invalidateQueries({ queryKey: ['admin-promotions'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-dashboard-overview'] });
+    } catch (err: any) {
+      alert(err?.response?.data?.error?.message || err.message || 'Gagal menolak promosi');
+    }
+  };
+
+  const pendingEventsCount = overview?.pendingEventReviews ?? (eventsForReview?.length ?? 0);
+  const pendingPromotionsCount = overview?.pendingPromotionRequests ?? 0;
+  const expiringSoonCount = overview?.expiringSoonSubscriptions ?? 0;
+
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
+
+  const navItems = [
+    { id: 'overview', label: 'Overview', icon: Activity },
+    {
+      id: 'events',
+      label: 'Event Review',
+      icon: ShieldCheck,
+      badge: pendingEventsCount > 0 ? pendingEventsCount : undefined,
+    },
+    {
+      id: 'promotions',
+      label: 'Promotion Requests',
+      icon: Megaphone,
+      badge: pendingPromotionsCount > 0 ? pendingPromotionsCount : undefined,
+    },
+    {
+      id: 'users',
+      label: 'Kelola Pengguna',
+      icon: Users,
+      badge: usersData?.pagination?.totalItems,
+    },
+    {
+      id: 'organizers',
+      label: 'Organizers',
+      icon: Store,
+      badge: overview?.totalOrganizers,
+    },
+    {
+      id: 'vendors',
+      label: 'Vendors',
+      icon: Store,
+      badge: overview?.totalVendors,
+    },
+    {
+      id: 'subscriptions',
+      label: 'SaaS Subscriptions',
+      icon: CreditCard,
+      badge: expiringSoonCount > 0 ? `${expiringSoonCount} Expiring` : undefined,
+      badgeColor: 'bg-amber-500 text-white',
+    },
+    { id: 'health', label: 'System Health', icon: Database },
+    { id: 'audit', label: 'Audit Logs', icon: FileText },
+  ];
+
+  return (
+    <div className="flex min-h-screen w-full relative bg-[#faf6ee] text-[#2c1710] dark:bg-[#140709] dark:text-[#fff8eb]">
+      {/* Desktop Fixed Aside Sidebar */}
+      <aside
+        className={`fixed inset-y-0 left-0 h-screen z-30 shrink-0 border-r border-[#ebdcc4] dark:border-[#381015] bg-[#fffdfa]/95 dark:bg-[#1a0a0d]/95 backdrop-blur-xl transition-all duration-300 hidden lg:flex flex-col justify-between shadow-xs ${
+          isSidebarExpanded ? 'w-64 xl:w-72' : 'w-20'
+        }`}
+      >
+        {/* Top Branding Section */}
+        <div className="h-16 shrink-0 border-b border-[#ebdcc4]/80 dark:border-[#381015] flex items-center justify-between px-3 sm:px-4">
+          {isSidebarExpanded ? (
+            <>
+              <Link to="/" className="group flex items-center space-x-2.5 truncate">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-tr from-red-600 via-rose-600 to-amber-400 font-black text-white shadow-md shadow-red-500/25 transition-transform group-hover:scale-105">
+                  <ShieldCheck className="h-5 w-5 animate-pulse text-[#fffdf0]" />
+                </div>
+                <div className="truncate">
+                  <span className="text-xl font-black tracking-tight text-[#2c1710] dark:text-[#fff8eb] block leading-none">
+                    Ramai<span className="rainbow-text">Kan</span>
+                  </span>
+                  <span className="text-[10px] font-bold text-red-600 dark:text-rose-400 uppercase tracking-wider block mt-1">
+                    Super Admin
+                  </span>
+                </div>
+              </Link>
+              <button
+                type="button"
+                onClick={() => setIsSidebarExpanded(false)}
+                title="Ciutkan Menu"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-black/5 hover:bg-black/10 dark:bg-white/5 dark:hover:bg-white/10 text-[#7a5c48] dark:text-[#decbaa] transition active:scale-95 cursor-pointer"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+            </>
+          ) : (
             <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id as any)}
-              className={`flex items-center space-x-2 whitespace-nowrap rounded-xl px-4 py-2.5 text-xs font-bold transition-all ${
-                activeTab === tab.id
-                  ? 'bg-red-600 text-white shadow-sm'
-                  : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
-              }`}
+              type="button"
+              onClick={() => setIsSidebarExpanded(true)}
+              title="Perluas Menu"
+              className="mx-auto flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-tr from-red-600 via-rose-600 to-amber-400 font-black text-white shadow-md shadow-red-500/25 transition-transform hover:scale-105 active:scale-95 cursor-pointer"
             >
-              <Icon className="h-4 w-4" />
-              <span>{tab.label}</span>
-              {tab.badge !== undefined && (
-                <span
-                  className={`ml-1.5 rounded-full px-2 py-0.5 text-[10px] font-black ${
-                    activeTab === tab.id
-                      ? 'bg-white text-red-700'
-                      : 'bg-red-500 text-white'
+              <ShieldCheck className="h-5 w-5 text-white" />
+            </button>
+          )}
+        </div>
+
+        {/* Navigation Items List */}
+        <div className="flex-1 overflow-y-auto p-2 sm:p-2.5 space-y-1.5 no-scrollbar">
+          {isSidebarExpanded && (
+            <div className="px-2 py-1 mb-1 flex items-center justify-between">
+              <span className="text-[10px] font-black uppercase tracking-wider text-[#7a5c48] dark:text-[#decbaa]">
+                Navigasi Admin
+              </span>
+              <span className="rounded-full bg-red-500/15 px-2 py-0.5 text-[9px] font-black text-red-700 dark:text-red-300">
+                Platform Root
+              </span>
+            </div>
+          )}
+
+          <nav className="space-y-1">
+            {navItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeNav === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => setActiveNav(item.id as any)}
+                  title={!isSidebarExpanded ? item.label : undefined}
+                  className={`group flex w-full items-center rounded-2xl transition-all duration-200 cursor-pointer ${
+                    isSidebarExpanded ? 'justify-between px-3.5 py-2.5 text-xs font-bold' : 'justify-center p-3'
+                  } ${
+                    isActive
+                      ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white font-black shadow-md shadow-red-500/25 scale-[1.02]'
+                      : 'text-[#5a3825] hover:bg-amber-500/10 hover:text-red-600 dark:text-[#decbaa] dark:hover:bg-white/5 dark:hover:text-white'
                   }`}
                 >
-                  {tab.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
+                  <div className="flex items-center space-x-3">
+                    <Icon className={`h-4 w-4 shrink-0 ${isActive ? 'scale-110' : ''}`} />
+                    {isSidebarExpanded && <span>{item.label}</span>}
+                  </div>
+                  {isSidebarExpanded && item.badge !== undefined && (
+                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                      isActive ? 'bg-white/20 text-white' : item.badgeColor ? item.badgeColor : 'bg-[#ebdcc4]/60 text-[#5a3825] dark:bg-[#381015] dark:text-[#decbaa]'
+                    }`}>
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
 
-      {/* TAB: REVIEW & APPROVAL EVENT */}
-      {activeTab === 'events' && (
-        <div className="space-y-6 animate-fadeIn">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-200 pb-4 dark:border-slate-800">
-            <div>
-              <h3 className="font-extrabold text-lg text-slate-900 dark:text-white flex items-center gap-2">
-                <ShieldCheck className="h-5 w-5 text-red-600" />
-                <span>Antrean Review Publikasi Event</span>
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Verifikasi kelayakan legalitas dokumen (format foto 3:4/berkas), master venue & jam sewa, alokasi tiket, dan gate scanner sebelum dipublikasikan.
-              </p>
+        {/* Bottom Actions */}
+        <div className="p-3 border-t border-[#ebdcc4]/80 dark:border-[#381015]">
+          <button
+            type="button"
+            onClick={() => {
+              refetchOverview();
+              refetchHealth();
+              refetchOrganizers();
+              refetchVendors();
+              refetchSubs();
+              refetchUsers();
+              refetchAudit();
+              refetchEvents();
+              refetchPromotions();
+            }}
+            className={`w-full flex items-center justify-center gap-1.5 rounded-xl border border-[#ebdcc4] bg-[#fffdf8] hover:bg-amber-50 dark:border-[#45141b] dark:bg-[#200c10] text-[#5a3825] dark:text-[#decbaa] text-xs font-bold py-2 shadow-2xs transition cursor-pointer ${
+              !isSidebarExpanded ? 'p-2' : ''
+            }`}
+            title="Refresh Seluruh Data"
+          >
+            <RefreshCw className="h-4 w-4" />
+            {isSidebarExpanded && <span>Refresh Data</span>}
+          </button>
+        </div>
+      </aside>
+
+      {/* Mobile Drawer Backdrop & Sidebar */}
+      {isMobileSidebarOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden">
+          <div
+            className="fixed inset-0 bg-black/60 backdrop-blur-xs transition-opacity"
+            onClick={() => setIsMobileSidebarOpen(false)}
+          />
+          <div className="fixed inset-y-0 left-0 w-72 bg-[#fffdfa] dark:bg-[#1a0a0d] border-r border-[#ebdcc4] dark:border-[#381015] p-4 flex flex-col justify-between shadow-2xl z-10">
+            <div className="space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-[#ebdcc4] dark:border-[#381015]">
+                <div className="flex items-center gap-2">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-600 text-white font-black">
+                    <ShieldCheck className="h-5 w-5" />
+                  </div>
+                  <span className="font-black text-sm">Super Admin</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsMobileSidebarOpen(false)}
+                  className="rounded-full p-1 text-[#7a5c48] hover:bg-amber-50"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+              <nav className="space-y-1">
+                {navItems.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeNav === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={() => {
+                        setActiveNav(item.id as any);
+                        setIsMobileSidebarOpen(false);
+                      }}
+                      className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-xs font-bold transition cursor-pointer ${
+                        isActive
+                          ? 'bg-red-600 text-white font-black shadow-md'
+                          : 'text-[#5a3825] hover:bg-amber-50 dark:text-[#decbaa]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-3">
+                        <Icon className="h-4 w-4" />
+                        <span>{item.label}</span>
+                      </div>
+                      {item.badge !== undefined && (
+                        <span className="rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-black">
+                          {item.badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </nav>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Main Content (Offset by sidebar) */}
+      <div
+        className={`flex-1 min-w-0 flex flex-col min-h-screen transition-all duration-300 ${
+          isSidebarExpanded ? 'lg:pl-64 xl:pl-72' : 'lg:pl-20'
+        } pl-0`}
+      >
+        {/* Sticky Header */}
+        <header className="sticky top-0 z-20 h-16 border-b border-[#ebdcc4]/80 bg-[#fffdfa]/85 dark:border-[#381015]/80 dark:bg-[#1a0a0d]/85 backdrop-blur-xl flex items-center justify-between px-4 sm:px-6 lg:px-8">
+          <div className="flex items-center space-x-3 truncate">
             <button
-              onClick={() => refetchEvents()}
-              className="flex items-center space-x-1.5 text-xs font-bold text-red-600 hover:text-red-700 dark:text-red-400 self-start sm:self-auto bg-red-50 dark:bg-red-950/40 px-3 py-1.5 rounded-xl border border-red-200 dark:border-red-900/50"
+              type="button"
+              onClick={() => setIsMobileSidebarOpen(true)}
+              className="lg:hidden flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] shadow-xs hover:bg-[#f7edd9] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] transition cursor-pointer"
+            >
+              <Menu className="h-4 w-4" />
+            </button>
+            <div className="flex items-center space-x-2 truncate">
+              <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-black text-red-700 dark:bg-red-950/80 dark:text-red-300 border border-red-200 dark:border-red-800">
+                🛡️ Super Admin Control Center
+              </span>
+              <span className="hidden sm:inline text-xs font-bold text-[#7a5c48] dark:text-[#decbaa]">
+                · Platform Root Governance
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center space-x-2 sm:space-x-3">
+            <button
+              type="button"
+              onClick={() => {
+                refetchOverview();
+                refetchHealth();
+                refetchOrganizers();
+                refetchVendors();
+                refetchSubs();
+                refetchUsers();
+                refetchAudit();
+                refetchEvents();
+                refetchPromotions();
+              }}
+              className="flex items-center gap-1.5 rounded-xl border border-[#ebdcc4] bg-[#fffdfa] px-3 py-1.5 text-xs font-bold text-[#5a3825] hover:text-red-600 dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#decbaa] shadow-2xs transition cursor-pointer"
+              title="Segarkan Data"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              <span>Muat Ulang Antrean</span>
+              <span className="hidden sm:inline">Segarkan Data</span>
             </button>
+
+            {/* Theme Toggle */}
+            <button
+              type="button"
+              onClick={toggleTheme}
+              title={theme === 'dark' ? 'Mode Terang' : 'Mode Gelap'}
+              aria-label="Toggle Theme"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] shadow-xs transition hover:bg-[#f7edd9] hover:text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#fef08a] dark:hover:bg-[#2d1218] dark:hover:text-white cursor-pointer"
+            >
+              {theme === 'dark' ? (
+                <Moon className="h-4 w-4 text-amber-300" />
+              ) : (
+                <Sun className="h-4 w-4 text-amber-500" />
+              )}
+            </button>
+
+            {/* User Mini Profile */}
+            {user && (
+              <div className="hidden sm:flex flex-col items-end text-right">
+                <span className="text-xs font-bold text-[#2c1710] dark:text-[#fff8eb] leading-tight">
+                  {user.name || 'Super Admin'}
+                </span>
+                <span className="mt-0.5 rounded-full bg-red-100 dark:bg-red-950/90 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-900 px-1.5 py-0.2 text-[8px] font-black uppercase tracking-wider">
+                  SUPER ADMIN
+                </span>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Keluar Akun"
+              aria-label="Logout"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-[#7a5c48] shadow-xs transition-colors hover:bg-red-50 hover:border-red-300 hover:text-red-600 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:bg-red-950/40 dark:hover:border-red-900 dark:hover:text-red-400 cursor-pointer"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          </div>
+        </header>
+
+        {/* Inner Content Area */}
+        <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 space-y-6">
+
+      {/* ========================================================================= */}
+      {/* 1. OVERVIEW TAB */}
+      {/* ========================================================================= */}
+      {activeNav === 'overview' && (
+        <div className="space-y-6">
+          {/* Section A: Platform Overview (Section 26 Spec) */}
+          <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="mb-4 flex items-center justify-between">
+              <div>
+                <h2 className="text-lg font-black text-slate-900 dark:text-white">Platform Overview</h2>
+                <p className="text-xs text-slate-500">Statistik real-time platform RamaiKan dari database.</p>
+              </div>
+              <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                Live Data
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
+              <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/50">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Visitors</span>
+                <p className="mt-2 text-2xl font-black text-slate-900 dark:text-white">
+                  {isOverviewLoading ? '...' : (overview?.totalVisitors ?? 0).toLocaleString()}
+                </p>
+                <span className="text-[11px] text-slate-500">Role VISITOR</span>
+              </div>
+
+              <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/50">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Organizers</span>
+                <p className="mt-2 text-2xl font-black text-slate-900 dark:text-white">
+                  {isOverviewLoading ? '...' : (overview?.totalOrganizers ?? 0).toLocaleString()}
+                </p>
+                <span className="text-[11px] text-emerald-600 font-medium">SaaS Mitras</span>
+              </div>
+
+              <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/50">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Vendors</span>
+                <p className="mt-2 text-2xl font-black text-slate-900 dark:text-white">
+                  {isOverviewLoading ? '...' : (overview?.totalVendors ?? 0).toLocaleString()}
+                </p>
+                <span className="text-[11px] text-indigo-600 font-medium">F&B / Merch</span>
+              </div>
+
+              <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/50">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Venues</span>
+                <p className="mt-2 text-2xl font-black text-slate-900 dark:text-white">
+                  {isOverviewLoading ? '...' : (overview?.totalVenues ?? 0).toLocaleString()}
+                </p>
+                <span className="text-[11px] text-slate-500">Master Lokasi</span>
+              </div>
+
+              <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/50">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Events</span>
+                <p className="mt-2 text-2xl font-black text-slate-900 dark:text-white">
+                  {isOverviewLoading ? '...' : (overview?.totalEvents ?? 0).toLocaleString()}
+                </p>
+                <span className="text-[11px] text-slate-500">{overview?.activeEvents ?? 0} Aktif</span>
+              </div>
+
+              <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/50">
+                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Active Subs</span>
+                <p className="mt-2 text-2xl font-black text-emerald-600 dark:text-emerald-400">
+                  {isOverviewLoading ? '...' : (overview?.activeSubscriptions ?? 0).toLocaleString()}
+                </p>
+                <span className="text-[11px] text-slate-500">{overview?.expiringSoonSubscriptions ?? 0} segera habis</span>
+              </div>
+            </div>
+          </div>
+
+          {/* Section B: Action Panels (Event Review, SaaS Subscriptions, System Health) */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+            {/* Event Review Card */}
+            <div className="flex flex-col justify-between rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+              <div>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <ShieldCheck className="h-5 w-5 text-red-600" />
+                    <h3 className="font-bold text-slate-900 dark:text-white">Event Review</h3>
+                  </div>
+                  <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-bold text-red-700 dark:bg-red-950 dark:text-red-300">
+                    {overview?.pendingEventReviews ?? 0} Pending
+                  </span>
+                </div>
+                <p className="mt-2 text-xs text-slate-500 leading-relaxed">
+                  Tinjau legalitas izin, kesiapan venue, kuota tiket, dan persetujuan publikasi event dari Organizer.
+                </p>
+
+                <div className="mt-4 space-y-2">
+                  <div className="flex justify-between text-xs py-1.5 border-b border-slate-100 dark:border-slate-800">
+                    <span className="text-slate-500">Pending Review:</span>
+                    <span className="font-bold text-slate-900 dark:text-white">{overview?.pendingEventReviews ?? 0}</span>
+                  </div>
+                  <div className="flex justify-between text-xs py-1.5 border-b border-slate-100 dark:border-slate-800">
+                    <span className="text-slate-500">Promotion Requests:</span>
+                    <span className="font-bold text-slate-900 dark:text-white">{overview?.pendingPromotionRequests ?? 0}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-6 flex gap-2">
+                <button
+                  onClick={() => setActiveNav('events')}
+                  className="flex-1 rounded-xl bg-slate-900 py-2.5 text-center text-xs font-bold text-white hover:bg-slate-800 dark:bg-red-600 dark:hover:bg-red-700 transition"
+                >
+                  Review Events
+                </button>
+                <button
+                  onClick={() => setActiveNav('promotions')}
+                  className="flex-1 rounded-xl border border-slate-200 py-2.5 text-center text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:text-slate-300 dark:hover:bg-slate-800 transition"
+                >
+                  Promotions
+                </button>
+              </div>
+            </div>
+
+            {/* SaaS Subscription Card */}
+            <div className="flex flex-col justify-between rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+              <div>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <CreditCard className="h-5 w-5 text-emerald-600" />
+                    <h3 className="font-bold text-slate-900 dark:text-white">SaaS Subscriptions</h3>
+                  </div>
+                  <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                    Kontrak Mitra
+                  </span>
+                </div>
+                <p className="mt-2 text-xs text-slate-500 leading-relaxed">
+                  Pantau masa aktif kontrak Organizer dan Vendor. Akun otomatis nonaktif bila subscription expired.
+                </p>
+
+                <div className="mt-4 space-y-2">
+                  <div className="flex justify-between text-xs py-1.5 border-b border-slate-100 dark:border-slate-800">
+                    <span className="text-slate-500">Active Subscriptions:</span>
+                    <span className="font-bold text-emerald-600">{overview?.activeSubscriptions ?? 0}</span>
+                  </div>
+                  <div className="flex justify-between text-xs py-1.5 border-b border-slate-100 dark:border-slate-800">
+                    <span className="text-slate-500">Expiring Soon (≤ 7 Hari):</span>
+                    <span className="font-bold text-amber-600">{overview?.expiringSoonSubscriptions ?? 0}</span>
+                  </div>
+                  <div className="flex justify-between text-xs py-1.5 border-b border-slate-100 dark:border-slate-800">
+                    <span className="text-slate-500">Expired Subscriptions:</span>
+                    <span className="font-bold text-rose-600">{overview?.expiredSubscriptions ?? 0}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-6">
+                <button
+                  onClick={() => setActiveNav('subscriptions')}
+                  className="w-full rounded-xl bg-emerald-600 py-2.5 text-center text-xs font-bold text-white hover:bg-emerald-700 transition"
+                >
+                  Manage Subscriptions
+                </button>
+              </div>
+            </div>
+
+            {/* System Health Card */}
+            <div className="flex flex-col justify-between rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+              <div>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Activity className="h-5 w-5 text-indigo-600" />
+                    <h3 className="font-bold text-slate-900 dark:text-white">System Health</h3>
+                  </div>
+                  <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                    {health?.status || 'HEALTHY'}
+                  </span>
+                </div>
+                <p className="mt-2 text-xs text-slate-500 leading-relaxed">
+                  Status infrastruktur backend, database MariaDB, penyimpanan berkas kontrak, dan API.
+                </p>
+
+                <div className="mt-4 space-y-2">
+                  <div className="flex justify-between text-xs py-1.5 border-b border-slate-100 dark:border-slate-800">
+                    <span className="text-slate-500">API Gateway:</span>
+                    <span className="font-bold text-emerald-600">{health?.api || 'HEALTHY'}</span>
+                  </div>
+                  <div className="flex justify-between text-xs py-1.5 border-b border-slate-100 dark:border-slate-800">
+                    <span className="text-slate-500">MariaDB Database:</span>
+                    <span className="font-bold text-emerald-600">{health?.database || 'HEALTHY'}</span>
+                  </div>
+                  <div className="flex justify-between text-xs py-1.5 border-b border-slate-100 dark:border-slate-800">
+                    <span className="text-slate-500">Storage Subsystem:</span>
+                    <span className="font-bold text-emerald-600">{health?.storage || 'HEALTHY'}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-6">
+                <button
+                  onClick={() => setActiveNav('health')}
+                  className="w-full rounded-xl border border-slate-200 py-2.5 text-center text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:text-slate-300 dark:hover:bg-slate-800 transition"
+                >
+                  Lihat Metrik Lengkap
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* 2. EVENT REVIEW TAB */}
+      {/* ========================================================================= */}
+      {/* 2. EVENT REVIEW TAB */}
+      {/* ========================================================================= */}
+      {activeNav === 'events' && (
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-black text-[#2c1710] dark:text-[#fff8eb]">Review & Persetujuan Event</h2>
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                Pemeriksaan kepatuhan standar keamanan, kuota tiket, dan legalitas izin sebelum publikasi live.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-3">
+              {/* Grid Layout Toggle Button */}
+              <button
+                type="button"
+                onClick={handleToggleEventGrid}
+                className={`flex h-9 w-9 items-center justify-center rounded-2xl border transition-all duration-300 active:scale-95 shrink-0 cursor-pointer ${
+                  eventGridCols === 2
+                    ? 'bg-gradient-to-r from-red-600 to-amber-500 text-white border-red-500/40 shadow-md shadow-red-500/25'
+                    : 'bg-white text-[#5a3825] border-[#ebdcc4] shadow-xs hover:border-red-400 hover:text-red-600 dark:bg-[#200c10] dark:text-[#decbaa] dark:border-[#45141b] dark:hover:border-red-500/60'
+                }`}
+                aria-label={eventGridCols === 2 ? 'Grid 2 Kolom' : 'Grid 1 Kolom'}
+                title={eventGridCols === 2 ? 'Grid 2 Kolom Aktif (Klik untuk 1 Kolom)' : 'Grid 1 Kolom Aktif (Klik untuk 2 Kolom)'}
+              >
+                <LayoutGrid className="h-4 w-4" />
+              </button>
+
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold text-[#7a5c48] dark:text-[#decbaa]">Filter:</span>
+                <select
+                  value={eventFilterStatus}
+                  onChange={(e) => {
+                    setEventFilterStatus(e.target.value);
+                    setEventReviewPage(1);
+                  }}
+                  className="rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] px-3 py-2 text-xs font-bold text-[#5a3825] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa]"
+                >
+                  <option value="PENDING_REVIEW">Pending Review</option>
+                  <option value="PUBLISHED">Published</option>
+                  <option value="DRAFT">Draft</option>
+                  <option value="ALL">Semua Event</option>
+                </select>
+              </div>
+            </div>
           </div>
 
           {isEventsLoading ? (
-            <div className="h-48 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800" />
-          ) : pendingEvents.length === 0 ? (
-            <div className="rounded-3xl border border-dashed border-slate-200 p-12 text-center text-slate-500 dark:border-slate-800 dark:text-slate-400 space-y-3">
-              <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-500 opacity-80" />
-              <h4 className="font-extrabold text-base text-slate-800 dark:text-slate-200">Semua Pengajuan Event Telah Diproses</h4>
-              <p className="text-xs max-w-md mx-auto">
-                Tidak ada event baru yang menunggu review publikasi saat ini. Seluruh event yang disetujui telah terbit ke publik.
-              </p>
+            <div className="p-12 text-center text-sm text-[#7a5c48] dark:text-[#decbaa]">Memuat daftar review event...</div>
+          ) : !eventsForReview || eventsForReview.length === 0 ? (
+            <div className="glass-card rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-12 text-center dark:border-[#381015] dark:bg-[#1a0a0d]">
+              <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-500 mb-3" />
+              <h3 className="text-base font-black text-[#2c1710] dark:text-[#fff8eb]">Tidak Ada Event Pending Review</h3>
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] mt-1">Semua pengajuan event telah diverifikasi atau tidak ada data yang cocok.</p>
             </div>
           ) : (
-            <div className="grid gap-4 sm:grid-cols-1 md:grid-cols-2 lg:grid-cols-3">
-              {pendingEvents.map((ev: any) => (
-                <div
-                  key={ev.id}
-                  className="flex flex-col justify-between rounded-3xl border border-slate-200 bg-white p-5 shadow-sm hover:shadow-md transition dark:border-slate-800 dark:bg-slate-900 space-y-4"
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="rounded-full bg-yellow-100 border border-yellow-300 text-yellow-900 dark:bg-yellow-950/80 dark:border-yellow-700 dark:text-yellow-300 text-[10px] font-black px-2.5 py-0.5 uppercase tracking-wide">
-                          ⏳ PENDING REVIEW
-                        </span>
-                        <span className="rounded-full bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300 text-[10px] font-bold px-2 py-0.5">
-                          {ev.scale === 'LARGE' ? '🏟️ Skala Besar' : '☕ Skala Kecil'}
-                        </span>
+            <div className="space-y-4">
+              <div className={eventGridCols === 2 ? "grid grid-cols-1 md:grid-cols-2 gap-4" : "grid grid-cols-1 gap-4"}>
+                {eventsForReview
+                  .slice((eventReviewPage - 1) * 10, eventReviewPage * 10)
+                  .map((ev: any) => (
+                    <div
+                      key={ev.id}
+                      className="glass-card rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-sm dark:border-[#381015] dark:bg-[#1a0a0d] flex flex-col justify-between space-y-4 hover:shadow-md transition"
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-start justify-between gap-3">
+                          <div>
+                            <span className="rounded-xl bg-gradient-to-r from-red-600/10 to-amber-500/10 border border-red-500/20 px-2.5 py-1 text-[11px] font-black text-red-700 dark:text-red-400">
+                              {ev.category || 'EVENT'}
+                            </span>
+                            <h3 className="text-base font-black text-[#2c1710] dark:text-[#fff8eb] mt-2 line-clamp-1">{ev.title}</h3>
+                            <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                              Oleh: <span className="font-bold text-[#2c1710] dark:text-[#fff8eb]">{ev.organizer?.companyName || '-'}</span>
+                            </p>
+                          </div>
+                          <span
+                            className={`rounded-full px-2.5 py-1 text-[10px] font-black uppercase tracking-wider ${
+                              ev.status === 'PUBLISHED'
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                : ev.status === 'PENDING_REVIEW'
+                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                                : 'bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300'
+                            }`}
+                          >
+                            {ev.status}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 text-xs py-2 border-y border-[#ebdcc4]/60 dark:border-[#381015]/60">
+                          <div>
+                            <span className="text-[#a88d7b] block text-[10px] uppercase font-bold">Venue</span>
+                            <span className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">{ev.venue?.name || '-'} ({ev.venue?.city || '-'})</span>
+                          </div>
+                          <div>
+                            <span className="text-[#a88d7b] block text-[10px] uppercase font-bold">Tanggal Acara</span>
+                            <span className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">{formatDate(ev.startAt)}</span>
+                          </div>
+                          <div>
+                            <span className="text-[#a88d7b] block text-[10px] uppercase font-bold">Kategori Tiket</span>
+                            <span className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">{ev.ticketsCount ?? 0} Kategori</span>
+                          </div>
+                          <div>
+                            <span className="text-[#a88d7b] block text-[10px] uppercase font-bold">Pintu Gate</span>
+                            <span className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">{ev.gatesCount ?? 0} Titik Masuk</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex gap-2 pt-2">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenReviewEvent(ev)}
+                          className="flex-1 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 py-2.5 text-xs font-black text-white shadow-md shadow-red-500/25 hover:brightness-105 transition active:scale-95 cursor-pointer"
+                        >
+                          Buka Review Verifikasi
+                        </button>
                       </div>
                     </div>
+                  ))}
+              </div>
 
-                    <div className="flex gap-3 items-center">
-                      <img
-                        src={ev.bannerUrl || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=300&auto=format&fit=crop&q=80'}
-                        alt={ev.title}
-                        className="h-16 w-16 rounded-2xl object-cover shrink-0 border border-slate-200 dark:border-slate-800"
-                      />
-                      <div className="space-y-1 overflow-hidden">
-                        <h4 className="font-extrabold text-sm text-slate-900 dark:text-white truncate">
-                          {ev.title}
-                        </h4>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                          {ev.organizer?.companyName ? `🏢 ${ev.organizer.companyName} · ` : ''}{ev.venue?.name || 'Venue Belum Dipilih'} · {ev.venue?.city || 'Indonesia'}
-                        </p>
-                        <p className="text-[10px] text-slate-400 dark:text-slate-500">
-                          Mulai: {formatDate(ev.startAt)}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-1.5 p-2 rounded-2xl bg-slate-50 dark:bg-slate-800/50 text-center text-[10px]">
-                      <div>
-                        <p className="text-slate-400 font-bold">Tiket</p>
-                        <p className="font-black text-slate-800 dark:text-slate-200">{ev.ticketsCount ?? 0} Tier</p>
-                      </div>
-                      <div>
-                        <p className="text-slate-400 font-bold">Rundown</p>
-                        <p className="font-black text-slate-800 dark:text-slate-200">{ev.schedulesCount ?? 0} Sesi</p>
-                      </div>
-                      <div>
-                        <p className="text-slate-400 font-bold">Gate</p>
-                        <p className="font-black text-slate-800 dark:text-slate-200">{ev.gatesCount ?? 0} Pintu</p>
-                      </div>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => handleOpenReviewModal(ev)}
-                    className="w-full rounded-2xl bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold py-2.5 px-4 shadow-sm transition flex items-center justify-center gap-2 cursor-pointer"
-                  >
-                    <CheckSquare className="h-4 w-4" />
-                    <span>Review Kelayakan Event →</span>
-                  </button>
-                </div>
-              ))}
+              {eventsForReview.length > 10 && (
+                <Pagination
+                  totalItems={eventsForReview.length}
+                  currentPage={eventReviewPage}
+                  totalPages={Math.ceil(eventsForReview.length / 10)}
+                  onPageChange={(p) => setEventReviewPage(p)}
+                  pageSize={10}
+                  paginationId="event-review-pagination"
+                />
+              )}
             </div>
           )}
         </div>
       )}
 
-      {/* TAB: PENGAJUAN PROMOSI ACARA */}
-      {activeTab === 'promotions' && (
-        <div className="space-y-6 animate-fadeIn">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-slate-200 pb-4 dark:border-slate-800">
-            <div>
-              <h3 className="font-extrabold text-lg text-slate-900 dark:text-white flex items-center gap-2">
-                <Megaphone className="h-5 w-5 text-purple-600" />
-                <span>Pengajuan Materi Promosi Acara (Format Foto 3:4 & Deskripsi)</span>
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                Materi promosi yang diajukan oleh Organizer untuk dipromosikan tim platform. Poster foto menggunakan standar rasio 3:4 dan teks maksimal 1.000 karakter.
-              </p>
-            </div>
-            <button
-              onClick={() => refetchPromotions()}
-              className="flex items-center space-x-1.5 text-xs font-bold text-purple-600 hover:text-purple-700 dark:text-purple-400 self-start sm:self-auto bg-purple-50 dark:bg-purple-950/40 px-3 py-1.5 rounded-xl border border-purple-200 dark:border-purple-900/50"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              <span>Refresh Materi</span>
-            </button>
+      {/* ========================================================================= */}
+      {/* 3. PROMOTIONS TAB */}
+      {/* ========================================================================= */}
+      {activeNav === 'promotions' && (
+        <div className="space-y-6">
+          <div>
+            <h2 className="text-xl font-bold text-slate-900 dark:text-white">Pengajuan Promosi Acara</h2>
+            <p className="text-xs text-slate-500">
+              Materi poster rasio 3:4 yang diajukan oleh Organizer untuk tayang di banner featured platform RamaiKan.
+            </p>
           </div>
 
           {isPromotionsLoading ? (
-            <div className="h-48 animate-pulse rounded-2xl bg-slate-100 dark:bg-slate-800" />
-          ) : promotions.length === 0 ? (
-            <div className="rounded-3xl border border-dashed border-slate-200 p-12 text-center text-slate-500 dark:border-slate-800 dark:text-slate-400 space-y-3">
-              <Megaphone className="mx-auto h-12 w-12 text-purple-400 opacity-80" />
-              <h4 className="font-extrabold text-base text-slate-800 dark:text-slate-200">Belum Ada Pengajuan Materi Promosi</h4>
-              <p className="text-xs max-w-md mx-auto">
-                Organizer belum mengajukan materi promosi poster 3:4 untuk event yang sedang aktif.
-              </p>
+            <div className="p-12 text-center text-sm text-slate-500">Memuat pengajuan promosi...</div>
+          ) : !promotionsData || promotionsData.length === 0 ? (
+            <div className="rounded-3xl border border-slate-200 bg-white p-12 text-center dark:border-slate-800 dark:bg-slate-900">
+              <Megaphone className="mx-auto h-12 w-12 text-slate-400 mb-3" />
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">Tidak Ada Pengajuan Promosi</h3>
+              <p className="text-xs text-slate-500 mt-1">Belum ada Organizer yang mengajukan materi promosi 3:4 saat ini.</p>
             </div>
           ) : (
-            <div className="grid gap-6 sm:grid-cols-1 md:grid-cols-2 lg:grid-cols-3">
-              {promotions.map((p: any) => (
+            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+              {promotionsData.map((ev: any) => (
                 <div
-                  key={p.id}
-                  className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 flex flex-col justify-between space-y-4"
+                  key={ev.id}
+                  className="rounded-3xl border border-slate-200 bg-white overflow-hidden shadow-sm dark:border-slate-800 dark:bg-slate-900 flex flex-col justify-between"
                 >
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="rounded-full bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300 text-[10px] font-black px-2.5 py-0.5 uppercase tracking-wide">
-                        PROMOSI: {p.promotionStatus || 'REQUESTED'}
-                      </span>
-                      <span className="text-[10px] text-slate-400 font-bold">
-                        {p.scale === 'LARGE' ? '🏟️ Skala Besar' : '☕ Skala Kecil'}
-                      </span>
-                    </div>
-
-                    {/* Poster Rasio 3:4 */}
-                    <div className="relative aspect-[3/4] w-full max-w-[240px] mx-auto rounded-2xl overflow-hidden border-2 border-purple-500/30 bg-black/90 shadow-md">
-                      <img
-                        src={p.promotionBannerUrl || p.bannerUrl || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=600&auto=format&fit=crop&q=80'}
-                        alt={p.title}
-                        className="h-full w-full object-cover"
-                      />
-                      <div className="absolute top-2 right-2 bg-black/70 text-white text-[9px] font-black px-2 py-0.5 rounded-full">
-                        FORMAT 3:4
+                  <div>
+                    {ev.promotionBannerUrl ? (
+                      <div className="aspect-[3/4] w-full overflow-hidden bg-slate-100 dark:bg-slate-800 relative">
+                        <img
+                          src={ev.promotionBannerUrl}
+                          alt={ev.title}
+                          className="h-full w-full object-cover"
+                        />
+                        <span className="absolute top-3 right-3 rounded-full bg-slate-950/80 backdrop-blur px-2.5 py-1 text-[10px] font-bold text-white uppercase">
+                          {ev.promotionStatus}
+                        </span>
                       </div>
-                    </div>
-
-                    <div className="space-y-1">
-                      <h4 className="font-extrabold text-sm text-slate-900 dark:text-white">
-                        {p.title}
-                      </h4>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
-                        Venue: <span className="font-bold text-slate-700 dark:text-slate-300">{p.venue?.name || 'Venue Terkonfirmasi'}</span>
-                      </p>
-                      <p className="text-[11px] text-slate-400 dark:text-slate-500">
-                        Jadwal: {formatDate(p.startAt)} s/d {formatDate(p.endAt)}
-                      </p>
-                    </div>
-
-                    <div className="rounded-2xl bg-purple-50 dark:bg-purple-950/30 border border-purple-100 dark:border-purple-900/40 p-3 space-y-1">
-                      <div className="flex items-center justify-between text-[10px] font-bold text-purple-800 dark:text-purple-300">
-                        <span>Teks Deskripsi Promosi:</span>
-                        <span>{p.promotionDescription?.length ?? 0} / 1000 Karakter</span>
+                    ) : (
+                      <div className="aspect-[3/4] w-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-xs text-slate-400">
+                        Tidak ada banner
                       </div>
-                      <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed max-h-36 overflow-y-auto pr-1">
-                        {p.promotionDescription || 'Tidak ada deskripsi promosi yang disertakan.'}
+                    )}
+
+                    <div className="p-5 space-y-2">
+                      <h4 className="font-black text-slate-900 dark:text-white text-base line-clamp-1">{ev.title}</h4>
+                      <p className="text-xs text-slate-500">
+                        Organizer: <span className="font-semibold text-slate-700 dark:text-slate-300">{ev.organizer?.companyName || '-'}</span>
                       </p>
-                    </div>
-                  </div>
-
-                  <div className="text-[11px] text-center text-slate-400 dark:text-slate-500 pt-2 border-t border-slate-100 dark:border-slate-800">
-                    Materi Siap Digunakan untuk Publikasi Saluran Resmi
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* TAB 1: SYSTEM HEALTH & MONITORING */}
-      {activeTab === 'health' && (
-        <div className="space-y-6">
-          <div className="flex items-center justify-between border-b border-slate-200 pb-3 dark:border-slate-800">
-            <h3 className="font-bold text-slate-900 dark:text-white">Status Platform Real-Time</h3>
-            <button
-              onClick={() => refetchHealth()}
-              className="flex items-center space-x-1 text-xs font-semibold text-red-600 hover:underline dark:text-red-400"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              <span>Refresh Status (Auto 10s)</span>
-            </button>
-          </div>
-
-          {isHealthLoading ? (
-            <div className="h-36 animate-pulse rounded-3xl bg-slate-200 dark:bg-slate-800" />
-          ) : (
-            <div className="grid gap-6 md:grid-cols-2">
-              {/* System Banner Status */}
-              <div className="rounded-3xl border border-emerald-200 bg-emerald-50/60 p-6 dark:border-emerald-900/50 dark:bg-emerald-950/20 space-y-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-3">
-                    <Server className="h-8 w-8 text-emerald-600 dark:text-emerald-400" />
-                    <div>
-                      <h4 className="font-extrabold text-emerald-900 dark:text-emerald-200">System Gateway API</h4>
-                      <p className="text-xs text-emerald-700 dark:text-emerald-300">Status: {health?.status?.toUpperCase() || 'OK'}</p>
-                    </div>
-                  </div>
-                  <span className="flex h-3 w-3 rounded-full bg-emerald-500 ring-4 ring-emerald-200 dark:ring-emerald-900" />
-                </div>
-              </div>
-
-              {/* Database Status */}
-              <div className="rounded-3xl border border-blue-200 bg-blue-50/60 p-6 dark:border-blue-900/50 dark:bg-blue-950/20 space-y-4">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-3">
-                    <Database className="h-8 w-8 text-blue-600 dark:text-blue-400" />
-                    <div>
-                      <h4 className="font-extrabold text-blue-900 dark:text-blue-200">Database Connection</h4>
-                      <p className="text-xs text-blue-700 dark:text-blue-300">Probe Status: {health?.database?.toUpperCase() || 'OK'}</p>
-                    </div>
-                  </div>
-                  <span className="flex h-3 w-3 rounded-full bg-blue-500 ring-4 ring-blue-200 dark:ring-blue-900" />
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Metric Overview Grid */}
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 space-y-2">
-              <div className="flex items-center justify-between text-slate-500">
-                <span className="text-xs font-semibold uppercase">Total Tenant Active</span>
-                <Building className="h-5 w-5 text-indigo-500" />
-              </div>
-              <p className="text-3xl font-black text-slate-900 dark:text-white">
-                {health?.tenants ?? 0}
-              </p>
-              <p className="text-xs text-slate-500">Organisasi SaaS terdaftar</p>
-            </div>
-
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 space-y-2">
-              <div className="flex items-center justify-between text-slate-500">
-                <span className="text-xs font-semibold uppercase">Total Registered Users</span>
-                <Users className="h-5 w-5 text-purple-500" />
-              </div>
-              <p className="text-3xl font-black text-slate-900 dark:text-white">
-                {health?.users ?? 0}
-              </p>
-              <p className="text-xs text-slate-500">Pengguna platform</p>
-            </div>
-
-            <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900 space-y-2">
-              <div className="flex items-center justify-between text-slate-500">
-                <span className="text-xs font-semibold uppercase">Total Event Acara</span>
-                <Calendar className="h-5 w-5 text-pink-500" />
-              </div>
-              <p className="text-3xl font-black text-slate-900 dark:text-white">
-                {health?.events ?? 0}
-              </p>
-              <p className="text-xs text-slate-500">Acara dibuat di platform</p>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* TAB 2: TENANT DIRECTORY */}
-      {activeTab === 'tenants' && (
-        <div className="space-y-6">
-          <h3 className="font-bold text-slate-900 dark:text-white">Direktori Multi-Tenant SaaS ({tenants.length})</h3>
-
-          {isTenantsLoading ? (
-            <div className="space-y-3">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="h-16 animate-pulse rounded-xl bg-slate-200 dark:bg-slate-800" />
-              ))}
-            </div>
-          ) : tenants.length === 0 ? (
-            <p className="py-8 text-center text-sm text-slate-500">Belum ada tenant SaaS terdaftar.</p>
-          ) : (
-            <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
-              {tenants.map((tenant) => (
-                <div key={tenant.id} className="flex items-center justify-between p-4">
-                  <div>
-                    <div className="flex items-center space-x-2">
-                      <h4 className="font-bold text-slate-900 dark:text-white">{tenant.name}</h4>
-                      <span className="rounded-full bg-indigo-100 px-2.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300">
-                        {tenant.plan || 'ENTERPRISE'}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-500 font-mono">
-                      ID: {tenant.id} {tenant.subdomain && `· Subdomain: ${tenant.subdomain}.ramaikan.com`}
-                    </p>
-                  </div>
-                  <span className="text-xs text-slate-400">{formatDate(tenant.createdAt)}</span>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {tenantsPag && tenantsPag.totalPages > 1 && (
-            <div className="flex items-center justify-center space-x-3 pt-4">
-              <button
-                onClick={() => setTenantPage((p) => Math.max(1, p - 1))}
-                disabled={tenantPage <= 1}
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 text-slate-600 disabled:opacity-40 dark:border-slate-700 dark:text-slate-400"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                {tenantPage} / {tenantsPag.totalPages}
-              </span>
-              <button
-                onClick={() => setTenantPage((p) => Math.min(tenantsPag.totalPages, p + 1))}
-                disabled={tenantPage >= tenantsPag.totalPages}
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 text-slate-600 disabled:opacity-40 dark:border-slate-700 dark:text-slate-400"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* TAB 3: ORGANIZERS */}
-      {activeTab === 'organizers' && (
-        <div className="space-y-6">
-          <h3 className="font-bold text-slate-900 dark:text-white">Direktori Event Organizer ({organizers.length})</h3>
-
-          {isOrganizersLoading ? (
-            <div className="space-y-3">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="h-16 animate-pulse rounded-xl bg-slate-200 dark:bg-slate-800" />
-              ))}
-            </div>
-          ) : organizers.length === 0 ? (
-            <p className="py-8 text-center text-sm text-slate-500">Belum ada organizer terdaftar.</p>
-          ) : (
-            <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
-              {organizers.map((org) => (
-                <div key={org.id} className="flex items-center justify-between p-4">
-                  <div>
-                    <h4 className="font-bold text-slate-900 dark:text-white">{org.name}</h4>
-                    <p className="text-xs text-slate-500 font-mono">
-                      ID: {org.id} {org.userId && `· User ID: ${org.userId}`}
-                    </p>
-                  </div>
-                  <span className="text-xs text-slate-400">{formatDate(org.createdAt)}</span>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {organizersPag && organizersPag.totalPages > 1 && (
-            <div className="flex items-center justify-center space-x-3 pt-4">
-              <button
-                onClick={() => setOrganizerPage((p) => Math.max(1, p - 1))}
-                disabled={organizerPage <= 1}
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 text-slate-600 disabled:opacity-40 dark:border-slate-700 dark:text-slate-400"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                {organizerPage} / {organizersPag.totalPages}
-              </span>
-              <button
-                onClick={() => setOrganizerPage((p) => Math.min(organizersPag.totalPages, p + 1))}
-                disabled={organizerPage >= organizersPag.totalPages}
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 text-slate-600 disabled:opacity-40 dark:border-slate-700 dark:text-slate-400"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* TAB 4: SAAS SUBSCRIPTIONS */}
-      {activeTab === 'subscriptions' && (
-        <div className="space-y-6">
-          <h3 className="font-bold text-slate-900 dark:text-white">Langganan Paket SaaS Tenant ({subscriptions.length})</h3>
-
-          {isSubsLoading ? (
-            <div className="space-y-3">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="h-16 animate-pulse rounded-xl bg-slate-200 dark:bg-slate-800" />
-              ))}
-            </div>
-          ) : subscriptions.length === 0 ? (
-            <p className="py-8 text-center text-sm text-slate-500">Belum ada paket langganan aktif.</p>
-          ) : (
-            <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
-              {subscriptions.map((sub) => (
-                <div key={sub.id} className="flex items-center justify-between p-4">
-                  <div>
-                    <div className="flex items-center space-x-2">
-                      <span className="font-bold text-slate-900 dark:text-white">Plan: {sub.plan}</span>
-                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                        sub.status === 'ACTIVE'
-                          ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
-                          : 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'
-                      }`}>
-                        {sub.status}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-500 font-mono">Tenant ID: {sub.tenantId}</p>
-                  </div>
-                  <div className="text-right text-xs text-slate-500">
-                    <p>Mulai: {formatDate(sub.startsAt)}</p>
-                    <p>Berakhir: {formatDate(sub.expiresAt)}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {subsPag && subsPag.totalPages > 1 && (
-            <div className="flex items-center justify-center space-x-3 pt-4">
-              <button
-                onClick={() => setSubPage((p) => Math.max(1, p - 1))}
-                disabled={subPage <= 1}
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 text-slate-600 disabled:opacity-40 dark:border-slate-700 dark:text-slate-400"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                {subPage} / {subsPag.totalPages}
-              </span>
-              <button
-                onClick={() => setSubPage((p) => Math.min(subsPag.totalPages, p + 1))}
-                disabled={subPage >= subsPag.totalPages}
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 text-slate-600 disabled:opacity-40 dark:border-slate-700 dark:text-slate-400"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* TAB 5: AUDIT LOGS */}
-      {activeTab === 'audit' && (
-        <div className="space-y-6">
-          <h3 className="font-bold text-slate-900 dark:text-white">Rekap Audit Log Keamanan Platform</h3>
-
-          {isAuditLoading ? (
-            <div className="space-y-3">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="h-16 animate-pulse rounded-xl bg-slate-200 dark:bg-slate-800" />
-              ))}
-            </div>
-          ) : auditLogs.length === 0 ? (
-            <p className="py-8 text-center text-sm text-slate-500">Belum ada catatan audit log.</p>
-          ) : (
-            <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900">
-              {auditLogs.map((log) => (
-                <div key={log.id} className="flex items-center justify-between p-4">
-                  <div className="space-y-1">
-                    <div className="flex items-center space-x-2">
-                      <span className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-xs font-bold text-slate-800 dark:bg-slate-800 dark:text-slate-200">
-                        {log.action}
-                      </span>
-                      {log.resource && (
-                        <span className="text-xs text-slate-500">Target: {log.resource}</span>
+                      {ev.promotionDescription && (
+                        <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2 mt-1">
+                          "{ev.promotionDescription}"
+                        </p>
                       )}
                     </div>
-                    <p className="text-[11px] text-slate-400 font-mono">
-                      User: {log.userId || 'system'} {log.ipAddress && `· IP: ${log.ipAddress}`}
-                    </p>
                   </div>
-                  <span className="text-xs text-slate-400">{formatDate(log.createdAt)}</span>
+
+                  <div className="p-5 pt-0 flex gap-2">
+                    <button
+                      onClick={() => handleApprovePromotion(ev.id)}
+                      className="flex-1 rounded-xl bg-emerald-600 py-2 text-xs font-bold text-white hover:bg-emerald-700 transition"
+                    >
+                      Setujui
+                    </button>
+                    <button
+                      onClick={() => handleRejectPromotion(ev.id)}
+                      className="flex-1 rounded-xl border border-rose-200 text-rose-600 py-2 text-xs font-bold hover:bg-rose-50 dark:border-rose-900/50 dark:hover:bg-rose-950/50 transition"
+                    >
+                      Tolak
+                    </button>
+                  </div>
                 </div>
               ))}
-            </div>
-          )}
-
-          {auditPag && auditPag.totalPages > 1 && (
-            <div className="flex items-center justify-center space-x-3 pt-4">
-              <button
-                onClick={() => setAuditPage((p) => Math.max(1, p - 1))}
-                disabled={auditPage <= 1}
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 text-slate-600 disabled:opacity-40 dark:border-slate-700 dark:text-slate-400"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                {auditPage} / {auditPag.totalPages}
-              </span>
-              <button
-                onClick={() => setAuditPage((p) => Math.min(auditPag.totalPages, p + 1))}
-                disabled={auditPage >= auditPag.totalPages}
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-300 text-slate-600 disabled:opacity-40 dark:border-slate-700 dark:text-slate-400"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
             </div>
           )}
         </div>
       )}
 
-      {/* MODAL REVIEW EVENT SUPERADMIN */}
-      {selectedReviewEvent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs animate-fadeIn">
-          <div className="relative w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-3xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-800 dark:bg-slate-900 space-y-6">
-            <button
-              type="button"
-              onClick={() => setSelectedReviewEvent(null)}
-              className="absolute right-4 top-4 rounded-full p-1.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
-            >
-              <X className="h-5 w-5" />
-            </button>
-
-            <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-red-500/10 text-red-600">
-                <ShieldCheck className="h-6 w-6" />
-              </div>
-              <div>
-                <h3 className="font-extrabold text-lg text-slate-900 dark:text-white">
-                  Verifikasi Kelayakan & Publikasi Event
-                </h3>
-                <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Review menyeluruh sebelum event disetujui untuk tayang publik di platform RamaiKan.
-                </p>
-              </div>
-            </div>
-
-            {/* Event Summary Card */}
-            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-800/50 space-y-3">
-              <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center">
-                <img
-                  src={selectedReviewEvent.bannerUrl || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?w=400&auto=format&fit=crop&q=80'}
-                  alt={selectedReviewEvent.title}
-                  className="h-20 w-28 rounded-xl object-cover shrink-0 border border-slate-200 dark:border-slate-700"
-                />
-                <div className="space-y-1 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h4 className="font-extrabold text-base text-slate-900 dark:text-white">
-                      {selectedReviewEvent.title}
-                    </h4>
-                    <span className="rounded-full bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300 text-[10px] font-black px-2 py-0.5">
-                      {selectedReviewEvent.status}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-600 dark:text-slate-300">
-                    Venue: <strong>{selectedReviewEvent.venue?.name || 'Venue Utama'}</strong> ({selectedReviewEvent.venue?.capacity?.toLocaleString() || 0} pax) · Jam Sewa Operasional: {selectedReviewEvent.venue?.openingTime || '08:00'} - {selectedReviewEvent.venue?.closingTime || '23:00'} WIB
-                  </p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Jadwal Event: {formatDate(selectedReviewEvent.startAt)} s/d {formatDate(selectedReviewEvent.endAt)}
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            {/* Detail Komponen Event */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-              <div className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800/30 space-y-1">
-                <p className="text-[11px] font-bold text-slate-400 flex items-center gap-1">
-                  <Ticket className="h-3.5 w-3.5 text-blue-500" />
-                  <span>Kategori Tiket</span>
-                </p>
-                <p className="font-extrabold text-sm text-slate-800 dark:text-slate-200">
-                  {selectedReviewEvent.ticketsCount ?? 0} Tier Dikonfigurasi
-                </p>
-              </div>
-
-              <div className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800/30 space-y-1">
-                <p className="text-[11px] font-bold text-slate-400 flex items-center gap-1">
-                  <Clock className="h-3.5 w-3.5 text-amber-500" />
-                  <span>Sesi Rundown</span>
-                </p>
-                <p className="font-extrabold text-sm text-slate-800 dark:text-slate-200">
-                  {selectedReviewEvent.schedulesCount ?? 0} Sesi Acara
-                </p>
-              </div>
-
-              <div className="p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800/30 space-y-1">
-                <p className="text-[11px] font-bold text-slate-400 flex items-center gap-1">
-                  <DoorOpen className="h-3.5 w-3.5 text-emerald-500" />
-                  <span>Pintu Masuk</span>
-                </p>
-                <p className="font-extrabold text-sm text-slate-800 dark:text-slate-200">
-                  {selectedReviewEvent.gatesCount ?? 0} Gate Scanner
-                </p>
-              </div>
-            </div>
-
-            {/* Syarat Verifikasi Checkbox (Mandatory Requirement from User) */}
-            <div className="rounded-2xl border-2 border-red-500/30 bg-red-500/5 p-5 space-y-4">
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="h-5 w-5 text-red-600 shrink-0" />
-                <h4 className="font-black text-sm text-red-900 dark:text-red-300">
-                  Checklist Wajib Verifikasi Superadmin
-                </h4>
-              </div>
-              <p className="text-xs text-red-800 dark:text-red-300">
-                Sesuai instruksi regulasi, Admin wajib memeriksa dan <strong>mencentang seluruh 4 poin verifikasi</strong> kelayakan di bawah ini sebelum tombol publikasi dapat diaktifkan:
+      {/* ========================================================================= */}
+      {/* 4. ORGANIZERS TAB */}
+      {/* ========================================================================= */}
+      {activeNav === 'organizers' && (
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-bold text-slate-900 dark:text-white">Direktori Akun Organizer</h2>
+              <p className="text-xs text-slate-500">
+                Pendaftaran akun Organizer dilakukan oleh Platform Admin melalui kontrak kerja sama SaaS.
               </p>
-
-              <div className="space-y-2.5 pt-1">
-                {[
-                  {
-                    key: 'legalitas',
-                    title: '1. Dokumen Kepatuhan & Perizinan (Rasio 3:4 / Berkas Legalitas)',
-                    desc: 'Izin keramaian kepolisian Polda/Polres, NIB, dan kelengkapan regulasi acara telah dicek validitasnya.',
-                  },
-                  {
-                    key: 'venue',
-                    title: '2. Ketersediaan Venue & Jam Sewa Operasional',
-                    desc: 'Master venue telah disewa resmi dan jam pelaksanaan acara berada dalam rentang jam sewa venue.',
-                  },
-                  {
-                    key: 'kuota',
-                    title: '3. Skema Tier Tiket & Kapasitas Kuota',
-                    desc: 'Kapasitas tier tiket tidak melebihi batas daya tampung maksimal venue dan tata letak kursi teratur.',
-                  },
-                  {
-                    key: 'gate',
-                    title: '4. Kesiapan Pintu Masuk / Gate Scanner Acara',
-                    desc: 'Akses gate masuk dan scanner tiket telah terkonfigurasi untuk pemeriksaan barcode pengunjung.',
-                  },
-                ].map((item) => (
-                  <label
-                    key={item.key}
-                    className={`flex items-start gap-3 p-3 rounded-xl border transition cursor-pointer ${
-                      reviewChecklist[item.key]
-                        ? 'bg-emerald-50 border-emerald-300 text-emerald-950 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-200'
-                        : 'bg-white border-slate-200 text-slate-800 dark:bg-slate-800/60 dark:border-slate-700 dark:text-slate-200 hover:border-slate-300'
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={reviewChecklist[item.key]}
-                      onChange={(e) =>
-                        setReviewChecklist((prev) => ({
-                          ...prev,
-                          [item.key]: e.target.checked,
-                        }))
-                      }
-                      className="mt-0.5 h-4 w-4 rounded-md border-slate-300 text-red-600 focus:ring-red-500 shrink-0 cursor-pointer"
-                    />
-                    <div className="space-y-0.5">
-                      <p className="font-extrabold text-xs">{item.title}</p>
-                      <p className="text-[11px] opacity-80">{item.desc}</p>
-                    </div>
-                  </label>
-                ))}
-              </div>
             </div>
 
-            {/* Bottom Actions */}
-            <div className="flex items-center justify-between gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
-              <button
-                type="button"
-                onClick={() => setSelectedReviewEvent(null)}
-                className="px-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-              >
-                Tutup Review
-              </button>
+            <button
+              onClick={() => setIsCreateOrgModalOpen(true)}
+              className="flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 transition self-start sm:self-auto"
+            >
+              <Plus className="h-4 w-4" />
+              + Buat Akun Organizer
+            </button>
+          </div>
 
+          {/* Filters */}
+          <div className="flex flex-col sm:flex-row gap-3">
+            <div className="relative flex-1">
+              <Search className="absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Cari nama perusahaan, nama PIC, email, atau telepon..."
+                value={orgSearch}
+                onChange={(e) => setOrgSearch(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-10 pr-4 text-xs dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+              />
+            </div>
+
+            <select
+              value={orgStatus}
+              onChange={(e) => setOrgStatus(e.target.value)}
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+            >
+              <option value="ALL">Semua Status</option>
+              <option value="ACTIVE">ACTIVE</option>
+              <option value="INACTIVE">INACTIVE</option>
+            </select>
+          </div>
+
+          {/* Table */}
+          <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs text-slate-600 dark:text-slate-400">
+                <thead className="border-b border-slate-200 bg-slate-50 font-bold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-800/60">
+                  <tr>
+                    <th className="px-5 py-3.5">Perusahaan & PIC</th>
+                    <th className="px-5 py-3.5">Kontak & Lokasi</th>
+                    <th className="px-5 py-3.5">Status Akun</th>
+                    <th className="px-5 py-3.5">Subscription</th>
+                    <th className="px-5 py-3.5">Masa Kontrak</th>
+                    <th className="px-5 py-3.5">Dokumen</th>
+                    <th className="px-5 py-3.5 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {isOrgLoading ? (
+                    <tr>
+                      <td colSpan={7} className="p-8 text-center text-xs text-slate-500">Memuat data organizer...</td>
+                    </tr>
+                  ) : !organizersData?.data || organizersData.data.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="p-8 text-center text-xs text-slate-500">Tidak ada data organizer.</td>
+                    </tr>
+                  ) : (
+                    organizersData.data.map((org: any) => {
+                      const sub = org.subscription;
+                      const isExpired = sub?.status === 'EXPIRED';
+                      return (
+                        <tr key={org.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition">
+                          <td className="px-5 py-4">
+                            <span className="font-bold text-slate-900 dark:text-white block">{org.companyName}</span>
+                            <span className="text-[11px] text-slate-500">PIC: {org.user?.name || '-'}</span>
+                            {org.idCard && <span className="block text-[10px] text-slate-400 font-mono">NIK: {org.idCard}</span>}
+                          </td>
+                          <td className="px-5 py-4">
+                            <span className="block text-slate-700 dark:text-slate-300">{org.user?.email || '-'}</span>
+                            <span className="text-[11px] text-slate-500">{org.phone || org.user?.phone || '-'}</span>
+                            <span className="block text-[10px] text-slate-400">{org.address || '-'}</span>
+                          </td>
+                          <td className="px-5 py-4">
+                            <span
+                              className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-black ${
+                                org.status === 'ACTIVE'
+                                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                                  : 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+                              }`}
+                            >
+                              {org.status}
+                            </span>
+                          </td>
+                          <td className="px-5 py-4">
+                            <span className="font-semibold text-slate-800 dark:text-slate-200 block">
+                              {sub?.plan || 'PRO'}
+                            </span>
+                            <span
+                              className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold mt-1 ${
+                                sub?.status === 'ACTIVE'
+                                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                                  : isExpired
+                                  ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+                                  : 'bg-slate-100 text-slate-600'
+                              }`}
+                            >
+                              {sub?.status || 'NO_SUBSCRIPTION'}
+                            </span>
+                          </td>
+                          <td className="px-5 py-4">
+                            <span className="text-[11px] text-slate-700 dark:text-slate-300 block">
+                              {formatDate(sub?.startDate)} - {formatDate(sub?.endDate)}
+                            </span>
+                            <span className="text-[10px] text-slate-400">
+                              Durasi: {sub?.contractDuration || '-'}
+                            </span>
+                          </td>
+                          <td className="px-5 py-4">
+                            {sub?.contractFile ? (
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setViewContractUrl(sub.contractFile)}
+                                  className="flex items-center gap-1 text-[11px] font-bold text-red-600 hover:underline cursor-pointer"
+                                >
+                                  <FileCheck className="h-3.5 w-3.5" />
+                                  Lihat Kontrak
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setContractAttachSub(sub);
+                                    setAttachContractFileUrl(sub.contractFile || '');
+                                    setAttachContractDuration(sub.contractDuration || '3 Months');
+                                  }}
+                                  className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] hover:text-red-600 underline cursor-pointer"
+                                >
+                                  Ganti
+                                </button>
+                              </div>
+                            ) : sub ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setContractAttachSub(sub);
+                                  setAttachContractFileUrl('');
+                                  setAttachContractDuration(sub.contractDuration || '3 Months');
+                                }}
+                                className="inline-flex items-center space-x-1 rounded-xl border border-dashed border-red-400 bg-red-50/60 px-2.5 py-1 text-[11px] font-bold text-red-600 hover:bg-red-100/60 dark:bg-red-950/40 dark:text-red-300 transition active:scale-95 cursor-pointer shadow-2xs"
+                              >
+                                <Upload className="h-3 w-3" />
+                                <span>+ Unggah Kontrak</span>
+                              </button>
+                            ) : (
+                              <span className="text-[10px] text-[#a88d7b] italic">Belum ada subscription</span>
+                            )}
+                          </td>
+                          <td className="px-5 py-4 text-right">
+                            {sub && (
+                              <button
+                                onClick={() => handleOpenRenewal(sub)}
+                                className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 transition"
+                              >
+                                Perpanjang
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Pagination */}
+            {organizersData?.pagination && organizersData.pagination.totalPages > 1 && (
+  <Pagination
+    totalItems={organizersData.pagination.totalItems}
+    currentPage={orgPage}
+    totalPages={organizersData.pagination.totalPages}
+    onPageChange={setOrgPage}
+    paginationId="admin-organizers-pagination"
+  />
+)}
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* 5. VENDORS TAB */}
+      {/* ========================================================================= */}
+      {activeNav === 'vendors' && (
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-bold text-slate-900 dark:text-white">Direktori Akun Vendor Platform</h2>
+              <p className="text-xs text-slate-500">
+                Super Admin mengelola lifecycle akun Vendor dan kontrak SaaS. Super Admin tidak menjalankan POS/kasir operasional vendor.
+              </p>
+            </div>
+
+            <button
+              onClick={() => setIsCreateVendorModalOpen(true)}
+              className="flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 transition self-start sm:self-auto"
+            >
+              <Plus className="h-4 w-4" />
+              + Buat Akun Vendor
+            </button>
+          </div>
+
+          {/* Filters */}
+          <div className="flex flex-col sm:flex-row gap-3">
+            <div className="relative flex-1">
+              <Search className="absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Cari nama booth/usaha, nama pemilik, email, atau telepon..."
+                value={vendorSearch}
+                onChange={(e) => setVendorSearch(e.target.value)}
+                className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-10 pr-4 text-xs dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+              />
+            </div>
+
+            <select
+              value={vendorType}
+              onChange={(e) => setVendorType(e.target.value)}
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+            >
+              <option value="ALL">Semua Kategori</option>
+              <option value="FOOD">FOOD / Makanan Minuman</option>
+              <option value="MERCHANDISE">MERCHANDISE / Apparel</option>
+              <option value="OTHERS">OTHERS / Lainnya</option>
+            </select>
+
+            <select
+              value={vendorStatus}
+              onChange={(e) => setVendorStatus(e.target.value)}
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+            >
+              <option value="ALL">Semua Status</option>
+              <option value="ACTIVE">ACTIVE</option>
+              <option value="INACTIVE">INACTIVE</option>
+            </select>
+          </div>
+
+          {/* Table */}
+          <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs text-slate-600 dark:text-slate-400">
+                <thead className="border-b border-slate-200 bg-slate-50 font-bold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-800/60">
+                  <tr>
+                    <th className="px-5 py-3.5">Nama Vendor & Tipe</th>
+                    <th className="px-5 py-3.5">Pemilik & Kontak</th>
+                    <th className="px-5 py-3.5">Status Akun</th>
+                    <th className="px-5 py-3.5">Subscription</th>
+                    <th className="px-5 py-3.5">Masa Kontrak</th>
+                    <th className="px-5 py-3.5">Dokumen</th>
+                    <th className="px-5 py-3.5 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {isVendorsLoading ? (
+                    <tr>
+                      <td colSpan={7} className="p-8 text-center text-xs text-slate-500">Memuat data vendor...</td>
+                    </tr>
+                  ) : !vendorsData?.data || vendorsData.data.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="p-8 text-center text-xs text-slate-500">Tidak ada data vendor.</td>
+                    </tr>
+                  ) : (
+                    vendorsData.data.map((v: any) => {
+                      const sub = v.subscription;
+                      const isExpired = sub?.status === 'EXPIRED';
+                      return (
+                        <tr key={v.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition">
+                          <td className="px-5 py-4">
+                            <span className="font-bold text-slate-900 dark:text-white block">{v.name}</span>
+                            <span className="inline-block rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-300 mt-0.5">
+                              {v.type}
+                            </span>
+                            {v.location && <span className="block text-[10px] text-slate-400 mt-0.5">{v.location}</span>}
+                          </td>
+                          <td className="px-5 py-4">
+                            <span className="font-medium text-slate-800 dark:text-slate-200 block">{v.owner?.name || '-'}</span>
+                            <span className="text-[11px] text-slate-500">{v.email || v.owner?.email || '-'}</span>
+                            <span className="block text-[10px] text-slate-400">{v.phone || v.owner?.phone || '-'}</span>
+                          </td>
+                          <td className="px-5 py-4">
+                            <span
+                              className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-black ${
+                                v.status === 'ACTIVE'
+                                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                                  : 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+                              }`}
+                            >
+                              {v.status}
+                            </span>
+                          </td>
+                          <td className="px-5 py-4">
+                            <span className="font-semibold text-slate-800 dark:text-slate-200 block">
+                              {sub?.plan || 'PRO'}
+                            </span>
+                            <span
+                              className={`inline-block rounded-full px-2 py-0.5 text-[10px] font-bold mt-1 ${
+                                sub?.status === 'ACTIVE'
+                                  ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                                  : isExpired
+                                  ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+                                  : 'bg-slate-100 text-slate-600'
+                              }`}
+                            >
+                              {sub?.status || 'NO_SUBSCRIPTION'}
+                            </span>
+                          </td>
+                          <td className="px-5 py-4">
+                            <span className="text-[11px] text-slate-700 dark:text-slate-300 block">
+                              {formatDate(sub?.startDate)} - {formatDate(sub?.endDate)}
+                            </span>
+                            <span className="text-[10px] text-slate-400">
+                              Durasi: {sub?.contractDuration || '-'}
+                            </span>
+                          </td>
+                          <td className="px-5 py-4">
+                            {sub?.contractFile ? (
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setViewContractUrl(sub.contractFile)}
+                                  className="flex items-center gap-1 text-[11px] font-bold text-red-600 hover:underline cursor-pointer"
+                                >
+                                  <FileCheck className="h-3.5 w-3.5" />
+                                  Lihat Kontrak
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setContractAttachSub(sub);
+                                    setAttachContractFileUrl(sub.contractFile || '');
+                                    setAttachContractDuration(sub.contractDuration || '3 Months');
+                                  }}
+                                  className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] hover:text-red-600 underline cursor-pointer"
+                                >
+                                  Ganti
+                                </button>
+                              </div>
+                            ) : sub ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setContractAttachSub(sub);
+                                  setAttachContractFileUrl('');
+                                  setAttachContractDuration(sub.contractDuration || '3 Months');
+                                }}
+                                className="inline-flex items-center space-x-1 rounded-xl border border-dashed border-red-400 bg-red-50/60 px-2.5 py-1 text-[11px] font-bold text-red-600 hover:bg-red-100/60 dark:bg-red-950/40 dark:text-red-300 transition active:scale-95 cursor-pointer shadow-2xs"
+                              >
+                                <Upload className="h-3 w-3" />
+                                <span>+ Unggah Kontrak</span>
+                              </button>
+                            ) : (
+                              <span className="text-[10px] text-[#a88d7b] italic">Belum ada subscription</span>
+                            )}
+                          </td>
+                          <td className="px-5 py-4 text-right">
+                            {sub && (
+                              <button
+                                onClick={() => handleOpenRenewal(sub)}
+                                className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 transition"
+                              >
+                                Perpanjang
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Pagination */}
+          {vendorsData?.pagination && vendorsData.pagination.totalPages > 1 && (
+  <Pagination
+    totalItems={vendorsData.pagination.totalItems}
+    currentPage={vendorPage}
+    totalPages={vendorsData.pagination.totalPages}
+    onPageChange={setVendorPage}
+    paginationId="admin-vendors-pagination"
+  />
+)}
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* 6. SAAS SUBSCRIPTIONS TAB */}
+      {/* ========================================================================= */}
+      {activeNav === 'subscriptions' && (
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-bold text-slate-900 dark:text-white">Dashboard SaaS Subscriptions</h2>
+              <p className="text-xs text-slate-500">
+                Monitoring masa berlaku kontrak Organizer dan Vendor. Akun expired otomatis dinonaktifkan dari login.
+              </p>
+            </div>
+          </div>
+
+          {/* Tab Filters: Status */}
+          <div className="flex flex-wrap gap-2 border-b border-slate-200 pb-3 dark:border-slate-800">
+            {[
+              { id: 'ALL', label: 'Semua Kontrak' },
+              { id: 'ACTIVE', label: 'Aktif' },
+              { id: 'EXPIRING_SOON', label: 'Segera Berakhir (≤ 7 Hari)' },
+              { id: 'EXPIRED', label: 'Expired / Tidak Aktif' },
+            ].map((st) => (
               <button
-                type="button"
-                disabled={!isAllChecklistChecked || isPublishing}
-                onClick={handlePublishEvent}
-                className={`flex items-center gap-2 px-6 py-2.5 rounded-xl text-xs font-black transition shadow-lg ${
-                  isAllChecklistChecked
-                    ? 'bg-gradient-to-r from-emerald-600 to-teal-600 text-white hover:from-emerald-700 hover:to-teal-700 shadow-emerald-500/30 cursor-pointer'
-                    : 'bg-slate-200 text-slate-400 dark:bg-slate-800 dark:text-slate-600 cursor-not-allowed shadow-none'
+                key={st.id}
+                onClick={() => {
+                  setSubStatus(st.id);
+                  setSubPage(1);
+                }}
+                className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
+                  subStatus === st.id
+                    ? 'bg-slate-900 text-white shadow-sm dark:bg-red-600'
+                    : 'bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-300'
                 }`}
               >
-                <CheckCircle2 className="h-4 w-4" />
-                <span>
-                  {isPublishing
-                    ? 'Memproses Publikasi...'
-                    : isAllChecklistChecked
-                    ? '🚀 Setujui & Publikasikan Event (PUBLISHED) →'
-                    : '🔒 Centang Semua 4 Checkbox untuk Publikasi'}
-                </span>
+                {st.label}
               </button>
+            ))}
+
+            <div className="flex-1 min-w-[200px] max-w-sm relative">
+              <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Cari nama mitra atau email..."
+                value={subSearch}
+                onChange={(e) => {
+                  setSubSearch(e.target.value);
+                  setSubPage(1);
+                }}
+                className="w-full rounded-xl border border-slate-200 bg-white py-1.5 pl-9 pr-3 text-xs dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+              />
+            </div>
+
+            <div className="ml-auto flex items-center gap-2">
+              <select
+                value={subType}
+                onChange={(e) => {
+                  setSubType(e.target.value);
+                  setSubPage(1);
+                }}
+                className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+              >
+                <option value="ALL">Semua Tipe Akun</option>
+                <option value="ORGANIZER">Organizer</option>
+                <option value="VENDOR">Vendor</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Subscriptions Table */}
+          <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs text-slate-600 dark:text-slate-400">
+                <thead className="border-b border-slate-200 bg-slate-50 font-bold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-800/60">
+                  <tr>
+                    <th className="px-5 py-3.5">Tipe Akun</th>
+                    <th className="px-5 py-3.5">Nama Akun / Mitra</th>
+                    <th className="px-5 py-3.5">Tanggal Mulai</th>
+                    <th className="px-5 py-3.5">Tanggal Berakhir</th>
+                    <th className="px-5 py-3.5">Durasi</th>
+                    <th className="px-5 py-3.5">Status</th>
+                    <th className="px-5 py-3.5">Dokumen Kontrak</th>
+                    <th className="px-5 py-3.5 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {isSubsLoading ? (
+                    <tr>
+                      <td colSpan={8} className="p-8 text-center text-xs text-slate-500">Memuat subscription...</td>
+                    </tr>
+                  ) : !subsData?.data || subsData.data.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="p-8 text-center text-xs text-slate-500">Tidak ada subscription yang cocok.</td>
+                    </tr>
+                  ) : (
+                    subsData.data.map((sub: any) => {
+                      const isExpired = sub.status === 'EXPIRED';
+                      return (
+                        <tr key={sub.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition">
+                          <td className="px-5 py-4">
+                            <span
+                              className={`inline-block rounded-md px-2 py-0.5 text-[10px] font-black ${
+                                sub.accountType === 'ORGANIZER'
+                                  ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
+                                  : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                              }`}
+                            >
+                              {sub.accountType}
+                            </span>
+                          </td>
+                          <td className="px-5 py-4">
+                            <span className="font-bold text-slate-900 dark:text-white block">
+                              {sub.user?.name || sub.tenant?.name || 'Mitra Platform'}
+                            </span>
+                            <span className="text-[11px] text-slate-500">{sub.user?.email || '-'}</span>
+                          </td>
+                          <td className="px-5 py-4 font-medium text-slate-700 dark:text-slate-300">
+                            {formatDate(sub.startDate)}
+                          </td>
+                          <td className="px-5 py-4 font-medium text-slate-700 dark:text-slate-300">
+                            {formatDate(sub.endDate)}
+                          </td>
+                          <td className="px-5 py-4 text-slate-600 dark:text-slate-400">
+                            {sub.contractDuration || '-'}
+                          </td>
+                          <td className="px-5 py-4">
+                            <span
+                              className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-black ${
+                                sub.status === 'ACTIVE'
+                                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                                  : isExpired
+                                  ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+                                  : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                              }`}
+                            >
+                              {sub.status}
+                            </span>
+                          </td>
+                          <td className="px-5 py-4">
+                            {sub.contractFile ? (
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setViewContractUrl(sub.contractFile)}
+                                  className="flex items-center gap-1 text-[11px] font-bold text-red-600 hover:underline cursor-pointer"
+                                >
+                                  <FileCheck className="h-3.5 w-3.5" />
+                                  Lihat Kontrak
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setContractAttachSub(sub);
+                                    setAttachContractFileUrl(sub.contractFile || '');
+                                    setAttachContractDuration(sub.contractDuration || '3 Months');
+                                  }}
+                                  className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] hover:text-red-600 underline cursor-pointer"
+                                >
+                                  Ganti
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setContractAttachSub(sub);
+                                  setAttachContractFileUrl('');
+                                  setAttachContractDuration(sub.contractDuration || '3 Months');
+                                }}
+                                className="inline-flex items-center space-x-1 rounded-xl border border-dashed border-red-400 bg-red-50/60 px-2.5 py-1 text-[11px] font-bold text-red-600 hover:bg-red-100/60 dark:bg-red-950/40 dark:text-red-300 transition active:scale-95 cursor-pointer shadow-2xs"
+                              >
+                                <Upload className="h-3 w-3" />
+                                <span>+ Unggah Kontrak</span>
+                              </button>
+                            )}
+                          </td>
+                          <td className="px-5 py-4 text-right">
+                            <button
+                              onClick={() => handleOpenRenewal(sub)}
+                              className="rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:brightness-105 transition active:scale-95 cursor-pointer"
+                            >
+                              Perpanjang
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Pagination */}
+            {subsData?.pagination && (
+              <Pagination
+                totalItems={subsData.pagination.totalItems}
+                currentPage={subPage}
+                totalPages={subsData.pagination.totalPages}
+                onPageChange={(p) => setSubPage(p)}
+                pageSize={10}
+                paginationId="admin-subscriptions-pagination"
+              />
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* 7. KELOLA SEMUA PENGGUNA (CRUD PLATFORM) */}
+      {/* ========================================================================= */}
+      {activeNav === 'users' && (
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-black text-[#2c1710] dark:text-[#fff8eb]">Manajemen Pengguna Platform</h2>
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                Kelola hak akses, status akun, dan buat akun baru untuk seluruh role (Visitor, Organizer, Gate Staff, Vendor, & Super Admin).
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                setUserForm({
+                  name: '',
+                  email: '',
+                  phone: '',
+                  password: '',
+                  role: 'VISITOR',
+                  status: 'ACTIVE',
+                });
+                setIsCreateUserModalOpen(true);
+              }}
+              className="inline-flex items-center space-x-2 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 px-4 py-2.5 text-xs font-black text-white shadow-md shadow-red-500/25 hover:brightness-105 active:scale-95 transition cursor-pointer"
+            >
+              <UserPlus className="h-4 w-4" />
+              <span>+ Tambah Pengguna Baru</span>
+            </button>
+          </div>
+
+          {/* Search & Filters */}
+          <div className="glass-card rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3 shadow-xs">
+            <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+              <div className="relative flex-1">
+                <Search className="absolute left-3.5 top-3 h-4 w-4 text-[#7a5c48] dark:text-[#decbaa]" />
+                <input
+                  type="text"
+                  placeholder="Cari nama pengguna, email, atau nomor telepon..."
+                  value={userSearch}
+                  onChange={(e) => {
+                    setUserSearch(e.target.value);
+                    setUserPage(1);
+                  }}
+                  className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] py-2.5 pl-10 pr-4 text-xs text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                />
+              </div>
+
+              <div className="flex items-center gap-2">
+                <select
+                  value={userRoleFilter}
+                  onChange={(e) => {
+                    setUserRoleFilter(e.target.value);
+                    setUserPage(1);
+                  }}
+                  className="rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] px-3 py-2 text-xs font-bold text-[#5a3825] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa]"
+                >
+                  <option value="ALL">Semua Role</option>
+                  <option value="VISITOR">Visitor</option>
+                  <option value="ORGANIZER">Organizer</option>
+                  <option value="GATE_STAFF">Gate Staff</option>
+                  <option value="VENDOR">Vendor</option>
+                  <option value="SUPER_ADMIN">Super Admin</option>
+                </select>
+
+                <select
+                  value={userStatusFilter}
+                  onChange={(e) => {
+                    setUserStatusFilter(e.target.value);
+                    setUserPage(1);
+                  }}
+                  className="rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] px-3 py-2 text-xs font-bold text-[#5a3825] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa]"
+                >
+                  <option value="ALL">Semua Status</option>
+                  <option value="ACTIVE">ACTIVE</option>
+                  <option value="INACTIVE">INACTIVE</option>
+                  <option value="SUSPENDED">SUSPENDED</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* Table */}
+          <div className="glass-card overflow-hidden rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] shadow-sm dark:border-[#381015] dark:bg-[#1a0a0d]">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs text-[#5a3825] dark:text-[#decbaa]">
+                <thead className="border-b border-[#ebdcc4] bg-gradient-to-r from-amber-500/10 via-rose-500/5 to-amber-500/10 font-bold uppercase tracking-wider text-[#5a3825] dark:border-[#381015] dark:text-[#decbaa]">
+                  <tr>
+                    <th className="px-5 py-3.5">Nama & Profil</th>
+                    <th className="px-5 py-3.5">Kontak</th>
+                    <th className="px-5 py-3.5">Role Akses</th>
+                    <th className="px-5 py-3.5">Status Akun</th>
+                    <th className="px-5 py-3.5">Terdaftar</th>
+                    <th className="px-5 py-3.5 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#ebdcc4]/40 dark:divide-[#381015]/40 text-[#2c1710] dark:text-[#fff8eb]">
+                  {isUsersLoading ? (
+                    <tr>
+                      <td colSpan={6} className="p-8 text-center text-xs text-[#7a5c48] dark:text-[#decbaa]">Memuat data pengguna...</td>
+                    </tr>
+                  ) : !usersData?.data || usersData.data.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="p-8 text-center text-xs text-[#7a5c48] dark:text-[#decbaa]">Tidak ada pengguna yang cocok dengan kriteria filter.</td>
+                    </tr>
+                  ) : (
+                    usersData.data.map((user: any) => (
+                      <tr key={user.id} className="hover:bg-amber-50/40 dark:hover:bg-[#200c10]/50 transition">
+                        <td className="px-5 py-4">
+                          <div className="flex items-center space-x-3">
+                            <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-tr from-red-600 to-amber-500 font-black text-white text-xs shadow-xs">
+                              {user.name.charAt(0).toUpperCase()}
+                            </div>
+                            <div>
+                              <span className="font-bold text-[#2c1710] dark:text-[#fff8eb] block">{user.name}</span>
+                              <span className="text-[10px] text-[#a88d7b] font-mono">ID: {user.id.slice(0, 8)}...</span>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-5 py-4">
+                          <span className="block font-medium text-[#2c1710] dark:text-[#fff8eb]">{user.email}</span>
+                          <span className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">{user.phone || '-'}</span>
+                        </td>
+                        <td className="px-5 py-4">
+                          <span
+                            className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider ${
+                              user.role === 'SUPER_ADMIN'
+                                ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 border border-red-300/40'
+                                : user.role === 'ORGANIZER'
+                                ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
+                                : user.role === 'VENDOR'
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                : user.role === 'GATE_STAFF'
+                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                                : 'bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300'
+                            }`}
+                          >
+                            {user.role}
+                          </span>
+                        </td>
+                        <td className="px-5 py-4">
+                          <span
+                            className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider ${
+                              user.status === 'ACTIVE'
+                                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                                : user.status === 'SUSPENDED'
+                                ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+                                : 'bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
+                            }`}
+                          >
+                            {user.status}
+                          </span>
+                        </td>
+                        <td className="px-5 py-4 text-[#7a5c48] dark:text-[#decbaa] text-[11px]">
+                          {formatDate(user.createdAt)}
+                        </td>
+                        <td className="px-5 py-4 text-right">
+                          <div className="flex items-center justify-end gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedEditUser(user);
+                                setEditUserForm({
+                                  name: user.name,
+                                  email: user.email,
+                                  phone: user.phone || '',
+                                  role: user.role,
+                                  status: user.status,
+                                  password: '',
+                                });
+                              }}
+                              className="rounded-xl border border-[#ebdcc4] bg-[#fffdfa] p-1.5 text-xs font-bold text-[#5a3825] hover:border-red-400 hover:text-red-600 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] transition cursor-pointer"
+                              title="Edit Pengguna"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDeleteUserTarget(user)}
+                              className="rounded-xl border border-rose-200 bg-rose-50/60 p-1.5 text-xs font-bold text-rose-600 hover:bg-rose-100 dark:border-rose-900/40 dark:bg-rose-950/30 dark:text-rose-400 transition cursor-pointer"
+                              title="Hapus Pengguna"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Pagination */}
+            {usersData?.pagination && (
+              <Pagination
+                totalItems={usersData.pagination.totalItems}
+                currentPage={userPage}
+                totalPages={usersData.pagination.totalPages}
+                onPageChange={(p) => setUserPage(p)}
+                pageSize={10}
+                paginationId="admin-users-pagination"
+              />
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* 8. SYSTEM HEALTH TAB */}
+      {/* ========================================================================= */}
+      {activeNav === 'health' && (
+        <div className="space-y-6">
+          <div>
+            <h2 className="text-xl font-bold text-slate-900 dark:text-white">Health Monitoring Platform</h2>
+            <p className="text-xs text-slate-500">
+              Kondisi kesehatan operasional backend, database, dan layanan terintegrasi RamaiKan.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold uppercase text-slate-500">API Gateway</span>
+                <CheckCircle2 className="h-5 w-5 text-emerald-500" />
+              </div>
+              <p className="mt-2 text-xl font-black text-slate-900 dark:text-white">{health?.api || 'HEALTHY'}</p>
+              <span className="text-xs text-slate-500">Latency normal, Gin router</span>
+            </div>
+
+            <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold uppercase text-slate-500">Database</span>
+                <Database className="h-5 w-5 text-emerald-500" />
+              </div>
+              <p className="mt-2 text-xl font-black text-slate-900 dark:text-white">{health?.database || 'HEALTHY'}</p>
+              <span className="text-xs text-slate-500">MariaDB Pool Connected</span>
+            </div>
+
+            <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold uppercase text-slate-500">Storage Storage</span>
+                <Upload className="h-5 w-5 text-emerald-500" />
+              </div>
+              <p className="mt-2 text-xl font-black text-slate-900 dark:text-white">{health?.storage || 'HEALTHY'}</p>
+              <span className="text-xs text-slate-500">Uploads Directory Ready</span>
+            </div>
+
+            <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold uppercase text-slate-500">Uptime Status</span>
+                <Activity className="h-5 w-5 text-emerald-500" />
+              </div>
+              <p className="mt-2 text-xl font-black text-slate-900 dark:text-white">{health?.uptime || 'Operational'}</p>
+              <span className="text-xs text-slate-500">Worker Expiration Active</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* 9. AUDIT LOGS TAB */}
+      {/* ========================================================================= */}
+      {activeNav === 'audit' && (
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-bold text-slate-900 dark:text-white">Platform Security Audit Log</h2>
+              <p className="text-xs text-slate-500">
+                Catatan riwayat aksi kritis administratif, pembuatan akun mitra, perpanjangan subscription, dan review event.
+              </p>
+            </div>
+
+            <select
+              value={auditAction}
+              onChange={(e) => setAuditAction(e.target.value)}
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 self-start sm:self-auto"
+            >
+              <option value="ALL">Semua Aksi</option>
+              <option value="ORGANIZER_CREATED">ORGANIZER_CREATED</option>
+              <option value="VENDOR_CREATED">VENDOR_CREATED</option>
+              <option value="SUBSCRIPTION_UPDATED">SUBSCRIPTION_UPDATED</option>
+              <option value="CONTRACT_UPLOADED">CONTRACT_UPLOADED</option>
+              <option value="EVENT_REVIEWED">EVENT_REVIEWED</option>
+              <option value="PROMOTION_REVIEWED">PROMOTION_REVIEWED</option>
+            </select>
+          </div>
+
+          <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs text-slate-600 dark:text-slate-400">
+                <thead className="border-b border-slate-200 bg-slate-50 font-bold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-800/60">
+                  <tr>
+                    <th className="px-5 py-3.5">Waktu</th>
+                    <th className="px-5 py-3.5">Aksi</th>
+                    <th className="px-5 py-3.5">Tipe Entitas</th>
+                    <th className="px-5 py-3.5">Deskripsi</th>
+                    <th className="px-5 py-3.5">Super Admin</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {isAuditLoading ? (
+                    <tr>
+                      <td colSpan={5} className="p-8 text-center text-xs text-slate-500">Memuat audit log...</td>
+                    </tr>
+                  ) : !auditData?.data || auditData.data.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="p-8 text-center text-xs text-slate-500">Tidak ada catatan audit log.</td>
+                    </tr>
+                  ) : (
+                    auditData.data.map((log: any) => (
+                      <tr key={log.id} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 transition">
+                        <td className="px-5 py-4 whitespace-nowrap text-slate-500 font-mono text-[11px]">
+                          {formatDateTime(log.createdAt)}
+                        </td>
+                        <td className="px-5 py-4 whitespace-nowrap">
+                          <span className="rounded-md bg-slate-100 px-2 py-0.5 font-bold font-mono text-[10px] text-slate-800 dark:bg-slate-800 dark:text-slate-200">
+                            {log.action}
+                          </span>
+                        </td>
+                        <td className="px-5 py-4 whitespace-nowrap font-semibold text-slate-700 dark:text-slate-300">
+                          {log.entityType}
+                        </td>
+                        <td className="px-5 py-4 text-slate-800 dark:text-slate-200 max-w-md">
+                          {log.description || '-'}
+                        </td>
+                        <td className="px-5 py-4 whitespace-nowrap text-slate-500">
+                          {log.user?.email || 'Platform System'}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {auditData?.pagination && auditData.pagination.totalPages > 1 && (
+              <div className="flex items-center justify-between border-t border-slate-100 px-5 py-3 dark:border-slate-800">
+                <span className="text-xs text-slate-500">
+                  Total {auditData.pagination.totalItems} Log (Halaman {auditPage} dari {auditData.pagination.totalPages})
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    disabled={auditPage <= 1}
+                    onClick={() => setAuditPage((p) => Math.max(1, p - 1))}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-bold text-slate-700 disabled:opacity-40"
+                  >
+                    Prev
+                  </button>
+                  <button
+                    disabled={auditPage >= auditData.pagination.totalPages}
+                    onClick={() => setAuditPage((p) => p + 1)}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-bold text-slate-700 disabled:opacity-40"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+        </main>
+      </div>
+
+      {/* ========================================================================= */}
+      {/* MODAL: BUAT AKUN ORGANIZER (Section 13, 14, 15 Spec) */}
+      {/* ========================================================================= */}
+      {isCreateOrgModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+              <div>
+                <h3 className="text-lg font-black text-slate-900 dark:text-white">Buat Akun Organizer Baru</h3>
+                <p className="text-xs text-slate-500">Mitra Organizer dibuat oleh Super Admin disertai periode SaaS Subscription & Kontrak.</p>
+              </div>
+              <button
+                onClick={() => setIsCreateOrgModalOpen(false)}
+                className="rounded-full p-2 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitOrganizer} className="mt-5 space-y-4">
+              {/* Identitas */}
+              <div className="rounded-2xl bg-slate-50 p-4 dark:bg-slate-800/50 space-y-3">
+                <span className="text-xs font-black uppercase text-slate-500">1. Identitas Organizer</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Nama Perusahaan / Organizer *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Contoh: Soundwave Entertainment"
+                      value={orgForm.companyName}
+                      onChange={(e) => setOrgForm({ ...orgForm, companyName: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Nama Lengkap PIC *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Contoh: John Organizer"
+                      value={orgForm.name}
+                      onChange={(e) => setOrgForm({ ...orgForm, name: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">NIK / Nomor Identitas (ID Card)</label>
+                    <input
+                      type="text"
+                      placeholder="3201..."
+                      value={orgForm.idCard}
+                      onChange={(e) => setOrgForm({ ...orgForm, idCard: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Lokasi / Kota</label>
+                    <input
+                      type="text"
+                      placeholder="Bandung, Indonesia"
+                      value={orgForm.location}
+                      onChange={(e) => setOrgForm({ ...orgForm, location: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Kontak & Kredensial Login */}
+              <div className="rounded-2xl bg-slate-50 p-4 dark:bg-slate-800/50 space-y-3">
+                <span className="text-xs font-black uppercase text-slate-500">2. Kontak & Kredensial Login</span>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Alamat Email Login *</label>
+                    <input
+                      type="email"
+                      required
+                      placeholder="john@soundwave.com"
+                      value={orgForm.email}
+                      onChange={(e) => setOrgForm({ ...orgForm, email: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Nomor Telepon</label>
+                    <input
+                      type="tel"
+                      placeholder="081234567890"
+                      value={orgForm.phone}
+                      onChange={(e) => setOrgForm({ ...orgForm, phone: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Password Akun *</label>
+                    <div className="relative mt-1">
+                      <input
+                        type={showOrgPassword ? 'text' : 'password'}
+                        required
+                        minLength={6}
+                        placeholder="Minimal 6 karakter"
+                        value={orgForm.password}
+                        onChange={(e) => setOrgForm({ ...orgForm, password: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-white p-2.5 pr-10 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowOrgPassword(!showOrgPassword)}
+                        className="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                        title={showOrgPassword ? 'Sembunyikan password' : 'Lihat password'}
+                      >
+                        {showOrgPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Kontrak SaaS & Subscription */}
+              <div className="rounded-2xl bg-slate-50 p-4 dark:bg-slate-800/50 space-y-3">
+                <span className="text-xs font-black uppercase text-slate-500">3. Kontrak & SaaS Subscription</span>
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Paket Plan</label>
+                    <select
+                      value={orgForm.subscriptionPlan}
+                      onChange={(e) => setOrgForm({ ...orgForm, subscriptionPlan: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    >
+                      <option value="PRO">PRO</option>
+                      <option value="ENTERPRISE">ENTERPRISE</option>
+                      <option value="BASIC">BASIC</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Durasi Kontrak</label>
+                    <select
+                      value={orgForm.subscriptionDuration}
+                      onChange={(e) => {
+                        const dur = e.target.value;
+                        let days = 30;
+                        if (dur === '3 Months') days = 90;
+                        if (dur === '6 Months') days = 180;
+                        if (dur === '12 Months') days = 365;
+                        const start = orgForm.startDate ? new Date(orgForm.startDate) : new Date();
+                        const nextEnd = new Date(start.getTime() + days * 24 * 60 * 60 * 1000);
+                        setOrgForm({
+                          ...orgForm,
+                          subscriptionDuration: dur,
+                          endDate: nextEnd.toISOString().split('T')[0],
+                        });
+                      }}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    >
+                      <option value="1 Month">1 Bulan</option>
+                      <option value="3 Months">3 Bulan</option>
+                      <option value="6 Months">6 Bulan</option>
+                      <option value="12 Months">12 Bulan</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Tanggal Mulai</label>
+                    <input
+                      type="date"
+                      value={orgForm.startDate}
+                      onChange={(e) => setOrgForm({ ...orgForm, startDate: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Tanggal Selesai</label>
+                    <input
+                      type="date"
+                      value={orgForm.endDate}
+                      onChange={(e) => setOrgForm({ ...orgForm, endDate: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+
+                {/* Upload Dokumen Kontrak */}
+                <div className="mt-3">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Dokumen Kontrak Kerja Sama (PDF/Word/Foto Dokumen)
+                  </label>
+                  <div className="mt-1.5 flex items-center gap-3">
+                    <input
+                      type="file"
+                      accept=".pdf,.doc,.docx,.png,.jpg,.jpeg"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) handleFileUpload(file, 'ORG');
+                      }}
+                      className="text-xs text-slate-500 file:mr-3 file:rounded-xl file:border-0 file:bg-slate-900 file:px-4 file:py-2 file:text-xs file:font-bold file:text-white hover:file:bg-slate-800 cursor-pointer"
+                    />
+                    {isUploadingContractOrg && <span className="text-xs text-amber-600 font-bold">Mengunggah berkas...</span>}
+                    {orgForm.contractFile && (
+                      <span className="flex items-center gap-1 text-xs text-emerald-600 font-bold">
+                        <Check className="h-4 w-4" /> Berkas Terunggah
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-3 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setIsCreateOrgModalOpen(false)}
+                  className="rounded-xl border border-slate-200 px-5 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:text-slate-300"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={createOrganizerMutation.isPending}
+                  className="rounded-xl bg-red-600 px-6 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 disabled:opacity-50"
+                >
+                  {createOrganizerMutation.isPending ? 'Menyimpan...' : 'Buat Akun Organizer'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: BUAT AKUN VENDOR (Section 19 Spec) */}
+      {/* ========================================================================= */}
+      {isCreateVendorModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+              <div>
+                <h3 className="text-lg font-black text-slate-900 dark:text-white">Buat Akun Vendor Baru</h3>
+                <p className="text-xs text-slate-500">Mitra Vendor dibuat oleh Super Admin disertai periode SaaS Subscription & Kontrak.</p>
+              </div>
+              <button
+                onClick={() => setIsCreateVendorModalOpen(false)}
+                className="rounded-full p-2 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitVendor} className="mt-5 space-y-4">
+              {/* Identitas */}
+              <div className="rounded-2xl bg-slate-50 p-4 dark:bg-slate-800/50 space-y-3">
+                <span className="text-xs font-black uppercase text-slate-500">1. Identitas Vendor / Usaha</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Nama Usaha / Bisnis *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Contoh: Kopi Kenangan Booth"
+                      value={vendorForm.name}
+                      onChange={(e) => setVendorForm({ ...vendorForm, name: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Nama Pemilik (Owner) *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Contoh: Budi Vendor"
+                      value={vendorForm.ownerName}
+                      onChange={(e) => setVendorForm({ ...vendorForm, ownerName: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Kategori Usaha</label>
+                    <select
+                      value={vendorForm.type}
+                      onChange={(e) => setVendorForm({ ...vendorForm, type: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    >
+                      <option value="FOOD">FOOD / Makanan & Minuman</option>
+                      <option value="MERCHANDISE">MERCHANDISE / Apparel</option>
+                      <option value="OTHERS">OTHERS / Lainnya</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">NIK / ID Card Pemilik</label>
+                    <input
+                      type="text"
+                      placeholder="3201..."
+                      value={vendorForm.idCard}
+                      onChange={(e) => setVendorForm({ ...vendorForm, idCard: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Lokasi / Kota Domisili</label>
+                    <input
+                      type="text"
+                      placeholder="Jakarta, Indonesia"
+                      value={vendorForm.location}
+                      onChange={(e) => setVendorForm({ ...vendorForm, location: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Kontak & Kredensial */}
+              <div className="rounded-2xl bg-slate-50 p-4 dark:bg-slate-800/50 space-y-3">
+                <span className="text-xs font-black uppercase text-slate-500">2. Kontak & Kredensial Login</span>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Alamat Email Login *</label>
+                    <input
+                      type="email"
+                      required
+                      placeholder="vendor@kopikenangan.com"
+                      value={vendorForm.email}
+                      onChange={(e) => setVendorForm({ ...vendorForm, email: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Nomor Telepon</label>
+                    <input
+                      type="tel"
+                      placeholder="081298765432"
+                      value={vendorForm.phone}
+                      onChange={(e) => setVendorForm({ ...vendorForm, phone: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Password Akun *</label>
+                    <div className="relative mt-1">
+                      <input
+                        type={showVendorPassword ? 'text' : 'password'}
+                        required
+                        minLength={6}
+                        placeholder="Minimal 6 karakter"
+                        value={vendorForm.password}
+                        onChange={(e) => setVendorForm({ ...vendorForm, password: e.target.value })}
+                        className="w-full rounded-xl border border-slate-200 bg-white p-2.5 pr-10 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowVendorPassword(!showVendorPassword)}
+                        className="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                        title={showVendorPassword ? 'Sembunyikan password' : 'Lihat password'}
+                      >
+                        {showVendorPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Kontrak SaaS */}
+              <div className="rounded-2xl bg-slate-50 p-4 dark:bg-slate-800/50 space-y-3">
+                <span className="text-xs font-black uppercase text-slate-500">3. Kontrak & Subscription Vendor</span>
+                <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Paket Plan</label>
+                    <select
+                      value={vendorForm.subscriptionPlan}
+                      onChange={(e) => setVendorForm({ ...vendorForm, subscriptionPlan: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    >
+                      <option value="PRO">PRO</option>
+                      <option value="ENTERPRISE">ENTERPRISE</option>
+                      <option value="BASIC">BASIC</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Durasi Kontrak</label>
+                    <select
+                      value={vendorForm.subscriptionDuration}
+                      onChange={(e) => {
+                        const dur = e.target.value;
+                        let days = 90;
+                        if (dur === '1 Month') days = 30;
+                        if (dur === '6 Months') days = 180;
+                        if (dur === '12 Months') days = 365;
+                        const start = vendorForm.startDate ? new Date(vendorForm.startDate) : new Date();
+                        const nextEnd = new Date(start.getTime() + days * 24 * 60 * 60 * 1000);
+                        setVendorForm({
+                          ...vendorForm,
+                          subscriptionDuration: dur,
+                          endDate: nextEnd.toISOString().split('T')[0],
+                        });
+                      }}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    >
+                      <option value="1 Month">1 Bulan</option>
+                      <option value="3 Months">3 Bulan</option>
+                      <option value="6 Months">6 Bulan</option>
+                      <option value="12 Months">12 Bulan</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Tanggal Mulai</label>
+                    <input
+                      type="date"
+                      value={vendorForm.startDate}
+                      onChange={(e) => setVendorForm({ ...vendorForm, startDate: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Tanggal Selesai</label>
+                    <input
+                      type="date"
+                      value={vendorForm.endDate}
+                      onChange={(e) => setVendorForm({ ...vendorForm, endDate: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+
+                {/* Upload Kontrak */}
+                <div className="mt-3">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Dokumen Kontrak Vendor (PDF/Word/Gambar)
+                  </label>
+                  <div className="mt-1.5 flex items-center gap-3">
+                    <input
+                      type="file"
+                      accept=".pdf,.doc,.docx,.png,.jpg,.jpeg"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) handleFileUpload(file, 'VENDOR');
+                      }}
+                      className="text-xs text-slate-500 file:mr-3 file:rounded-xl file:border-0 file:bg-slate-900 file:px-4 file:py-2 file:text-xs file:font-bold file:text-white hover:file:bg-slate-800 cursor-pointer"
+                    />
+                    {isUploadingContractVendor && <span className="text-xs text-amber-600 font-bold">Mengunggah...</span>}
+                    {vendorForm.contractFile && (
+                      <span className="flex items-center gap-1 text-xs text-emerald-600 font-bold">
+                        <Check className="h-4 w-4" /> Berkas Terunggah
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-3 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setIsCreateVendorModalOpen(false)}
+                  className="rounded-xl border border-slate-200 px-5 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:text-slate-300"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={createVendorMutation.isPending}
+                  className="rounded-xl bg-red-600 px-6 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 disabled:opacity-50"
+                >
+                  {createVendorMutation.isPending ? 'Menyimpan...' : 'Buat Akun Vendor'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: PERPANJANG / RENEWAL SUBSCRIPTION (Section 16, 17, 18, 31) */}
+      {/* ========================================================================= */}
+      {renewalSub && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+              <div>
+                <h3 className="text-lg font-black text-slate-900 dark:text-white">Perpanjang Kontrak / Subscription</h3>
+                <p className="text-xs text-slate-500">Perbarui periode kontrak agar akun mitra kembali aktif.</p>
+              </div>
+              <button
+                onClick={() => setRenewalSub(null)}
+                className="rounded-full p-2 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitRenewal} className="mt-4 space-y-4">
+              <div className="rounded-2xl bg-slate-50 p-4 dark:bg-slate-800/50 text-xs space-y-1.5">
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Mitra:</span>
+                  <span className="font-bold text-slate-900 dark:text-white">{renewalSub.user?.name} ({renewalSub.accountType})</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Email:</span>
+                  <span className="font-medium text-slate-700 dark:text-slate-300">{renewalSub.user?.email}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-slate-500">Status Saat Ini:</span>
+                  <span className="font-bold text-rose-600">{renewalSub.status}</span>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Durasi Perpanjangan</label>
+                <select
+                  value={renewForm.contractDuration}
+                  onChange={(e) => {
+                    const dur = e.target.value;
+                    let days = 90;
+                    if (dur === '1 Month') days = 30;
+                    if (dur === '6 Months') days = 180;
+                    if (dur === '12 Months') days = 365;
+                    const baseDate = new Date();
+                    const nextEnd = new Date(baseDate.getTime() + days * 24 * 60 * 60 * 1000);
+                    setRenewForm({
+                      ...renewForm,
+                      contractDuration: dur,
+                      endDate: nextEnd.toISOString().split('T')[0],
+                    });
+                  }}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                >
+                  <option value="1 Month">+1 Bulan</option>
+                  <option value="3 Months">+3 Bulan</option>
+                  <option value="6 Months">+6 Bulan</option>
+                  <option value="12 Months">+12 Bulan (1 Tahun)</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">Tanggal Selesai Baru</label>
+                <input
+                  type="date"
+                  required
+                  value={renewForm.endDate}
+                  onChange={(e) => setRenewForm({ ...renewForm, endDate: e.target.value })}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Perbarui Dokumen Kontrak (Opsional)
+                </label>
+                <div className="mt-1.5 flex items-center gap-3">
+                  <input
+                    type="file"
+                    accept=".pdf,.doc,.docx,.png,.jpg,.jpeg"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) handleFileUpload(file, 'RENEW');
+                    }}
+                    className="text-xs text-slate-500 file:mr-3 file:rounded-xl file:border-0 file:bg-slate-900 file:px-4 file:py-2 file:text-xs file:font-bold file:text-white hover:file:bg-slate-800 cursor-pointer"
+                  />
+                  {isUploadingContractRenew && <span className="text-xs text-amber-600 font-bold">Mengunggah...</span>}
+                  {renewForm.contractFile && (
+                    <span className="text-xs text-emerald-600 font-bold">Berkas Siap</span>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-3 pt-3">
+                <button
+                  type="button"
+                  onClick={() => setRenewalSub(null)}
+                  className="rounded-xl border border-slate-200 px-5 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:text-slate-300"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={updateSubscriptionMutation.isPending}
+                  className="rounded-xl bg-emerald-600 px-6 py-2.5 text-xs font-bold text-white shadow-md hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  {updateSubscriptionMutation.isPending ? 'Menyimpan...' : 'Perpanjang & Aktifkan Akun'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: REVIEW EVENT (Section 8 Spec: Full Venue, Organizer, Tickets, Gates) */}
+      {/* ========================================================================= */}
+      {selectedReviewEvent && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-4xl max-h-[92vh] overflow-y-auto rounded-3xl bg-[#fffdfa] p-6 shadow-2xl dark:bg-[#1a0a0d] border border-[#ebdcc4] dark:border-[#45141b]">
+            <div className="flex items-center justify-between pb-4 border-b border-[#ebdcc4] dark:border-[#45141b]">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="rounded-md bg-red-100 px-2 py-0.5 text-[10px] font-black uppercase text-red-700 dark:bg-red-950/60 dark:text-red-300">
+                    Review Komprehensif
+                  </span>
+                  <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fceddd]">Detail & Legalitas Event</h3>
+                </div>
+                <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                  Tinjau seluruh data venue, kuota tiket, jadwal panggung, dan izin legalitas sebelum mempublikasikan ke platform.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedReviewEvent(null);
+                  setEventDetailsData(null);
+                }}
+                className="rounded-full p-2 text-[#7a5c48] hover:bg-[#f5ebd9] dark:text-[#decbaa] dark:hover:bg-[#2e1216] transition cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-5">
+              {/* 1. Banner Utama Event */}
+              {(eventDetailsData?.event?.bannerUrl || selectedReviewEvent.bannerUrl) && (
+                <div className="relative h-48 sm:h-56 w-full rounded-2xl overflow-hidden border border-[#ebdcc4] dark:border-[#45141b] shadow-xs bg-neutral-900">
+                  <img
+                    src={eventDetailsData?.event?.bannerUrl || selectedReviewEvent.bannerUrl}
+                    alt={selectedReviewEvent.title}
+                    className="h-full w-full object-cover"
+                  />
+                  <div className="absolute top-2 left-2 rounded-lg bg-black/60 backdrop-blur-xs px-2.5 py-1 text-[10px] font-mono text-white">
+                    🖼️ Banner Resmi Acara (Header Visual)
+                  </div>
+                </div>
+              )}
+
+              {/* 2. Denah Kursi / Seating Layout Blueprint 3:4 */}
+              {(eventDetailsData?.event?.seatLayoutUrl || selectedReviewEvent.seatLayoutUrl) && (
+                <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#45141b] dark:bg-[#200c10] space-y-3">
+                  <div className="flex items-center justify-between pb-2 border-b border-[#ebdcc4] dark:border-[#45141b]">
+                    <div className="flex items-center gap-2">
+                      <LayoutGrid className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                      <h5 className="text-xs font-black uppercase tracking-wider text-[#2c1710] dark:text-[#fceddd]">
+                        Denah Tata Letak Kursi / Blueprint Venue (Rasio 3:4)
+                      </h5>
+                    </div>
+                    <a
+                      href={eventDetailsData?.event?.seatLayoutUrl || selectedReviewEvent.seatLayoutUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center gap-1 text-[11px] font-bold text-amber-700 hover:text-amber-900 dark:text-amber-400 cursor-pointer"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      <span>Buka Gambar Asli</span>
+                    </a>
+                  </div>
+                  <div className="flex justify-center p-3 rounded-xl bg-neutral-100 dark:bg-black/40">
+                    <img
+                      src={eventDetailsData?.event?.seatLayoutUrl || selectedReviewEvent.seatLayoutUrl}
+                      alt="Denah Kursi 3:4"
+                      className="max-h-72 w-auto object-contain rounded-lg border border-[#ebdcc4] shadow-xs"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* 3. Event Header & Dates */}
+              <div className="rounded-2xl border border-[#ebdcc4] bg-[#fcf9f2] p-4.5 dark:border-[#45141b] dark:bg-[#240e12] space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                  <div>
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-red-600 dark:text-red-400">
+                      {selectedReviewEvent.category || 'EVENT UMUM'}
+                    </span>
+                    <h4 className="text-base font-black text-[#2c1710] dark:text-[#fceddd]">{selectedReviewEvent.title}</h4>
+                  </div>
+                  <span
+                    className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold self-start ${
+                      selectedReviewEvent.status === 'PUBLISHED'
+                        ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                        : selectedReviewEvent.status === 'REJECTED'
+                        ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+                        : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                    }`}
+                  >
+                    Status: {selectedReviewEvent.status}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs pt-2 border-t border-[#ebdcc4]/60 dark:border-[#45141b]/60">
+                  <div>
+                    <span className="text-[#7a5c48] dark:text-[#decbaa] block text-[11px]">Tanggal Mulai:</span>
+                    <span className="font-bold text-[#2c1710] dark:text-[#fceddd]">
+                      {formatDate(selectedReviewEvent.startAt)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[#7a5c48] dark:text-[#decbaa] block text-[11px]">Tanggal Selesai:</span>
+                    <span className="font-bold text-[#2c1710] dark:text-[#fceddd]">
+                      {formatDate(selectedReviewEvent.endAt)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[#7a5c48] dark:text-[#decbaa] block text-[11px]">Mitra Penyelenggara:</span>
+                    <span className="font-bold text-[#2c1710] dark:text-[#fceddd]">
+                      {selectedReviewEvent.organizer?.companyName || 'Soundwave Entertainment'}
+                    </span>
+                  </div>
+                </div>
+
+                {selectedReviewEvent.description && (
+                  <div className="pt-2 border-t border-[#ebdcc4]/60 dark:border-[#45141b]/60 text-xs">
+                    <span className="text-[#7a5c48] dark:text-[#decbaa] block font-semibold mb-1">Deskripsi Acara:</span>
+                    <p className="text-[#5a3825] dark:text-[#decbaa] whitespace-pre-line leading-relaxed">
+                      {selectedReviewEvent.description}
+                    </p>
+                  </div>
+                )}
+              </div>
+
+              {/* 4. Live Capacity Sync: Pax Venue vs Alokasi Tiket */}
+              {(() => {
+                const venueCap = eventDetailsData?.event?.venue?.capacity || selectedReviewEvent.venue?.capacity || 0;
+                const totalAllocated = (eventDetailsData?.tickets || []).reduce((acc: number, t: any) => acc + (t.totalSeats || 0), 0);
+                const isOver = venueCap > 0 && totalAllocated > venueCap;
+
+                return (
+                  <div className={`p-4 rounded-2xl border text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                    isOver
+                      ? 'border-red-500/50 bg-red-500/10 text-red-900 dark:text-red-200'
+                      : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-900 dark:text-emerald-200'
+                  }`}>
+                    <div className="flex items-center gap-2.5">
+                      <AlertTriangle className={`h-5 w-5 shrink-0 ${isOver ? 'text-red-600 animate-pulse' : 'text-emerald-600'}`} />
+                      <div>
+                        <p className="font-black">
+                          {isOver
+                            ? '⚠️ PERINGATAN SUPER ADMIN: Total Kuota Tiket Melebihi Daya Tampung Venue!'
+                            : '✓ Sinkronisasi Kuota Tiket & Pax Venue Sesuai'}
+                        </p>
+                        <p className="text-[11px] opacity-80 mt-0.5">
+                          Total Alokasi Semua Tiket: <strong>{totalAllocated.toLocaleString('id-ID')} pax</strong> · Kapasitas Maksimal Venue: <strong>{venueCap ? `${venueCap.toLocaleString('id-ID')} pax` : 'Tidak dibatasi'}</strong>
+                        </p>
+                      </div>
+                    </div>
+                    <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider shrink-0 self-start sm:self-auto ${
+                      isOver ? 'bg-red-600 text-white shadow-xs' : 'bg-emerald-600 text-white shadow-xs'
+                    }`}>
+                      {isOver ? 'OVER CAPACITY' : 'PAX SYNCED'}
+                    </span>
+                  </div>
+                );
+              })()}
+
+              {/* 5. Comprehensive Venue & Organizer Info */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {/* Full Venue Details */}
+                <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#45141b] dark:bg-[#200c10] space-y-2.5">
+                  <div className="flex items-center gap-2 pb-2 border-b border-[#ebdcc4] dark:border-[#45141b]">
+                    <MapPin className="h-4 w-4 text-red-600 dark:text-red-400" />
+                    <h5 className="text-xs font-black uppercase tracking-wider text-[#2c1710] dark:text-[#fceddd]">
+                      Informasi Lengkap Lokasi Venue
+                    </h5>
+                  </div>
+                  <div className="space-y-1.5 text-xs">
+                    <div className="flex justify-between">
+                      <span className="text-[#7a5c48] dark:text-[#decbaa]">Nama Venue:</span>
+                      <span className="font-bold text-[#2c1710] dark:text-[#fceddd]">
+                        {eventDetailsData?.event?.venue?.name || selectedReviewEvent.venue?.name || 'Venue Tidak Diketahui'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[#7a5c48] dark:text-[#decbaa]">Kota / Provinsi:</span>
+                      <span className="font-semibold text-[#5a3825] dark:text-[#decbaa]">
+                        {eventDetailsData?.event?.venue?.city || selectedReviewEvent.venue?.city || '-'}
+                        {eventDetailsData?.event?.venue?.province ? `, ${eventDetailsData.event.venue.province}` : ''}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-[#7a5c48] dark:text-[#decbaa] block">Alamat Lengkap:</span>
+                      <span className="font-medium text-[#2c1710] dark:text-[#fceddd] block mt-0.5">
+                        {eventDetailsData?.event?.venue?.address || selectedReviewEvent.venue?.address || 'Alamat venue belum ditentukan'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between pt-1 border-t border-[#ebdcc4]/40 dark:border-[#45141b]/40">
+                      <span className="text-[#7a5c48] dark:text-[#decbaa]">Kapasitas Maksimal Venue:</span>
+                      <span className="font-bold text-red-600 dark:text-red-400">
+                        {eventDetailsData?.event?.venue?.capacity
+                          ? `${eventDetailsData.event.venue.capacity.toLocaleString('id-ID')} Pax`
+                          : selectedReviewEvent.venue?.capacity
+                          ? `${selectedReviewEvent.venue.capacity.toLocaleString('id-ID')} Pax`
+                          : 'Tidak dibatasi'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Organizer Info */}
+                <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#45141b] dark:bg-[#200c10] space-y-2.5">
+                  <div className="flex items-center gap-2 pb-2 border-b border-[#ebdcc4] dark:border-[#45141b]">
+                    <Users className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                    <h5 className="text-xs font-black uppercase tracking-wider text-[#2c1710] dark:text-[#fceddd]">
+                      Profil Mitra Organizer
+                    </h5>
+                  </div>
+                  <div className="space-y-1.5 text-xs">
+                    <div className="flex justify-between">
+                      <span className="text-[#7a5c48] dark:text-[#decbaa]">Organisasi:</span>
+                      <span className="font-bold text-[#2c1710] dark:text-[#fceddd]">
+                        {eventDetailsData?.event?.organizer?.companyName || selectedReviewEvent.organizer?.companyName || '-'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[#7a5c48] dark:text-[#decbaa]">PIC Penanggung Jawab:</span>
+                      <span className="font-semibold text-[#5a3825] dark:text-[#decbaa]">
+                        {eventDetailsData?.event?.organizer?.user?.name || selectedReviewEvent.organizer?.user?.name || '-'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[#7a5c48] dark:text-[#decbaa]">Email PIC:</span>
+                      <span className="font-mono text-[#5a3825] dark:text-[#decbaa]">
+                        {eventDetailsData?.event?.organizer?.user?.email || selectedReviewEvent.organizer?.user?.email || '-'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[#7a5c48] dark:text-[#decbaa]">Telepon:</span>
+                      <span className="font-mono text-[#5a3825] dark:text-[#decbaa]">
+                        {eventDetailsData?.event?.organizer?.user?.phone || selectedReviewEvent.organizer?.user?.phone || '-'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between pt-1 border-t border-[#ebdcc4]/40 dark:border-[#45141b]/40">
+                      <span className="text-[#7a5c48] dark:text-[#decbaa]">Domisili:</span>
+                      <span className="font-medium text-[#2c1710] dark:text-[#fceddd]">
+                        {eventDetailsData?.event?.organizer?.location || 'Indonesia'}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* 6. Dokumen Legalitas & Izin Regulasi (Compliance Uploads with view/download) */}
+              {(() => {
+                let complianceMap: Record<string, boolean> = {};
+                let complianceUploadsMap: Record<string, any> = {};
+                const rawCompliance = eventDetailsData?.event?.complianceChecklist || selectedReviewEvent.complianceChecklist;
+                if (rawCompliance) {
+                  try {
+                    const parsed = typeof rawCompliance === 'string' ? JSON.parse(rawCompliance) : rawCompliance;
+                    if (parsed) {
+                      if (parsed.checklist || parsed.uploads) {
+                        complianceMap = parsed.checklist || {};
+                        complianceUploadsMap = parsed.uploads || {};
+                      } else {
+                        complianceMap = parsed;
+                      }
+                    }
+                  } catch {
+                    // ignore
+                  }
+                }
+
+                const complianceRequirements = [
+                  { key: 'police_permit', label: 'Surat Izin Keramaian Kepolisian (Polda / Polres)', desc: 'Izin resmi operasional keramaian dan mitigasi keamanan dari kepolisian.' },
+                  { key: 'venue_contract', label: 'Kontrak Sewa & Izin Resmi Penggunaan Venue', desc: 'Perjanjian sewa lokasi dan konfirmasi jadwal panggung.' },
+                  { key: 'k3_medical', label: 'Protokol Medis, Tim Ambulans, & Jalur Evakuasi K3', desc: 'Denah evakuasi darurat, posko medis, dan tim pertolongan pertama.' },
+                  { key: 'crowd_gate_scanner', label: 'Kesiapan Scanner Tiket & Pengamanan Pintu Gate', desc: 'Petugas scanner QR barcode terdistribusi dan sistem buka-tutup gate.' },
+                  { key: 'local_tax_compliance', label: 'Kepatuhan Pajak Hiburan Daerah & NIB Usaha', desc: 'Pajak tontonan daerah dan izin usaha penyelenggara terdaftar.' },
+                ];
+
+                return (
+                  <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#45141b] dark:bg-[#200c10] space-y-3">
+                    <div className="flex items-center justify-between pb-2 border-b border-[#ebdcc4] dark:border-[#45141b]">
+                      <div className="flex items-center gap-2">
+                        <FileCheck className="h-4 w-4 text-red-600 dark:text-red-400" />
+                        <h5 className="text-xs font-black uppercase tracking-wider text-[#2c1710] dark:text-[#fceddd]">
+                          Pemeriksaan Dokumen Legalitas & Regulasi Acara
+                        </h5>
+                      </div>
+                      <span className="rounded-md bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                        5 Poin Kepatuhan
+                      </span>
+                    </div>
+
+                    <div className="space-y-2">
+                      {complianceRequirements.map((req) => {
+                        const isChecked = Boolean(complianceMap[req.key]);
+                        const upload = complianceUploadsMap[req.key];
+
+                        return (
+                          <div
+                            key={req.key}
+                            className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-xl border border-[#ebdcc4]/60 bg-[#fffdf8] dark:border-[#45141b]/60 dark:bg-[#250d11]/40 text-xs"
+                          >
+                            <div className="space-y-0.5 flex-1 min-w-0">
+                              <div className="flex items-center gap-2">
+                                <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${
+                                  isChecked ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300'
+                                }`}>
+                                  {isChecked ? '✓' : '✗'}
+                                </span>
+                                <p className="font-bold text-[#2c1710] dark:text-[#fceddd] truncate">{req.label}</p>
+                              </div>
+                              <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa] pl-6">{req.desc}</p>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0 pl-6 sm:pl-0">
+                              {upload && upload.url ? (
+                                <a
+                                  href={upload.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 shadow-xs transition"
+                                >
+                                  <Download className="h-3 w-3" />
+                                  <span className="truncate max-w-[140px]">{upload.name || 'Lihat Berkas'}</span>
+                                </a>
+                              ) : (
+                                <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                                  {isChecked ? 'Tersertifikasi (Tanpa Berkas Tambahan)' : '⚠️ Belum Ada Berkas'}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* 7. Rundown Sesi Acara */}
+              {eventDetailsData?.schedules && eventDetailsData.schedules.length > 0 && (
+                <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#45141b] dark:bg-[#200c10] space-y-2.5">
+                  <div className="flex items-center justify-between pb-2 border-b border-[#ebdcc4] dark:border-[#45141b]">
+                    <div className="flex items-center gap-2">
+                      <Clock className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                      <h5 className="text-xs font-black uppercase tracking-wider text-[#2c1710] dark:text-[#fceddd]">
+                        Rundown & Jadwal Sesi Panggung
+                      </h5>
+                    </div>
+                    <span className="text-[11px] font-bold text-blue-700 dark:text-blue-300">
+                      {eventDetailsData.schedules.length} Sesi Terjadwal
+                    </span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs text-[#5a3825] dark:text-[#decbaa]">
+                      <thead className="text-[10px] uppercase font-bold text-[#7a5c48] dark:text-[#decbaa] border-b border-[#ebdcc4]/60">
+                        <tr>
+                          <th className="py-1.5 pr-2">Waktu Sesi</th>
+                          <th className="py-1.5 px-2">Judul / Agenda</th>
+                          <th className="py-1.5 px-2">Panggung / Stage</th>
+                          <th className="py-1.5 pl-2">Pengisi Acara</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#ebdcc4]/40 dark:divide-[#45141b]/40">
+                        {eventDetailsData.schedules.map((s: any) => (
+                          <tr key={s.id}>
+                            <td className="py-2 pr-2 font-mono font-bold text-[#2c1710] dark:text-[#fceddd]">
+                              {s.startTime || '-'} - {s.endTime || '-'}
+                            </td>
+                            <td className="py-2 px-2 font-bold">{s.title || s.name}</td>
+                            <td className="py-2 px-2">{s.stageName || 'Main Stage'}</td>
+                            <td className="py-2 pl-2 text-red-600 dark:text-red-400 font-semibold">{s.performer || '-'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+
+              {/* 8. Tickets and Gates Breakdown */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {/* Tickets Categories */}
+                <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#45141b] dark:bg-[#200c10] space-y-2.5">
+                  <div className="flex items-center justify-between pb-2 border-b border-[#ebdcc4] dark:border-[#45141b]">
+                    <div className="flex items-center gap-2">
+                      <Ticket className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                      <h5 className="text-xs font-black uppercase tracking-wider text-[#2c1710] dark:text-[#fceddd]">
+                        Kategori & Kuota Tiket
+                      </h5>
+                    </div>
+                    <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                      {eventDetailsData?.tickets?.length || 0} Tier
+                    </span>
+                  </div>
+
+                  {isEventDetailsLoading ? (
+                    <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] py-2">Memuat rincian tiket...</p>
+                  ) : !eventDetailsData?.tickets || eventDetailsData.tickets.length === 0 ? (
+                    <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] py-2">Belum ada tier tiket yang dikonfigurasi.</p>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs text-[#5a3825] dark:text-[#decbaa]">
+                        <thead className="text-[10px] uppercase font-bold text-[#7a5c48] dark:text-[#decbaa] border-b border-[#ebdcc4]/60">
+                          <tr>
+                            <th className="py-1.5 pr-2">Tier</th>
+                            <th className="py-1.5 px-2">Harga</th>
+                            <th className="py-1.5 pl-2 text-right">Kapasitas</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-[#ebdcc4]/40 dark:divide-[#45141b]/40">
+                          {eventDetailsData.tickets.map((t: any) => (
+                            <tr key={t.id}>
+                              <td className="py-2 pr-2 font-bold text-[#2c1710] dark:text-[#fceddd]">{t.name}</td>
+                              <td className="py-2 px-2 font-semibold">
+                                Rp {t.price?.toLocaleString('id-ID') || 0}
+                              </td>
+                              <td className="py-2 pl-2 text-right font-mono">
+                                {t.totalSeats?.toLocaleString('id-ID') || 0} Kursi
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+
+                {/* Gates Configuration */}
+                <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#45141b] dark:bg-[#200c10] space-y-2.5">
+                  <div className="flex items-center justify-between pb-2 border-b border-[#ebdcc4] dark:border-[#45141b]">
+                    <div className="flex items-center gap-2">
+                      <KeyRound className="h-4 w-4 text-purple-600 dark:text-purple-400" />
+                      <h5 className="text-xs font-black uppercase tracking-wider text-[#2c1710] dark:text-[#fceddd]">
+                        Pintu Akses Masuk & Scanner Gate
+                      </h5>
+                    </div>
+                    <span className="text-[11px] font-bold text-purple-700 dark:text-purple-300">
+                      {eventDetailsData?.gates?.length || 0} Gate
+                    </span>
+                  </div>
+
+                  {isEventDetailsLoading ? (
+                    <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] py-2">Memuat rincian pintu gate...</p>
+                  ) : !eventDetailsData?.gates || eventDetailsData.gates.length === 0 ? (
+                    <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] py-2">Belum ada pintu gate scanner yang didaftarkan.</p>
+                  ) : (
+                    <div className="space-y-2">
+                      {eventDetailsData.gates.map((g: any) => (
+                        <div
+                          key={g.id}
+                          className="rounded-xl bg-[#fcf9f2] p-2.5 dark:bg-[#240e12] text-xs border border-[#ebdcc4]/50 dark:border-[#45141b]/50 space-y-1"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-[#2c1710] dark:text-[#fceddd]">{g.name}</span>
+                            <span className="rounded-md bg-purple-100 px-2 py-0.5 text-[10px] font-bold text-purple-700 dark:bg-purple-950 dark:text-purple-300">
+                              {g.gateType || 'CHECKIN_TICKET'}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+                            <span>Lokasi: {g.location || 'Pintu Masuk Utama'}</span>
+                            <span className="font-mono text-red-600 dark:text-red-400">{g.accessCode || '-'}</span>
+                          </div>
+                          {(g.scanStartTime || g.scanEndTime) && (
+                            <div className="text-[10px] text-blue-600 dark:text-blue-400 font-semibold">
+                              Jam Scan: {g.scanStartTime || '16:00'} - {g.scanEndTime || '23:00'} WIB
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* Checklist Verifikasi */}
+              {!isRejectingEvent && (
+                <div className="space-y-3 rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4.5 dark:border-[#45141b] dark:bg-[#200c10]">
+                  <div className="flex items-center gap-2 pb-1 border-b border-[#ebdcc4] dark:border-[#45141b]">
+                    <ShieldCheck className="h-4 w-4 text-red-600 dark:text-red-400" />
+                    <span className="text-xs font-black uppercase tracking-wider text-[#2c1710] dark:text-[#fceddd]">
+                      Checklist Verifikasi Wajib Super Admin
+                    </span>
+                  </div>
+                  {[
+                    { key: 'legalitas', label: '1. Dokumen legalitas, izin keramaian Polda/Polres, & NIB terverifikasi valid' },
+                    { key: 'venue', label: '2. Lokasi venue, kesesuaian kapasitas, & jam sewa operasional telah terkonfirmasi' },
+                    { key: 'kuota', label: '3. Kuota kapasitas tiket & skema harga sesuai regulasi dan tata letak gedung' },
+                    { key: 'gate', label: '4. Kesiapan pintu gate scanner & protokol pengamanan acara ramah keramaian' },
+                  ].map((item) => (
+                    <label key={item.key} className="flex items-start gap-2.5 cursor-pointer text-xs">
+                      <input
+                        type="checkbox"
+                        checked={reviewChecklist[item.key] || false}
+                        onChange={(e) => setReviewChecklist({ ...reviewChecklist, [item.key]: e.target.checked })}
+                        className="mt-0.5 rounded border-[#ebdcc4] text-red-600 focus:ring-red-500 cursor-pointer"
+                      />
+                      <span className="text-[#5a3825] dark:text-[#decbaa] font-medium">{item.label}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+
+              {/* Rejection Form */}
+              {isRejectingEvent && (
+                <div className="rounded-2xl border border-rose-200 bg-rose-50/70 p-4.5 dark:border-rose-900/40 dark:bg-rose-950/30 space-y-2">
+                  <label className="block text-xs font-bold text-rose-800 dark:text-rose-300">
+                    Alasan Penolakan Event (Wajib diisi, akan dikirimkan ke Organizer):
+                  </label>
+                  <textarea
+                    rows={3}
+                    required
+                    placeholder="Contoh: Dokumen izin keramaian dari kepolisian belum dilampirkan atau kuota tiket melebihi kapasitas venue..."
+                    value={rejectReason}
+                    onChange={(e) => setRejectReason(e.target.value)}
+                    className="w-full rounded-xl border border-rose-300 bg-white p-3 text-xs dark:border-rose-900 dark:bg-[#1a0a0d] dark:text-white"
+                  />
+                </div>
+              )}
+
+              {/* Action Buttons */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-[#ebdcc4] dark:border-[#45141b]">
+                {!isRejectingEvent ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setIsRejectingEvent(true)}
+                      className="rounded-xl border border-rose-200 bg-rose-50/60 px-5 py-2.5 text-xs font-bold text-rose-600 hover:bg-rose-100 dark:border-rose-900/50 dark:bg-rose-950/40 dark:text-rose-400 transition cursor-pointer"
+                    >
+                      Tolak Publikasi Event...
+                    </button>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedReviewEvent(null);
+                          setEventDetailsData(null);
+                        }}
+                        className="rounded-xl border border-[#ebdcc4] px-4 py-2.5 text-xs font-bold text-[#5a3825] hover:bg-[#f5ebd9] dark:border-[#45141b] dark:text-[#decbaa] transition cursor-pointer"
+                      >
+                        Tutup
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleApproveEvent}
+                        disabled={
+                          isSubmittingReview ||
+                          !(reviewChecklist.legalitas && reviewChecklist.venue && reviewChecklist.kuota && reviewChecklist.gate)
+                        }
+                        className="rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-6 py-2.5 text-xs font-bold text-white shadow-md hover:from-emerald-700 hover:to-teal-700 disabled:opacity-50 transition cursor-pointer"
+                      >
+                        {isSubmittingReview ? 'Memproses...' : 'Setujui & Publikasikan'}
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setIsRejectingEvent(false)}
+                      className="rounded-xl border border-[#ebdcc4] px-4 py-2 text-xs font-bold text-[#5a3825] dark:border-[#45141b] dark:text-[#decbaa] cursor-pointer"
+                    >
+                      Batal Penolakan
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRejectEvent}
+                      disabled={isSubmittingReview || !rejectReason.trim()}
+                      className="rounded-xl bg-rose-600 px-6 py-2 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-50 cursor-pointer"
+                    >
+                      {isSubmittingReview ? 'Menolak...' : 'Konfirmasi Tolak Event'}
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: UNGGAH / ATTACH KONTRAK SETELAH AKUN DIBUAT (User Requirement) */}
+      {/* ========================================================================= */}
+      {contractAttachSub && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-lg rounded-3xl bg-[#fffdfa] p-6 shadow-2xl dark:bg-[#1a0a0d] border border-[#ebdcc4] dark:border-[#45141b]">
+            <div className="flex items-center justify-between pb-4 border-b border-[#ebdcc4] dark:border-[#45141b]">
+              <div>
+                <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fceddd]">Unggah Berkas Kontrak Mitra</h3>
+                <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                  File kontrak kerja sama dapat ditambahkan atau diperbarui kapan saja setelah akun dibuat.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setContractAttachSub(null)}
+                className="rounded-full p-2 text-[#7a5c48] hover:bg-[#f5ebd9] dark:text-[#decbaa] dark:hover:bg-[#2e1216] transition cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-4">
+              <div className="rounded-2xl bg-[#fcf9f2] p-4 dark:bg-[#240e12] border border-[#ebdcc4]/70 dark:border-[#45141b]/70 space-y-1.5 text-xs">
+                <div className="flex justify-between">
+                  <span className="text-[#7a5c48] dark:text-[#decbaa]">Mitra:</span>
+                  <span className="font-bold text-[#2c1710] dark:text-[#fceddd]">
+                    {contractAttachSub.user?.name} ({contractAttachSub.accountType})
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#7a5c48] dark:text-[#decbaa]">Email:</span>
+                  <span className="font-medium text-[#5a3825] dark:text-[#decbaa]">{contractAttachSub.user?.email}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#7a5c48] dark:text-[#decbaa]">Status Saat Ini:</span>
+                  <span className="font-bold text-emerald-600">{contractAttachSub.status}</span>
+                </div>
+                {contractAttachSub.contractFile && (
+                  <div className="flex justify-between pt-1 border-t border-[#ebdcc4]/50 dark:border-[#45141b]/50">
+                    <span className="text-[#7a5c48] dark:text-[#decbaa]">Berkas Terpasang:</span>
+                    <span className="font-mono text-emerald-600 truncate max-w-[200px]">{contractAttachSub.contractFile}</span>
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">
+                  Pilih Dokumen Kontrak Kerja Sama (PDF, Word, atau Scan Gambar)
+                </label>
+                <div className="mt-2 flex flex-col gap-2">
+                  <input
+                    type="file"
+                    accept=".pdf,.doc,.docx,.png,.jpg,.jpeg"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      setIsUploadingAttachContract(true);
+                      try {
+                        const res = await adminService.uploadContract(file);
+                        setAttachContractFileUrl(res.fileUrl);
+                      } catch (err: any) {
+                        alert(err?.response?.data?.error?.message || err.message || 'Gagal mengunggah dokumen kontrak');
+                      } finally {
+                        setIsUploadingAttachContract(false);
+                      }
+                    }}
+                    className="text-xs text-[#7a5c48] dark:text-[#decbaa] file:mr-3 file:rounded-xl file:border-0 file:bg-[#2c1710] file:px-4 file:py-2 file:text-xs file:font-bold file:text-white hover:file:bg-[#45141b] cursor-pointer"
+                  />
+                  {isUploadingAttachContract && (
+                    <span className="text-xs text-amber-600 font-bold">Sedang mengunggah berkas kontrak...</span>
+                  )}
+                  {attachContractFileUrl && (
+                    <div className="flex items-center gap-1.5 text-xs text-emerald-600 font-bold">
+                      <Check className="h-4 w-4" /> Berkas berhasil diunggah: {attachContractFileUrl}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-3 pt-3 border-t border-[#ebdcc4] dark:border-[#45141b]">
+                <button
+                  type="button"
+                  onClick={() => setContractAttachSub(null)}
+                  className="rounded-xl border border-[#ebdcc4] px-5 py-2.5 text-xs font-bold text-[#5a3825] hover:bg-[#f5ebd9] dark:border-[#45141b] dark:text-[#decbaa] cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  onClick={handleSaveAttachContract}
+                  disabled={!attachContractFileUrl || isUploadingAttachContract || updateSubscriptionMutation.isPending}
+                  className="rounded-xl bg-gradient-to-r from-red-600 to-rose-600 px-6 py-2.5 text-xs font-bold text-white shadow-md hover:from-red-700 hover:to-rose-700 disabled:opacity-50 transition cursor-pointer"
+                >
+                  {updateSubscriptionMutation.isPending ? 'Menyimpan...' : 'Simpan Berkas Kontrak'}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: TAMBAH PENGGUNA BARU (SUPER ADMIN CRUD USER) */}
+      {/* ========================================================================= */}
+      {isCreateUserModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-xl rounded-3xl bg-[#fffdfa] p-6 shadow-2xl dark:bg-[#1a0a0d] border border-[#ebdcc4] dark:border-[#45141b]">
+            <div className="flex items-center justify-between pb-4 border-b border-[#ebdcc4] dark:border-[#45141b]">
+              <div>
+                <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fceddd]">Tambah Pengguna Baru</h3>
+                <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                  Super Admin dapat membuat akun pengguna untuk peran Visitor, Organizer, Gate Staff, Vendor, atau Admin.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsCreateUserModalOpen(false)}
+                className="rounded-full p-2 text-[#7a5c48] hover:bg-[#f5ebd9] dark:text-[#decbaa] dark:hover:bg-[#2e1216] transition cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateUser} className="mt-4 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Nama Lengkap *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Contoh: Budi Santoso"
+                    value={userForm.name}
+                    onChange={(e) => setUserForm({ ...userForm, name: e.target.value })}
+                    className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Alamat Email *</label>
+                  <input
+                    type="email"
+                    required
+                    placeholder="user@example.com"
+                    value={userForm.email}
+                    onChange={(e) => setUserForm({ ...userForm, email: e.target.value })}
+                    className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Nomor Telepon</label>
+                  <input
+                    type="tel"
+                    placeholder="08123456789"
+                    value={userForm.phone}
+                    onChange={(e) => setUserForm({ ...userForm, phone: e.target.value })}
+                    className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Peran (Role) *</label>
+                  <select
+                    value={userForm.role}
+                    onChange={(e) => setUserForm({ ...userForm, role: e.target.value as any })}
+                    className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                  >
+                    <option value="VISITOR">VISITOR (Pengunjung)</option>
+                    <option value="ORGANIZER">ORGANIZER (Penyelenggara)</option>
+                    <option value="GATE_STAFF">GATE_STAFF (Petugas Pintu)</option>
+                    <option value="VENDOR">VENDOR (Tenant Booth)</option>
+                    <option value="SUPER_ADMIN">SUPER_ADMIN (Pengelola Platform)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Status Akun *</label>
+                  <select
+                    value={userForm.status}
+                    onChange={(e) => setUserForm({ ...userForm, status: e.target.value as any })}
+                    className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                  >
+                    <option value="ACTIVE">ACTIVE (Aktif)</option>
+                    <option value="INACTIVE">INACTIVE (Nonaktif)</option>
+                    <option value="SUSPENDED">SUSPENDED (Ditangguhkan)</option>
+                  </select>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Password Akun *</label>
+                  <div className="relative mt-1">
+                    <input
+                      type={showUserPassword ? 'text' : 'password'}
+                      required
+                      minLength={6}
+                      placeholder="Minimal 6 karakter"
+                      value={userForm.password}
+                      onChange={(e) => setUserForm({ ...userForm, password: e.target.value })}
+                      className="w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 pr-10 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowUserPassword(!showUserPassword)}
+                      className="absolute inset-y-0 right-0 flex items-center pr-3 text-[#7a5c48] hover:text-[#2c1710] dark:text-[#decbaa] dark:hover:text-white cursor-pointer"
+                      title={showUserPassword ? 'Sembunyikan password' : 'Lihat password'}
+                    >
+                      {showUserPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-3 pt-3 border-t border-[#ebdcc4] dark:border-[#45141b]">
+                <button
+                  type="button"
+                  onClick={() => setIsCreateUserModalOpen(false)}
+                  className="rounded-xl border border-[#ebdcc4] px-5 py-2.5 text-xs font-bold text-[#5a3825] hover:bg-[#f5ebd9] dark:border-[#45141b] dark:text-[#decbaa] cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={createUserMutation.isPending}
+                  className="rounded-xl bg-gradient-to-r from-red-600 to-rose-600 px-6 py-2.5 text-xs font-bold text-white shadow-md hover:from-red-700 hover:to-rose-700 disabled:opacity-50 transition cursor-pointer"
+                >
+                  {createUserMutation.isPending ? 'Menyimpan...' : 'Simpan Pengguna'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: EDIT DATA PENGGUNA (SUPER ADMIN CRUD USER) */}
+      {/* ========================================================================= */}
+      {selectedEditUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-xl rounded-3xl bg-[#fffdfa] p-6 shadow-2xl dark:bg-[#1a0a0d] border border-[#ebdcc4] dark:border-[#45141b]">
+            <div className="flex items-center justify-between pb-4 border-b border-[#ebdcc4] dark:border-[#45141b]">
+              <div>
+                <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fceddd]">Edit Data Pengguna</h3>
+                <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                  Memperbarui informasi profil dan hak akses untuk akun: {selectedEditUser.email}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedEditUser(null)}
+                className="rounded-full p-2 text-[#7a5c48] hover:bg-[#f5ebd9] dark:text-[#decbaa] dark:hover:bg-[#2e1216] transition cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleUpdateUser} className="mt-4 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Nama Lengkap *</label>
+                  <input
+                    type="text"
+                    required
+                    value={editUserForm.name}
+                    onChange={(e) => setEditUserForm({ ...editUserForm, name: e.target.value })}
+                    className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Alamat Email *</label>
+                  <input
+                    type="email"
+                    required
+                    value={editUserForm.email}
+                    onChange={(e) => setEditUserForm({ ...editUserForm, email: e.target.value })}
+                    className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Nomor Telepon</label>
+                  <input
+                    type="tel"
+                    value={editUserForm.phone}
+                    onChange={(e) => setEditUserForm({ ...editUserForm, phone: e.target.value })}
+                    className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Peran (Role) *</label>
+                  <select
+                    value={editUserForm.role}
+                    onChange={(e) => setEditUserForm({ ...editUserForm, role: e.target.value as any })}
+                    className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                  >
+                    <option value="VISITOR">VISITOR (Pengunjung)</option>
+                    <option value="ORGANIZER">ORGANIZER (Penyelenggara)</option>
+                    <option value="GATE_STAFF">GATE_STAFF (Petugas Pintu)</option>
+                    <option value="VENDOR">VENDOR (Tenant Booth)</option>
+                    <option value="SUPER_ADMIN">SUPER_ADMIN (Pengelola Platform)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Status Akun *</label>
+                  <select
+                    value={editUserForm.status}
+                    onChange={(e) => setEditUserForm({ ...editUserForm, status: e.target.value as any })}
+                    className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                  >
+                    <option value="ACTIVE">ACTIVE (Aktif)</option>
+                    <option value="INACTIVE">INACTIVE (Nonaktif)</option>
+                    <option value="SUSPENDED">SUSPENDED (Ditangguhkan)</option>
+                  </select>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">
+                    Ganti Password Baru (Kosongkan jika tidak ingin mengubah)
+                  </label>
+                  <div className="relative mt-1">
+                    <input
+                      type={showEditUserPassword ? 'text' : 'password'}
+                      minLength={6}
+                      placeholder="Masukkan password baru jika ingin mereset"
+                      value={editUserForm.password}
+                      onChange={(e) => setEditUserForm({ ...editUserForm, password: e.target.value })}
+                      className="w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 pr-10 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowEditUserPassword(!showEditUserPassword)}
+                      className="absolute inset-y-0 right-0 flex items-center pr-3 text-[#7a5c48] hover:text-[#2c1710] dark:text-[#decbaa] dark:hover:text-white cursor-pointer"
+                      title={showEditUserPassword ? 'Sembunyikan password' : 'Lihat password'}
+                    >
+                      {showEditUserPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-3 pt-3 border-t border-[#ebdcc4] dark:border-[#45141b]">
+                <button
+                  type="button"
+                  onClick={() => setSelectedEditUser(null)}
+                  className="rounded-xl border border-[#ebdcc4] px-5 py-2.5 text-xs font-bold text-[#5a3825] hover:bg-[#f5ebd9] dark:border-[#45141b] dark:text-[#decbaa] cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={updateUserMutation.isPending}
+                  className="rounded-xl bg-gradient-to-r from-red-600 to-rose-600 px-6 py-2.5 text-xs font-bold text-white shadow-md hover:from-red-700 hover:to-rose-700 disabled:opacity-50 transition cursor-pointer"
+                >
+                  {updateUserMutation.isPending ? 'Menyimpan...' : 'Simpan Perubahan'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: KONFIRMASI HAPUS PENGGUNA (SUPER ADMIN CRUD USER) */}
+      {/* ========================================================================= */}
+      {deleteUserTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-3xl bg-[#fffdfa] p-6 shadow-2xl dark:bg-[#1a0a0d] border border-[#ebdcc4] dark:border-[#45141b] space-y-4">
+            <div className="flex items-center gap-3">
+              <div className="rounded-full bg-rose-100 p-2 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400">
+                <AlertTriangle className="h-6 w-6" />
+              </div>
+              <div>
+                <h3 className="text-base font-black text-[#2c1710] dark:text-[#fceddd]">Hapus Akun Pengguna</h3>
+                <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Tindakan ini tidak dapat dibatalkan.</p>
+              </div>
+            </div>
+
+            <p className="text-xs text-[#5a3825] dark:text-[#decbaa] leading-relaxed">
+              Apakah Anda yakin ingin menghapus akun pengguna{' '}
+              <strong className="text-[#2c1710] dark:text-[#fceddd]">"{deleteUserTarget.name}"</strong> (
+              <span className="font-mono">{deleteUserTarget.email}</span>) dengan peran{' '}
+              <span className="font-bold text-red-600">{deleteUserTarget.role}</span>?
+            </p>
+
+            <div className="flex justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setDeleteUserTarget(null)}
+                className="rounded-xl border border-[#ebdcc4] px-4 py-2 text-xs font-bold text-[#5a3825] hover:bg-[#f5ebd9] dark:border-[#45141b] dark:text-[#decbaa] cursor-pointer"
+        <ConfirmActionModal
+          isOpen={!!deleteUserTarget}
+          onClose={() => setDeleteUserTarget(null)}
+          onConfirm={handleDeleteUser}
+          title="Hapus Akun Pengguna"
+          description={`Apakah Anda yakin ingin menghapus akun pengguna "${deleteUserTarget.name}" (${deleteUserTarget.email}) dengan peran ${deleteUserTarget.role}?`}
+          expectedPhrase="HAPUS PENGGUNA"
+          confirmButtonLabel="Ya, Hapus Pengguna"
+          variant="danger"
+          isLoading={deleteUserMutation.isPending}
+        />
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: CONTRACT VIEWER (Section 15, 33 Spec) */}
+      {/* ========================================================================= */}
+      {viewContractUrl && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-2xl rounded-3xl bg-[#fffdfa] p-6 shadow-2xl dark:bg-[#1a0a0d] border border-[#ebdcc4] dark:border-[#45141b] space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-[#ebdcc4] dark:border-[#45141b]">
+              <div className="flex items-center gap-2">
+                <FileCheck className="h-5 w-5 text-emerald-600" />
+                <h3 className="text-base font-black text-[#2c1710] dark:text-[#fceddd]">Dokumen Kontrak Kerja Sama</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewContractUrl(null)}
+                className="rounded-full p-1.5 text-[#7a5c48] hover:bg-[#f5ebd9] dark:text-[#decbaa] dark:hover:bg-[#2e1216] transition cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="rounded-2xl border border-[#ebdcc4] bg-[#fcf9f2] p-4 dark:border-[#45141b] dark:bg-[#240e12] text-center space-y-3">
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                File berkas kontrak tersimpan di sistem penyimpanan platform:
+              </p>
+              <div className="p-3 bg-white dark:bg-[#1a0a0d] rounded-xl border border-[#ebdcc4] dark:border-[#45141b] text-xs font-mono text-[#2c1710] dark:text-[#fceddd] break-all">
+                {viewContractUrl}
+              </div>
+              <div className="flex justify-center gap-3 pt-2">
+                <a
+                  href={`http://localhost:8080${viewContractUrl}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="flex items-center gap-1.5 rounded-xl bg-[#2c1710] px-5 py-2.5 text-xs font-bold text-white shadow-md hover:bg-[#45141b] dark:bg-red-600 dark:hover:bg-red-700 transition"
+                >
+                  <ArrowUpRight className="h-4 w-4" />
+                  Buka / Download File
+                </a>
+              </div>
             </div>
           </div>
         </div>
@@ -887,4 +3831,3 @@ export const AdminDashboardPage = () => {
 };
 
 export default AdminDashboardPage;
-

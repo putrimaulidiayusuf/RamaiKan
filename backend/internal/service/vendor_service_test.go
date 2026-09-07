@@ -181,6 +181,16 @@ func (m *MockVendorRepository) CreateBooth(booth *model.Booth) error {
 	return nil
 }
 
+func (m *MockVendorRepository) UpdateBooth(booth *model.Booth) error {
+	m.booths[booth.ID] = booth
+	return nil
+}
+
+func (m *MockVendorRepository) DeleteBooth(id string) error {
+	delete(m.booths, id)
+	return nil
+}
+
 func (m *MockVendorRepository) FindBoothsByEventID(eventID string) ([]model.Booth, error) {
 	var result []model.Booth
 	for _, b := range m.booths {
@@ -209,10 +219,11 @@ func (m *MockVendorRepository) GetVendorOverviewMetrics(boothIDs []string) (toda
 	for _, tx := range m.boothTxList {
 		if idSet[tx.BoothID] {
 			totalTx++
-			if tx.Status == model.BoothTxStatusCompleted {
+			switch tx.Status {
+			case model.BoothTxStatusCompleted:
 				todaySales += tx.Amount
 				successTx++
-			} else if tx.Status == model.BoothTxStatusCancelled {
+			case model.BoothTxStatusCancelled:
 				refundTx++
 			}
 		}

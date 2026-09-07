@@ -2,10 +2,12 @@ package main
 
 import (
 	"log"
+	"time"
 
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/config"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/database"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/router"
+	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/service"
 )
 
 func main() {
@@ -29,6 +31,9 @@ func main() {
 		log.Fatalf("[FATAL] Failed to get underlying sql.DB: %v", err)
 	}
 	defer sqlDB.Close()
+
+	// Start background subscription expiration worker (checks every 10 minutes)
+	service.StartSubscriptionWorker(db, 10*time.Minute)
 
 	// Setup router
 	r := router.Setup(db, cfg)

@@ -24,6 +24,12 @@ export const RootLayout = () => {
     navigate('/login');
   };
 
+  const isOperationalPortal =
+    location.pathname.startsWith('/organizer') ||
+    location.pathname.startsWith('/vendor') ||
+    location.pathname.startsWith('/admin') ||
+    location.pathname.startsWith('/gate');
+
   const getRoleBadge = (role?: string) => {
     switch (role) {
       case 'SUPER_ADMIN':
@@ -59,8 +65,8 @@ export const RootLayout = () => {
         <div className="absolute inset-0 bg-[linear-gradient(to_right,#b91c1c0a_1px,transparent_1px),linear-gradient(to_bottom,#b91c1c0a_1px,transparent_1px)] bg-[size:32px_32px] dark:bg-[linear-gradient(to_right,#ffffff05_1px,transparent_1px),linear-gradient(to_bottom,#ffffff05_1px,transparent_1px)]" />
       </div>
 
-      {/* Top Header Navbar (Hidden on Organizer & Vendor dashboards to allow full-height edge-to-edge layout) */}
-      {!location.pathname.startsWith('/organizer') && !location.pathname.startsWith('/vendor') && (
+      {/* Top Header Navbar (Hidden on Operational Portals to allow full-height edge-to-edge layout) */}
+      {!isOperationalPortal && (
         <header className="sticky top-0 z-40 border-b border-[#ebdcc4]/80 bg-[#fffdfa]/80 backdrop-blur-xl transition-colors duration-300 dark:border-[#381015]/80 dark:bg-[#1a0a0d]/80 shadow-xs relative">
           <div className="mx-auto flex h-16 max-w-7xl px-4 sm:px-6 lg:px-8 items-center justify-between">
             {/* Brand Logo with Popcorn Box Red-to-Caramel Accent */}
@@ -197,25 +203,22 @@ export const RootLayout = () => {
 
       {/* Main Content Area */}
       <main className={`relative z-10 w-full flex-1 ${
-        location.pathname.startsWith('/organizer') || location.pathname.startsWith('/vendor')
+        isOperationalPortal
           ? 'p-0'
           : 'mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8 pb-32'
       }`}>
         <Outlet />
       </main>
 
-      {/* Floating Bottom Navigation Dock (Hidden on Organizer, Vendor, Admin, Gate dashboards) */}
-      {!location.pathname.startsWith('/organizer') &&
-        !location.pathname.startsWith('/vendor') &&
-        !location.pathname.startsWith('/admin') &&
-        !location.pathname.startsWith('/gate') &&
+      {/* Floating Bottom Navigation Dock (Hidden on Operational Portals) */}
+      {!isOperationalPortal &&
         user?.role !== 'VENDOR' &&
         user?.role !== 'GATE_STAFF' && (
           <FloatingNavbar />
         )}
 
-      {/* Footer (Hidden on Organizer & Vendor dashboards) */}
-      {!location.pathname.startsWith('/organizer') && !location.pathname.startsWith('/vendor') && (
+      {/* Footer (Hidden on Operational Portals: Organizer, Vendor, Admin, Gate) */}
+      {!isOperationalPortal && (
         <footer className="relative z-10 border-t border-[#ebdcc4]/80 bg-[#fffdf8]/75 py-6 backdrop-blur-md dark:border-[#381015]/80 dark:bg-[#1a0a0d]/75 pb-28 sm:pb-24">
           <div className="mx-auto flex max-w-7xl flex-col items-center justify-between px-4 text-xs text-[#7a5c48] sm:flex-row sm:px-6 dark:text-[#decbaa]">
             <p>© 2026 RamaiKan SaaS Platform. All rights reserved.</p>

@@ -7,7 +7,7 @@ interface ConfirmActionModalProps {
   onConfirm: () => void;
   title: string;
   description: string;
-  expectedPhrase: string;
+  expectedPhrase?: string;
   confirmButtonLabel: string;
   variant?: 'danger' | 'warning' | 'primary';
   isLoading?: boolean;
@@ -36,9 +36,11 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
 
   if (!isOpen) return null;
 
-  const isMatched = userInput.trim().toLowerCase() === expectedPhrase.trim().toLowerCase();
+  const needsVerification = Boolean(expectedPhrase && expectedPhrase.trim().length > 0);
+  const isMatched = !needsVerification || (userInput.trim().toLowerCase() === expectedPhrase!.trim().toLowerCase());
 
   const handleCopyPhrase = () => {
+    if (!expectedPhrase) return;
     navigator.clipboard.writeText(expectedPhrase);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
@@ -112,48 +114,52 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
             {description}
           </p>
 
-          <div className={`p-4 rounded-xl border ${styles.bgBanner} text-xs space-y-2`}>
-            <div className="flex items-center justify-between font-semibold">
-              <span>Ketik kalimat verifikasi berikut persis:</span>
-              <button
-                type="button"
-                onClick={handleCopyPhrase}
-                className="inline-flex items-center gap-1 text-[11px] hover:underline cursor-pointer"
-                title="Salin Kalimat"
-              >
-                <Copy className="w-3.5 h-3.5" />
-                {copied ? 'Tersalin!' : 'Salin'}
-              </button>
-            </div>
-            <div className="p-2.5 rounded-lg bg-black/10 dark:bg-black/30 font-mono font-bold text-xs select-all break-all border border-black/5 dark:border-white/10">
-              {expectedPhrase}
-            </div>
-          </div>
+          {needsVerification && (
+            <>
+              <div className={`p-4 rounded-xl border ${styles.bgBanner} text-xs space-y-2`}>
+                <div className="flex items-center justify-between font-semibold">
+                  <span>Ketik kalimat verifikasi berikut persis:</span>
+                  <button
+                    type="button"
+                    onClick={handleCopyPhrase}
+                    className="inline-flex items-center gap-1 text-[11px] hover:underline cursor-pointer"
+                    title="Salin Kalimat"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    {copied ? 'Tersalin!' : 'Salin'}
+                  </button>
+                </div>
+                <div className="p-2.5 rounded-lg bg-black/10 dark:bg-black/30 font-mono font-bold text-xs select-all break-all border border-black/5 dark:border-white/10">
+                  {expectedPhrase}
+                </div>
+              </div>
 
-          <div className="space-y-1.5">
-            <label className="block text-xs font-semibold text-neutral-700 dark:text-[#cbb59d]">
-              Ketik ulang konfirmasi di sini:
-            </label>
-            <input
-              type="text"
-              value={userInput}
-              onChange={(e) => setUserInput(e.target.value)}
-              placeholder={expectedPhrase}
-              disabled={isLoading}
-              autoFocus
-              className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-[#2c1710]/40 text-neutral-900 dark:text-[#fff8eb] text-sm focus:outline-none focus:ring-2 focus:ring-[#ec5b13] transition"
-            />
-            {userInput && !isMatched && (
-              <p className="text-[11px] text-red-500 dark:text-red-400">
-                Teks belum cocok dengan kalimat konfirmasi di atas.
-              </p>
-            )}
-            {isMatched && (
-              <p className="text-[11px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-medium">
-                <CheckCircle className="w-3 h-3" /> Konfirmasi valid. Tombol tindakan kini aktif.
-              </p>
-            )}
-          </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-neutral-700 dark:text-[#cbb59d]">
+                  Ketik ulang konfirmasi di sini:
+                </label>
+                <input
+                  type="text"
+                  value={userInput}
+                  onChange={(e) => setUserInput(e.target.value)}
+                  placeholder={expectedPhrase}
+                  disabled={isLoading}
+                  autoFocus
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-[#2c1710]/40 text-neutral-900 dark:text-[#fff8eb] text-sm focus:outline-none focus:ring-2 focus:ring-[#ec5b13] transition"
+                />
+                {userInput && !isMatched && (
+                  <p className="text-[11px] text-red-500 dark:text-red-400">
+                    Teks belum cocok dengan kalimat konfirmasi di atas.
+                  </p>
+                )}
+                {isMatched && (
+                  <p className="text-[11px] text-emerald-600 dark:text-emerald-400 flex items-center gap-1 font-medium">
+                    <CheckCircle className="w-3 h-3" /> Konfirmasi valid. Tombol tindakan kini aktif.
+                  </p>
+                )}
+              </div>
+            </>
+          )}
         </div>
 
         {/* Actions */}

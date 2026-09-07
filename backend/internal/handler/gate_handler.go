@@ -208,3 +208,130 @@ func (h *GateHandler) SyncOfflineLogs(c *gin.Context) {
 		"data":    result,
 	})
 }
+
+// GetStaffAssignment handles GET /api/v1/gates/assignment
+func (h *GateHandler) GetStaffAssignment(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+
+	res, err := h.gateSvc.GetStaffAssignment(userID)
+	if err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    res,
+	})
+}
+
+// GetMyGateLogs handles GET /api/v1/gates/logs
+func (h *GateHandler) GetMyGateLogs(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+
+	logs, err := h.gateSvc.GetMyGateLogs(userID, 50)
+	if err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    logs,
+	})
+}
+
+// CreateOrganizerStaff handles POST /api/v1/organizer/staffs
+func (h *GateHandler) CreateOrganizerStaff(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+
+	var req service.CreateOrganizerStaffRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	staff, err := h.gateSvc.CreateOrganizerStaff(userID, &req)
+	if err != nil {
+		h.respondError(c, http.StatusBadRequest, "STAFF_CREATION_FAILED", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"success": true,
+		"data":    staff,
+	})
+}
+
+// ListOrganizerStaffs handles GET /api/v1/organizer/staffs
+func (h *GateHandler) ListOrganizerStaffs(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+
+	staffs, err := h.gateSvc.ListOrganizerStaffs(userID)
+	if err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    staffs,
+	})
+}
+
+// DeleteOrganizerStaff handles DELETE /api/v1/organizer/staffs/:id
+func (h *GateHandler) DeleteOrganizerStaff(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	staffID := c.Param("id")
+
+	if err := h.gateSvc.DeleteOrganizerStaff(userID, staffID); err != nil {
+		h.respondError(c, http.StatusBadRequest, "DELETE_FAILED", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "Petugas staff gate berhasil dihapus",
+	})
+}
+
+// DeleteGate handles DELETE /api/v1/organizer/gates/:id
+func (h *GateHandler) DeleteGate(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	gateID := c.Param("id")
+
+	if err := h.gateSvc.DeleteGate(userID, gateID); err != nil {
+		h.respondError(c, http.StatusBadRequest, "DELETE_FAILED", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "Pintu gate berhasil dihapus",
+	})
+}
+
+// GetGateReport handles GET /api/v1/organizer/events/:id/gate-reports
+func (h *GateHandler) GetGateReport(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	eventID := c.Param("id")
+
+	report, err := h.gateSvc.GetGateReport(userID, eventID)
+	if err != nil {
+		h.respondError(c, http.StatusBadRequest, "REPORT_FAILED", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    report,
+	})
+}
+

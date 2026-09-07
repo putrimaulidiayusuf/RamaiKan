@@ -110,6 +110,7 @@ type EventService interface {
 	ListEvents(userID string, page, limit int) ([]model.Event, int64, error)
 	GetEvent(userID string, id string) (*model.Event, error)
 	UpdateEvent(userID string, id string, req *UpdateEventRequest) (*model.Event, error)
+	DeleteEvent(userID string, id string) error
 	ListPublicEvents(page, limit int) ([]model.Event, int64, error)
 	GetPublicEvent(id string) (*model.Event, error)
 	GetEventSchedules(eventID string) ([]model.EventSchedule, error)
@@ -720,5 +721,26 @@ func (s *eventService) SubmitEventPromotion(userID string, eventID string, req *
 	}
 
 	return event, nil
+}
+
+// DeleteEvent allows an organizer to delete their own event and its dependent records.
+func (s *eventService) DeleteEvent(userID string, id string) error {
+	organizer, err := s.organizerRepo.FindContextByUserID(userID)
+	if err != nil {
+		return fmt.Errorf("failed to find organizer: %w", err)
+	}
+	if organizer == nil {
+		return ErrEventNotFound
+	}
+
+	event, err := s.eventRepo.FindByID(id, organizer.TenantID)
+	if err != nil {
+		return fmt.Errorf("failed to find event: %w", err)
+	}
+	if event == nil || event.OrganizerID != organizer.ID {
+		return ErrEventNotFound
+	}
+
+	return s.eventRepo.Delete(id, organizer.TenantID)
 }
 

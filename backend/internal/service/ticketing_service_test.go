@@ -355,6 +355,18 @@ func (m *MockTicketingUserRepository) Update(user *model.User) error {
 	return nil
 }
 
+func (m *MockTicketingUserRepository) FindStaffByUserID(userID string) (*model.OrganizerStaff, error) {
+	return nil, nil
+}
+
+func (m *MockTicketingUserRepository) FindLatestSubscriptionByUserID(userID string) (*model.Subscription, error) {
+	return nil, nil
+}
+
+func (m *MockTicketingUserRepository) UpdateSubscriptionStatus(subscriptionID string, status string) error {
+	return nil
+}
+
 func TestTicketingService_CreateHold(t *testing.T) {
 	cache := database.NewInMemoryCache()
 	seatRepo := &MockTicketingSeatRepository{holds: make(map[string]*model.TicketHold)}

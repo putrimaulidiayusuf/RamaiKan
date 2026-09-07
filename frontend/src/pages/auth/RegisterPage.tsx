@@ -54,11 +54,15 @@ export const RegisterPage = () => {
             🍿
           </div>
           <h1 className="mt-4 text-3xl font-extrabold tracking-tight text-[#2c1710] dark:text-[#fff8eb]">
-            Buat Akun RamaiKan
+            Buat Akun Pengunjung
           </h1>
           <p className="mt-2 text-sm text-[#7a5c48] dark:text-[#decbaa]">
             Daftar sebagai Pengunjung untuk memesan tiket & transaksi cashless event.
           </p>
+
+          <div className="mt-3 rounded-2xl border border-amber-200 bg-amber-50/80 p-3 text-xs text-amber-900 dark:border-amber-800/40 dark:bg-amber-950/30 dark:text-amber-300">
+            <span className="font-bold">Mitra Organizer & Vendor:</span> Pendaftaran akun mitra dilakukan langsung oleh Platform Administrator melalui kontrak kerja sama SaaS. Silakan hubungi tim kami untuk aktivasi akun.
+          </div>
         </div>
 
         {/* Error Alert */}
