@@ -86,6 +86,7 @@ type EventDTO struct {
 	Title               string    `json:"title"`
 	Description         *string   `json:"description"`
 	BannerURL           *string   `json:"bannerUrl"`
+	SeatLayoutURL       *string   `json:"seatLayoutUrl,omitempty"`
 	Status              string    `json:"status"`
 	Scale                string    `json:"scale"`
 	Category             string    `json:"category"`
@@ -116,6 +117,7 @@ func mapEventDTO(e *model.Event) EventDTO {
 		Title:                e.Title,
 		Description:          e.Description,
 		BannerURL:            e.BannerURL,
+		SeatLayoutURL:        e.SeatLayoutURL,
 		Status:               e.Status,
 		Scale:                scale,
 		Category:             category,

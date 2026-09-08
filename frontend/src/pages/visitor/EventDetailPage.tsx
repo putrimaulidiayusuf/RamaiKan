@@ -589,72 +589,189 @@ export const EventDetailPage = () => {
         </div>
       )}
 
-      {/* TAB 2: Denah Lokasi Arena (Visual Stage Layout) */}
+      {/* TAB 2: Denah Lokasi Arena (Visual Stage Layout & 3:4 Blueprint) */}
       {activeTab === 'VENUE_MAP' && (
         <div className="glass-card rounded-3xl p-6 sm:p-8 space-y-6 border border-[#ebdcc4] dark:border-[#45141b]">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <div>
               <h2 className="text-xl font-black text-[#2c1710] dark:text-[#fff8eb] flex items-center space-x-2">
                 <span>📍 Denah Tata Letak Arena & Panggung</span>
               </h2>
               <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] mt-0.5">
-                Lokasi kategori duduk, festival berdiri, VIP lounge, dan arah panggung utama.
+                Blueprint resmi rasio 3:4 denah kursi & panggung utama yang diunggah penyelenggara acara.
               </p>
             </div>
 
-            {seatMap && (
-              <span className="rounded-full bg-amber-100 dark:bg-amber-950 px-3 py-1 text-xs font-bold text-amber-900 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
-                Kapasitas: {seatMap.rows * seatMap.cols} Kursi
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="rounded-full bg-red-100 dark:bg-red-950/60 px-3 py-1 text-xs font-bold text-red-900 dark:text-red-300 border border-red-200 dark:border-red-800">
+                Rasio Resmi 3:4
               </span>
-            )}
+              {seatMap && (
+                <span className="rounded-full bg-amber-100 dark:bg-amber-950 px-3 py-1 text-xs font-bold text-amber-900 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                  {seatMap.rows} Baris × {seatMap.cols} Kolom ({seatMap.rows * seatMap.cols} Kursi)
+                </span>
+              )}
+            </div>
           </div>
 
-          {/* Interactive Visual Arena Layout */}
-          <div className="rounded-3xl bg-[#140709] p-6 sm:p-8 border border-[#381015] text-white space-y-6 max-w-4xl mx-auto shadow-2xl">
-            {/* Main Stage Graphic */}
-            <div className="relative overflow-hidden rounded-2xl bg-gradient-to-r from-red-700 via-rose-600 to-amber-600 p-4 text-center shadow-lg shadow-red-500/30">
-              <div className="flex items-center justify-center space-x-2 font-black text-sm uppercase tracking-widest text-white">
-                <Sparkles className="h-4 w-4 text-amber-300" />
-                <span>🎤 PANGGUNG UTAMA (MAIN STAGE)</span>
-                <Sparkles className="h-4 w-4 text-amber-300" />
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            {/* Left side: Seating Blueprint Display (Rasio 3:4) */}
+            <div className="lg:col-span-7 space-y-3">
+              <div className="relative mx-auto w-full max-w-[420px] aspect-[3/4] rounded-3xl overflow-hidden shadow-2xl border-2 border-[#ebdcc4] dark:border-[#381015] bg-[#0c0506] flex items-center justify-center group">
+                {event?.seatLayoutUrl ? (
+                  <>
+                    <img
+                      src={event.seatLayoutUrl}
+                      alt={`Denah Kursi ${event.title}`}
+                      className="w-full h-full object-contain p-2 transition-transform duration-300 group-hover:scale-105"
+                      onError={(e) => {
+                        (e.target as HTMLElement).style.display = 'none';
+                      }}
+                    />
+                    <div className="absolute top-3 left-3 bg-black/75 backdrop-blur-md px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider text-amber-400 border border-amber-500/30">
+                      📐 Blueprint Resmi (3:4)
+                    </div>
+                    <a
+                      href={event.seatLayoutUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="absolute bottom-3 right-3 bg-black/80 hover:bg-black text-white px-3 py-1.5 rounded-full text-xs font-bold flex items-center space-x-1.5 backdrop-blur-md border border-white/20 shadow-lg transition-transform hover:scale-105"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5 text-amber-400" />
+                      <span>Buka Ukuran Penuh</span>
+                    </a>
+                  </>
+                ) : (
+                  /* Fallback interactive visual stage if custom blueprint has not been uploaded */
+                  <div className="w-full h-full p-6 flex flex-col justify-between text-white bg-gradient-to-b from-[#1a080c] via-[#120508] to-[#0d0406]">
+                    <div className="text-center space-y-2">
+                      <span className="text-[10px] font-mono text-amber-400 font-bold uppercase tracking-widest block">
+                        Denah Resmi Arena (Rasio 3:4)
+                      </span>
+                      <div className="rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-600 p-3.5 text-center font-black text-xs uppercase tracking-widest shadow-lg shadow-red-500/30 flex items-center justify-center space-x-2">
+                        <Sparkles className="h-4 w-4 text-amber-300" />
+                        <span>🎤 PANGGUNG UTAMA (MAIN STAGE)</span>
+                        <Sparkles className="h-4 w-4 text-amber-300" />
+                      </div>
+                    </div>
+
+                    <div className="space-y-3 py-4">
+                      <div className="rounded-2xl border-2 border-amber-400/70 bg-amber-950/40 p-3.5 text-center space-y-0.5">
+                        <span className="text-xs font-black text-amber-300 block">FESTIVAL STANDING (FRONT PIT)</span>
+                        <span className="text-[10px] text-amber-200/70">Area Berdiri Bebas di Depan Panggung</span>
+                      </div>
+                      <div className="rounded-2xl border-2 border-red-500/70 bg-red-950/40 p-4 text-center space-y-1">
+                        <span className="text-xs font-black text-red-300 block">VIP & TRIBUN SEATING</span>
+                        <span className="text-[10px] text-slate-300">Kursi Bernomor Tengah & Sayap</span>
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl border border-dashed border-[#45141b] text-center text-[10px] font-mono text-[#decbaa] bg-[#200c10]/40">
+                      🎛️ FOH Control / Sound System Mixing Tower
+                    </div>
+                  </div>
+                )}
               </div>
+              <p className="text-center text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+                * Denah di atas merupakan panduan tata letak posisi panggung dan zona nomor kursi resmi dari penyelenggara.
+              </p>
             </div>
 
-            {/* Seating & Standing Layout Graphic */}
-            <div className="grid gap-4 sm:grid-cols-12 items-center">
-              {/* Left Wing (Tribun Barat) */}
-              <div className="sm:col-span-3 rounded-2xl border-2 border-rose-500 bg-rose-950/40 p-4 text-center space-y-1">
-                <span className="text-xs font-black text-rose-300 block">CAT TRIBUN BARAT</span>
-                <span className="text-[10px] text-slate-400 block">Tribun Duduk Bernomor</span>
-              </div>
-
-              {/* Center Zone */}
-              <div className="sm:col-span-6 space-y-3">
-                {/* Front Standing Pit */}
-                <div className="rounded-2xl border-2 border-amber-400 bg-amber-950/40 p-3.5 text-center space-y-0.5">
-                  <span className="text-xs font-black text-amber-300 block">FESTIVAL STANDING (FRONT PIT)</span>
-                  <span className="text-[10px] text-amber-200/70 block">Berdiri Bebas di Depan Panggung</span>
+            {/* Right side: Synchronized Ticket Category Legend & Quota */}
+            <div className="lg:col-span-5 space-y-4">
+              <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] dark:border-[#381015] dark:bg-[#1a0a0d] p-5 shadow-xs space-y-4">
+                <div className="border-b border-[#ebdcc4] dark:border-[#2d0f14] pb-3">
+                  <h3 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb] flex items-center space-x-2">
+                    <Ticket className="h-4 w-4 text-red-600 dark:text-red-400" />
+                    <span>Keterangan & Legenda Zona Tiket</span>
+                  </h3>
+                  <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa] mt-0.5">
+                    Hubungan zona denah dengan kuota kursi & fasilitas tiket
+                  </p>
                 </div>
 
-                {/* VIP Center Seating */}
-                <div className="rounded-2xl border-2 border-red-500 bg-red-950/40 p-4 text-center space-y-1">
-                  <span className="text-xs font-black text-red-300 block">VIP DIAMOND SEATING</span>
-                  <span className="text-[10px] text-slate-400 block">Kursi Bernomor Baris Tengah</span>
+                <div className="space-y-3">
+                  {catList.length === 0 ? (
+                    <p className="text-xs text-neutral-400 italic py-2 text-center">Belum ada kategori tiket terdaftar.</p>
+                  ) : (
+                    catList.map((cat, idx) => {
+                      const isStanding = cat.posture === 'BERDIRI' || cat.name.toLowerCase().includes('festival') || cat.name.toLowerCase().includes('standing');
+                      const dotBg = [
+                        'bg-red-500',
+                        'bg-amber-500',
+                        'bg-emerald-500',
+                        'bg-blue-500',
+                        'bg-purple-500',
+                      ][idx % 5];
+
+                      return (
+                        <div
+                          key={cat.id || idx}
+                          onClick={() => {
+                            setActiveCategoryIndex(idx);
+                            setActiveTab('TICKETS');
+                          }}
+                          className="group relative cursor-pointer rounded-2xl border border-[#ebdcc4] dark:border-[#381015] bg-white dark:bg-[#140709] p-3.5 transition-all duration-200 hover:border-red-500 dark:hover:border-red-500/70 hover:shadow-md"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center space-x-2.5">
+                              <span className={`h-3.5 w-3.5 rounded-full shrink-0 ${dotBg} shadow-xs ring-2 ring-white/20`} />
+                              <div>
+                                <div className="flex items-center space-x-2">
+                                  <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb] group-hover:text-red-600 dark:group-hover:text-red-400 transition-colors">
+                                    {cat.name}
+                                  </h4>
+                                  {cat.isRefundable && (
+                                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                                      Refundable
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex items-center space-x-2 text-[11px] text-[#7a5c48] dark:text-[#decbaa] mt-0.5">
+                                  <span className="flex items-center space-x-1">
+                                    {isStanding ? <Footprints className="h-3 w-3" /> : <Armchair className="h-3 w-3" />}
+                                    <span>{isStanding ? 'Festival Berdiri' : 'Kursi Duduk'}</span>
+                                  </span>
+                                  <span>•</span>
+                                  <span className="font-bold text-red-600 dark:text-red-400">
+                                    {cat.capacity || 0} Kursi/Tiket
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="text-right shrink-0">
+                              <span className="font-black text-xs text-slate-900 dark:text-white block">
+                                {formatCurrency(cat.price)}
+                              </span>
+                              <span className="text-[10px] text-neutral-400 group-hover:text-red-600 dark:group-hover:text-red-400 font-bold transition-colors">
+                                Pilih Tiket →
+                              </span>
+                            </div>
+                          </div>
+
+                          {cat.whatsIncluded && (
+                            <p className="mt-2 text-[10px] text-neutral-500 dark:text-neutral-400 line-clamp-1 border-t border-neutral-100 dark:border-neutral-800/80 pt-1.5">
+                              🎁 {cat.whatsIncluded}
+                            </p>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('TICKETS')}
+                    className="w-full py-2.5 rounded-xl bg-gradient-to-r from-red-600 to-amber-600 text-white font-bold text-xs shadow-md hover:from-red-700 hover:to-amber-700 transition-all flex items-center justify-center space-x-1.5"
+                  >
+                    <Ticket className="h-3.5 w-3.5" />
+                    <span>Lanjutkan Pembelian Tiket</span>
+                  </button>
                 </div>
               </div>
-
-              {/* Right Wing (Tribun Timur) */}
-              <div className="sm:col-span-3 rounded-2xl border-2 border-amber-500 bg-amber-950/40 p-4 text-center space-y-1">
-                <span className="text-xs font-black text-amber-300 block">CAT TRIBUN TIMUR</span>
-                <span className="text-[10px] text-slate-400 block">Tribun Duduk Bernomor</span>
-              </div>
-            </div>
-
-            {/* FOH Audio Console Position */}
-            <div className="rounded-xl border border-dashed border-[#45141b] bg-[#200c10]/40 p-2 text-center">
-              <span className="text-[10px] font-mono font-bold text-[#decbaa] uppercase tracking-widest">
-                🎛️ FOH Control / Sound System Mixing Tower
-              </span>
             </div>
           </div>
         </div>

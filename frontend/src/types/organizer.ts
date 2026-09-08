@@ -6,6 +6,7 @@ export const createEventSchema = z.object({
   title: z.string().min(3, 'Judul event minimal 3 karakter'),
   description: z.string().optional(),
   bannerUrl: z.string().optional().or(z.literal('')),
+  seatLayoutUrl: z.string().optional().or(z.literal('')),
   scale: z.enum(['LARGE', 'SMALL']).optional(),
   category: z.enum(['CONCERT', 'CULINARY', 'WORKSHOP', 'EXHIBITION', 'SPORTS']).optional(),
   complianceChecklist: z.string().optional(),

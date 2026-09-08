@@ -208,6 +208,7 @@ CREATE TABLE events (
     tenant_id VARCHAR(36) NOT NULL,
     organizer_id VARCHAR(36) NOT NULL,
     venue_id VARCHAR(36) NOT NULL,
+    seat_layout_url VARCHAR(500) NULL,
     seat_map_id VARCHAR(36) NULL,
     title VARCHAR(150) NOT NULL,
     description TEXT NULL,
