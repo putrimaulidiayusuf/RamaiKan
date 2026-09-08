@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import useAuthStore from '../../stores/useAuthStore';
 import useThemeStore from '../../stores/useThemeStore';
@@ -29,7 +29,7 @@ import {
   Store, QrCode, RefreshCw, CheckCircle2,
   X, Loader2, RotateCcw, ChevronLeft, ChevronRight,
   DollarSign, Calendar, MapPin, Inbox, Send, Receipt,
-  Check, XCircle, ShieldCheck, LayoutDashboard, Menu,
+  Check, XCircle, ShieldCheck, Menu,
   Sparkles, Sun, Moon, LogOut, Shield, Plus, Trash2, Phone,
   Package, Search, Edit3, SlidersHorizontal,
   AlertTriangle, Layers, Eye, Info, Clock, Building2
@@ -54,7 +54,7 @@ const formatDate = (iso?: string) =>
 
 // Tabs ordered strictly by vendor operational priorities:
 // 1. Katalog & Stok -> 2. Booth Saya -> 3. Pintu Gate Booth -> 4. Penjualan & Refund -> 5. Ringkasan -> 6. Partisipasi Event -> 7. Undangan -> 8. Profil
-type VendorTab = 'products' | 'booths' | 'gates' | 'sales' | 'overview' | 'events' | 'invitations' | 'profile';
+type VendorTab = 'products' | 'booths' | 'gates' | 'sales' | 'events' | 'profile';
 
 export const VendorDashboardPage = () => {
   const navigate = useNavigate();
@@ -67,10 +67,30 @@ export const VendorDashboardPage = () => {
   };
 
   const [searchParams, setSearchParams] = useSearchParams();
-  const rawTab = searchParams.get('tab') as VendorTab | null;
+  const rawTab = searchParams.get('tab');
+
+  const [isSidebarExpanded, setIsSidebarExpanded] = useState(false);
+  const [eventsSubTab, setEventsSubTab] = useState<'available' | 'applications' | 'invitations'>('available');
+
+  // Backwards-compatible redirects for consolidated tabs (overview -> products, invitations -> events)
+  useEffect(() => {
+    if (rawTab === 'overview') {
+      const next = new URLSearchParams(searchParams);
+      next.delete('tab');
+      setSearchParams(next, { replace: true });
+    } else if (rawTab === 'invitations') {
+      const next = new URLSearchParams(searchParams);
+      next.set('tab', 'events');
+      setSearchParams(next, { replace: true });
+      setEventsSubTab('invitations');
+    }
+  }, [rawTab, searchParams, setSearchParams]);
+
   const activeTab: VendorTab = (rawTab && [
-    'products', 'booths', 'gates', 'sales', 'overview', 'events', 'invitations', 'profile'
-  ].includes(rawTab)) ? rawTab : 'products';
+    'products', 'booths', 'gates', 'sales', 'events', 'profile'
+  ].includes(rawTab as VendorTab))
+    ? (rawTab as VendorTab)
+    : 'products';
 
   const setActiveTab = (tab: VendorTab) => {
     if (tab === 'products') {
@@ -83,9 +103,6 @@ export const VendorDashboardPage = () => {
       setSearchParams(nextParams);
     }
   };
-
-  const [isSidebarExpanded, setIsSidebarExpanded] = useState(false);
-  const [eventsSubTab, setEventsSubTab] = useState<'available' | 'applications'>('available');
 
   // Queries
   const { data: overviewData, isLoading: isOverviewLoading, refetch: refetchOverview } = useVendorOverview();
@@ -530,9 +547,7 @@ export const VendorDashboardPage = () => {
     { id: 'booths', label: 'Booth Saya', icon: MapPin, count: activeBooths.length },
     { id: 'gates', label: 'Pintu Gate Booth', icon: Shield, count: (vendorGatesData || []).length },
     { id: 'sales', label: 'Penjualan & Refund', icon: Receipt, count: effectiveTotalTransactions },
-    { id: 'overview', label: 'Ringkasan', icon: LayoutDashboard },
-    { id: 'events', label: 'Partisipasi Event', icon: Calendar, count: (applicationsData || []).length },
-    { id: 'invitations', label: 'Undangan Masuk', icon: Inbox, count: pendingInvitesCount },
+    { id: 'events', label: 'Partisipasi Event', icon: Calendar, count: (applicationsData || []).length, badge: pendingInvitesCount > 0 ? `${pendingInvitesCount} Undangan` : undefined },
     { id: 'profile', label: 'Profil Toko', icon: Store },
   ];
 
@@ -887,6 +902,78 @@ export const VendorDashboardPage = () => {
               </div>
             </div>
           </div>
+
+          {/* ========================================================= */}
+          {/* Persistent Vendor Financial & Operational KPI Header Bar  */}
+          {/* ========================================================= */}
+          {isOverviewLoading ? (
+            <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
+              {[1, 2, 3, 4].map((i) => (
+                <div key={i} className="h-24 animate-pulse rounded-3xl bg-[#ebdcc4]/40" />
+              ))}
+            </div>
+          ) : (
+            <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
+              {/* Card 1: Today Sales */}
+              <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-4 sm:p-5 shadow-xs relative overflow-hidden group hover:shadow-md transition-all duration-300 space-y-1.5 bg-[#fffdfa] dark:bg-[#1a0a0d]">
+                <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa]">
+                  <span className="text-[11px] font-bold uppercase tracking-wider">Penjualan Hari Ini</span>
+                  <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white shadow-xs">
+                    <DollarSign className="h-4 w-4" />
+                  </div>
+                </div>
+                <div className="text-xl sm:text-2xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                  {formatCurrency(effectiveTodaySales)}
+                </div>
+                <p className="text-[10px] text-emerald-700 dark:text-emerald-400 font-bold flex items-center space-x-1">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  <span>Omzet wallet pengunjung</span>
+                </p>
+              </div>
+
+              {/* Card 2: Total Transactions */}
+              <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-4 sm:p-5 shadow-xs relative overflow-hidden group hover:shadow-md transition-all duration-300 space-y-1.5 bg-[#fffdfa] dark:bg-[#1a0a0d]">
+                <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa]">
+                  <span className="text-[11px] font-bold uppercase tracking-wider">Total Transaksi</span>
+                  <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-tr from-amber-500 to-orange-500 text-white shadow-xs">
+                    <Receipt className="h-4 w-4" />
+                  </div>
+                </div>
+                <div className="text-xl sm:text-2xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                  {effectiveTotalTransactions}
+                </div>
+                <p className="text-[10px] text-[#7a5c48] dark:text-[#decbaa]">Seluruh kasir booth</p>
+              </div>
+
+              {/* Card 3: Successful */}
+              <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-4 sm:p-5 shadow-xs relative overflow-hidden group hover:shadow-md transition-all duration-300 space-y-1.5 bg-[#fffdfa] dark:bg-[#1a0a0d]">
+                <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa]">
+                  <span className="text-[11px] font-bold uppercase tracking-wider">Transaksi Berhasil</span>
+                  <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-tr from-teal-500 to-emerald-600 text-white shadow-xs">
+                    <CheckCircle2 className="h-4 w-4" />
+                  </div>
+                </div>
+                <div className="text-xl sm:text-2xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                  {effectiveSuccessfulTransactions}
+                </div>
+                <p className="text-[10px] text-teal-700 dark:text-teal-400 font-bold">Lunas terbayar</p>
+              </div>
+
+              {/* Card 4: Refunded */}
+              <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-4 sm:p-5 shadow-xs relative overflow-hidden group hover:shadow-md transition-all duration-300 space-y-1.5 bg-[#fffdfa] dark:bg-[#1a0a0d]">
+                <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa]">
+                  <span className="text-[11px] font-bold uppercase tracking-wider">Transaksi Refund</span>
+                  <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-tr from-rose-500 to-red-600 text-white shadow-xs">
+                    <RotateCcw className="h-4 w-4" />
+                  </div>
+                </div>
+                <div className="text-xl sm:text-2xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                  {effectiveRefundedTransactions}
+                </div>
+                <p className="text-[10px] text-rose-600 dark:text-rose-400 font-bold">Saldo kembali</p>
+              </div>
+            </div>
+          )}
 
           {/* ========================================================= */}
           {/* Quick Operational Tab Navigation Pills                    */}
@@ -1566,138 +1653,6 @@ export const VendorDashboardPage = () => {
           )}
 
           {/* =========================================================
-              TAB 3: RINGKASAN / OVERVIEW (PRIORITY 3)
-             ========================================================= */}
-          {activeTab === 'overview' && (
-            <div className="space-y-6">
-              {isOverviewLoading ? (
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                  {[1, 2, 3, 4].map((i) => (
-                    <div key={i} className="h-28 animate-pulse rounded-3xl bg-[#ebdcc4]/40" />
-                  ))}
-                </div>
-              ) : (
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                  {/* Card 1: Today Sales */}
-                  <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-5 sm:p-6 shadow-md relative overflow-hidden group hover:shadow-lg transition-all duration-300 space-y-2">
-                    <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa]">
-                      <span className="text-xs font-bold uppercase tracking-wider">Penjualan Hari Ini</span>
-                      <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white shadow-md shadow-emerald-500/20">
-                        <DollarSign className="h-5 w-5" />
-                      </div>
-                    </div>
-                    <div className="text-2xl sm:text-3xl font-black text-[#2c1710] dark:text-[#fff8eb]">
-                      {formatCurrency(effectiveTodaySales)}
-                    </div>
-                    <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-bold flex items-center space-x-1">
-                      <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-                      <span>Terima saldo dompet pengunjung</span>
-                    </p>
-                  </div>
-
-                  {/* Card 2: Total Transactions */}
-                  <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-5 sm:p-6 shadow-md relative overflow-hidden group hover:shadow-lg transition-all duration-300 space-y-2">
-                    <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa]">
-                      <span className="text-xs font-bold uppercase tracking-wider">Total Transaksi</span>
-                      <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-tr from-amber-500 to-orange-500 text-white shadow-md shadow-amber-500/20">
-                        <Receipt className="h-5 w-5" />
-                      </div>
-                    </div>
-                    <div className="text-2xl sm:text-3xl font-black text-[#2c1710] dark:text-[#fff8eb]">
-                      {effectiveTotalTransactions}
-                    </div>
-                    <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">Seluruh aktivitas kasir booth</p>
-                  </div>
-
-                  {/* Card 3: Successful */}
-                  <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-5 sm:p-6 shadow-md relative overflow-hidden group hover:shadow-lg transition-all duration-300 space-y-2">
-                    <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa]">
-                      <span className="text-xs font-bold uppercase tracking-wider">Transaksi Berhasil</span>
-                      <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-tr from-teal-500 to-emerald-600 text-white shadow-md shadow-teal-500/20">
-                        <CheckCircle2 className="h-5 w-5" />
-                      </div>
-                    </div>
-                    <div className="text-2xl sm:text-3xl font-black text-[#2c1710] dark:text-[#fff8eb]">
-                      {effectiveSuccessfulTransactions}
-                    </div>
-                    <p className="text-[11px] text-teal-700 dark:text-teal-400 font-bold">Sukses didebit dari wallet</p>
-                  </div>
-
-                  {/* Card 4: Refunded */}
-                  <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-5 sm:p-6 shadow-md relative overflow-hidden group hover:shadow-lg transition-all duration-300 space-y-2">
-                    <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa]">
-                      <span className="text-xs font-bold uppercase tracking-wider">Transaksi Refund</span>
-                      <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-tr from-rose-500 to-red-600 text-white shadow-md shadow-rose-500/20">
-                        <RotateCcw className="h-5 w-5" />
-                      </div>
-                    </div>
-                    <div className="text-2xl sm:text-3xl font-black text-[#2c1710] dark:text-[#fff8eb]">
-                      {effectiveRefundedTransactions}
-                    </div>
-                    <p className="text-[11px] text-rose-600 dark:text-rose-400 font-bold">Saldo kembali ke pengunjung</p>
-                  </div>
-                </div>
-              )}
-
-              {/* Action Cards Grid */}
-              <div className="grid gap-6 md:grid-cols-2">
-                {/* Quick Products & Booth Distribution Card */}
-                <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-6 shadow-md space-y-4">
-                  <div className="flex items-center space-x-3">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-tr from-amber-600 to-rose-600 text-white shadow-md shadow-amber-500/20">
-                      <Package className="h-6 w-6" />
-                    </div>
-                    <div>
-                      <h3 className="font-black text-base text-[#2c1710] dark:text-[#fff8eb]">Katalog & Distribusi Stok Booth</h3>
-                      <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                        Kelola produk merchant, alokasikan pasokan ke booth festival, dan pantau stok secara real-time.
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('products')}
-                    className="w-full rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 py-3.5 text-xs font-black text-white shadow-md hover:from-red-700 hover:to-rose-700 transition active:scale-95 cursor-pointer"
-                  >
-                    Kelola Katalog & Stok Booth →
-                  </button>
-                </div>
-
-                {/* Quick Event Participation Card */}
-                <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-6 shadow-md space-y-4">
-                  <div className="flex items-center space-x-3">
-                    <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-tr from-red-600 via-rose-600 to-amber-500 text-white shadow-md shadow-red-500/20">
-                      <Calendar className="h-6 w-6" />
-                    </div>
-                    <div>
-                      <h3 className="font-black text-base text-[#2c1710] dark:text-[#fff8eb]">Partisipasi Event & Undangan</h3>
-                      <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                        Ajukan tenant booth ke event baru atau respon undangan langsung dari organizer.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex space-x-2.5">
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('events')}
-                      className="flex-1 rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 py-3.5 text-xs font-black text-white shadow-md hover:from-red-700 hover:to-rose-700 transition active:scale-95 cursor-pointer"
-                    >
-                      Jelajah Event
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('invitations')}
-                      className="flex-1 rounded-2xl border border-amber-300 bg-amber-50 py-3.5 text-xs font-black text-amber-800 hover:bg-amber-100 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300 transition active:scale-95 cursor-pointer"
-                    >
-                      Undangan ({pendingInvitesCount})
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* =========================================================
               TAB 4: BOOTH SAYA (PRIORITY 4)
              ========================================================= */}
           {activeTab === 'booths' && (
@@ -2128,7 +2083,7 @@ export const VendorDashboardPage = () => {
                   </p>
                 </div>
 
-                <div className="flex space-x-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
                     onClick={() => setEventsSubTab('available')}
@@ -2150,6 +2105,26 @@ export const VendorDashboardPage = () => {
                     }`}
                   >
                     Pengajuan Saya ({(applicationsData || []).length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEventsSubTab('invitations')}
+                    className={`rounded-2xl px-4 py-2 text-xs font-bold transition-all active:scale-95 cursor-pointer flex items-center space-x-1.5 ${
+                      eventsSubTab === 'invitations'
+                        ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white font-black shadow-md shadow-red-500/25'
+                        : 'glass-card text-[#5a3825] hover:bg-amber-500/10 dark:text-[#decbaa]'
+                    }`}
+                  >
+                    <span>Undangan Masuk</span>
+                    {pendingInvitesCount > 0 && (
+                      <span className={`rounded-full px-1.5 py-0.2 text-[10px] font-black ${
+                        eventsSubTab === 'invitations'
+                          ? 'bg-white text-red-600'
+                          : 'bg-amber-500/20 text-amber-800 dark:text-amber-300'
+                      }`}>
+                        {pendingInvitesCount}
+                      </span>
+                    )}
                   </button>
                 </div>
               </div>
@@ -2244,7 +2219,7 @@ export const VendorDashboardPage = () => {
                     ))}
                   </div>
                 )
-              ) : (
+              ) : eventsSubTab === 'applications' ? (
                 /* Sub-view: My Submitted Applications */
                 isAppsLoading ? (
                   <div className="h-32 animate-pulse rounded-3xl bg-[#ebdcc4]/40" />
@@ -2297,120 +2272,113 @@ export const VendorDashboardPage = () => {
                     ))}
                   </div>
                 )
-              )}
-            </div>
-          )}
-
-          {/* =========================================================
-              TAB 6: UNDANGAN MASUK (PRIORITY 6)
-             ========================================================= */}
-          {activeTab === 'invitations' && (
-            <div className="space-y-6">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Undangan Partisipasi Event</h3>
-                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                    Organizer event mengundang merchant Anda untuk mengisi booth tenant di arena event mereka.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => refetchInvites()}
-                  className="flex items-center space-x-1.5 rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] px-4 py-2.5 text-xs font-bold text-[#5a3825] hover:bg-[#ebdcc4]/30 dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#decbaa] transition active:scale-95 cursor-pointer shadow-xs"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  <span>Perbarui Data</span>
-                </button>
-              </div>
-
-              {isInvitesLoading ? (
-                <div className="h-32 animate-pulse rounded-3xl bg-[#ebdcc4]/40" />
-              ) : !invitationsData || invitationsData.length === 0 ? (
-                <div className="glass-card rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] space-y-1 shadow-md">
-                  <Inbox className="mx-auto h-8 w-8 text-[#ebdcc4] dark:text-[#45141b]" />
-                  <p className="font-bold">Belum ada undangan event yang diterima.</p>
-                </div>
               ) : (
-                <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
-                  {invitationsData.map((inv) => (
-                    <div
-                      key={inv.id}
-                      className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-5 sm:p-6 shadow-md space-y-4 flex flex-col justify-between hover:shadow-lg transition-all"
-                    >
-                      <div className="space-y-3">
-                        <div className="flex items-start justify-between">
-                          <div className="space-y-1">
-                            <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
-                              {inv.event?.title || 'Undangan Event'}
-                            </h4>
-                            <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
-                              Diterima: {new Date(inv.requestedAt || inv.createdAt).toLocaleDateString('id-ID')}
-                            </p>
-                          </div>
-                          <span
-                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-black border ${
-                              inv.status === 'APPROVED'
-                                ? 'bg-emerald-500/15 text-emerald-700 border-emerald-500/20 dark:text-emerald-300'
-                                : inv.status === 'CANCELLED'
-                                ? 'bg-slate-200 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-300'
-                                : 'bg-amber-500/15 text-amber-800 border-amber-500/20 dark:text-amber-300'
-                            }`}
-                          >
-                            {inv.status}
-                          </span>
-                        </div>
-
-                        {inv.notes && (
-                          <div className="rounded-2xl bg-[#ebdcc4]/25 p-3 text-xs text-[#5a3825] dark:bg-[#250d11]/50 dark:text-[#decbaa] italic">
-                            "{inv.notes}"
-                          </div>
-                        )}
-                      </div>
-
-                      {inv.status === 'PENDING' ? (
-                        <div className="flex items-center space-x-2 pt-2">
-                          <button
-                            type="button"
-                            disabled={respondInviteMutation.isPending}
-                            onClick={() =>
-                              respondInviteMutation.mutate({
-                                invitationId: inv.id,
-                                accept: true,
-                              })
-                            }
-                            className="flex-1 flex items-center justify-center space-x-1 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 py-2.5 text-xs font-black text-white shadow-md hover:from-emerald-700 hover:to-teal-700 transition active:scale-95 disabled:opacity-50 cursor-pointer"
-                          >
-                            <Check className="h-4 w-4" />
-                            <span>Terima</span>
-                          </button>
-                          <button
-                            type="button"
-                            disabled={respondInviteMutation.isPending}
-                            onClick={() =>
-                              respondInviteMutation.mutate({
-                                invitationId: inv.id,
-                                accept: false,
-                              })
-                            }
-                            className="flex-1 flex items-center justify-center space-x-1 rounded-2xl border border-rose-300 bg-rose-50 py-2.5 text-xs font-black text-rose-700 hover:bg-rose-100 transition active:scale-95 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300 disabled:opacity-50 cursor-pointer"
-                          >
-                            <XCircle className="h-4 w-4" />
-                            <span>Tolak</span>
-                          </button>
-                        </div>
-                      ) : inv.status === 'APPROVED' ? (
-                        <div className="rounded-2xl bg-emerald-100/70 p-2.5 text-center text-xs font-black text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300 border border-emerald-300/40">
-                          Telah Diterima ✓
-                        </div>
-                      ) : (
-                        <div className="rounded-2xl bg-slate-100 p-2.5 text-center text-xs font-bold text-slate-600 dark:bg-slate-900 dark:text-slate-400">
-                          Telah Ditolak / Dibatalkan
-                        </div>
-                      )}
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between">
+                      <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                        Organizer event mengundang merchant Anda untuk mengisi booth tenant di arena event mereka.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => refetchInvites()}
+                        className="flex items-center space-x-1.5 rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] px-3.5 py-2 text-xs font-bold text-[#5a3825] hover:bg-[#ebdcc4]/30 dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#decbaa] transition active:scale-95 cursor-pointer shadow-xs"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        <span>Perbarui Data</span>
+                      </button>
                     </div>
-                  ))}
-                </div>
-              )}
+
+                    {isInvitesLoading ? (
+                      <div className="h-32 animate-pulse rounded-3xl bg-[#ebdcc4]/40" />
+                    ) : !invitationsData || invitationsData.length === 0 ? (
+                      <div className="glass-card rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] space-y-1 shadow-md">
+                        <Inbox className="mx-auto h-8 w-8 text-[#ebdcc4] dark:text-[#45141b]" />
+                        <p className="font-bold">Belum ada undangan event yang diterima.</p>
+                      </div>
+                    ) : (
+                      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                        {invitationsData.map((inv) => (
+                          <div
+                            key={inv.id}
+                            className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-5 sm:p-6 shadow-md space-y-4 flex flex-col justify-between hover:shadow-lg transition-all"
+                          >
+                            <div className="space-y-3">
+                              <div className="flex items-start justify-between">
+                                <div className="space-y-1">
+                                  <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
+                                    {inv.event?.title || 'Undangan Event'}
+                                  </h4>
+                                  <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+                                    Diterima: {new Date(inv.requestedAt || inv.createdAt).toLocaleDateString('id-ID')}
+                                  </p>
+                                </div>
+                                <span
+                                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-black border ${
+                                    inv.status === 'APPROVED'
+                                      ? 'bg-emerald-500/15 text-emerald-700 border-emerald-500/20 dark:text-emerald-300'
+                                      : inv.status === 'CANCELLED'
+                                      ? 'bg-slate-200 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-300'
+                                      : 'bg-amber-500/15 text-amber-800 border-amber-500/20 dark:text-amber-300'
+                                  }`}
+                                >
+                                  {inv.status}
+                                </span>
+                              </div>
+
+                              {inv.notes && (
+                                <div className="rounded-2xl bg-[#ebdcc4]/25 p-3 text-xs text-[#5a3825] dark:bg-[#250d11]/50 dark:text-[#decbaa] italic">
+                                  "{inv.notes}"
+                                </div>
+                              )}
+                            </div>
+
+                            {inv.status === 'PENDING' ? (
+                              <div className="flex items-center space-x-2 pt-2">
+                                <button
+                                  type="button"
+                                  disabled={respondInviteMutation.isPending}
+                                  onClick={() =>
+                                    respondInviteMutation.mutate({
+                                      invitationId: inv.id,
+                                      accept: true,
+                                    })
+                                  }
+                                  className="flex-1 flex items-center justify-center space-x-1 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 py-2.5 text-xs font-black text-white shadow-md hover:from-emerald-700 hover:to-teal-700 transition active:scale-95 disabled:opacity-50 cursor-pointer"
+                                >
+                                  <Check className="h-4 w-4" />
+                                  <span>Terima</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={respondInviteMutation.isPending}
+                                  onClick={() =>
+                                    respondInviteMutation.mutate({
+                                      invitationId: inv.id,
+                                      accept: false,
+                                    })
+                                  }
+                                  className="flex-1 flex items-center justify-center space-x-1 rounded-2xl border border-rose-300 bg-rose-50 py-2.5 text-xs font-black text-rose-700 hover:bg-rose-100 transition active:scale-95 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300 disabled:opacity-50 cursor-pointer"
+                                >
+                                  <XCircle className="h-4 w-4" />
+                                  <span>Tolak</span>
+                                </button>
+                              </div>
+                            ) : inv.status === 'APPROVED' ? (
+                              <div className="rounded-2xl bg-emerald-100/70 p-2.5 text-center text-xs font-black text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300 border border-emerald-300/40">
+                                Telah Diterima ✓
+                              </div>
+                            ) : (
+                              <div className="rounded-2xl bg-slate-100 p-2.5 text-center text-xs font-bold text-slate-600 dark:bg-slate-900 dark:text-slate-400">
+                                Telah Ditolak / Dibatalkan
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )
+              }
             </div>
           )}
 

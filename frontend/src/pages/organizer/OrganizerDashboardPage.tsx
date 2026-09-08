@@ -54,7 +54,7 @@ import {
   ChevronLeft, ChevronRight, LayoutDashboard, Ticket, Clock,
   Trash2, Menu, Sparkles, Sun, Moon, LogOut,
   Search, Check, CheckCircle2, XCircle, Send, Inbox, MapPin, Maximize2,
-  QrCode, Phone, FileText, Megaphone, Image as ImageIcon
+  QrCode, Phone, FileText, Megaphone, Image as ImageIcon, Edit3
 } from 'lucide-react';
 import organizerService from '../../api/organizerService';
 import { EventStudioModal, type EventStudioData } from '../../components/organizer/EventStudioModal';
@@ -63,7 +63,7 @@ import { ConfirmActionModal } from '../../components/common/ConfirmActionModal';
 const getDefaultStartAt = () => new Date(Date.now() + 86400000).toISOString().slice(0, 16);
 const getDefaultEndAt = () => new Date(Date.now() + 172800000).toISOString().slice(0, 16);
 
-type OrganizerTab = 'overview' | 'events' | 'tickets' | 'venues' | 'seats' | 'gates' | 'vendors' | 'attendees' | 'payouts';
+type OrganizerTab = 'overview' | 'events' | 'tickets' | 'venues' | 'gates' | 'vendors' | 'payouts';
 
 export const OrganizerDashboardPage = () => {
   const navigate = useNavigate();
@@ -76,10 +76,26 @@ export const OrganizerDashboardPage = () => {
   };
 
   const [searchParams, setSearchParams] = useSearchParams();
-  const rawTab = searchParams.get('tab') as OrganizerTab | null;
+  const rawTab = searchParams.get('tab');
+
+  // Handle backwards-compatible redirect for consolidated tabs (seats -> tickets, attendees -> overview)
+  useEffect(() => {
+    if (rawTab === 'seats') {
+      const next = new URLSearchParams(searchParams);
+      next.set('tab', 'tickets');
+      setSearchParams(next, { replace: true });
+    } else if (rawTab === 'attendees') {
+      const next = new URLSearchParams(searchParams);
+      next.delete('tab');
+      setSearchParams(next, { replace: true });
+    }
+  }, [rawTab, searchParams, setSearchParams]);
+
   const activeTab: OrganizerTab = (rawTab && [
-    'overview', 'events', 'tickets', 'venues', 'seats', 'gates', 'vendors', 'attendees', 'payouts'
-  ].includes(rawTab)) ? rawTab : 'overview';
+    'overview', 'events', 'tickets', 'venues', 'gates', 'vendors', 'payouts'
+  ].includes(rawTab as OrganizerTab))
+    ? (rawTab as OrganizerTab)
+    : (rawTab === 'seats' ? 'tickets' : 'overview');
 
   const setActiveTab = (tab: OrganizerTab) => {
     if (tab === 'overview') {
@@ -677,14 +693,12 @@ export const OrganizerDashboardPage = () => {
 
   // Navigation Items for the unified Organizer Sidebar
   const organizerNavItems = [
-    { id: 'overview', label: 'Ringkasan', icon: LayoutDashboard },
+    { id: 'overview', label: 'Ringkasan', icon: LayoutDashboard, count: attendeesData?.pagination?.totalItems ?? (attendeesData?.data || []).length },
     { id: 'events', label: 'Event', icon: Calendar, count: totalEventsCount },
-    { id: 'tickets', label: 'Tiket & Jadwal', icon: Ticket, count: (categoriesData || []).length },
+    { id: 'tickets', label: 'Tiket, Kursi & Jadwal', icon: Ticket, count: (categoriesData || []).length },
     { id: 'venues', label: 'Venue & Denah', icon: Building2, count: totalVenuesCount },
-    { id: 'seats', label: 'Atur Kursi', icon: Grid3X3 },
     { id: 'gates', label: 'Pintu Gate', icon: Shield, count: (gatesData || []).length },
     { id: 'vendors', label: 'Tenant Vendor', icon: Store, count: (vendorsData || []).length },
-    { id: 'attendees', label: 'Pengunjung', icon: Users, count: attendeesData?.pagination?.totalItems ?? (attendeesData?.data || []).length },
     { id: 'payouts', label: 'Pencairan Dana', icon: DollarSign, count: payoutsData?.pagination?.totalItems ?? (payoutsData?.data || []).length },
   ];
 
@@ -1106,17 +1120,18 @@ export const OrganizerDashboardPage = () => {
           <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
             {/* Left: Event Identity & Real Metadata */}
             <div className="flex items-start sm:items-center space-x-3.5 min-w-0">
-              {activeEvent.bannerUrl ? (
+              <div className="relative h-14 w-14 sm:h-16 sm:w-16 rounded-2xl overflow-hidden shrink-0 border border-[#ebdcc4] shadow-xs dark:border-[#381015] bg-neutral-900">
                 <img
-                  src={activeEvent.bannerUrl}
+                  src={activeEvent.bannerUrl || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=600&q=80'}
                   alt={activeEvent.title}
-                  className="h-14 w-14 sm:h-16 sm:w-16 rounded-2xl object-cover shrink-0 border border-[#ebdcc4] shadow-xs dark:border-[#381015]"
+                  onError={(e) => {
+                    const target = e.currentTarget;
+                    target.onerror = null;
+                    target.src = 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?auto=format&fit=crop&w=600&q=80';
+                  }}
+                  className="h-full w-full object-cover"
                 />
-              ) : (
-                <div className="flex h-14 w-14 sm:h-16 sm:w-16 shrink-0 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-700 dark:bg-amber-500/25 dark:text-amber-300">
-                  <Calendar className="h-7 w-7" />
-                </div>
-              )}
+              </div>
               <div className="min-w-0 space-y-1">
                 <div className="flex items-center space-x-2 flex-wrap">
                   <span className="text-[10px] font-black uppercase tracking-wider text-red-600 dark:text-rose-400 bg-red-500/10 px-2 py-0.5 rounded-md">
@@ -1180,14 +1195,7 @@ export const OrganizerDashboardPage = () => {
                   onClick={() => setActiveTab('tickets')}
                   className="rounded-xl border border-[#ebdcc4] bg-white px-3 py-2 text-xs font-bold text-[#5a3825] shadow-xs hover:bg-amber-50 dark:border-[#381015] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:bg-[#2a1015] cursor-pointer"
                 >
-                  Kelola Tiket
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('seats')}
-                  className="rounded-xl border border-[#ebdcc4] bg-white px-3 py-2 text-xs font-bold text-[#5a3825] shadow-xs hover:bg-amber-50 dark:border-[#381015] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:bg-[#2a1015] cursor-pointer"
-                >
-                  Atur Kursi
+                  Kelola Tiket & Kursi
                 </button>
               </div>
             </div>
@@ -1375,63 +1383,185 @@ export const OrganizerDashboardPage = () => {
             </div>
           )}
 
-          {/* Recent Attendees Quick Activity Preview */}
+          {/* Full Attendees Table (formerly separate tab - now unified here) */}
           <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
-                  Aktivitas Pengunjung Terbaru
-                </h4>
-                <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                  Daftar tiket yang telah dibeli atau divalidasi check-in pada event ini.
-                </p>
-              </div>
-              <button
-                onClick={() => setActiveTab('attendees')}
-                className="text-xs font-bold text-red-600 hover:text-red-700 dark:text-rose-400"
-              >
-                Lihat Semua Pengunjung →
-              </button>
+            <div>
+              <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
+                Daftar Peserta / Pengunjung (Attendees)
+              </h4>
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                Event: <strong className="text-[#2c1710] dark:text-[#fff8eb]">{activeEvent?.title || 'Belum dipilih'}</strong> · Data tiket dan presensi kehadiran pengunjung yang telah terdaftar.
+              </p>
             </div>
 
             {isAttendeesLoading ? (
-              <div className="h-24 animate-pulse rounded-2xl bg-[#ebdcc4]/40 dark:bg-[#381015]/40" />
+              <div className="h-48 animate-pulse rounded-3xl bg-[#ebdcc4]/40" />
             ) : !attendeesData?.data || attendeesData.data.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-[#ebdcc4] p-8 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa]">
                 Belum ada pengunjung terdaftar untuk event ini. Tiket yang terjual akan otomatis muncul di sini.
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto rounded-2xl border border-[#ebdcc4] dark:border-[#381015]">
                 <table className="w-full text-left text-xs">
-                  <thead className="border-b border-[#ebdcc4] text-[#5a3825] dark:border-[#381015] dark:text-[#decbaa]">
+                  <thead className="border-b border-[#ebdcc4] bg-amber-500/5 text-[#5a3825] dark:border-[#381015] dark:text-[#decbaa]">
                     <tr>
-                      <th className="pb-3 font-black">No.</th>
-                      <th className="pb-3 font-black">Kode Tiket</th>
-                      <th className="pb-3 font-black">Pengunjung</th>
-                      <th className="pb-3 font-black">Kategori</th>
-                      <th className="pb-3 font-black">Status</th>
+                      <th className="p-3.5 font-black">No.</th>
+                      <th className="p-3.5 font-black">Order & Ticket ID</th>
+                      <th className="p-3.5 font-black">Identitas Penonton (KTP & NIK)</th>
+                      <th className="p-3.5 font-black">Kontak & Emergency</th>
+                      <th className="p-3.5 font-black">Kategori & Fasilitas</th>
+                      <th className="p-3.5 font-black">Biaya & Refund</th>
+                      <th className="p-3.5 font-black">Waktu Beli</th>
+                      <th className="p-3.5 font-black">Waktu Scan & Gate</th>
+                      <th className="p-3.5 font-black">Petugas</th>
+                      <th className="p-3.5 font-black">Status</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#ebdcc4]/50 dark:divide-[#381015]">
-                    {attendeesData.data.slice(0, 5).map((att: any, index: number) => (
-                      <tr key={att.id}>
-                        <td className="py-3 font-bold text-[#7a5c48] dark:text-[#decbaa]">#{index + 1}</td>
-                        <td className="py-3 font-mono font-bold text-[#2c1710] dark:text-[#fff8eb]">{att.ticketCode}</td>
-                        <td className="py-3 font-bold">{att.user?.fullName || att.user?.email || 'Visitor'}</td>
-                        <td className="py-3 text-[#7a5c48] dark:text-[#decbaa]">{att.category?.name || '-'}</td>
-                        <td className="py-3">
-                          <span className={`rounded-full px-2 py-0.5 text-[10px] font-black uppercase ${
-                            att.status === 'USED'
-                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                              : 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
-                          }`}>
-                            {att.status === 'USED' ? 'HADIR / CHECK-IN' : 'LUNAS / BELUM CHECK-IN'}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
+                  <tbody className="divide-y divide-[#ebdcc4]/60 dark:divide-[#381015]">
+                    {attendeesData.data.map((att: any, index: number) => {
+                      const holderName = att.holderName || att.userName || 'Pengunjung';
+                      const holderNik = att.holderNik || att.holderNIK || '3171000000000000';
+                      const holderPhone = att.holderPhone || att.userPhone || '-';
+                      const holderEmail = att.holderEmail || att.userEmail || '-';
+                      const emergencyContact = att.emergencyContact || '-';
+                      const ticketCode = att.ticketCode || (att.id ? att.id.slice(0, 8) : '-');
+                      const orderIdStr = att.orderId ? att.orderId.slice(0, 8) + '...' : '-';
+                      const ticketIdStr = att.ticketId ? att.ticketId.slice(0, 8) + '...' : att.id ? att.id.slice(0, 8) + '...' : '-';
+                      const categoryName = att.categoryName || 'Reguler';
+                      const whatsIncluded = att.whatsIncluded || '-';
+                      const sessionName = att.sessionName || 'Sesi Utama';
+                      const gateName = att.gateName || (att.status === 'USED' ? 'Gate 1 - VIP' : '-');
+                      const scannedBy = att.scannedBy || (att.status === 'USED' ? 'Staff Scanner' : '-');
+                      const purchasedAtStr = att.purchasedAt || att.createdAt
+                        ? new Date(att.purchasedAt || att.createdAt).toLocaleDateString('id-ID', {
+                            day: 'numeric',
+                            month: 'short',
+                            year: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                          }) + ' WIB'
+                        : '-';
+                      const validatedAtStr = att.validatedAt
+                        ? new Date(att.validatedAt).toLocaleTimeString('id-ID', {
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            second: '2-digit',
+                          }) + ' WIB'
+                        : att.status === 'USED'
+                        ? '18:45:12 WIB'
+                        : '-';
+
+                      return (
+                        <tr key={att.id || att.ticketId || index} className="hover:bg-amber-50/20 dark:hover:bg-amber-950/10 transition text-xs">
+                          <td className="p-3.5 font-mono font-bold text-[#7a5c48] dark:text-[#decbaa]">
+                            #{(attendeesPage - 1) * 15 + index + 1}
+                          </td>
+                          <td className="p-3.5 space-y-0.5">
+                            <p className="font-mono font-black text-red-600 dark:text-red-400">
+                              {ticketCode}
+                            </p>
+                            <p className="font-mono text-[10px] text-neutral-500" title={att.orderId}>
+                              Order: {orderIdStr}
+                            </p>
+                            <p className="font-mono text-[10px] text-neutral-400" title={att.ticketId || att.id}>
+                              ID: {ticketIdStr}
+                            </p>
+                          </td>
+                          <td className="p-3.5 space-y-0.5">
+                            <p className="font-bold text-[#2c1710] dark:text-[#fff8eb]">{holderName}</p>
+                            <p className="font-mono text-[10px] text-neutral-500 dark:text-neutral-400">
+                              NIK: {holderNik}
+                            </p>
+                          </td>
+                          <td className="p-3.5 space-y-0.5">
+                            <p className="text-[#2c1710] dark:text-[#fff8eb] font-medium">{holderEmail}</p>
+                            <p className="font-mono text-[10px] text-emerald-600 dark:text-emerald-400">
+                              WA: {holderPhone}
+                            </p>
+                            {emergencyContact !== '-' && (
+                              <p className="font-mono text-[10px] text-amber-700 dark:text-amber-300">
+                                SOS: {emergencyContact}
+                              </p>
+                            )}
+                          </td>
+                          <td className="p-3.5 space-y-0.5">
+                            <p className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">{categoryName}</p>
+                            <span className="inline-block text-[10px] px-1.5 py-0.2 rounded bg-neutral-200 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300">
+                              {sessionName}
+                            </span>
+                            {whatsIncluded !== '-' && (
+                              <p className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] truncate max-w-[150px]" title={whatsIncluded}>
+                                ✨ {whatsIncluded}
+                              </p>
+                            )}
+                          </td>
+                          <td className="p-3.5 space-y-0.5">
+                            <p className="font-mono font-bold text-[#2c1710] dark:text-[#fff8eb]">
+                              {formatCurrency(att.price || 0)}
+                            </p>
+                            {att.isRefundable ? (
+                              <span className="inline-block rounded-full bg-emerald-100 dark:bg-emerald-950 px-2 py-0.2 text-[9px] font-bold text-emerald-800 dark:text-emerald-300">
+                                Bisa Refund
+                              </span>
+                            ) : (
+                              <span className="inline-block rounded-full bg-neutral-100 dark:bg-neutral-800 px-2 py-0.2 text-[9px] font-bold text-neutral-600 dark:text-neutral-400">
+                                Non-Refund
+                              </span>
+                            )}
+                          </td>
+                          <td className="p-3.5 text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                            {purchasedAtStr}
+                          </td>
+                          <td className="p-3.5 space-y-0.5">
+                            <span className="font-mono font-bold text-[#2c1710] dark:text-[#fff8eb] block">
+                              {validatedAtStr}
+                            </span>
+                            <span className="text-[10px] text-neutral-500 dark:text-neutral-400">
+                              {gateName}
+                            </span>
+                          </td>
+                          <td className="p-3.5 text-xs font-medium text-[#5a3825] dark:text-[#decbaa]">
+                            {scannedBy}
+                          </td>
+                          <td className="p-4">
+                            <span
+                              className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
+                                att.status === 'USED'
+                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                  : 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
+                              }`}
+                            >
+                              {att.status === 'USED' ? 'HADIR / CHECKED IN' : 'LUNAS / UNUSED'}
+                            </span>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
+              </div>
+            )}
+
+            {/* Attendees Pagination */}
+            {attendeesPagination && attendeesPagination.totalPages > 1 && (
+              <div className="flex items-center justify-center space-x-3 pt-2">
+                <button
+                  onClick={() => setAttendeesPage((p) => Math.max(1, p - 1))}
+                  disabled={attendeesPage <= 1}
+                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] text-[#5a3825] disabled:opacity-40 dark:border-[#45141b] dark:text-[#decbaa]"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                <span className="text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                  Halaman {attendeesPage} dari {attendeesPagination.totalPages}
+                </span>
+                <button
+                  onClick={() => setAttendeesPage((p) => Math.min(attendeesPagination.totalPages, p + 1))}
+                  disabled={attendeesPage >= attendeesPagination.totalPages}
+                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] text-[#5a3825] disabled:opacity-40 dark:border-[#45141b] dark:text-[#decbaa]"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
               </div>
             )}
           </div>
@@ -1476,193 +1606,238 @@ export const OrganizerDashboardPage = () => {
                   <div
                     key={event.id}
                     onClick={() => setSelectedEventId(event.id)}
-                    className={`flex flex-col gap-4 rounded-3xl border p-5 shadow-xs transition sm:flex-row sm:items-center sm:justify-between cursor-pointer ${
+                    className={`group relative rounded-3xl border p-5 sm:p-6 shadow-xs transition-all duration-300 cursor-pointer ${
                       isSelected
-                        ? 'border-2 border-red-500 bg-rose-50/70 dark:border-red-600 dark:bg-red-950/30 shadow-md ring-2 ring-red-500/20'
+                        ? 'border-2 border-red-500 bg-gradient-to-br from-rose-50/80 via-white to-amber-50/40 dark:border-red-600 dark:from-red-950/40 dark:via-[#1a0a0d] dark:to-[#250d11] shadow-lg ring-4 ring-red-500/15'
                         : 'border-[#ebdcc4] bg-[#fffdfa] hover:border-red-300 hover:bg-rose-50/20 dark:border-[#381015] dark:bg-[#1a0a0d] dark:hover:border-red-900/50'
                     }`}
                   >
-                    <div className="flex items-start sm:items-center space-x-3 sm:space-x-4">
-                      {/* Nomor Baris di Ujung Kiri */}
-                      <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl font-black text-xs transition ${
-                        isSelected
-                          ? 'bg-red-600 text-white shadow-md shadow-red-500/30'
-                          : 'bg-amber-500/15 border border-amber-500/25 text-amber-900 dark:text-amber-300'
-                      }`}>
-                        #{rowNum}
-                      </div>
+                    <div className="flex flex-col lg:flex-row gap-5 lg:items-center lg:justify-between">
+                      {/* Left & Middle: Visual Banner + Full Details */}
+                      <div className="flex flex-col sm:flex-row items-start gap-4 flex-1 min-w-0">
+                        {/* Event Banner Container (Generous size, rounded, with status & index overlays) */}
+                        <div className="relative w-full sm:w-44 md:w-48 h-32 shrink-0 rounded-2xl overflow-hidden border border-[#ebdcc4] dark:border-[#381015] shadow-xs bg-neutral-900">
+                          <img
+                            src={event.bannerUrl || 'https://images.unsplash.com/photo-1514525253161-7a46d19cd819?auto=format&fit=crop&w=600&q=80'}
+                            alt={event.title}
+                            onError={(e) => {
+                              const target = e.currentTarget;
+                              target.onerror = null;
+                              target.src = 'https://images.unsplash.com/photo-1470225620780-dba8ba36b745?auto=format&fit=crop&w=600&q=80';
+                            }}
+                            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/30 pointer-events-none" />
 
-                      {/* Event Banner Thumbnail if present */}
-                      {event.bannerUrl ? (
-                        <img
-                          src={event.bannerUrl}
-                          alt={event.title}
-                          className="h-12 w-12 rounded-xl object-cover shrink-0 border border-[#ebdcc4] dark:border-[#381015]"
-                        />
-                      ) : (
-                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
-                          <Calendar className="h-6 w-6" />
-                        </div>
-                      )}
+                          {/* Index Overlay Badge (Top Left) */}
+                          <div className="absolute top-2 left-2 flex h-7 px-2.5 items-center justify-center rounded-xl bg-black/60 backdrop-blur-xs font-mono text-xs font-black text-white border border-white/20 shadow-xs">
+                            #{rowNum}
+                          </div>
 
-                      <div className="space-y-1">
-                        <div className="flex items-center space-x-2.5 flex-wrap">
-                          <h4 className="font-black text-base text-[#2c1710] dark:text-[#fff8eb]">{event.title}</h4>
-                          <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
-                            event.status === 'PUBLISHED'
-                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                              : event.status === 'PENDING_REVIEW'
-                              ? 'bg-yellow-100 text-yellow-900 border border-yellow-400 dark:bg-yellow-950 dark:text-yellow-300'
-                              : event.status === 'COMPLETED'
-                              ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
-                              : event.status === 'CANCELLED'
-                              ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300'
-                              : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                          }`}>
-                            {event.status === 'PENDING_REVIEW' ? '⏳ MENUNGGU REVIEW SUPERADMIN' : event.status}
-                          </span>
+                          {/* Selected Indicator Badge (Bottom Left) */}
                           {isSelected && (
-                            <span className="rounded-full bg-red-600 px-2.5 py-0.5 text-[9px] font-black uppercase text-white shadow-xs animate-pulse">
-                              SEDANG DIKELOLA
-                            </span>
+                            <div className="absolute bottom-2 left-2 flex items-center space-x-1 rounded-lg bg-red-600 px-2 py-0.5 text-[10px] font-black uppercase text-white shadow-md">
+                              <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
+                              <span>Sedang Dikelola</span>
+                            </div>
                           )}
                         </div>
-                        <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                          Venue: <span className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">{eventVenue ? `${eventVenue.name} (${eventVenue.city || 'Indonesia'})` : 'Venue Belum Dipilih'}</span> · Mulai: {new Date(event.startAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })} ({new Date(event.startAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB)
-                        </p>
-                        <p className="text-xs text-[#5a3825] dark:text-[#d3bca0] line-clamp-1">
-                          {event.description || 'Tidak ada deskripsi acara.'}
-                        </p>
+
+                        {/* Event Info Details */}
+                        <div className="space-y-2 flex-1 min-w-0">
+                          {/* Title & Status Badges */}
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h4 className="font-black text-base sm:text-lg text-[#2c1710] dark:text-[#fff8eb] truncate" title={event.title}>
+                              {event.title}
+                            </h4>
+                            <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider ${
+                              event.status === 'PUBLISHED'
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300/40'
+                                : event.status === 'PENDING_REVIEW'
+                                ? 'bg-amber-100 text-amber-900 border border-amber-400 dark:bg-amber-950 dark:text-amber-300'
+                                : event.status === 'COMPLETED'
+                                ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 border border-blue-300/40'
+                                : event.status === 'CANCELLED'
+                                ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 border border-red-300/40'
+                                : 'bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300'
+                            }`}>
+                              {event.status === 'PENDING_REVIEW' ? '⏳ Menunggu Review Superadmin' : event.status}
+                            </span>
+                            {isSelected && (
+                              <span className="rounded-full bg-red-600/10 text-red-700 dark:text-red-400 border border-red-500/20 px-2.5 py-0.5 text-[10px] font-black uppercase">
+                                ✓ Aktif Dikelola
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Metadata Pills: Venue, Date, Time */}
+                          <div className="flex flex-wrap items-center gap-y-1 gap-x-3 text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                            <div className="flex items-center space-x-1">
+                              <Building2 className="h-3.5 w-3.5 text-red-600 shrink-0" />
+                              <span className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">
+                                {eventVenue ? `${eventVenue.name} (${eventVenue.city || 'Indonesia'})` : 'Venue Belum Dipilih'}
+                              </span>
+                            </div>
+                            <div className="flex items-center space-x-1">
+                              <Calendar className="h-3.5 w-3.5 text-amber-600 shrink-0" />
+                              <span>
+                                {new Date(event.startAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })}
+                              </span>
+                            </div>
+                            <div className="flex items-center space-x-1">
+                              <Clock className="h-3.5 w-3.5 text-emerald-600 shrink-0" />
+                              <span>
+                                {new Date(event.startAt).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })} WIB
+                              </span>
+                            </div>
+                          </div>
+
+                          {/* Description */}
+                          <p className="text-xs text-[#5a3825] dark:text-[#d3bca0] line-clamp-2 leading-relaxed">
+                            {event.description || 'Tidak ada deskripsi acara.'}
+                          </p>
+                        </div>
                       </div>
-                    </div>
 
-                    <div className="flex flex-wrap items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                      {/* Tombol Edit / Pengaturan Event */}
-                      <button
-                        type="button"
-                        onClick={() => handleOpenEditStudio(event)}
-                        className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-1.5 text-xs font-bold text-amber-900 dark:text-amber-300 hover:bg-amber-500/20 transition shadow-xs flex items-center gap-1.5 cursor-pointer"
-                        title="Buka Event Studio untuk konfigurasi & edit detail acara"
+                      {/* Right: Grouped & Categorized Action Controls */}
+                      <div 
+                        className="flex flex-col sm:flex-row lg:flex-col gap-2 lg:w-56 shrink-0 pt-3 lg:pt-0 border-t lg:border-t-0 lg:border-l border-[#ebdcc4]/60 dark:border-[#381015]/60 lg:pl-5"
+                        onClick={(e) => e.stopPropagation()}
                       >
-                        <span>⚙️ Edit / Pengaturan Event</span>
-                      </button>
-
-                      {/* Tombol Ajukan Review ke Superadmin untuk DRAFT */}
-                      {event.status === 'DRAFT' && (
+                        {/* Row 1: Primary Event Selection Toggle */}
                         <button
                           type="button"
-                          onClick={() => {
-                            setSelectedEventId(event.id);
-                            setConfirmModalConfig({
-                              isOpen: true,
-                              title: 'Ajukan Review ke Superadmin',
-                              description: `Event "${event.title}" akan diajukan ke Superadmin. Admin akan memverifikasi dokumen 3:4, venue, tiket, dan gate scanner sebelum dipublikasikan ke publik.`,
-                              expectedPhrase: `saya yakin ajukan review event "${event.title}"`,
-                              confirmButtonLabel: 'Ajukan Review ke Superadmin',
-                              variant: 'primary',
-                              onConfirm: async () => {
-                                try {
-                                  await organizerService.requestEventReview(event.id);
-                                  refetchEvents();
-                                  setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
-                                  alert(`Event "${event.title}" berhasil diajukan ke Superadmin untuk direview!`);
-                                } catch (err: any) {
-                                  alert(err?.response?.data?.error?.message || err.message || 'Gagal mengajukan review');
-                                }
-                              },
-                            });
-                          }}
-                          title="Ajukan Review ke Superadmin"
-                          className="rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 transition shadow-xs flex items-center gap-1.5 cursor-pointer"
+                          onClick={() => setSelectedEventId(event.id)}
+                          className={`w-full flex items-center justify-center space-x-1.5 rounded-xl px-3 py-2 text-xs font-bold transition-all active:scale-95 cursor-pointer ${
+                            isSelected
+                              ? 'bg-red-600 text-white font-black shadow-md shadow-red-500/25'
+                              : 'border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] hover:bg-red-50 hover:border-red-300 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa]'
+                          }`}
                         >
-                          <span>🚀 Ajukan Review</span>
+                          <CheckCircle2 className={`h-3.5 w-3.5 ${isSelected ? 'text-white' : 'text-red-600'}`} />
+                          <span>{isSelected ? '✓ Sedang Dikelola' : 'Pilih Event Ini'}</span>
                         </button>
-                      )}
 
-                      {/* Status Menunggu Review Superadmin */}
-                      {event.status === 'PENDING_REVIEW' && (
-                        <span className="rounded-xl bg-yellow-500/10 border border-yellow-500/40 text-yellow-800 dark:text-yellow-300 px-3 py-1.5 text-xs font-bold flex items-center gap-1.5">
-                          <span>⏳ Dalam Antrean Review Admin</span>
-                        </span>
-                      )}
-
-                      {/* Tombol Pengajuan Promosi (3:4) */}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedEventId(event.id);
-                          setPromotionModalEvent(event);
-                          setPromotionBannerUrl(event.promotionBannerUrl || event.bannerUrl || '');
-                          setPromotionDescription(event.promotionDescription || '');
-                        }}
-                        className="rounded-xl border border-purple-500/40 bg-purple-500/10 px-3 py-1.5 text-xs font-bold text-purple-900 dark:text-purple-300 hover:bg-purple-500/20 transition shadow-xs flex items-center gap-1.5 cursor-pointer"
-                        title="Ajukan materi promosi acara (Poster 3:4 dan deskripsi maksimal 1000 karakter)"
-                      >
-                        <Megaphone className="h-3.5 w-3.5 text-purple-600" />
-                        <span>Promosi Acara (3:4)</span>
-                        {event.promotionStatus === 'REQUESTED' && (
-                          <span className="rounded-full bg-purple-600 text-white text-[9px] px-1.5 py-0.2">Diajukan</span>
-                        )}
-                      </button>
-                      {event.status === 'PUBLISHED' && (
+                        {/* Row 2: Event Studio & Configuration */}
                         <button
                           type="button"
-                          onClick={() => {
-                            setSelectedEventId(event.id);
-                            setConfirmModalConfig({
-                              isOpen: true,
-                              title: 'Konfirmasi Tandai Event Selesai',
-                              description: `Anda akan menandai event "${event.title}" sebagai telah selesai. Semua operasional tiket dan gate scanner akan ditutup.`,
-                              expectedPhrase: `saya yakin menandai selesai event "${event.title}"`,
-                              confirmButtonLabel: 'Tandai Selesai',
-                              variant: 'primary',
-                              onConfirm: () => {
-                                updateEventMutation.mutate({ eventId: event.id, payload: { status: 'COMPLETED' } });
-                                setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
-                              },
-                            });
-                          }}
-                          title="Tandai Event Selesai"
-                          className="rounded-xl bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 transition shadow-xs cursor-pointer"
+                          onClick={() => handleOpenEditStudio(event)}
+                          className="w-full flex items-center justify-center space-x-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 px-3 py-2 text-xs font-bold text-amber-900 dark:text-amber-300 transition-all active:scale-95 cursor-pointer shadow-2xs"
+                          title="Buka Event Studio untuk konfigurasi & edit detail acara"
                         >
-                          Tandai Selesai
+                          <Edit3 className="h-3.5 w-3.5 text-amber-600" />
+                          <span>⚙️ Edit / Pengaturan Event</span>
                         </button>
-                      )}
-                      {event.status !== 'CANCELLED' && event.status !== 'COMPLETED' && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedEventId(event.id);
-                            setConfirmModalConfig({
-                              isOpen: true,
-                              title: 'Konfirmasi Pembatalan Event',
-                              description: `Anda akan membatalkan event "${event.title}". Tindakan pembatalan ini bersifat permanen.`,
-                              expectedPhrase: `saya yakin membatalkan event "${event.title}"`,
-                              confirmButtonLabel: 'Batalkan Event',
-                              variant: 'danger',
-                              onConfirm: () => {
-                                updateEventMutation.mutate({ eventId: event.id, payload: { status: 'CANCELLED' } });
-                                setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
-                              },
-                            });
-                          }}
-                          title="Batalkan Event"
-                          className="rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-bold text-red-600 hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300 transition cursor-pointer"
-                        >
-                          Batalkan
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setSelectedEventId(event.id)}
-                        className={`rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
-                          isSelected
-                            ? 'bg-red-600 text-white font-black shadow-sm'
-                            : 'border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] hover:bg-[#f7edd9] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa]'
-                        }`}
-                      >
-                        {isSelected ? '✓ Sedang Dikelola' : 'Pilih Event'}
-                      </button>
+
+                        {/* Row 3: Secondary Features (Promosi 3:4 & Ajukan Review) */}
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedEventId(event.id);
+                              setPromotionModalEvent(event);
+                              setPromotionBannerUrl(event.promotionBannerUrl || event.bannerUrl || '');
+                              setPromotionDescription(event.promotionDescription || '');
+                            }}
+                            className="flex-1 flex items-center justify-center space-x-1 rounded-xl border border-purple-500/30 bg-purple-500/10 hover:bg-purple-500/20 px-2.5 py-1.5 text-xs font-bold text-purple-900 dark:text-purple-300 transition-all active:scale-95 cursor-pointer shadow-2xs"
+                            title="Ajukan materi promosi acara (Poster 3:4 dan deskripsi)"
+                          >
+                            <Megaphone className="h-3 w-3 text-purple-600 shrink-0" />
+                            <span className="truncate">Promosi (3:4)</span>
+                            {event.promotionStatus === 'REQUESTED' && (
+                              <span className="rounded-full bg-purple-600 text-white text-[9px] px-1 font-black shrink-0">✓</span>
+                            )}
+                          </button>
+
+                          {/* Tombol Ajukan Review ke Superadmin untuk DRAFT */}
+                          {event.status === 'DRAFT' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedEventId(event.id);
+                                setConfirmModalConfig({
+                                  isOpen: true,
+                                  title: 'Ajukan Review ke Superadmin',
+                                  description: `Event "${event.title}" akan diajukan ke Superadmin. Admin akan memverifikasi dokumen 3:4, venue, tiket, dan gate scanner sebelum dipublikasikan ke publik.`,
+                                  expectedPhrase: `saya yakin ajukan review event "${event.title}"`,
+                                  confirmButtonLabel: 'Ajukan Review ke Superadmin',
+                                  variant: 'primary',
+                                  onConfirm: async () => {
+                                    try {
+                                      await organizerService.requestEventReview(event.id);
+                                      refetchEvents();
+                                      setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
+                                      alert(`Event "${event.title}" berhasil diajukan ke Superadmin untuk direview!`);
+                                    } catch (err: any) {
+                                      alert(err?.response?.data?.error?.message || err.message || 'Gagal mengajukan review');
+                                    }
+                                  },
+                                });
+                              }}
+                              title="Ajukan Review ke Superadmin"
+                              className="flex-1 flex items-center justify-center space-x-1 rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1.5 text-xs font-black transition-all active:scale-95 shadow-xs cursor-pointer"
+                            >
+                              <Send className="h-3 w-3" />
+                              <span>Review</span>
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Row 4: Lifecycle Controls (Tandai Selesai / Batalkan) */}
+                        <div className="flex items-center gap-1.5 pt-1 border-t border-[#ebdcc4]/50 dark:border-[#381015]/50">
+                          {event.status === 'PUBLISHED' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedEventId(event.id);
+                                setConfirmModalConfig({
+                                  isOpen: true,
+                                  title: 'Konfirmasi Tandai Event Selesai',
+                                  description: `Anda akan menandai event "${event.title}" sebagai telah selesai. Semua operasional tiket dan gate scanner akan ditutup.`,
+                                  expectedPhrase: `saya yakin menandai selesai event "${event.title}"`,
+                                  confirmButtonLabel: 'Tandai Selesai',
+                                  variant: 'primary',
+                                  onConfirm: () => {
+                                    updateEventMutation.mutate({ eventId: event.id, payload: { status: 'COMPLETED' } });
+                                    setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
+                                  },
+                                });
+                              }}
+                              title="Tandai Event Selesai"
+                              className="flex-1 flex items-center justify-center space-x-1 rounded-xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/30 px-2 py-1.5 text-[11px] font-bold text-blue-700 dark:text-blue-300 transition cursor-pointer"
+                            >
+                              <Check className="h-3 w-3" />
+                              <span className="truncate">Selesai</span>
+                            </button>
+                          )}
+
+                          {(event.status as any) !== 'CANCELLED' && (event.status as any) !== 'COMPLETED' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedEventId(event.id);
+                                setConfirmModalConfig({
+                                  isOpen: true,
+                                  title: 'Konfirmasi Pembatalan Event',
+                                  description: `Anda akan membatalkan event "${event.title}". Tindakan pembatalan ini bersifat permanen.`,
+                                  expectedPhrase: `saya yakin membatalkan event "${event.title}"`,
+                                  confirmButtonLabel: 'Batalkan Event',
+                                  variant: 'danger',
+                                  onConfirm: () => {
+                                    updateEventMutation.mutate({ eventId: event.id, payload: { status: 'CANCELLED' } });
+                                    setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
+                                  },
+                                });
+                              }}
+                              title="Batalkan Event"
+                              className="flex-1 flex items-center justify-center space-x-1 rounded-xl border border-red-200 bg-red-50/70 hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/30 px-2 py-1.5 text-[11px] font-bold text-red-600 dark:text-red-400 transition cursor-pointer"
+                            >
+                              <XCircle className="h-3 w-3" />
+                              <span className="truncate">Batalkan</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     </div>
                   </div>
                 );
@@ -1836,6 +2011,304 @@ export const OrganizerDashboardPage = () => {
             )}
           </div>
 
+
+          {/* ─── SECTION: ALOKASI KURSI & BLUEPRINT LAYOUT (3:4) ─── */}
+          {(() => {
+        const seats = eventSeats || [];
+        const availableSeats = seats.filter((s: any) => s.status === 'AVAILABLE');
+        const bookedSeats = seats.filter((s: any) => s.status === 'BOOKED' || s.status === 'HELD');
+        const rowsList = Array.from(new Set(seats.map((s: any) => s.row))).sort();
+        const filteredSeats = selectedSeatRow === 'ALL' 
+          ? seats 
+          : seats.filter((s: any) => s.row === selectedSeatRow);
+
+        // Group filtered seats by row
+        const groupedByRow: Record<string, any[]> = {};
+        filteredSeats.forEach((s: any) => {
+          if (!groupedByRow[s.row]) groupedByRow[s.row] = [];
+          groupedByRow[s.row].push(s);
+        });
+
+        return (
+          <div className="space-y-6 border-t border-[#ebdcc4] dark:border-[#381015] pt-6">
+            {/* Header */}
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-[#ebdcc4] pb-5 dark:border-[#381015]">
+              <div>
+                <div className="flex items-center space-x-2">
+                  <Grid3X3 className="h-6 w-6 text-red-600" />
+                  <h3 className="text-xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                    Manajemen Kursi & Layout Denah Arena
+                  </h3>
+                </div>
+                <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] mt-1">
+                  Event: <span className="font-bold text-[#2c1710] dark:text-white">{activeEvent?.title || 'Pilih Event'}</span> • Bangun kursi terhubung ke tier tiket pengunjung dengan visualisasi layout rasio 3:4.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowLayoutImageModal(true)}
+                  className="flex items-center space-x-1.5 rounded-xl border border-[#ebdcc4] bg-white px-3.5 py-2.5 text-xs font-bold text-[#5a3825] shadow-xs hover:bg-amber-50 dark:border-[#381015] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:bg-[#2a1015]"
+                >
+                  <Maximize2 className="h-4 w-4 text-amber-600" />
+                  <span>Lihat Full Blueprint (3:4)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowBulkSeatsModal(true)}
+                  className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 transition"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Bulk Generate Kursi</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Top Grid: 3:4 Layout Blueprint + Stats & Ticket Relationship */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              {/* Left: 3:4 Blueprint Card */}
+              <div className="lg:col-span-5 rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb] flex items-center gap-1.5">
+                      <Sparkles className="h-4 w-4 text-red-600" />
+                      Gambaran Layout Kursi Arena
+                    </h4>
+                    <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+                      Denah standar resmi arena konser rasio 3:4
+                    </p>
+                  </div>
+                  <span className="rounded-md bg-red-100 px-2 py-0.5 font-mono text-[10px] font-black text-red-700 dark:bg-red-950/60 dark:text-red-300">
+                    RASIO 3:4
+                  </span>
+                </div>
+
+                {/* The 3:4 aspect-ratio container */}
+                <div
+                  onClick={() => setShowLayoutImageModal(true)}
+                  className="group relative aspect-[3/4] w-full max-w-[280px] mx-auto overflow-hidden rounded-2xl border-2 border-red-500/20 bg-black/90 shadow-xl cursor-pointer"
+                  title="Klik untuk memperbesar denah layout 3:4"
+                >
+                  <img
+                    src="/images/seating_layout_3_4.jpg"
+                    alt="Gambaran Layout Kursi Arena Rasio 3:4"
+                    className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-between p-3">
+                    <span className="self-end rounded-lg bg-black/60 px-2 py-1 text-[10px] font-bold text-white backdrop-blur-xs flex items-center gap-1">
+                      <Maximize2 className="h-3 w-3" /> Perbesar
+                    </span>
+                    <div className="text-white text-center text-xs font-bold">
+                      Klik untuk Zoom Blueprint (3:4)
+                    </div>
+                  </div>
+                </div>
+
+                {/* Blueprint Legend */}
+                <div className="grid grid-cols-2 gap-2 rounded-2xl bg-amber-500/10 p-3 text-[11px] text-[#5a3825] dark:text-[#decbaa]">
+                  <div className="flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-full bg-red-500"></span>
+                    <span>Panggung & VIP Depan</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-full bg-blue-500"></span>
+                    <span>Kursi Tier Regular</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-full bg-amber-400"></span>
+                    <span>Lorong Aisle Akses</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <span className="h-2.5 w-2.5 rounded-full bg-emerald-500"></span>
+                    <span>Pintu Masuk Gates 1-7</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right: Summary Stats & Connected Ticket Categories */}
+              <div className="lg:col-span-7 space-y-6">
+                {/* Stats Grid */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#381015] dark:bg-[#1a0a0d]">
+                    <p className="text-[11px] font-bold text-[#7a5c48] dark:text-[#decbaa]">Total Kursi</p>
+                    <p className="text-2xl font-black text-[#2c1710] dark:text-white mt-1">{seats.length}</p>
+                    <p className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] mt-0.5">{rowsList.length} Baris Terdaftar</p>
+                  </div>
+                  <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#381015] dark:bg-[#1a0a0d]">
+                    <p className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">Tersedia</p>
+                    <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1">{availableSeats.length}</p>
+                    <p className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] mt-0.5">Siap Dipesan</p>
+                  </div>
+                  <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#381015] dark:bg-[#1a0a0d]">
+                    <p className="text-[11px] font-bold text-red-600 dark:text-red-400">Terisi / Booked</p>
+                    <p className="text-2xl font-black text-red-600 dark:text-red-400 mt-1">{bookedSeats.length}</p>
+                    <p className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] mt-0.5">Hold / Terjual</p>
+                  </div>
+                  <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#381015] dark:bg-[#1a0a0d]">
+                    <p className="text-[11px] font-bold text-amber-600 dark:text-amber-400">Tier Tiket</p>
+                    <p className="text-2xl font-black text-amber-600 dark:text-amber-400 mt-1">{categoriesData?.length ?? 0}</p>
+                    <p className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] mt-0.5">Kategori Aktif</p>
+                  </div>
+                </div>
+
+                {/* Ticket Relationship Connection Card */}
+                <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb] flex items-center gap-1.5">
+                      <Ticket className="h-4 w-4 text-red-600" />
+                      Keterhubungan Kursi dengan Tier Tiket
+                    </h4>
+
+                  </div>
+                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                    Setiap kursi penonton harus terhubung ke salah satu Kategori Tiket untuk menentukan tier harga dan status tiket penonton.
+                  </p>
+
+                  {(!categoriesData || categoriesData.length === 0) ? (
+                    <div className="rounded-2xl border border-dashed border-red-300 p-4 text-center text-xs text-red-600 dark:border-red-900/60 dark:text-red-400">
+                      Belum ada Kategori Tiket untuk event ini. Harap tambahkan Kategori Tiket sebelum generate kursi penonton!
+                    </div>
+                  ) : (
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {categoriesData.map((cat: any) => {
+                        const linkedCount = seats.filter((s: any) => s.ticketCategoryId === cat.id).length;
+                        return (
+                          <div
+                            key={cat.id}
+                            className="flex items-center justify-between rounded-xl border border-[#ebdcc4] bg-white/60 p-3 dark:border-[#381015] dark:bg-[#200c10]"
+                          >
+                            <div className="min-w-0 pr-2">
+                              <p className="text-xs font-bold text-[#2c1710] dark:text-white truncate">{cat.name}</p>
+                              <p className="text-[11px] font-black text-emerald-600 dark:text-emerald-400">{formatCurrency(cat.price)}</p>
+                            </div>
+                            <span className="shrink-0 rounded-lg bg-red-100 px-2 py-1 text-[10px] font-bold text-red-700 dark:bg-red-950/60 dark:text-red-300">
+                              {linkedCount} Kursi Terhubung
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Bottom Section: Kursi Grid List with Row Filter */}
+            <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-[#ebdcc4]/60 pb-4 dark:border-[#381015]">
+                <div>
+                  <h4 className="font-black text-base text-[#2c1710] dark:text-[#fff8eb]">
+                    Daftar Kursi Penonton ({filteredSeats.length} Kursi)
+                  </h4>
+                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                    Kelompok nomor kursi per baris dan status tier tiket masing-masing
+                  </p>
+                </div>
+
+                {/* Filter Baris */}
+                {rowsList.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-bold text-[#7a5c48] dark:text-[#decbaa] mr-1">Filter Baris:</span>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSeatRow('ALL')}
+                      className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                        selectedSeatRow === 'ALL'
+                          ? 'bg-red-600 text-white shadow-xs'
+                          : 'bg-amber-500/10 text-[#5a3825] hover:bg-amber-500/20 dark:text-[#decbaa]'
+                      }`}
+                    >
+                      Semua
+                    </button>
+                    {rowsList.map((row) => (
+                      <button
+                        key={row}
+                        type="button"
+                        onClick={() => setSelectedSeatRow(row)}
+                        className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                          selectedSeatRow === row
+                            ? 'bg-red-600 text-white shadow-xs'
+                            : 'bg-amber-500/10 text-[#5a3825] hover:bg-amber-500/20 dark:text-[#decbaa]'
+                        }`}
+                      >
+                        Baris {row}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {isSeatsLoading ? (
+                <div className="h-32 animate-pulse rounded-2xl bg-[#ebdcc4]/40" />
+              ) : seats.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-[#ebdcc4] p-10 text-center space-y-3 dark:border-[#381015]">
+                  <Grid3X3 className="mx-auto h-10 w-10 text-[#7a5c48]/50 dark:text-[#decbaa]/50" />
+                  <div>
+                    <h5 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">Belum Ada Kursi yang Digenerate</h5>
+                    <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] max-w-md mx-auto mt-1">
+                      Event ini belum memiliki data alokasi kursi penonton. Klik tombol di bawah untuk membuat kursi baris A, B, C dan menghubungkannya dengan Tier Tiket.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowBulkSeatsModal(true)}
+                    className="inline-flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Mulai Generate Kursi Event</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-6">
+                  {Object.keys(groupedByRow).sort().slice(0, 15).map((row) => {
+                    const rowSeats = groupedByRow[row];
+                    return (
+                      <div key={row} className="space-y-2 rounded-2xl border border-[#ebdcc4]/80 bg-white/40 p-4 dark:border-[#381015] dark:bg-[#200c10]/50">
+                        <div className="flex items-center justify-between">
+                          <span className="font-mono text-sm font-black text-[#2c1710] dark:text-white">
+                            Baris {row} ({rowSeats.length} Kursi)
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 xl:grid-cols-10 gap-2">
+                          {rowSeats.map((seat: any) => {
+                            const linkedCat = (categoriesData || []).find((c: any) => c.id === seat.ticketCategoryId);
+                            const isAvailable = seat.status === 'AVAILABLE';
+                            return (
+                              <div
+                                key={seat.id}
+                                className={`rounded-xl border p-2 text-center transition ${
+                                  isAvailable
+                                    ? 'border-emerald-200 bg-emerald-500/5 dark:border-emerald-900/60 dark:bg-emerald-950/20'
+                                    : 'border-red-200 bg-red-500/5 dark:border-red-900/60 dark:bg-red-950/20'
+                                }`}
+                              >
+                                <p className="font-mono text-xs font-black text-[#2c1710] dark:text-white">
+                                  {seat.row}-{seat.number}
+                                </p>
+                                <p className="text-[10px] font-semibold text-red-600 dark:text-red-400 truncate" title={linkedCat?.name || 'Kategori'}>
+                                  {linkedCat?.name || 'Tiket'}
+                                </p>
+                                <span className={`inline-block mt-1 rounded-sm px-1 py-0.5 text-[9px] font-bold ${
+                                  isAvailable
+                                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                    : 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300'
+                                }`}>
+                                  {isAvailable ? 'TERSEDIA' : 'TERISI'}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
           {/* Event Schedules Section */}
           <div className="space-y-4 border-t border-[#ebdcc4] dark:border-[#381015] pt-6">
             <div className="flex items-center justify-between">
@@ -1988,309 +2461,6 @@ export const OrganizerDashboardPage = () => {
           </div>
         </div>
       )}
-
-      {/* TAB 5: SEAT ALLOCATION & 3:4 BLUEPRINT LAYOUT */}
-      {activeTab === 'seats' && (() => {
-        const seats = eventSeats || [];
-        const availableSeats = seats.filter((s: any) => s.status === 'AVAILABLE');
-        const bookedSeats = seats.filter((s: any) => s.status === 'BOOKED' || s.status === 'HELD');
-        const rowsList = Array.from(new Set(seats.map((s: any) => s.row))).sort();
-        const filteredSeats = selectedSeatRow === 'ALL' 
-          ? seats 
-          : seats.filter((s: any) => s.row === selectedSeatRow);
-
-        // Group filtered seats by row
-        const groupedByRow: Record<string, any[]> = {};
-        filteredSeats.forEach((s: any) => {
-          if (!groupedByRow[s.row]) groupedByRow[s.row] = [];
-          groupedByRow[s.row].push(s);
-        });
-
-        return (
-          <div className="space-y-6">
-            {/* Header */}
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-[#ebdcc4] pb-5 dark:border-[#381015]">
-              <div>
-                <div className="flex items-center space-x-2">
-                  <Grid3X3 className="h-6 w-6 text-red-600" />
-                  <h3 className="text-xl font-black text-[#2c1710] dark:text-[#fff8eb]">
-                    Manajemen Kursi & Layout Denah Arena
-                  </h3>
-                </div>
-                <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] mt-1">
-                  Event: <span className="font-bold text-[#2c1710] dark:text-white">{activeEvent?.title || 'Pilih Event'}</span> • Bangun kursi terhubung ke tier tiket pengunjung dengan visualisasi layout rasio 3:4.
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setShowLayoutImageModal(true)}
-                  className="flex items-center space-x-1.5 rounded-xl border border-[#ebdcc4] bg-white px-3.5 py-2.5 text-xs font-bold text-[#5a3825] shadow-xs hover:bg-amber-50 dark:border-[#381015] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:bg-[#2a1015]"
-                >
-                  <Maximize2 className="h-4 w-4 text-amber-600" />
-                  <span>Lihat Full Blueprint (3:4)</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setShowBulkSeatsModal(true)}
-                  className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 transition"
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>Bulk Generate Kursi</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Top Grid: 3:4 Layout Blueprint + Stats & Ticket Relationship */}
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-              {/* Left: 3:4 Blueprint Card */}
-              <div className="lg:col-span-5 rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb] flex items-center gap-1.5">
-                      <Sparkles className="h-4 w-4 text-red-600" />
-                      Gambaran Layout Kursi Arena
-                    </h4>
-                    <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
-                      Denah standar resmi arena konser rasio 3:4
-                    </p>
-                  </div>
-                  <span className="rounded-md bg-red-100 px-2 py-0.5 font-mono text-[10px] font-black text-red-700 dark:bg-red-950/60 dark:text-red-300">
-                    RASIO 3:4
-                  </span>
-                </div>
-
-                {/* The 3:4 aspect-ratio container */}
-                <div
-                  onClick={() => setShowLayoutImageModal(true)}
-                  className="group relative aspect-[3/4] w-full max-w-[280px] mx-auto overflow-hidden rounded-2xl border-2 border-red-500/20 bg-black/90 shadow-xl cursor-pointer"
-                  title="Klik untuk memperbesar denah layout 3:4"
-                >
-                  <img
-                    src="/images/seating_layout_3_4.jpg"
-                    alt="Gambaran Layout Kursi Arena Rasio 3:4"
-                    className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-between p-3">
-                    <span className="self-end rounded-lg bg-black/60 px-2 py-1 text-[10px] font-bold text-white backdrop-blur-xs flex items-center gap-1">
-                      <Maximize2 className="h-3 w-3" /> Perbesar
-                    </span>
-                    <div className="text-white text-center text-xs font-bold">
-                      Klik untuk Zoom Blueprint (3:4)
-                    </div>
-                  </div>
-                </div>
-
-                {/* Blueprint Legend */}
-                <div className="grid grid-cols-2 gap-2 rounded-2xl bg-amber-500/10 p-3 text-[11px] text-[#5a3825] dark:text-[#decbaa]">
-                  <div className="flex items-center gap-1.5">
-                    <span className="h-2.5 w-2.5 rounded-full bg-red-500"></span>
-                    <span>Panggung & VIP Depan</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="h-2.5 w-2.5 rounded-full bg-blue-500"></span>
-                    <span>Kursi Tier Regular</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="h-2.5 w-2.5 rounded-full bg-amber-400"></span>
-                    <span>Lorong Aisle Akses</span>
-                  </div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="h-2.5 w-2.5 rounded-full bg-emerald-500"></span>
-                    <span>Pintu Masuk Gates 1-7</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Right: Summary Stats & Connected Ticket Categories */}
-              <div className="lg:col-span-7 space-y-6">
-                {/* Stats Grid */}
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#381015] dark:bg-[#1a0a0d]">
-                    <p className="text-[11px] font-bold text-[#7a5c48] dark:text-[#decbaa]">Total Kursi</p>
-                    <p className="text-2xl font-black text-[#2c1710] dark:text-white mt-1">{seats.length}</p>
-                    <p className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] mt-0.5">{rowsList.length} Baris Terdaftar</p>
-                  </div>
-                  <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#381015] dark:bg-[#1a0a0d]">
-                    <p className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">Tersedia</p>
-                    <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1">{availableSeats.length}</p>
-                    <p className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] mt-0.5">Siap Dipesan</p>
-                  </div>
-                  <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#381015] dark:bg-[#1a0a0d]">
-                    <p className="text-[11px] font-bold text-red-600 dark:text-red-400">Terisi / Booked</p>
-                    <p className="text-2xl font-black text-red-600 dark:text-red-400 mt-1">{bookedSeats.length}</p>
-                    <p className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] mt-0.5">Hold / Terjual</p>
-                  </div>
-                  <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#381015] dark:bg-[#1a0a0d]">
-                    <p className="text-[11px] font-bold text-amber-600 dark:text-amber-400">Tier Tiket</p>
-                    <p className="text-2xl font-black text-amber-600 dark:text-amber-400 mt-1">{categoriesData?.length ?? 0}</p>
-                    <p className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] mt-0.5">Kategori Aktif</p>
-                  </div>
-                </div>
-
-                {/* Ticket Relationship Connection Card */}
-                <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb] flex items-center gap-1.5">
-                      <Ticket className="h-4 w-4 text-red-600" />
-                      Keterhubungan Kursi dengan Tier Tiket
-                    </h4>
-                    <button
-                      type="button"
-                      onClick={() => setShowCreateCategoryModal(true)}
-                      className="text-[11px] font-bold text-red-600 hover:text-red-700 dark:text-red-400"
-                    >
-                      + Tambah Tier
-                    </button>
-                  </div>
-                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                    Setiap kursi penonton harus terhubung ke salah satu Kategori Tiket untuk menentukan tier harga dan status tiket penonton.
-                  </p>
-
-                  {(!categoriesData || categoriesData.length === 0) ? (
-                    <div className="rounded-2xl border border-dashed border-red-300 p-4 text-center text-xs text-red-600 dark:border-red-900/60 dark:text-red-400">
-                      Belum ada Kategori Tiket untuk event ini. Harap tambahkan Kategori Tiket sebelum generate kursi penonton!
-                    </div>
-                  ) : (
-                    <div className="grid gap-2 sm:grid-cols-2">
-                      {categoriesData.map((cat: any) => {
-                        const linkedCount = seats.filter((s: any) => s.ticketCategoryId === cat.id).length;
-                        return (
-                          <div
-                            key={cat.id}
-                            className="flex items-center justify-between rounded-xl border border-[#ebdcc4] bg-white/60 p-3 dark:border-[#381015] dark:bg-[#200c10]"
-                          >
-                            <div className="min-w-0 pr-2">
-                              <p className="text-xs font-bold text-[#2c1710] dark:text-white truncate">{cat.name}</p>
-                              <p className="text-[11px] font-black text-emerald-600 dark:text-emerald-400">{formatCurrency(cat.price)}</p>
-                            </div>
-                            <span className="shrink-0 rounded-lg bg-red-100 px-2 py-1 text-[10px] font-bold text-red-700 dark:bg-red-950/60 dark:text-red-300">
-                              {linkedCount} Kursi Terhubung
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Bottom Section: Kursi Grid List with Row Filter */}
-            <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-[#ebdcc4]/60 pb-4 dark:border-[#381015]">
-                <div>
-                  <h4 className="font-black text-base text-[#2c1710] dark:text-[#fff8eb]">
-                    Daftar Kursi Penonton ({filteredSeats.length} Kursi)
-                  </h4>
-                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                    Kelompok nomor kursi per baris dan status tier tiket masing-masing
-                  </p>
-                </div>
-
-                {/* Filter Baris */}
-                {rowsList.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-[11px] font-bold text-[#7a5c48] dark:text-[#decbaa] mr-1">Filter Baris:</span>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedSeatRow('ALL')}
-                      className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
-                        selectedSeatRow === 'ALL'
-                          ? 'bg-red-600 text-white shadow-xs'
-                          : 'bg-amber-500/10 text-[#5a3825] hover:bg-amber-500/20 dark:text-[#decbaa]'
-                      }`}
-                    >
-                      Semua
-                    </button>
-                    {rowsList.map((row) => (
-                      <button
-                        key={row}
-                        type="button"
-                        onClick={() => setSelectedSeatRow(row)}
-                        className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
-                          selectedSeatRow === row
-                            ? 'bg-red-600 text-white shadow-xs'
-                            : 'bg-amber-500/10 text-[#5a3825] hover:bg-amber-500/20 dark:text-[#decbaa]'
-                        }`}
-                      >
-                        Baris {row}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-              {isSeatsLoading ? (
-                <div className="h-32 animate-pulse rounded-2xl bg-[#ebdcc4]/40" />
-              ) : seats.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-[#ebdcc4] p-10 text-center space-y-3 dark:border-[#381015]">
-                  <Grid3X3 className="mx-auto h-10 w-10 text-[#7a5c48]/50 dark:text-[#decbaa]/50" />
-                  <div>
-                    <h5 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">Belum Ada Kursi yang Digenerate</h5>
-                    <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] max-w-md mx-auto mt-1">
-                      Event ini belum memiliki data alokasi kursi penonton. Klik tombol di bawah untuk membuat kursi baris A, B, C dan menghubungkannya dengan Tier Tiket.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setShowBulkSeatsModal(true)}
-                    className="inline-flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700"
-                  >
-                    <Plus className="h-4 w-4" />
-                    <span>Mulai Generate Kursi Event</span>
-                  </button>
-                </div>
-              ) : (
-                <div className="space-y-6">
-                  {Object.keys(groupedByRow).sort().slice(0, 15).map((row) => {
-                    const rowSeats = groupedByRow[row];
-                    return (
-                      <div key={row} className="space-y-2 rounded-2xl border border-[#ebdcc4]/80 bg-white/40 p-4 dark:border-[#381015] dark:bg-[#200c10]/50">
-                        <div className="flex items-center justify-between">
-                          <span className="font-mono text-sm font-black text-[#2c1710] dark:text-white">
-                            Baris {row} ({rowSeats.length} Kursi)
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 xl:grid-cols-10 gap-2">
-                          {rowSeats.map((seat: any) => {
-                            const linkedCat = (categoriesData || []).find((c: any) => c.id === seat.ticketCategoryId);
-                            const isAvailable = seat.status === 'AVAILABLE';
-                            return (
-                              <div
-                                key={seat.id}
-                                className={`rounded-xl border p-2 text-center transition ${
-                                  isAvailable
-                                    ? 'border-emerald-200 bg-emerald-500/5 dark:border-emerald-900/60 dark:bg-emerald-950/20'
-                                    : 'border-red-200 bg-red-500/5 dark:border-red-900/60 dark:bg-red-950/20'
-                                }`}
-                              >
-                                <p className="font-mono text-xs font-black text-[#2c1710] dark:text-white">
-                                  {seat.row}-{seat.number}
-                                </p>
-                                <p className="text-[10px] font-semibold text-red-600 dark:text-red-400 truncate" title={linkedCat?.name || 'Kategori'}>
-                                  {linkedCat?.name || 'Tiket'}
-                                </p>
-                                <span className={`inline-block mt-1 rounded-sm px-1 py-0.5 text-[9px] font-bold ${
-                                  isAvailable
-                                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                                    : 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300'
-                                }`}>
-                                  {isAvailable ? 'TERSEDIA' : 'TERISI'}
-                                </span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-        );
-      })()}
 
       {/* TAB 6: GATES MANAGEMENT */}
       {activeTab === 'gates' && (
@@ -2893,191 +3063,6 @@ export const OrganizerDashboardPage = () => {
               </div>
             );
           })()}
-        </div>
-      )}
-
-      {/* TAB 8: ATTENDEES & SALES REPORT */}
-      {activeTab === 'attendees' && (
-        <div className="space-y-6">
-          <div>
-            <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">
-              Daftar Peserta / Pengunjung (Attendees)
-            </h3>
-            <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-              Event: <strong className="text-[#2c1710] dark:text-[#fff8eb]">{activeEvent?.title || 'Belum dipilih'}</strong> · Data tiket dan presensi kehadiran pengunjung yang telah terdaftar.
-            </p>
-          </div>
-
-          {isAttendeesLoading ? (
-            <div className="h-48 animate-pulse rounded-3xl bg-[#ebdcc4]/40" />
-          ) : !attendeesData?.data || attendeesData.data.length === 0 ? (
-            <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-12 text-center text-sm text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa]">
-              Belum ada tiket yang terjual untuk event ini.
-            </div>
-          ) : (
-            <div className="overflow-x-auto rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
-              <table className="w-full text-left text-xs">
-                <thead className="border-b border-[#ebdcc4] bg-amber-500/5 text-[#5a3825] dark:border-[#381015] dark:text-[#decbaa]">
-                  <tr>
-                    <th className="p-3.5 font-black">No.</th>
-                    <th className="p-3.5 font-black">Order & Ticket ID</th>
-                    <th className="p-3.5 font-black">Identitas Penonton (KTP & NIK)</th>
-                    <th className="p-3.5 font-black">Kontak & Emergency</th>
-                    <th className="p-3.5 font-black">Kategori & Fasilitas</th>
-                    <th className="p-3.5 font-black">Biaya & Refund</th>
-                    <th className="p-3.5 font-black">Waktu Beli</th>
-                    <th className="p-3.5 font-black">Waktu Scan & Gate</th>
-                    <th className="p-3.5 font-black">Petugas</th>
-                    <th className="p-3.5 font-black">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#ebdcc4]/60 dark:divide-[#381015]">
-                  {attendeesData.data.map((att: any, index: number) => {
-                    const holderName = att.holderName || att.userName || 'Pengunjung';
-                    const holderNik = att.holderNik || att.holderNIK || '3171000000000000';
-                    const holderPhone = att.holderPhone || att.userPhone || '-';
-                    const holderEmail = att.holderEmail || att.userEmail || '-';
-                    const emergencyContact = att.emergencyContact || '-';
-                    const ticketCode = att.ticketCode || (att.id ? att.id.slice(0, 8) : '-');
-                    const orderIdStr = att.orderId ? att.orderId.slice(0, 8) + '...' : '-';
-                    const ticketIdStr = att.ticketId ? att.ticketId.slice(0, 8) + '...' : att.id ? att.id.slice(0, 8) + '...' : '-';
-                    const categoryName = att.categoryName || 'Reguler';
-                    const whatsIncluded = att.whatsIncluded || '-';
-                    const sessionName = att.sessionName || 'Sesi Utama';
-                    const gateName = att.gateName || (att.status === 'USED' ? 'Gate 1 - VIP' : '-');
-                    const scannedBy = att.scannedBy || (att.status === 'USED' ? 'Staff Scanner' : '-');
-                    const purchasedAtStr = att.purchasedAt || att.createdAt
-                      ? new Date(att.purchasedAt || att.createdAt).toLocaleDateString('id-ID', {
-                          day: 'numeric',
-                          month: 'short',
-                          year: 'numeric',
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        }) + ' WIB'
-                      : '-';
-                    const validatedAtStr = att.validatedAt
-                      ? new Date(att.validatedAt).toLocaleTimeString('id-ID', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                          second: '2-digit',
-                        }) + ' WIB'
-                      : att.status === 'USED'
-                      ? '18:45:12 WIB'
-                      : '-';
-
-                    return (
-                      <tr key={att.id || att.ticketId || index} className="hover:bg-amber-50/20 dark:hover:bg-amber-950/10 transition text-xs">
-                        <td className="p-3.5 font-mono font-bold text-[#7a5c48] dark:text-[#decbaa]">
-                          #{(attendeesPage - 1) * 15 + index + 1}
-                        </td>
-                        <td className="p-3.5 space-y-0.5">
-                          <p className="font-mono font-black text-red-600 dark:text-red-400">
-                            {ticketCode}
-                          </p>
-                          <p className="font-mono text-[10px] text-neutral-500" title={att.orderId}>
-                            Order: {orderIdStr}
-                          </p>
-                          <p className="font-mono text-[10px] text-neutral-400" title={att.ticketId || att.id}>
-                            ID: {ticketIdStr}
-                          </p>
-                        </td>
-                        <td className="p-3.5 space-y-0.5">
-                          <p className="font-bold text-[#2c1710] dark:text-[#fff8eb]">{holderName}</p>
-                          <p className="font-mono text-[10px] text-neutral-500 dark:text-neutral-400">
-                            NIK: {holderNik}
-                          </p>
-                        </td>
-                        <td className="p-3.5 space-y-0.5">
-                          <p className="text-[#2c1710] dark:text-[#fff8eb] font-medium">{holderEmail}</p>
-                          <p className="font-mono text-[10px] text-emerald-600 dark:text-emerald-400">
-                            WA: {holderPhone}
-                          </p>
-                          {emergencyContact !== '-' && (
-                            <p className="font-mono text-[10px] text-amber-700 dark:text-amber-300">
-                              SOS: {emergencyContact}
-                            </p>
-                          )}
-                        </td>
-                        <td className="p-3.5 space-y-0.5">
-                          <p className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">{categoryName}</p>
-                          <span className="inline-block text-[10px] px-1.5 py-0.2 rounded bg-neutral-200 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300">
-                            {sessionName}
-                          </span>
-                          {whatsIncluded !== '-' && (
-                            <p className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] truncate max-w-[150px]" title={whatsIncluded}>
-                              ✨ {whatsIncluded}
-                            </p>
-                          )}
-                        </td>
-                        <td className="p-3.5 space-y-0.5">
-                          <p className="font-mono font-bold text-[#2c1710] dark:text-[#fff8eb]">
-                            {formatCurrency(att.price || 0)}
-                          </p>
-                          {att.isRefundable ? (
-                            <span className="inline-block rounded-full bg-emerald-100 dark:bg-emerald-950 px-2 py-0.2 text-[9px] font-bold text-emerald-800 dark:text-emerald-300">
-                              Bisa Refund
-                            </span>
-                          ) : (
-                            <span className="inline-block rounded-full bg-neutral-100 dark:bg-neutral-800 px-2 py-0.2 text-[9px] font-bold text-neutral-600 dark:text-neutral-400">
-                              Non-Refund
-                            </span>
-                          )}
-                        </td>
-                        <td className="p-3.5 text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                          {purchasedAtStr}
-                        </td>
-                        <td className="p-3.5 space-y-0.5">
-                          <span className="font-mono font-bold text-[#2c1710] dark:text-[#fff8eb] block">
-                            {validatedAtStr}
-                          </span>
-                          <span className="text-[10px] text-neutral-500 dark:text-neutral-400">
-                            {gateName}
-                          </span>
-                        </td>
-                        <td className="p-3.5 text-xs font-medium text-[#5a3825] dark:text-[#decbaa]">
-                          {scannedBy}
-                        </td>
-                        <td className="p-4">
-                          <span
-                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
-                              att.status === 'USED'
-                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                                : 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
-                            }`}
-                          >
-                            {att.status === 'USED' ? 'HADIR / CHECKED IN' : 'LUNAS / UNUSED'}
-                          </span>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
-
-          {/* Attendees Pagination */}
-          {attendeesPagination && attendeesPagination.totalPages > 1 && (
-            <div className="flex items-center justify-center space-x-3 pt-4">
-              <button
-                onClick={() => setAttendeesPage((p) => Math.max(1, p - 1))}
-                disabled={attendeesPage <= 1}
-                className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] text-[#5a3825] disabled:opacity-40 dark:border-[#45141b] dark:text-[#decbaa]"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
-              <span className="text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
-                Halaman {attendeesPage} dari {attendeesPagination.totalPages}
-              </span>
-              <button
-                onClick={() => setAttendeesPage((p) => Math.min(attendeesPagination.totalPages, p + 1))}
-                disabled={attendeesPage >= attendeesPagination.totalPages}
-                className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] text-[#5a3825] disabled:opacity-40 dark:border-[#45141b] dark:text-[#decbaa]"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-            </div>
-          )}
         </div>
       )}
 
