@@ -38,6 +38,9 @@ type Ticket struct {
 	EventID          string     `gorm:"->" json:"eventId,omitempty"`
 	CategoryName     string     `gorm:"->" json:"categoryName,omitempty"`
 	CategoryDesc     string     `gorm:"->" json:"categoryDesc,omitempty"`
+	Price            float64    `gorm:"->" json:"price,omitempty"`
+	IsRefundable     bool       `gorm:"->" json:"isRefundable"`
+	WhatsIncluded    *string    `gorm:"->" json:"whatsIncluded,omitempty"`
 	SeatRow          *string    `gorm:"->" json:"seatRow,omitempty"`
 	SeatNumber       *int       `gorm:"->" json:"seatNumber,omitempty"`
 	EventTitle       string     `gorm:"->" json:"eventTitle,omitempty"`
@@ -45,8 +48,10 @@ type Ticket struct {
 	VenueName        string     `gorm:"->" json:"venueName,omitempty"`
 	VenueAddress     string     `gorm:"->" json:"venueAddress,omitempty"`
 	EventStartAt     *time.Time `gorm:"->" json:"eventStartAt,omitempty"`
+	EventEndAt       *time.Time `gorm:"->" json:"eventEndAt,omitempty"`
 	OrganizerID      string     `gorm:"->" json:"organizerId,omitempty"`
 	OrganizerName    string     `gorm:"->" json:"organizerName,omitempty"`
 	OrganizerLogoURL *string    `gorm:"->" json:"organizerLogoUrl,omitempty"`
+	OrganizerPhone   *string    `gorm:"->" json:"organizerPhone,omitempty"`
 	OrganizerRating  float64    `gorm:"->" json:"organizerRating,omitempty"`
 }

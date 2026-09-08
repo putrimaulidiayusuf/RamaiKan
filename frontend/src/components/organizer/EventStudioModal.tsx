@@ -56,6 +56,8 @@ export interface EventStudioData {
     price: number;
     capacity: number;
     perks: string;
+    isRefundable?: boolean;
+    whatsIncluded?: string;
     saleStartAt?: string;
     saleEndAt?: string;
   }>;
@@ -155,6 +157,8 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
       price: number;
       capacity: number;
       perks: string;
+      isRefundable?: boolean;
+      whatsIncluded?: string;
       saleStartAt?: string;
       saleEndAt?: string;
     }>
@@ -1211,6 +1215,8 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                           price: 350000,
                           capacity: 300,
                           perks: 'Akses masuk reguler',
+                          isRefundable: false,
+                          whatsIncluded: 'Akses masuk venue konser, gelang festival regular',
                           saleStartAt: startDate && startTime ? `${startDate}T${startTime}` : '',
                           saleEndAt: endDate && endTime ? `${endDate}T${endTime}` : '',
                         },
@@ -1276,6 +1282,8 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                 price: 1250000,
                                 capacity: 150,
                                 perks: 'Kursi bernomor, Snack box, Merchandise eksklusif',
+                                isRefundable: true,
+                                whatsIncluded: 'Jalur Fast-Track VIP, Kursi Bernomor, Exclusive Merch & Snack Box',
                                 saleStartAt: startDate ? `${startDate}T10:00` : '',
                                 saleEndAt: endDate ? `${endDate}T20:00` : '',
                               },
@@ -1283,7 +1291,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                           }
                           className="px-3 py-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-xs font-bold text-amber-900 dark:text-amber-300"
                         >
-                          + Tier VIP (Kursi Duduk)
+                          + Tier VIP (Kursi Duduk · Bisa Refund)
                         </button>
                         <button
                           type="button"
@@ -1297,6 +1305,8 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                 price: 450000,
                                 capacity: 800,
                                 perks: 'Standing area dekat panggung utama, wristband',
+                                isRefundable: false,
+                                whatsIncluded: 'Akses Festival Pit dekat panggung utama, wristband resmi festival',
                                 saleStartAt: startDate ? `${startDate}T10:00` : '',
                                 saleEndAt: endDate ? `${endDate}T20:00` : '',
                               },
@@ -1304,7 +1314,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                           }
                           className="px-3 py-1.5 rounded-xl border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-xs font-bold text-red-900 dark:text-red-300"
                         >
-                          + Tier Festival (Berdiri)
+                          + Tier Festival (Berdiri · Non-Refund)
                         </button>
                         <button
                           type="button"
@@ -1318,6 +1328,8 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                 price: 250000,
                                 capacity: 200,
                                 perks: 'Harga spesial kuota terbatas',
+                                isRefundable: false,
+                                whatsIncluded: 'Akses masuk venue konser tribun, kuota early bird',
                                 saleStartAt: startDate ? `${startDate}T08:00` : '',
                                 saleEndAt: startDate ? `${startDate}T23:59` : '',
                               },
@@ -1325,7 +1337,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                           }
                           className="px-3 py-1.5 rounded-xl border border-blue-500/40 bg-blue-500/10 hover:bg-blue-500/20 text-xs font-bold text-blue-900 dark:text-blue-300"
                         >
-                          + Tier Presale / Early Bird
+                          + Tier Presale (Non-Refund)
                         </button>
                         <button
                           type="button"
@@ -1339,6 +1351,8 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                 price: 300000,
                                 capacity: 100,
                                 perks: 'Akses standar',
+                                isRefundable: false,
+                                whatsIncluded: 'Akses standar area venue acara',
                                 saleStartAt: startDate ? `${startDate}T10:00` : '',
                                 saleEndAt: endDate ? `${endDate}T20:00` : '',
                               },
@@ -1473,6 +1487,52 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                 className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
                               />
                             </div>
+                          </div>
+
+                          {/* What's Included / Fasilitas Tiket (Detail Cetak E-Ticket) */}
+                          <div className="space-y-1">
+                            <label className="text-[11px] font-bold text-neutral-500 dark:text-neutral-400 flex items-center gap-1">
+                              <span>✨ What's Included / Fasilitas Tiket</span>
+                              <span className="text-[9px] text-amber-600 dark:text-amber-400 font-semibold">(Dicetak di E-Ticket Penonton)</span>
+                            </label>
+                            <input
+                              type="text"
+                              value={tc.whatsIncluded || ''}
+                              onChange={(e) => {
+                                const next = [...ticketCategories];
+                                next[idx].whatsIncluded = e.target.value;
+                                setTicketCategories(next);
+                              }}
+                              placeholder="Contoh: Gelang Festival Wristband, Merchandise Resmi, Akses Jalur Antrean VIP"
+                              className="w-full rounded-lg border border-[#ebdcc4] p-2 text-xs dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                            />
+                          </div>
+
+                          {/* Kebijakan Refund ON / OFF Toggle */}
+                          <div className="flex items-center justify-between rounded-xl bg-neutral-50 dark:bg-neutral-900/60 p-3 border border-neutral-200 dark:border-neutral-800">
+                            <div>
+                              <span className="text-xs font-bold text-[#2c1710] dark:text-[#fff8eb] block">
+                                Kebijakan Refund Tiket (ON / OFF)
+                              </span>
+                              <p className="text-[11px] text-neutral-500 mt-0.5">
+                                {tc.isRefundable
+                                  ? '🟢 Bisa Refund: Pengunjung dapat mengajukan pengembalian dana.'
+                                  : '🔴 Non-Refundable: Tiket tidak dapat direfund setelah dibayar.'}
+                              </p>
+                            </div>
+                            <label className="relative inline-flex items-center cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={!!tc.isRefundable}
+                                onChange={(e) => {
+                                  const next = [...ticketCategories];
+                                  next[idx].isRefundable = e.target.checked;
+                                  setTicketCategories(next);
+                                }}
+                                className="sr-only peer"
+                              />
+                              <div className="w-11 h-6 bg-neutral-300 peer-focus:outline-none rounded-full peer dark:bg-neutral-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-neutral-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-neutral-600 peer-checked:bg-emerald-600"></div>
+                            </label>
                           </div>
 
                           {/* Periode War Tiket Input */}

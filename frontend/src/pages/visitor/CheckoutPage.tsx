@@ -19,16 +19,20 @@ export const CheckoutPage = () => {
   const [selectedMethod, setSelectedMethod] = useState<PaymentMethod>('VIRTUAL_ACCOUNT');
   const [timeLeft, setTimeLeft] = useState<number>(600); // 10 minutes default countdown
 
-  // War Tiket Attendee Form State (KTP & NIK)
+  // War Tiket Attendee Form State (KTP, NIK, Email, Phone, Emergency)
   const [holderName, setHolderName] = useState(user?.name || '');
   const [holderNik, setHolderNik] = useState('');
   const [holderPhone, setHolderPhone] = useState(user?.phone || '');
+  const [holderEmail, setHolderEmail] = useState(user?.email || '');
+  const [emergencyContact, setEmergencyContact] = useState('');
   const [nikError, setNikError] = useState('');
+  const [emailError, setEmailError] = useState('');
 
   const handleUseMyData = () => {
     if (user) {
       setHolderName(user.name || '');
       setHolderPhone(user.phone || '');
+      setHolderEmail(user.email || '');
     }
   };
 
@@ -49,7 +53,7 @@ export const CheckoutPage = () => {
     return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   };
 
-  // Step 1: Create Order from Hold with Attendee KTP & NIK Details
+  // Step 1: Create Order from Hold with Attendee Details (Email, KTP, NIK, Emergency Contact)
   const handleCreateOrder = () => {
     if (!holdId) return;
 
@@ -65,6 +69,13 @@ export const CheckoutPage = () => {
     }
     setNikError('');
 
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!holderEmail.trim() || !emailRegex.test(holderEmail.trim())) {
+      setEmailError('Alamat email penonton valid wajib diisi untuk pengiriman detail & e-ticket.');
+      return;
+    }
+    setEmailError('');
+
     const idempotencyKey = `ord_${holdId}_${Date.now()}`;
     createOrderMutation.mutate(
       {
@@ -76,6 +87,8 @@ export const CheckoutPage = () => {
               holderName: holderName.trim(),
               holderNik: cleanNik,
               holderPhone: holderPhone.trim() || undefined,
+              holderEmail: holderEmail.trim(),
+              emergencyContact: emergencyContact.trim() || undefined,
             },
           ],
         },
@@ -232,16 +245,58 @@ export const CheckoutPage = () => {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
-                  Nomor WhatsApp Penonton (Untuk E-Voucher & Notifikasi)
-                </label>
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                    Alamat Email Penerima Tiket *
+                  </label>
+                  <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                    📧 E-Ticket Dikirim ke Email Ini
+                  </span>
+                </div>
                 <input
-                  type="tel"
-                  value={holderPhone}
-                  onChange={(e) => setHolderPhone(e.target.value)}
-                  placeholder="Contoh: 081234567890"
+                  type="email"
+                  value={holderEmail}
+                  onChange={(e) => {
+                    setHolderEmail(e.target.value);
+                    setEmailError('');
+                  }}
+                  placeholder="Contoh: putri@example.com"
                   className="mt-1 w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
                 />
+                {emailError ? (
+                  <p className="text-[11px] text-red-500 mt-1">{emailError}</p>
+                ) : (
+                  <p className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] mt-1">
+                    Setelah pembayaran berhasil diselesaikan, barcode & detail lengkap e-ticket akan otomatis dikirim ke email ini.
+                  </p>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                    Nomor WhatsApp Penonton
+                  </label>
+                  <input
+                    type="tel"
+                    value={holderPhone}
+                    onChange={(e) => setHolderPhone(e.target.value)}
+                    placeholder="Contoh: 081234567890"
+                    className="mt-1 w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                    Kontak Darurat (Opsional)
+                  </label>
+                  <input
+                    type="tel"
+                    value={emergencyContact}
+                    onChange={(e) => setEmergencyContact(e.target.value)}
+                    placeholder="Contoh: 081987654321 (Kerabat)"
+                    className="mt-1 w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                  />
+                </div>
               </div>
             </div>
           </div>
@@ -295,6 +350,13 @@ export const CheckoutPage = () => {
                 {order.items?.length || 1} Tiket
               </span>
             </div>
+
+            {holderEmail && (
+              <div className="flex items-center justify-between text-xs rounded-xl bg-emerald-500/10 p-2.5 border border-emerald-500/20 text-emerald-800 dark:text-emerald-300">
+                <span className="font-semibold">📧 Email Pengiriman Tiket:</span>
+                <span className="font-mono font-bold truncate">{holderEmail}</span>
+              </div>
+            )}
 
             <div className="flex justify-between items-baseline border-t border-amber-200/60 pt-3 dark:border-amber-900/40">
               <span className="text-sm font-medium text-[#5a3825] dark:text-[#decbaa]">Total Pembayaran</span>

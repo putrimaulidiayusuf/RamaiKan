@@ -347,9 +347,16 @@ export const EventDetailPage = () => {
                       </span>
                       <span className="text-[10px] text-slate-500 font-bold block">/ tiket</span>
                     </div>
-                    <span className={`inline-flex items-center space-x-1 rounded-full px-2 py-0.5 text-[9px] font-bold ${leftTheme.pill}`}>
-                      {leftIsStanding ? 'Standing' : 'Seated'}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span className={`inline-flex items-center space-x-1 rounded-full px-2 py-0.5 text-[9px] font-bold ${leftTheme.pill}`}>
+                        {leftIsStanding ? 'Standing' : 'Seated'}
+                      </span>
+                      {leftCategory.isRefundable && (
+                        <span className="inline-flex items-center rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[8px] font-bold text-emerald-800 dark:text-emerald-300">
+                          Refund
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
               )}
@@ -386,6 +393,24 @@ export const EventDetailPage = () => {
                         <span>VIP Premium Lounge</span>
                       </span>
                     )}
+
+                    <span className={`inline-flex items-center space-x-1 rounded-full px-3 py-1 text-xs font-bold ${
+                      activeCategory.isRefundable
+                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
+                        : 'bg-rose-100 text-rose-800 border border-rose-300 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800'
+                    }`}>
+                      {activeCategory.isRefundable ? (
+                        <>
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          <span>Dapat Direfund (S&K)</span>
+                        </>
+                      ) : (
+                        <>
+                          <X className="h-3.5 w-3.5" />
+                          <span>Non-refundable</span>
+                        </>
+                      )}
+                    </span>
                   </div>
 
                   {/* Price & Description */}
@@ -406,6 +431,19 @@ export const EventDetailPage = () => {
                         return parts[0];
                       })()}
                     </p>
+
+                    {/* What's Included Card */}
+                    {activeCategory.whatsIncluded && (
+                      <div className="rounded-2xl bg-amber-500/10 border border-amber-500/25 p-3.5 text-xs space-y-1 backdrop-blur-sm">
+                        <span className="font-black text-amber-900 dark:text-amber-300 flex items-center space-x-1.5">
+                          <Sparkles className="h-4 w-4 text-amber-500" />
+                          <span>Fasilitas Termasuk (What's Included):</span>
+                        </span>
+                        <p className="text-slate-700 dark:text-slate-200 text-xs font-medium leading-relaxed">
+                          {activeCategory.whatsIncluded}
+                        </p>
+                      </div>
+                    )}
                   </div>
 
                   {/* Perks / Benefits Grid */}
@@ -443,9 +481,16 @@ export const EventDetailPage = () => {
                       </span>
                       <span className="text-[10px] text-slate-500 font-bold block">/ tiket</span>
                     </div>
-                    <span className={`inline-flex items-center space-x-1 rounded-full px-2 py-0.5 text-[9px] font-bold ${rightTheme.pill}`}>
-                      {rightIsStanding ? 'Standing' : 'Seated'}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <span className={`inline-flex items-center space-x-1 rounded-full px-2 py-0.5 text-[9px] font-bold ${rightTheme.pill}`}>
+                        {rightIsStanding ? 'Standing' : 'Seated'}
+                      </span>
+                      {rightCategory.isRefundable && (
+                        <span className="inline-flex items-center rounded-full bg-emerald-500/20 px-1.5 py-0.5 text-[8px] font-bold text-emerald-800 dark:text-emerald-300">
+                          Refund
+                        </span>
+                      )}
+                    </div>
                   </div>
                 </div>
               )}

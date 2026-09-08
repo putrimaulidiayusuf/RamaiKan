@@ -192,9 +192,15 @@ func (r *eventRepository) GetAttendees(eventID string, page, limit int) ([]model
 		Select(`
 			tickets.*,
 			ticket_categories.event_id as event_id,
-			ticket_categories.name as category_name
+			ticket_categories.name as category_name,
+			ticket_categories.price as price,
+			ticket_categories.is_refundable as is_refundable,
+			ticket_categories.whats_included as whats_included,
+			seats.row_label as seat_row,
+			seats.seat_number as seat_number
 		`).
 		Joins("JOIN ticket_categories ON tickets.ticket_category_id = ticket_categories.id").
+		Joins("LEFT JOIN seats ON seats.id = tickets.seat_id").
 		Where("ticket_categories.event_id = ?", eventID).
 		Limit(limit).Offset(offset).Order("tickets.created_at DESC").Find(&tickets).Error
 	if err != nil {

@@ -11,8 +11,10 @@ type TicketCategory struct {
 	Price       float64   `gorm:"type:decimal(15,2);not null" json:"price"`
 	Capacity    int       `gorm:"type:int;not null" json:"capacity"`
 	Available   int       `gorm:"type:int;not null" json:"available"`
-	SaleStartAt time.Time `gorm:"column:sale_start_at;type:datetime;not null" json:"saleStartAt"`
-	SaleEndAt   time.Time `gorm:"column:sale_end_at;type:datetime;not null" json:"saleEndAt"`
-	CreatedAt   time.Time `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
-	UpdatedAt   time.Time `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
+	SaleStartAt   time.Time `gorm:"column:sale_start_at;type:datetime;not null" json:"saleStartAt"`
+	SaleEndAt     time.Time `gorm:"column:sale_end_at;type:datetime;not null" json:"saleEndAt"`
+	IsRefundable  bool      `gorm:"column:is_refundable;default:false;not null" json:"isRefundable"`
+	WhatsIncluded *string   `gorm:"column:whats_included;type:text" json:"whatsIncluded,omitempty"`
+	CreatedAt     time.Time `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
+	UpdatedAt     time.Time `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
 }

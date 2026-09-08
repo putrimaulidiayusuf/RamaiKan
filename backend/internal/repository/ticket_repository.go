@@ -40,6 +40,9 @@ func (r *ticketRepository) FindByID(id string, userID string) (*model.Ticket, er
 			tickets.*,
 			tc.name as category_name,
 			tc.description as category_desc,
+			tc.price as price,
+			tc.is_refundable as is_refundable,
+			tc.whats_included as whats_included,
 			s.row_label as seat_row,
 			s.seat_number as seat_number,
 			e.id as event_id,
@@ -48,9 +51,11 @@ func (r *ticketRepository) FindByID(id string, userID string) (*model.Ticket, er
 			v.name as venue_name,
 			v.address as venue_address,
 			e.start_at as event_start_at,
+			e.end_at as event_end_at,
 			org.id as organizer_id,
 			org.company_name as organizer_name,
 			org.logo_url as organizer_logo_url,
+			org.phone as organizer_phone,
 			COALESCE((SELECT AVG(rating) FROM organizer_ratings WHERE organizer_id = e.organizer_id), 4.9) as organizer_rating
 		`).
 		Joins("JOIN orders ON orders.id = tickets.order_id").
@@ -89,6 +94,9 @@ func (r *ticketRepository) FindAllByUserID(userID string, page, limit int) ([]mo
 			tickets.*,
 			tc.name as category_name,
 			tc.description as category_desc,
+			tc.price as price,
+			tc.is_refundable as is_refundable,
+			tc.whats_included as whats_included,
 			s.row_label as seat_row,
 			s.seat_number as seat_number,
 			e.id as event_id,
@@ -97,9 +105,11 @@ func (r *ticketRepository) FindAllByUserID(userID string, page, limit int) ([]mo
 			v.name as venue_name,
 			v.address as venue_address,
 			e.start_at as event_start_at,
+			e.end_at as event_end_at,
 			org.id as organizer_id,
 			org.company_name as organizer_name,
 			org.logo_url as organizer_logo_url,
+			org.phone as organizer_phone,
 			COALESCE((SELECT AVG(rating) FROM organizer_ratings WHERE organizer_id = e.organizer_id), 4.9) as organizer_rating
 		`).
 		Joins("JOIN orders ON orders.id = tickets.order_id").

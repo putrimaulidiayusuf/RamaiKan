@@ -262,6 +262,8 @@ export const OrganizerDashboardPage = () => {
   const [catDesc, setCatDesc] = useState('Akses baris depan panggung');
   const [catPrice, setCatPrice] = useState(500000);
   const [catCapacity, setCatCapacity] = useState(100);
+  const [catIsRefundable, setCatIsRefundable] = useState(false);
+  const [catWhatsIncluded, setCatWhatsIncluded] = useState('Akses masuk gate VIP, gelang festival resmi');
   const [catSaleStart, setCatSaleStart] = useState(getDefaultStartAt());
   const [catSaleEnd, setCatSaleEnd] = useState(getDefaultEndAt());
 
@@ -425,8 +427,10 @@ export const OrganizerDashboardPage = () => {
                 description: `${tc.section} (${tc.posture}) - Perks: ${tc.perks}`,
                 price: tc.price,
                 capacity: tc.capacity,
-                saleStartAt: studioData.startAt,
-                saleEndAt: studioData.endAt,
+                isRefundable: tc.isRefundable ?? false,
+                whatsIncluded: tc.whatsIncluded || tc.perks || 'Akses masuk event',
+                saleStartAt: tc.saleStartAt || studioData.startAt,
+                saleEndAt: tc.saleEndAt || studioData.endAt,
               },
             });
           } catch (e) {
@@ -524,6 +528,8 @@ export const OrganizerDashboardPage = () => {
         description: catDesc.trim(),
         price: Number(catPrice),
         capacity: Number(catCapacity),
+        isRefundable: catIsRefundable,
+        whatsIncluded: catWhatsIncluded.trim(),
         saleStartAt: new Date(catSaleStart).toISOString(),
         saleEndAt: new Date(catSaleEnd).toISOString(),
       },
@@ -532,6 +538,8 @@ export const OrganizerDashboardPage = () => {
         setShowCreateCategoryModal(false);
         setCatName('');
         setCatDesc('');
+        setCatIsRefundable(false);
+        setCatWhatsIncluded('');
       },
     });
   };
@@ -1745,9 +1753,20 @@ export const OrganizerDashboardPage = () => {
                           <Trash2 className="h-4 w-4" />
                         </button>
                       </div>
-                      <p className="text-lg font-black text-emerald-600 dark:text-emerald-400">
-                        {formatCurrency(cat.price)}
-                      </p>
+                      <div className="flex items-center justify-between">
+                        <p className="text-lg font-black text-emerald-600 dark:text-emerald-400">
+                          {formatCurrency(cat.price)}
+                        </p>
+                        {cat.isRefundable ? (
+                          <span className="rounded-full bg-emerald-100 dark:bg-emerald-950 px-2 py-0.5 text-[10px] font-black text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
+                            🟢 Bisa Refund
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 text-[10px] font-bold text-neutral-600 dark:text-neutral-400">
+                            🔴 Non-Refundable
+                          </span>
+                        )}
+                      </div>
 
                       {/* Sesi War Tiket Badge */}
                       <div className="rounded-xl bg-amber-500/10 p-2 text-[11px] text-amber-800 dark:text-amber-300 border border-amber-500/20">
@@ -1760,6 +1779,14 @@ export const OrganizerDashboardPage = () => {
                             : 'Mengikuti periode penjualan utama event'}
                         </span>
                       </div>
+
+                      {/* What's Included / Fasilitas Tiket */}
+                      {cat.whatsIncluded && (
+                        <div className="rounded-xl bg-neutral-50 dark:bg-neutral-900/60 p-2 text-[11px] border border-neutral-200 dark:border-neutral-800 text-[#5a3825] dark:text-[#decbaa]">
+                          <span className="font-bold text-[#2c1710] dark:text-[#fff8eb] block">✨ Fasilitas (What's Included):</span>
+                          <span>{cat.whatsIncluded}</span>
+                        </div>
+                      )}
 
                       <div className="flex items-center justify-between text-xs text-[#7a5c48] dark:text-[#decbaa] border-t border-[#ebdcc4]/60 dark:border-[#381015] pt-2">
                         <span>Kapasitas: {cat.capacity}</span>
@@ -2864,25 +2891,30 @@ export const OrganizerDashboardPage = () => {
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-[#ebdcc4] bg-amber-500/5 text-[#5a3825] dark:border-[#381015] dark:text-[#decbaa]">
                   <tr>
-                    <th className="p-4 font-black">No.</th>
-                    <th className="p-4 font-black">Kode Tiket</th>
-                    <th className="p-4 font-black">Identitas Penonton (KTP & NIK)</th>
-                    <th className="p-4 font-black">Kontak Penonton</th>
-                    <th className="p-4 font-black">Kategori & Sesi</th>
-                    <th className="p-4 font-black">Waktu Beli</th>
-                    <th className="p-4 font-black">Waktu Scan & Gate</th>
-                    <th className="p-4 font-black">Petugas Scan</th>
-                    <th className="p-4 font-black">Status</th>
+                    <th className="p-3.5 font-black">No.</th>
+                    <th className="p-3.5 font-black">Order & Ticket ID</th>
+                    <th className="p-3.5 font-black">Identitas Penonton (KTP & NIK)</th>
+                    <th className="p-3.5 font-black">Kontak & Emergency</th>
+                    <th className="p-3.5 font-black">Kategori & Fasilitas</th>
+                    <th className="p-3.5 font-black">Biaya & Refund</th>
+                    <th className="p-3.5 font-black">Waktu Beli</th>
+                    <th className="p-3.5 font-black">Waktu Scan & Gate</th>
+                    <th className="p-3.5 font-black">Petugas</th>
+                    <th className="p-3.5 font-black">Status</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#ebdcc4]/60 dark:divide-[#381015]">
                   {attendeesData.data.map((att: any, index: number) => {
                     const holderName = att.holderName || att.userName || 'Pengunjung';
-                    const holderNik = att.holderNik || '3171000000000000';
+                    const holderNik = att.holderNik || att.holderNIK || '3171000000000000';
                     const holderPhone = att.holderPhone || att.userPhone || '-';
                     const holderEmail = att.holderEmail || att.userEmail || '-';
-                    const ticketCode = att.ticketCode || att.id.slice(0, 8);
+                    const emergencyContact = att.emergencyContact || '-';
+                    const ticketCode = att.ticketCode || (att.id ? att.id.slice(0, 8) : '-');
+                    const orderIdStr = att.orderId ? att.orderId.slice(0, 8) + '...' : '-';
+                    const ticketIdStr = att.ticketId ? att.ticketId.slice(0, 8) + '...' : att.id ? att.id.slice(0, 8) + '...' : '-';
                     const categoryName = att.categoryName || 'Reguler';
+                    const whatsIncluded = att.whatsIncluded || '-';
                     const sessionName = att.sessionName || 'Sesi Utama';
                     const gateName = att.gateName || (att.status === 'USED' ? 'Gate 1 - VIP' : '-');
                     const scannedBy = att.scannedBy || (att.status === 'USED' ? 'Staff Scanner' : '-');
@@ -2906,35 +2938,67 @@ export const OrganizerDashboardPage = () => {
                       : '-';
 
                     return (
-                      <tr key={att.id} className="hover:bg-amber-50/20 dark:hover:bg-amber-950/10 transition">
-                        <td className="p-4 font-mono font-bold text-[#7a5c48] dark:text-[#decbaa]">
+                      <tr key={att.id || att.ticketId || index} className="hover:bg-amber-50/20 dark:hover:bg-amber-950/10 transition text-xs">
+                        <td className="p-3.5 font-mono font-bold text-[#7a5c48] dark:text-[#decbaa]">
                           #{(attendeesPage - 1) * 15 + index + 1}
                         </td>
-                        <td className="p-4 font-mono font-bold text-red-600 dark:text-red-400">
-                          {ticketCode}
+                        <td className="p-3.5 space-y-0.5">
+                          <p className="font-mono font-black text-red-600 dark:text-red-400">
+                            {ticketCode}
+                          </p>
+                          <p className="font-mono text-[10px] text-neutral-500" title={att.orderId}>
+                            Order: {orderIdStr}
+                          </p>
+                          <p className="font-mono text-[10px] text-neutral-400" title={att.ticketId || att.id}>
+                            ID: {ticketIdStr}
+                          </p>
                         </td>
-                        <td className="p-4 space-y-0.5">
+                        <td className="p-3.5 space-y-0.5">
                           <p className="font-bold text-[#2c1710] dark:text-[#fff8eb]">{holderName}</p>
                           <p className="font-mono text-[10px] text-neutral-500 dark:text-neutral-400">
                             NIK: {holderNik}
                           </p>
                         </td>
-                        <td className="p-4 space-y-0.5">
-                          <p className="text-[#2c1710] dark:text-[#fff8eb]">{holderEmail}</p>
+                        <td className="p-3.5 space-y-0.5">
+                          <p className="text-[#2c1710] dark:text-[#fff8eb] font-medium">{holderEmail}</p>
                           <p className="font-mono text-[10px] text-emerald-600 dark:text-emerald-400">
                             WA: {holderPhone}
                           </p>
+                          {emergencyContact !== '-' && (
+                            <p className="font-mono text-[10px] text-amber-700 dark:text-amber-300">
+                              SOS: {emergencyContact}
+                            </p>
+                          )}
                         </td>
-                        <td className="p-4 space-y-0.5">
+                        <td className="p-3.5 space-y-0.5">
                           <p className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">{categoryName}</p>
-                          <span className="inline-block text-[10px] px-2 py-0.5 rounded bg-neutral-200 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300">
+                          <span className="inline-block text-[10px] px-1.5 py-0.2 rounded bg-neutral-200 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300">
                             {sessionName}
                           </span>
+                          {whatsIncluded !== '-' && (
+                            <p className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] truncate max-w-[150px]" title={whatsIncluded}>
+                              ✨ {whatsIncluded}
+                            </p>
+                          )}
                         </td>
-                        <td className="p-4 text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                        <td className="p-3.5 space-y-0.5">
+                          <p className="font-mono font-bold text-[#2c1710] dark:text-[#fff8eb]">
+                            {formatCurrency(att.price || 0)}
+                          </p>
+                          {att.isRefundable ? (
+                            <span className="inline-block rounded-full bg-emerald-100 dark:bg-emerald-950 px-2 py-0.2 text-[9px] font-bold text-emerald-800 dark:text-emerald-300">
+                              Bisa Refund
+                            </span>
+                          ) : (
+                            <span className="inline-block rounded-full bg-neutral-100 dark:bg-neutral-800 px-2 py-0.2 text-[9px] font-bold text-neutral-600 dark:text-neutral-400">
+                              Non-Refund
+                            </span>
+                          )}
+                        </td>
+                        <td className="p-3.5 text-xs text-[#7a5c48] dark:text-[#decbaa]">
                           {purchasedAtStr}
                         </td>
-                        <td className="p-4 space-y-0.5">
+                        <td className="p-3.5 space-y-0.5">
                           <span className="font-mono font-bold text-[#2c1710] dark:text-[#fff8eb] block">
                             {validatedAtStr}
                           </span>
@@ -2942,7 +3006,7 @@ export const OrganizerDashboardPage = () => {
                             {gateName}
                           </span>
                         </td>
-                        <td className="p-4 text-xs font-medium text-[#5a3825] dark:text-[#decbaa]">
+                        <td className="p-3.5 text-xs font-medium text-[#5a3825] dark:text-[#decbaa]">
                           {scannedBy}
                         </td>
                         <td className="p-4">
@@ -3266,7 +3330,7 @@ export const OrganizerDashboardPage = () => {
             </div>
 
             <div className="space-y-1">
-              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Deskripsi / Fasilitas</label>
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Deskripsi Singkat</label>
               <input
                 type="text"
                 value={catDesc}
@@ -3274,6 +3338,41 @@ export const OrganizerDashboardPage = () => {
                 placeholder="Akses baris depan..."
                 className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
               />
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                ✨ What's Included / Fasilitas Tiket (Dicetak di E-Ticket)
+              </label>
+              <input
+                type="text"
+                value={catWhatsIncluded}
+                onChange={(e) => setCatWhatsIncluded(e.target.value)}
+                placeholder="Contoh: Gelang Festival Wristband, Merchandise Resmi, Akses Fast-Track"
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              />
+            </div>
+
+            <div className="flex items-center justify-between rounded-xl bg-amber-500/5 p-3 border border-[#ebdcc4] dark:border-[#381015]">
+              <div>
+                <span className="text-xs font-bold text-[#2c1710] dark:text-[#fff8eb] block">
+                  Kebijakan Refund Tiket (ON / OFF)
+                </span>
+                <p className="text-[11px] text-neutral-500 mt-0.5">
+                  {catIsRefundable
+                    ? '🟢 Bisa Refund: Pengunjung diizinkan mengajukan pengembalian dana.'
+                    : '🔴 Non-Refundable: Tiket bersifat final dan tidak dapat direfund.'}
+                </p>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={catIsRefundable}
+                  onChange={(e) => setCatIsRefundable(e.target.checked)}
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-neutral-300 peer-focus:outline-none rounded-full peer dark:bg-neutral-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-neutral-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-neutral-600 peer-checked:bg-emerald-600"></div>
+              </label>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
