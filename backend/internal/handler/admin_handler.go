@@ -220,7 +220,7 @@ func (h *AdminHandler) SystemHealth(c *gin.Context) {
 func (h *AdminHandler) ListEventsForReview(c *gin.Context) {
 	statusFilter := c.DefaultQuery("status", model.EventStatusPendingReview)
 	var events []model.Event
-	q := h.db.Preload("Venue")
+	q := h.db.Preload("Venue").Preload("Organizer")
 	if statusFilter != "ALL" {
 		q = q.Where("status = ?", statusFilter)
 	}

@@ -386,9 +386,17 @@ export const OrganizerDashboardPage = () => {
           venueId: studioData.venueId,
           startAt: studioData.startAt,
           endAt: studioData.endAt,
-          status: isPublish ? 'PUBLISHED' : 'DRAFT',
+          status: isPublish ? 'PENDING_REVIEW' : 'DRAFT',
         },
       });
+
+      if (isPublish) {
+        try {
+          await organizerService.requestEventReview(studioData.id);
+        } catch (e) {
+          console.warn('requestEventReview call note:', e);
+        }
+      }
     } else {
       const newEvent = await createEventMutation.mutateAsync({
         title: studioData.title,
@@ -400,7 +408,7 @@ export const OrganizerDashboardPage = () => {
         venueId: studioData.venueId,
         startAt: studioData.startAt,
         endAt: studioData.endAt,
-        status: isPublish ? 'PUBLISHED' : 'DRAFT',
+        status: isPublish ? 'PENDING_REVIEW' : 'DRAFT',
       });
 
       const createdEventId = (newEvent as any)?.id || (newEvent as any)?.data?.id;
@@ -455,6 +463,14 @@ export const OrganizerDashboardPage = () => {
             });
           } catch (e) {
             console.error('Error creating gate:', e);
+          }
+        }
+
+        if (isPublish) {
+          try {
+            await organizerService.requestEventReview(createdEventId);
+          } catch (e) {
+            console.warn('requestEventReview call note:', e);
           }
         }
       }

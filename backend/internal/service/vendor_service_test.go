@@ -1041,4 +1041,102 @@ func TestVendorProductManagement(t *testing.T) {
 	}
 }
 
+func TestVendorService_AssignProductToBooth(t *testing.T) {
+	vendorRepo, walletRepo, userRepo, orgRepo, svc := setupVendorTestContext()
+	seedOrganizerAndVendor(vendorRepo, walletRepo, userRepo, orgRepo)
+
+	// 1. Create a Master Catalog product (no booth_id)
+	desc := "Master katalog: Burger Sapi Premium"
+	costPrice := 20000.0
+	minAlert := 5
+	createReq := &CreateProductRequest{
+		Name:          "Burger Sapi Premium",
+		Category:      model.ProductCategoryFood,
+		Description:   &desc,
+		Price:         40000.0,
+		CostPrice:     &costPrice,
+		Stock:         50,
+		MinStockAlert: &minAlert,
+	}
+
+	masterProd, err := svc.CreateProduct("vendor-user-1", createReq)
+	if err != nil {
+		t.Fatalf("Failed to create master product: %v", err)
+	}
+
+	// 2. Assign master product to booth-1 with custom price and stock 15
+	customPrice := 45000.0
+	assignReq := &AssignProductToBoothRequest{
+		BoothID:         "booth-1",
+		MasterProductID: masterProd.ID,
+		Stock:           15,
+		Price:           &customPrice,
+	}
+
+	assignedProd, err := svc.AssignProductToBooth("vendor-user-1", assignReq)
+	if err != nil {
+		t.Fatalf("Failed to assign product to booth: %v", err)
+	}
+
+	if assignedProd.BoothID == nil || *assignedProd.BoothID != "booth-1" {
+		t.Errorf("Expected booth ID booth-1, got %v", assignedProd.BoothID)
+	}
+	if assignedProd.MasterProductID == nil || *assignedProd.MasterProductID != masterProd.ID {
+		t.Errorf("Expected MasterProductID %s, got %v", masterProd.ID, assignedProd.MasterProductID)
+	}
+	if assignedProd.Price != customPrice {
+		t.Errorf("Expected custom price %f, got %f", customPrice, assignedProd.Price)
+	}
+	if assignedProd.Stock != 15 {
+		t.Errorf("Expected stock 15, got %d", assignedProd.Stock)
+	}
+	if assignedProd.Status != model.ProductStatusActive {
+		t.Errorf("Expected status ACTIVE, got %s", assignedProd.Status)
+	}
+
+	// 3. Re-assign more stock (add 10) to the same booth -> should accumulate stock to 25
+	assignMoreReq := &AssignProductToBoothRequest{
+		BoothID:         "booth-1",
+		MasterProductID: masterProd.ID,
+		Stock:           10,
+	}
+	reassignedProd, err := svc.AssignProductToBooth("vendor-user-1", assignMoreReq)
+	if err != nil {
+		t.Fatalf("Failed to re-assign product to booth: %v", err)
+	}
+	if reassignedProd.Stock != 25 {
+		t.Errorf("Expected accumulated stock 25, got %d", reassignedProd.Stock)
+	}
+
+	// 4. Unauthorized / non-existent validations
+	// Unknown vendor user
+	_, err = svc.AssignProductToBooth("unknown-user", assignReq)
+	if err == nil {
+		t.Errorf("Expected error for unknown vendor user, got nil")
+	}
+
+	// Unknown master product
+	invalidProductReq := &AssignProductToBoothRequest{
+		BoothID:         "booth-1",
+		MasterProductID: "non-existent-prod",
+		Stock:           5,
+	}
+	_, err = svc.AssignProductToBooth("vendor-user-1", invalidProductReq)
+	if err == nil {
+		t.Errorf("Expected error for non-existent master product, got nil")
+	}
+
+	// Unknown booth
+	invalidBoothReq := &AssignProductToBoothRequest{
+		BoothID:         "non-existent-booth",
+		MasterProductID: masterProd.ID,
+		Stock:           5,
+	}
+	_, err = svc.AssignProductToBooth("vendor-user-1", invalidBoothReq)
+	if err == nil {
+		t.Errorf("Expected error for non-existent booth, got nil")
+	}
+}
+
+
 

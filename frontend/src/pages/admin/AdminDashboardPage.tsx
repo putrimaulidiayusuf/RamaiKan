@@ -227,7 +227,7 @@ export const AdminDashboardPage = () => {
                           {ev.title}
                         </h4>
                         <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                          {ev.venue?.name || 'Venue Belum Dipilih'} · {ev.venue?.city || 'Indonesia'}
+                          {ev.organizer?.companyName ? `🏢 ${ev.organizer.companyName} · ` : ''}{ev.venue?.name || 'Venue Belum Dipilih'} · {ev.venue?.city || 'Indonesia'}
                         </p>
                         <p className="text-[10px] text-slate-400 dark:text-slate-500">
                           Mulai: {formatDate(ev.startAt)}

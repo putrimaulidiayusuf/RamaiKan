@@ -39,7 +39,8 @@ type Event struct {
 	PromotionDescription *string   `gorm:"column:promotion_description;type:varchar(1000)" json:"promotionDescription,omitempty"`
 	PromotionStatus      string    `gorm:"column:promotion_status;type:varchar(50);default:'NONE';not null" json:"promotionStatus"`
 	AdminReviewChecklist *string   `gorm:"column:admin_review_checklist;type:text" json:"adminReviewChecklist,omitempty"`
-	CreatedAt            time.Time `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
-	UpdatedAt            time.Time `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
-	Venue                *Venue    `gorm:"foreignKey:VenueID" json:"venue,omitempty"`
+	CreatedAt            time.Time  `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
+	UpdatedAt            time.Time  `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
+	Venue                *Venue     `gorm:"foreignKey:VenueID" json:"venue,omitempty"`
+	Organizer            *Organizer `gorm:"foreignKey:OrganizerID" json:"organizer,omitempty"`
 }
