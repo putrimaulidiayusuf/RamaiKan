@@ -1,7 +1,7 @@
 import { Link, useLocation } from 'react-router-dom';
 import useAuthStore from '../stores/useAuthStore';
 import useThemeStore from '../stores/useThemeStore';
-import { useTickets } from '../hooks/useTicketing';
+import { useMyActiveTickets } from '../hooks/useTicketing';
 import {
   Compass, Ticket, Wallet, Home, Sun, Moon,
   Store, Shield
@@ -13,8 +13,8 @@ export const FloatingNavbar = () => {
   const { isAuthenticated, user } = useAuthStore();
   const { theme, toggleTheme } = useThemeStore();
 
-  // Fetch ticket count if visitor is logged in
-  const { data: ticketData } = useTickets(1, 10, { enabled: isAuthenticated });
+  // Fetch ticket count if visitor is logged in (up to 100 items across all tickets)
+  const { data: ticketData } = useMyActiveTickets({ enabled: isAuthenticated });
   const activeTicketsCount = (ticketData?.data || []).filter(
     (t: TicketType) => t.status === 'UNUSED' || t.status === 'ISSUED'
   ).length;

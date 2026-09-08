@@ -500,12 +500,36 @@ export const VendorDashboardPage = () => {
     productPage * productPageSize
   );
 
+  // Synchronize overview metrics with booth sales transactions as fallback
+  const fallbackTotalTransactions = pagination?.totalItems ?? transactions.length;
+  const fallbackSuccessfulTransactions = transactions.filter((t: any) => t.status === 'PAID' || t.status === 'SUCCESS' || t.status === 'COMPLETED').length;
+  const fallbackRefundedTransactions = transactions.filter((t: any) => t.status === 'REFUNDED').length;
+  const fallbackTodaySales = transactions
+    .filter((t: any) => t.status === 'PAID' || t.status === 'SUCCESS' || t.status === 'COMPLETED')
+    .reduce((acc: number, t: any) => acc + (t.amount || 0), 0);
+
+  const effectiveTotalTransactions = (overviewData?.total_transactions && overviewData.total_transactions > 0)
+    ? overviewData.total_transactions
+    : fallbackTotalTransactions;
+
+  const effectiveSuccessfulTransactions = (overviewData?.successful_transactions && overviewData.successful_transactions > 0)
+    ? overviewData.successful_transactions
+    : fallbackSuccessfulTransactions;
+
+  const effectiveRefundedTransactions = (overviewData?.refunded_transactions && overviewData.refunded_transactions > 0)
+    ? overviewData.refunded_transactions
+    : fallbackRefundedTransactions;
+
+  const effectiveTodaySales = (overviewData?.today_sales && overviewData.today_sales > 0)
+    ? overviewData.today_sales
+    : fallbackTodaySales;
+
   // Navigation tabs ordered by vendor operational responsibilities:
   const vendorNavItems = [
     { id: 'products', label: 'Katalog & Stok', icon: Package, count: productsList.length, badge: lowStockCount > 0 ? `${lowStockCount} Menipis` : undefined },
     { id: 'booths', label: 'Booth Saya', icon: MapPin, count: activeBooths.length },
     { id: 'gates', label: 'Pintu Gate Booth', icon: Shield, count: (vendorGatesData || []).length },
-    { id: 'sales', label: 'Penjualan & Refund', icon: Receipt, count: overviewData?.total_transactions },
+    { id: 'sales', label: 'Penjualan & Refund', icon: Receipt, count: effectiveTotalTransactions },
     { id: 'overview', label: 'Ringkasan', icon: LayoutDashboard },
     { id: 'events', label: 'Partisipasi Event', icon: Calendar, count: (applicationsData || []).length },
     { id: 'invitations', label: 'Undangan Masuk', icon: Inbox, count: pendingInvitesCount },
@@ -1563,7 +1587,7 @@ export const VendorDashboardPage = () => {
                       </div>
                     </div>
                     <div className="text-2xl sm:text-3xl font-black text-[#2c1710] dark:text-[#fff8eb]">
-                      {formatCurrency(overviewData?.today_sales ?? 0)}
+                      {formatCurrency(effectiveTodaySales)}
                     </div>
                     <p className="text-[11px] text-emerald-700 dark:text-emerald-400 font-bold flex items-center space-x-1">
                       <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
@@ -1580,7 +1604,7 @@ export const VendorDashboardPage = () => {
                       </div>
                     </div>
                     <div className="text-2xl sm:text-3xl font-black text-[#2c1710] dark:text-[#fff8eb]">
-                      {overviewData?.total_transactions ?? 0}
+                      {effectiveTotalTransactions}
                     </div>
                     <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">Seluruh aktivitas kasir booth</p>
                   </div>
@@ -1594,7 +1618,7 @@ export const VendorDashboardPage = () => {
                       </div>
                     </div>
                     <div className="text-2xl sm:text-3xl font-black text-[#2c1710] dark:text-[#fff8eb]">
-                      {overviewData?.successful_transactions ?? 0}
+                      {effectiveSuccessfulTransactions}
                     </div>
                     <p className="text-[11px] text-teal-700 dark:text-teal-400 font-bold">Sukses didebit dari wallet</p>
                   </div>
@@ -1608,7 +1632,7 @@ export const VendorDashboardPage = () => {
                       </div>
                     </div>
                     <div className="text-2xl sm:text-3xl font-black text-[#2c1710] dark:text-[#fff8eb]">
-                      {overviewData?.refunded_transactions ?? 0}
+                      {effectiveRefundedTransactions}
                     </div>
                     <p className="text-[11px] text-rose-600 dark:text-rose-400 font-bold">Saldo kembali ke pengunjung</p>
                   </div>

@@ -27,6 +27,13 @@ export const GateDashboardPage = () => {
   // Sync result state
   const [syncResult, setSyncResult] = useState<{ syncedCount: number; duplicateCount: number; failedCount: number } | null>(null);
 
+  const [scanStats, setScanStats] = useState({
+    totalScanned: 0,
+    valid: 0,
+    alreadyUsed: 0,
+    invalid: 0,
+  });
+
   const validateTicketMutation = useValidateGateTicket();
   const syncLogsMutation = useSyncOfflineLogs();
 
@@ -46,6 +53,11 @@ export const GateDashboardPage = () => {
         onSuccess: (result) => {
           setValidationResult(result);
           setTicketInput('');
+          setScanStats((prev) => ({
+            ...prev,
+            totalScanned: prev.totalScanned + 1,
+            valid: prev.valid + 1,
+          }));
         },
         onError: (err: any) => {
           const errCode = err?.response?.data?.error?.code;
@@ -56,11 +68,21 @@ export const GateDashboardPage = () => {
               status: 'ALREADY_USED',
               message: errMsg || 'Tiket sudah pernah digunakan sebelumnya!',
             });
+            setScanStats((prev) => ({
+              ...prev,
+              totalScanned: prev.totalScanned + 1,
+              alreadyUsed: prev.alreadyUsed + 1,
+            }));
           } else {
             setValidationResult({
               status: 'INVALID',
               message: errMsg || 'Kode QR / Tiket tidak valid.',
             });
+            setScanStats((prev) => ({
+              ...prev,
+              totalScanned: prev.totalScanned + 1,
+              invalid: prev.invalid + 1,
+            }));
           }
           setTicketInput('');
         },
@@ -122,12 +144,12 @@ export const GateDashboardPage = () => {
             onClick={() => setIsOnline(true)}
             className={`flex items-center space-x-1.5 rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all ${
               isOnline
-                ? 'bg-emerald-600 text-white shadow-sm'
+                ? 'bg-red-600 text-white shadow-sm'
                 : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white'
             }`}
           >
             <Wifi className="h-3.5 w-3.5" />
-            <span>Online Gate Mode</span>
+            <span>Online Server Mode</span>
           </button>
 
           <button
@@ -142,6 +164,30 @@ export const GateDashboardPage = () => {
             <WifiOff className="h-3.5 w-3.5" />
             <span>Offline Sync Mode</span>
           </button>
+        </div>
+      </div>
+
+      {/* Live Session Scanner Metric Cards */}
+      <div className="grid gap-4 grid-cols-2 sm:grid-cols-4">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900 space-y-1">
+          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Total Dipindai</span>
+          <div className="text-2xl font-black text-slate-900 dark:text-white">{scanStats.totalScanned}</div>
+          <p className="text-[10px] text-slate-400">Sesi operasional gate</p>
+        </div>
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 dark:border-emerald-900/40 dark:bg-emerald-950/30 space-y-1">
+          <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 uppercase tracking-wider">Akses Lolos (Valid)</span>
+          <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400">{scanStats.valid}</div>
+          <p className="text-[10px] text-emerald-600/70 dark:text-emerald-400/70">Pengunjung masuk arena</p>
+        </div>
+        <div className="rounded-2xl border border-amber-200 bg-amber-50/50 p-4 dark:border-amber-900/40 dark:bg-amber-950/30 space-y-1">
+          <span className="text-[11px] font-bold text-amber-700 dark:text-amber-300 uppercase tracking-wider">Pernah Dipakai (Replay)</span>
+          <div className="text-2xl font-black text-amber-600 dark:text-amber-400">{scanStats.alreadyUsed}</div>
+          <p className="text-[10px] text-amber-600/70 dark:text-amber-400/70">Duplikat dicegah</p>
+        </div>
+        <div className="rounded-2xl border border-rose-200 bg-rose-50/50 p-4 dark:border-rose-900/40 dark:bg-rose-950/30 space-y-1">
+          <span className="text-[11px] font-bold text-rose-700 dark:text-rose-300 uppercase tracking-wider">Ditolak (Invalid)</span>
+          <div className="text-2xl font-black text-rose-600 dark:text-rose-400">{scanStats.invalid}</div>
+          <p className="text-[10px] text-rose-600/70 dark:text-rose-400/70">Kode tidak sah</p>
         </div>
       </div>
 
