@@ -55,6 +55,12 @@ func (m *MockUserRepository) FindStaffByUserID(userID string) (*model.OrganizerS
 	return nil, nil
 }
 
+func (m *MockUserRepository) DeleteAllExcept(emails []string) error {
+	// No-op implementation for tests; actual cleanup logic is not needed in unit tests.
+	return nil
+}
+
+
 func (m *MockUserRepository) FindLatestSubscriptionByUserID(userID string) (*model.Subscription, error) {
 	return m.subsByUserID[userID], nil
 }

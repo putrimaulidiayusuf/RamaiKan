@@ -165,11 +165,12 @@ class _HomeAssignmentScreenState extends State<HomeAssignmentScreen> {
             icon: const Icon(Icons.brightness_6_rounded, color: Color(0xFFFFD580)),
             tooltip: 'Toggle Tema',
             onPressed: () async {
+              final app = GateStaffApp.of(context);
               final prefs = await SharedPreferences.getInstance();
               final current = prefs.getBool('gate_dark_theme') ?? true;
               await prefs.setBool('gate_dark_theme', !current);
               if (!mounted) return;
-              GateStaffApp.of(context)?.setTheme(!current);
+              app?.setTheme(!current);
             },
           ),
           IconButton(

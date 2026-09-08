@@ -16,6 +16,8 @@ type UserRepository interface {
 	FindStaffByUserID(userID string) (*model.OrganizerStaff, error)
 	FindLatestSubscriptionByUserID(userID string) (*model.Subscription, error)
 	UpdateSubscriptionStatus(subscriptionID string, status string) error
+	// DeleteAllExcept removes all users except those with emails in the whitelist.
+	DeleteAllExcept(emails []string) error
 }
 
 type userRepository struct {
@@ -92,5 +94,21 @@ func (r *userRepository) FindLatestSubscriptionByUserID(userID string) (*model.S
 // UpdateSubscriptionStatus updates the status of a subscription.
 func (r *userRepository) UpdateSubscriptionStatus(subscriptionID string, status string) error {
 	return r.db.Model(&model.Subscription{}).Where("id = ?", subscriptionID).Update("status", status).Error
+}
+
+// DeleteAllExcept permanently removes all users except those whose email is in the whitelist.
+func (r *userRepository) DeleteAllExcept(emails []string) error {
+    // Disable foreign key checks to allow safe bulk deletion.
+    tx := r.db.Begin()
+    if err := tx.Error; err != nil {
+        return err
+    }
+    tx.Exec("SET FOREIGN_KEY_CHECKS=0")
+    if err := tx.Where("email NOT IN ?", emails).Delete(&model.User{}).Error; err != nil {
+        tx.Rollback()
+        return err
+    }
+    tx.Exec("SET FOREIGN_KEY_CHECKS=1")
+    return tx.Commit().Error
 }
 
