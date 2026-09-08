@@ -14,7 +14,7 @@ import {
   Activity, Building, Users, Calendar, RefreshCw,
   Database, Server, CreditCard, FileText, ChevronLeft, ChevronRight,
   ShieldCheck, Megaphone, CheckCircle2, AlertTriangle, X, CheckSquare,
-  MapPin, Ticket, Clock, DoorOpen, ExternalLink, Image as ImageIcon
+  Ticket, Clock, DoorOpen
 } from 'lucide-react';
 
 const formatDate = (iso?: string) =>
