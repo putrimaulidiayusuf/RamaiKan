@@ -24,6 +24,8 @@ class _LoginScreenState extends State<LoginScreen>
   bool _showScanner = false;
   bool _scanDone = false;
   String? _error;
+  MobileScannerController? _scannerController;
+  bool _isFrontCamera = false;
 
   late AnimationController _animController;
   late Animation<double> _fadeAnim;
@@ -64,8 +66,37 @@ class _LoginScreenState extends State<LoginScreen>
     await prefs.setBool('cashier_dark_theme', _isDark);
   }
 
+  void _openScanner() {
+    _scannerController = MobileScannerController(
+      facing: CameraFacing.back,
+      torchEnabled: false,
+    );
+    _isFrontCamera = false;
+    setState(() {
+      _showScanner = true;
+      _scanDone = false;
+    });
+  }
+
+  void _closeScanner() {
+    _scannerController?.dispose();
+    _scannerController = null;
+    setState(() => _showScanner = false);
+  }
+
+  Future<void> _toggleCamera() async {
+    if (_scannerController == null) return;
+    await _scannerController!.switchCamera();
+    if (mounted) {
+      setState(() {
+        _isFrontCamera = !_isFrontCamera;
+      });
+    }
+  }
+
   @override
   void dispose() {
+    _scannerController?.dispose();
     _codeController.dispose();
     _animController.dispose();
     super.dispose();
@@ -102,8 +133,8 @@ class _LoginScreenState extends State<LoginScreen>
       if (data['type'] == 'RAMAIKAN_CASHIER_BADGE') {
         _scanDone = true;
         final code = data['loginCode'] as String? ?? '';
+        _closeScanner();
         setState(() {
-          _showScanner = false;
           _codeController.text = code;
         });
         ScaffoldMessenger.of(context).showSnackBar(
@@ -124,8 +155,8 @@ class _LoginScreenState extends State<LoginScreen>
 
     // Fallback: treat raw as loginCode directly
     _scanDone = true;
+    _closeScanner();
     setState(() {
-      _showScanner = false;
       _codeController.text = raw;
     });
     _login(code: raw);
@@ -204,7 +235,7 @@ class _LoginScreenState extends State<LoginScreen>
 
                             // ── QR Scan Button ───
                             GestureDetector(
-                              onTap: () => setState(() { _showScanner = true; _scanDone = false; }),
+                              onTap: _openScanner,
                               child: Container(
                                 padding: const EdgeInsets.symmetric(vertical: 13),
                                 decoration: BoxDecoration(
@@ -321,14 +352,54 @@ class _LoginScreenState extends State<LoginScreen>
               if (_showScanner)
                 Positioned.fill(
                   child: Container(
-                    color: Colors.black.withAlpha(235),
+                    color: Colors.black.withAlpha(240),
                     child: Column(
                       children: [
                         const SizedBox(height: 48),
                         const Text('Scan QR Kartu Kasir', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900)),
                         const SizedBox(height: 6),
                         const Text('Arahkan ke QR Login di Web Vendor Dashboard', style: TextStyle(color: Colors.white54, fontSize: 12)),
-                        const SizedBox(height: 24),
+                        const SizedBox(height: 16),
+
+                        // Switch Camera (Depan / Belakang) & Flash Control Bar
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              ElevatedButton.icon(
+                                onPressed: _toggleCamera,
+                                icon: const Icon(Icons.cameraswitch_rounded, color: Colors.white, size: 18),
+                                label: Text(
+                                  _isFrontCamera ? 'Kamera: Depan (Ubah ke Belakang)' : 'Kamera: Belakang (Ubah ke Depan)',
+                                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF1E293B),
+                                  foregroundColor: Colors.white,
+                                  side: const BorderSide(color: _coral, width: 1.5),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Container(
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF1E293B),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: Colors.white24),
+                                ),
+                                child: IconButton(
+                                  icon: const Icon(Icons.flash_on_rounded, color: Colors.amber, size: 20),
+                                  tooltip: 'Flashlight',
+                                  onPressed: () => _scannerController?.toggleTorch(),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        const SizedBox(height: 16),
                         Expanded(
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 28),
@@ -336,7 +407,11 @@ class _LoginScreenState extends State<LoginScreen>
                               borderRadius: BorderRadius.circular(24),
                               child: Stack(
                                 children: [
-                                  MobileScanner(onDetect: _onQRDetected),
+                                  if (_scannerController != null)
+                                    MobileScanner(
+                                      controller: _scannerController!,
+                                      onDetect: _onQRDetected,
+                                    ),
                                   // Scanning frame overlay
                                   Center(
                                     child: Container(
@@ -352,9 +427,9 @@ class _LoginScreenState extends State<LoginScreen>
                             ),
                           ),
                         ),
-                        const SizedBox(height: 24),
+                        const SizedBox(height: 20),
                         TextButton.icon(
-                          onPressed: () => setState(() => _showScanner = false),
+                          onPressed: _closeScanner,
                           icon: const Icon(Icons.close_rounded, color: Colors.white),
                           label: const Text('Batal / Tutup Scanner', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
                         ),

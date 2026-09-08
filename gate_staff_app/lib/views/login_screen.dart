@@ -25,6 +25,8 @@ class _LoginScreenState extends State<LoginScreen> with TickerProviderStateMixin
   String? _errorMessage;
   bool _showScanner = false;
   bool _scanDone = false;
+  MobileScannerController? _scannerController;
+  bool _isFrontCamera = false;
 
   late AnimationController _fadeCtrl;
   late Animation<double> _fadeAnim;
@@ -62,8 +64,37 @@ class _LoginScreenState extends State<LoginScreen> with TickerProviderStateMixin
     await prefs.setBool('gate_dark_theme', _isDark);
   }
 
+  void _openScanner() {
+    _scannerController = MobileScannerController(
+      facing: CameraFacing.back,
+      torchEnabled: false,
+    );
+    _isFrontCamera = false;
+    setState(() {
+      _showScanner = true;
+      _scanDone = false;
+    });
+  }
+
+  void _closeScanner() {
+    _scannerController?.dispose();
+    _scannerController = null;
+    setState(() => _showScanner = false);
+  }
+
+  Future<void> _toggleCamera() async {
+    if (_scannerController == null) return;
+    await _scannerController!.switchCamera();
+    if (mounted) {
+      setState(() {
+        _isFrontCamera = !_isFrontCamera;
+      });
+    }
+  }
+
   @override
   void dispose() {
+    _scannerController?.dispose();
     _staffCodeController.dispose();
     _emailController.dispose();
     _passwordController.dispose();
@@ -97,8 +128,8 @@ class _LoginScreenState extends State<LoginScreen> with TickerProviderStateMixin
       final data = json.decode(raw) as Map<String, dynamic>;
       if (data['type'] == 'RAMAIKAN_STAFF_BADGE') {
         _scanDone = true;
+        _closeScanner();
         setState(() {
-          _showScanner = false;
           _emailController.text = data['email'] ?? '';
           _staffCodeController.text = data['staffCode'] ?? '';
         });
@@ -195,7 +226,7 @@ class _LoginScreenState extends State<LoginScreen> with TickerProviderStateMixin
 
                             // ─── QR Scan Button ───
                             GestureDetector(
-                              onTap: () => setState(() { _showScanner = true; _scanDone = false; }),
+                              onTap: _openScanner,
                               child: Container(
                                 padding: const EdgeInsets.symmetric(vertical: 12),
                                 decoration: BoxDecoration(
@@ -330,28 +361,84 @@ class _LoginScreenState extends State<LoginScreen> with TickerProviderStateMixin
               if (_showScanner)
                 Positioned.fill(
                   child: Container(
-                    color: Colors.black.withAlpha(230),
+                    color: Colors.black.withAlpha(235),
                     child: Column(
                       children: [
                         const SizedBox(height: 40),
                         const Text('Scan QR Kartu Tugas Petugas', style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800)),
-                        const SizedBox(height: 8),
+                        const SizedBox(height: 6),
                         const Text('Arahkan kamera ke QR di halaman web Organizer', style: TextStyle(color: Colors.white54, fontSize: 12)),
-                        const SizedBox(height: 20),
+                        const SizedBox(height: 16),
+
+                        // Switch Camera (Depan / Belakang) & Flash Control Bar
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 24),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              ElevatedButton.icon(
+                                onPressed: _toggleCamera,
+                                icon: const Icon(Icons.cameraswitch_rounded, color: Colors.white, size: 18),
+                                label: Text(
+                                  _isFrontCamera ? 'Kamera: Depan (Ubah ke Belakang)' : 'Kamera: Belakang (Ubah ke Depan)',
+                                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+                                ),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF1E293B),
+                                  foregroundColor: Colors.white,
+                                  side: const BorderSide(color: _coral, width: 1.5),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              Container(
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF1E293B),
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: Colors.white24),
+                                ),
+                                child: IconButton(
+                                  icon: const Icon(Icons.flash_on_rounded, color: Colors.amber, size: 20),
+                                  tooltip: 'Flashlight',
+                                  onPressed: () => _scannerController?.toggleTorch(),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+
+                        const SizedBox(height: 16),
                         Expanded(
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 32),
                             child: ClipRRect(
                               borderRadius: BorderRadius.circular(24),
-                              child: MobileScanner(
-                                onDetect: _onQRDetected,
+                              child: Stack(
+                                children: [
+                                  if (_scannerController != null)
+                                    MobileScanner(
+                                      controller: _scannerController!,
+                                      onDetect: _onQRDetected,
+                                    ),
+                                  Center(
+                                    child: Container(
+                                      width: 200,
+                                      height: 200,
+                                      decoration: BoxDecoration(
+                                        border: Border.all(color: _coral, width: 3),
+                                        borderRadius: BorderRadius.circular(16),
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
                         ),
-                        const SizedBox(height: 24),
+                        const SizedBox(height: 20),
                         TextButton.icon(
-                          onPressed: () => setState(() => _showScanner = false),
+                          onPressed: _closeScanner,
                           icon: const Icon(Icons.close_rounded, color: Colors.white),
                           label: const Text('Tutup Scanner', style: TextStyle(color: Colors.white)),
                         ),

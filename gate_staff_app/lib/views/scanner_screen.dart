@@ -24,7 +24,17 @@ class _ScannerScreenState extends State<ScannerScreen> {
   final AuthService _authService = AuthService();
 
   bool _isProcessing = false;
+  bool _isFrontCamera = false;
   final TextEditingController _manualCodeController = TextEditingController();
+
+  Future<void> _switchCamera() async {
+    await _cameraController.switchCamera();
+    if (mounted) {
+      setState(() {
+        _isFrontCamera = !_isFrontCamera;
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -186,8 +196,9 @@ class _ScannerScreenState extends State<ScannerScreen> {
             onPressed: () => _cameraController.toggleTorch(),
           ),
           IconButton(
-            icon: const Icon(Icons.cameraswitch, color: Colors.white),
-            onPressed: () => _cameraController.switchCamera(),
+            tooltip: _isFrontCamera ? 'Ganti ke Kamera Belakang' : 'Ganti ke Kamera Depan',
+            icon: const Icon(Icons.cameraswitch_rounded, color: Colors.white),
+            onPressed: _switchCamera,
           ),
         ],
       ),
@@ -204,6 +215,45 @@ class _ScannerScreenState extends State<ScannerScreen> {
                 }
               }
             },
+          ),
+
+          // Floating Top Camera Switch Pill
+          Positioned(
+            top: 16,
+            left: 20,
+            right: 20,
+            child: Center(
+              child: InkWell(
+                onTap: _switchCamera,
+                borderRadius: BorderRadius.circular(20),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withAlpha(200),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: const Color(0xFFEC5B13), width: 1.5),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withAlpha(100),
+                        blurRadius: 8,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.cameraswitch_rounded, color: Color(0xFFEC5B13), size: 18),
+                      const SizedBox(width: 8),
+                      Text(
+                        _isFrontCamera ? 'Aktif: Kamera Depan (Tap ganti ke Belakang)' : 'Aktif: Kamera Belakang (Tap ganti ke Depan)',
+                        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ),
 
           // Scanner Overlay Frame
