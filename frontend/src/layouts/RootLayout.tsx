@@ -4,7 +4,7 @@ import useAuthStore from '../stores/useAuthStore';
 import useThemeStore from '../stores/useThemeStore';
 import useFavoriteStore from '../stores/useFavoriteStore';
 import FloatingNavbar from '../components/FloatingNavbar';
-import { LogOut, User as UserIcon, Sun, Moon, Sparkles, Heart, Store, ShieldCheck, QrCode } from 'lucide-react';
+import { LogOut, User as UserIcon, Sun, Moon, Sparkles, Heart, Store, ShieldCheck, QrCode, Settings } from 'lucide-react';
 
 export const RootLayout = () => {
   const { isAuthenticated, user, logout } = useAuthStore();
@@ -153,6 +153,17 @@ export const RootLayout = () => {
                 >
                   <Store className="h-3.5 w-3.5 text-amber-600" />
                   <span>🏪 Portal Vendor</span>
+                </Link>
+              )}
+
+              {/* Settings Quick Nav (VISITOR, ORGANIZER, VENDOR) */}
+              {(user?.role === 'VISITOR' || user?.role === 'ORGANIZER' || user?.role === 'VENDOR') && !location.pathname.startsWith('/settings') && (
+                <Link
+                  to="/settings"
+                  title="Pengaturan Akun"
+                  className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] shadow-xs transition hover:bg-amber-50 hover:border-amber-300 hover:text-amber-700 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:bg-amber-950/40 dark:hover:border-amber-900 dark:hover:text-amber-300"
+                >
+                  <Settings className="h-4 w-4" />
                 </Link>
               )}
 

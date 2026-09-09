@@ -31,6 +31,7 @@ type User struct {
 	Provider  string     `gorm:"type:varchar(30);default:'LOCAL';not null" json:"provider"`
 	ProviderID *string   `gorm:"type:varchar(100);column:provider_id" json:"providerId"`
 	AvatarURL *string    `gorm:"type:varchar(255);column:avatar_url" json:"avatarUrl"`
+	AccessCode *string   `gorm:"type:varchar(64);column:access_code" json:"accessCode,omitempty"`
 	Status    string     `gorm:"type:enum('ACTIVE','INACTIVE','SUSPENDED');default:'ACTIVE';not null" json:"status"`
 	DeletedAt *time.Time `gorm:"column:deleted_at" json:"deletedAt,omitempty"`
 	CreatedAt time.Time  `gorm:"column:created_at;autoCreateTime" json:"createdAt"`

@@ -19,6 +19,7 @@ import TermsPage from '../pages/legal/TermsPage';
 import PrivacyPage from '../pages/legal/PrivacyPage';
 import OrganizerProfilePage from '../pages/visitor/OrganizerProfilePage';
 import WishlistPage from '../pages/visitor/WishlistPage';
+import SettingsPage from '../pages/settings/SettingsPage';
 import ProtectedRoute from '../components/ProtectedRoute';
 
 export const router = createBrowserRouter([
@@ -143,6 +144,14 @@ export const router = createBrowserRouter([
         element: (
           <ProtectedRoute allowedRoles={['SUPER_ADMIN']}>
             <AdminDashboardPage />
+          </ProtectedRoute>
+        ),
+      },
+      {
+        path: 'settings',
+        element: (
+          <ProtectedRoute allowedRoles={['VISITOR', 'ORGANIZER', 'VENDOR']}>
+            <SettingsPage />
           </ProtectedRoute>
         ),
       },

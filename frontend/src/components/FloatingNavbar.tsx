@@ -4,7 +4,7 @@ import useThemeStore from '../stores/useThemeStore';
 import { useMyActiveTickets } from '../hooks/useTicketing';
 import {
   Compass, Ticket, Wallet, Home, Sun, Moon,
-  Store, Shield
+  Store, Shield, Settings
 } from 'lucide-react';
 import type { Ticket as TicketType } from '../types';
 
@@ -87,6 +87,17 @@ export const FloatingNavbar = () => {
         path: user.role === 'GATE_STAFF' ? '/gate' : '/admin',
         icon: Shield,
         activeBg: 'bg-red-600/15 text-red-700 dark:bg-red-600/25 dark:text-red-300',
+      });
+    }
+
+    // Settings shortcut for VISITOR, ORGANIZER, VENDOR
+    if (user?.role === 'VISITOR' || user?.role === 'ORGANIZER' || user?.role === 'VENDOR') {
+      navItems.push({
+        label: 'Pengaturan',
+        shortLabel: 'Atur',
+        path: '/settings',
+        icon: Settings,
+        activeBg: 'bg-amber-500/15 text-amber-700 dark:bg-amber-500/25 dark:text-amber-300',
       });
     }
 

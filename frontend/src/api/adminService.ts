@@ -16,6 +16,7 @@ import type {
   UserAdmin,
   CreateUserPayload,
   UpdateUserPayload,
+  AccessCodeUser,
 } from '../types';
 
 export const adminService = {
@@ -61,6 +62,38 @@ export const adminService = {
 
   restoreUser: async (id: string) => {
     const response = await apiClient.post<ApiResponse<UserAdmin>>(`/admin/users/${id}/restore`);
+    return response.data;
+  },
+
+  // Account Settings Access Codes (CRUD & Random generator)
+  listAccessCodes: async (page = 1, limit = 10, search = '', role = 'ALL', hasCode = 'ALL') => {
+    const response = await apiClient.get<PaginatedResponse<AccessCodeUser>>('/admin/access-codes', {
+      params: { page, limit, search, role, hasCode },
+    });
+    return response.data;
+  },
+
+  updateAccessCode: async (userId: string, accessCode: string) => {
+    const response = await apiClient.patch<ApiResponse<AccessCodeUser>>(`/admin/access-codes/${userId}`, {
+      accessCode,
+    });
+    return response.data;
+  },
+
+  generateRandomAccessCode: async (userId: string) => {
+    const response = await apiClient.post<ApiResponse<AccessCodeUser>>(`/admin/access-codes/${userId}/random`);
+    return response.data;
+  },
+
+  deleteAccessCode: async (userId: string) => {
+    const response = await apiClient.delete<ApiResponse<any>>(`/admin/access-codes/${userId}`);
+    return response.data;
+  },
+
+  batchGenerateAccessCodes: async () => {
+    const response = await apiClient.post<ApiResponse<{ updatedCount: number; message: string }>>(
+      '/admin/access-codes/batch-random'
+    );
     return response.data;
   },
 

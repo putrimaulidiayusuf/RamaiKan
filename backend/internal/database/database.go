@@ -57,6 +57,13 @@ func Connect(cfg *config.Config) (*gorm.DB, error) {
 		_ = db.Exec("ALTER TABLE `users` ADD COLUMN `deleted_at` DATETIME NULL AFTER `status`").Error
 	}
 
+	// Ensure access_code column exists in users table for settings page security
+	var accessCodeColCount int64
+	_ = db.Raw("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'access_code'").Scan(&accessCodeColCount)
+	if accessCodeColCount == 0 {
+		_ = db.Exec("ALTER TABLE `users` ADD COLUMN `access_code` VARCHAR(64) NULL AFTER `role`").Error
+	}
+
 	// Ensure CASHIER role is present in users table enum
 	_ = db.Exec("ALTER TABLE `users` MODIFY COLUMN `role` ENUM('VISITOR','ORGANIZER','GATE_STAFF','VENDOR','CASHIER','SUPER_ADMIN') NOT NULL").Error
 

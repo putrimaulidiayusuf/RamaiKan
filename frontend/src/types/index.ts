@@ -8,6 +8,7 @@ export * from './organizer';
 export * from './admin';
 export * from './favorite';
 export * from './product';
+export * from './settings';
 
 export interface ApiResponse<T> {
   success: boolean;
