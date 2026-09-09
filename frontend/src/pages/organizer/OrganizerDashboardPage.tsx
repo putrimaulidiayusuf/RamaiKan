@@ -406,7 +406,6 @@ export const OrganizerDashboardPage = () => {
   const [gateStaffEmail, setGateStaffEmail] = useState('');
   const [gateStaffPassword, setGateStaffPassword] = useState('');
   const [gateStaffCode, setGateStaffCode] = useState('');
-  const [gateStaffPhone, setGateStaffPhone] = useState('');
   const [isSubmittingGateStaff, setIsSubmittingGateStaff] = useState(false);
 
   // Vendor state

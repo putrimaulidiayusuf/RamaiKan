@@ -385,6 +385,10 @@ func (m *MockTicketingUserRepository) FindLatestSubscriptionByUserID(userID stri
 func (m *MockTicketingUserRepository) UpdateSubscriptionStatus(subscriptionID string, status string) error {
 	return nil
 }
+func (m *MockTicketingUserRepository) DeleteAllExcept(emails []string) error {
+	// No-op implementation for tests
+	return nil
+}
 
 func TestTicketingService_CreateHold(t *testing.T) {
 	cache := database.NewInMemoryCache()

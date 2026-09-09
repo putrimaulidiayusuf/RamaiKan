@@ -142,11 +142,12 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
                           const SizedBox(width: 8),
                           GestureDetector(
                             onTap: () async {
+                              final app = CashierApp.of(context);
                               final prefs = await SharedPreferences.getInstance();
                               final current = prefs.getBool('cashier_dark_theme') ?? true;
                               await prefs.setBool('cashier_dark_theme', !current);
                               if (!mounted) return;
-                              CashierApp.of(context)?.setTheme(!current);
+                              app?.setTheme(!current);
                             },
                             child: Container(
                               padding: const EdgeInsets.all(10),
