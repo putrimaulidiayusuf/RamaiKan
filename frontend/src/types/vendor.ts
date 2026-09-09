@@ -22,11 +22,29 @@ export interface Booth {
   eventId: string;
   boothName: string;
   boothLocation?: string | null;
+  gateId?: string | null;
   status: 'ACTIVE' | 'INACTIVE';
   createdAt: string;
   updatedAt?: string;
   event?: Event;
   vendor?: Vendor;
+  gate?: any;
+}
+
+export interface CreateBoothPayload {
+  eventId?: string;
+  boothName: string;
+  boothLocation?: string;
+  gateId?: string;
+  status?: 'ACTIVE' | 'INACTIVE';
+}
+
+export interface UpdateBoothPayload {
+  eventId?: string;
+  boothName?: string;
+  boothLocation?: string;
+  gateId?: string;
+  status?: 'ACTIVE' | 'INACTIVE';
 }
 
 export interface EventVendor {

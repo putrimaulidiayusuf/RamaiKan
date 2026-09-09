@@ -94,6 +94,11 @@ func (m *MockEventRepository) Update(event *model.Event) error {
 	return nil
 }
 
+func (m *MockEventRepository) Delete(id string, tenantID string) error {
+	delete(m.events, id)
+	return nil
+}
+
 func (m *MockEventRepository) CheckVenueExists(venueID string, tenantID string) (bool, error) {
 	venue, ok := m.venues[venueID]
 	if ok && venue.TenantID == tenantID {

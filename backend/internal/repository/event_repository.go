@@ -16,6 +16,7 @@ type EventRepository interface {
 	FindPublicByID(id string) (*model.Event, error)
 	FindAllPublic(page, limit int) ([]model.Event, int64, error)
 	Update(event *model.Event) error
+	Delete(id string, tenantID string) error
 	CheckVenueExists(venueID string, tenantID string) (bool, error)
 	GetSalesReport(eventID string) (totalSales float64, ticketsSold int, targetCapacity int, err error)
 	GetAttendees(eventID string, page, limit int) ([]model.Ticket, int64, error)
@@ -129,6 +130,61 @@ func (r *eventRepository) FindAllPublic(page, limit int) ([]model.Event, int64, 
 // Update saves modification to an event record.
 func (r *eventRepository) Update(event *model.Event) error {
 	return r.db.Save(event).Error
+}
+
+// Delete removes an event and its dependent records (schedules, categories, seats, holds, payouts, gates, booths, etc.) safely.
+func (r *eventRepository) Delete(id string, tenantID string) error {
+	tx := r.db.Begin()
+	defer func() {
+		if rec := recover(); rec != nil {
+			tx.Rollback()
+		}
+	}()
+
+	// 1. Delete banner promotions, shares, favorites
+	tx.Exec("DELETE FROM banner_promotions WHERE event_id = ?", id)
+	tx.Exec("DELETE FROM event_shares WHERE event_id = ?", id)
+	tx.Exec("DELETE FROM favorites WHERE event_id = ?", id)
+
+	// 2. Clear booths and vendor transactions
+	tx.Exec("DELETE FROM booth_transactions WHERE booth_id IN (SELECT id FROM booths WHERE event_id = ?)", id)
+	tx.Exec("DELETE FROM pos_orders WHERE booth_id IN (SELECT id FROM booths WHERE event_id = ?)", id)
+	tx.Exec("UPDATE products SET booth_id = NULL WHERE booth_id IN (SELECT id FROM booths WHERE event_id = ?)", id)
+	tx.Exec("DELETE FROM event_vendors WHERE event_id = ?", id)
+	tx.Exec("DELETE FROM booths WHERE event_id = ?", id)
+
+	// 3. Clear ticket holds, payouts, seats
+	tx.Exec("DELETE FROM ticket_holds WHERE event_id = ?", id)
+	tx.Exec("DELETE FROM event_payouts WHERE event_id = ?", id)
+	tx.Exec("DELETE FROM seats WHERE event_id = ?", id)
+
+	// 4. Clear orders, payments, order items, and tickets associated with this event
+	var evOrderIDs []string
+	tx.Table("orders").Where("event_id = ?", id).Pluck("id", &evOrderIDs)
+	if len(evOrderIDs) > 0 {
+		tx.Exec("DELETE FROM payments WHERE order_id IN (?)", evOrderIDs)
+		tx.Exec("DELETE FROM tickets WHERE order_id IN (?)", evOrderIDs)
+		tx.Exec("DELETE FROM order_items WHERE order_id IN (?)", evOrderIDs)
+		tx.Exec("DELETE FROM orders WHERE id IN (?)", evOrderIDs)
+	}
+
+	// 5. Clear tickets, ticket categories, event schedules
+	tx.Exec("DELETE FROM tickets WHERE ticket_category_id IN (SELECT id FROM ticket_categories WHERE event_id = ?)", id)
+	tx.Exec("DELETE FROM ticket_categories WHERE event_id = ?", id)
+	tx.Exec("DELETE FROM event_schedules WHERE event_id = ?", id)
+
+	// 6. Clear gates and logs
+	tx.Exec("DELETE FROM gate_logs WHERE gate_id IN (SELECT id FROM gates WHERE event_id = ?)", id)
+	tx.Exec("DELETE FROM gates WHERE event_id = ?", id)
+	tx.Exec("DELETE FROM event_layouts WHERE event_id = ?", id)
+
+	// 7. Delete event record
+	if err := tx.Exec("DELETE FROM events WHERE id = ? AND tenant_id = ?", id, tenantID).Error; err != nil {
+		tx.Rollback()
+		return err
+	}
+
+	return tx.Commit().Error
 }
 
 // CheckVenueExists verifies that a venue exists and belongs to the given tenant.

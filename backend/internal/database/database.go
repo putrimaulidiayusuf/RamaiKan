@@ -6,13 +6,13 @@ import (
 	"time"
 
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/config"
+	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/model"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
 
 // Connect establishes a connection to the MariaDB database using GORM.
-// It does NOT run AutoMigrate — the database schema is managed externally via schema.sql.
 func Connect(cfg *config.Config) (*gorm.DB, error) {
 	// Configure GORM logger based on environment
 	var logLevel logger.LogLevel
@@ -49,6 +49,26 @@ func Connect(cfg *config.Config) (*gorm.DB, error) {
 
 	log.Printf("[DB] Connected to MariaDB: %s@%s:%s/%s",
 		cfg.DBUser, cfg.DBHost, cfg.DBPort, cfg.DBName)
+
+	// Ensure deleted_at column exists in users table for soft-delete & 7-day restore
+	var colCount int64
+	_ = db.Raw("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'deleted_at'").Scan(&colCount)
+	if colCount == 0 {
+		_ = db.Exec("ALTER TABLE `users` ADD COLUMN `deleted_at` DATETIME NULL AFTER `status`").Error
+	}
+
+	// Ensure CASHIER role is present in users table enum
+	_ = db.Exec("ALTER TABLE `users` MODIFY COLUMN `role` ENUM('VISITOR','ORGANIZER','GATE_STAFF','VENDOR','CASHIER','SUPER_ADMIN') NOT NULL").Error
+
+	// Safe auto-migration for Cashier & POS tables
+	if err := db.AutoMigrate(
+		&model.Cashier{},
+		&model.CashierAssignment{},
+		&model.PosOrder{},
+		&model.PosOrderItem{},
+	); err != nil {
+		log.Printf("[DB] AutoMigrate warning (tables may already exist): %v", err)
+	}
 
 	return db, nil
 }

@@ -589,6 +589,82 @@ func (h *VendorHandler) ListMyBooths(c *gin.Context) {
 	})
 }
 
+// POST /vendors/booths - Create a new booth for the vendor
+func (h *VendorHandler) CreateBooth(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+
+	var req service.CreateBoothRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	booth, err := h.vendorSvc.CreateVendorBooth(userID, &req)
+	if err != nil {
+		if errors.Is(err, service.ErrVendorNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusBadRequest, "CREATE_BOOTH_FAILED", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"success": true,
+		"data":    booth,
+	})
+}
+
+// PATCH /vendors/booths/:id - Update booth details
+func (h *VendorHandler) UpdateBooth(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	boothID := c.Param("id")
+
+	var req service.UpdateBoothRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	booth, err := h.vendorSvc.UpdateVendorBooth(userID, boothID, &req)
+	if err != nil {
+		if errors.Is(err, service.ErrVendorNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusBadRequest, "UPDATE_BOOTH_FAILED", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    booth,
+	})
+}
+
+// DELETE /vendors/booths/:id - Delete a vendor booth
+func (h *VendorHandler) DeleteBooth(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	boothID := c.Param("id")
+
+	if err := h.vendorSvc.DeleteVendorBooth(userID, boothID); err != nil {
+		if errors.Is(err, service.ErrVendorNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusBadRequest, "DELETE_BOOTH_FAILED", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "Booth berhasil dihapus",
+	})
+}
+
 // POST /vendors/gates - Create a new vendor booth gate
 func (h *VendorHandler) CreateGate(c *gin.Context) {
 	userIDVal, _ := c.Get("userId")

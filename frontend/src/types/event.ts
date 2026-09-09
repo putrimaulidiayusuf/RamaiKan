@@ -39,6 +39,20 @@ export interface Event {
   promotionDescription?: string | null;
   promotionStatus?: 'NONE' | 'REQUESTED' | 'APPROVED' | 'REJECTED';
   adminReviewChecklist?: string | null;
+  isVerified?: boolean;
+  organizerId?: string;
+  organizer?: {
+    id?: string;
+    companyName?: string;
+    name?: string;
+    phone?: string;
+    email?: string;
+    user?: {
+      name?: string;
+      email?: string;
+      phone?: string;
+    };
+  };
   status: EventStatus;
   seatLayoutUrl?: string | null;
   venueId: string;

@@ -68,6 +68,40 @@ export const useVendorBooths = () => {
   });
 };
 
+export const useCreateVendorBooth = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: vendorService.createBooth,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['vendor', 'booths'] });
+      queryClient.invalidateQueries({ queryKey: ['vendor', 'overview'] });
+    },
+  });
+};
+
+export const useUpdateVendorBooth = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ boothId, payload }: { boothId: string; payload: import('../types/vendor').UpdateBoothPayload }) =>
+      vendorService.updateBooth(boothId, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['vendor', 'booths'] });
+      queryClient.invalidateQueries({ queryKey: ['vendor', 'overview'] });
+    },
+  });
+};
+
+export const useDeleteVendorBooth = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: vendorService.deleteBooth,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['vendor', 'booths'] });
+      queryClient.invalidateQueries({ queryKey: ['vendor', 'overview'] });
+    },
+  });
+};
+
 // ==========================================
 // Organizer-side Hooks
 // ==========================================

@@ -29,6 +29,8 @@ type VendorRepository interface {
 	ListEventVendorsByEventID(eventID string, status string) ([]model.EventVendor, error)
 	ListEventVendorsByVendorID(vendorID string, evType string) ([]model.EventVendor, error)
 	CreateBooth(booth *model.Booth) error
+	UpdateBooth(booth *model.Booth) error
+	DeleteBooth(id string) error
 	FindBoothsByEventID(eventID string) ([]model.Booth, error)
 	FindBoothsWithEventByVendorID(vendorID string) ([]model.Booth, error)
 	GetVendorOverviewMetrics(boothIDs []string) (todaySales float64, totalTx int64, successTx int64, refundTx int64, err error)
@@ -85,6 +87,44 @@ func (r *vendorRepository) FindVendorByOwnerID(ownerID string) (*model.Vendor, e
 	err := r.db.Where("owner_id = ?", ownerID).First(&vendor).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
+			var user model.User
+			if uErr := r.db.Where("id = ?", ownerID).First(&user).Error; uErr == nil {
+				// 1. Try matching by email
+				if vErr := r.db.Where("email = ?", user.Email).First(&vendor).Error; vErr == nil {
+					vendor.OwnerID = &ownerID
+					_ = r.db.Save(&vendor)
+					return &vendor, nil
+				}
+				// 2. If user is VENDOR role, auto-provision default vendor record so product/booth management succeeds
+				tenantID := ""
+				if user.TenantID != nil && *user.TenantID != "" {
+					tenantID = *user.TenantID
+				} else {
+					var tenant model.Tenant
+					if tErr := r.db.Order("created_at ASC").First(&tenant).Error; tErr == nil {
+						tenantID = tenant.ID
+					}
+				}
+				var org model.Organizer
+				_ = r.db.Order("created_at ASC").First(&org)
+
+				newVendor := model.Vendor{
+					ID:          ownerID,
+					TenantID:    tenantID,
+					OrganizerID: org.ID,
+					OwnerID:     &ownerID,
+					Name:        user.Name + " Merchant Store",
+					Type:        model.VendorTypeFood,
+					Phone:       user.Phone,
+					Email:       &user.Email,
+					Status:      model.VendorStatusActive,
+					CreatedAt:   time.Now(),
+					UpdatedAt:   time.Now(),
+				}
+				if cErr := r.db.Create(&newVendor).Error; cErr == nil {
+					return &newVendor, nil
+				}
+			}
 			return nil, nil
 		}
 		return nil, err
@@ -164,7 +204,7 @@ func (r *vendorRepository) UpdateEventVendor(ev *model.EventVendor) error {
 
 func (r *vendorRepository) FindEventVendorByID(id string) (*model.EventVendor, error) {
 	var ev model.EventVendor
-	err := r.db.Preload("Event").Preload("Vendor").Preload("Booth").Where("id = ?", id).First(&ev).Error
+	err := r.db.Preload("Event").Preload("Event.Venue").Preload("Event.Organizer").Preload("Event.Organizer.User").Preload("Vendor").Preload("Vendor.Owner").Preload("Booth").Where("id = ?", id).First(&ev).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -176,7 +216,7 @@ func (r *vendorRepository) FindEventVendorByID(id string) (*model.EventVendor, e
 
 func (r *vendorRepository) FindEventVendorByEventAndVendor(eventID, vendorID string) (*model.EventVendor, error) {
 	var ev model.EventVendor
-	err := r.db.Preload("Event").Preload("Vendor").Preload("Booth").Where("event_id = ? AND vendor_id = ?", eventID, vendorID).First(&ev).Error
+	err := r.db.Preload("Event").Preload("Event.Venue").Preload("Event.Organizer").Preload("Event.Organizer.User").Preload("Vendor").Preload("Vendor.Owner").Preload("Booth").Where("event_id = ? AND vendor_id = ?", eventID, vendorID).First(&ev).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -188,7 +228,7 @@ func (r *vendorRepository) FindEventVendorByEventAndVendor(eventID, vendorID str
 
 func (r *vendorRepository) ListEventVendorsByEventID(eventID string, status string) ([]model.EventVendor, error) {
 	var list []model.EventVendor
-	query := r.db.Preload("Vendor").Preload("Booth").Where("event_id = ?", eventID)
+	query := r.db.Preload("Vendor").Preload("Vendor.Owner").Preload("Booth").Where("event_id = ?", eventID)
 	if status != "" {
 		query = query.Where("status = ?", status)
 	}
@@ -198,7 +238,7 @@ func (r *vendorRepository) ListEventVendorsByEventID(eventID string, status stri
 
 func (r *vendorRepository) ListEventVendorsByVendorID(vendorID string, evType string) ([]model.EventVendor, error) {
 	var list []model.EventVendor
-	query := r.db.Preload("Event").Preload("Event.Venue").Preload("Booth").Where("vendor_id = ?", vendorID)
+	query := r.db.Preload("Event").Preload("Event.Venue").Preload("Event.Organizer").Preload("Event.Organizer.User").Preload("Booth").Where("vendor_id = ?", vendorID)
 	if evType != "" {
 		query = query.Where("type = ?", evType)
 	}
@@ -210,6 +250,14 @@ func (r *vendorRepository) CreateBooth(booth *model.Booth) error {
 	return r.db.Create(booth).Error
 }
 
+func (r *vendorRepository) UpdateBooth(booth *model.Booth) error {
+	return r.db.Save(booth).Error
+}
+
+func (r *vendorRepository) DeleteBooth(id string) error {
+	return r.db.Where("id = ?", id).Delete(&model.Booth{}).Error
+}
+
 func (r *vendorRepository) FindBoothsByEventID(eventID string) ([]model.Booth, error) {
 	var booths []model.Booth
 	err := r.db.Where("event_id = ?", eventID).Order("created_at ASC").Find(&booths).Error
@@ -218,7 +266,7 @@ func (r *vendorRepository) FindBoothsByEventID(eventID string) ([]model.Booth, e
 
 func (r *vendorRepository) FindBoothsWithEventByVendorID(vendorID string) ([]model.Booth, error) {
 	var booths []model.Booth
-	err := r.db.Where("vendor_id = ?", vendorID).Order("created_at DESC").Find(&booths).Error
+	err := r.db.Preload("Event").Preload("Gate").Where("vendor_id = ?", vendorID).Order("created_at DESC").Find(&booths).Error
 	return booths, err
 }
 

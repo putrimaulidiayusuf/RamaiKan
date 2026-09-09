@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/config"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/model"
+	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/repository"
 )
 
 // MockGateRepository implements repository.GateRepository
@@ -93,13 +94,57 @@ func (m *MockGateRepository) CreateAuditLog(auditLog *model.AuditLog) error {
 	return nil
 }
 
+func (m *MockGateRepository) FindGatesByTenantID(tenantID string) ([]model.Gate, error) {
+	return nil, nil
+}
+
+func (m *MockGateRepository) FindGateLogsByUserID(userID string, limit int) ([]model.GateLog, error) {
+	return nil, nil
+}
+
+func (m *MockGateRepository) FindDefaultDeviceForVenue(venueID string) (*model.GateDevice, error) {
+	return nil, nil
+}
+
+func (m *MockGateRepository) CreateOrganizerStaff(staff *model.OrganizerStaff) error {
+	return nil
+}
+
+func (m *MockGateRepository) FindStaffsByOrganizerID(organizerID string) ([]model.OrganizerStaff, error) {
+	return nil, nil
+}
+
+func (m *MockGateRepository) FindStaffByID(id string) (*model.OrganizerStaff, error) {
+	return nil, nil
+}
+
+func (m *MockGateRepository) FindStaffByCode(organizerID, staffCode string) (*model.OrganizerStaff, error) {
+	return nil, nil
+}
+
+func (m *MockGateRepository) DeleteStaff(id string) error {
+	return nil
+}
+
+func (m *MockGateRepository) DeleteGate(id string) error {
+	return nil
+}
+
+func (m *MockGateRepository) GetGateScanReport(eventID string) (*repository.GateScanReportData, error) {
+	return &repository.GateScanReportData{
+		TotalScans: 0,
+		ValidScans: 0,
+	}, nil
+}
+
 func TestGateService_RegisterGate(t *testing.T) {
 	cfg := &config.Config{JWTSecret: "test-secret"}
 	gateRepo := NewMockGateRepository()
 	ticketRepo := &MockTicketRepository{tickets: make(map[string]*model.Ticket)}
 	userRepo := NewMockUserRepository()
+	orgRepo := NewMockOrganizerRepository()
 
-	svc := NewGateService(gateRepo, ticketRepo, userRepo, cfg)
+	svc := NewGateService(gateRepo, ticketRepo, userRepo, orgRepo, cfg)
 
 	tenantID := "tenant-1"
 	userID := "user-1"
@@ -151,8 +196,9 @@ func TestGateService_DownloadWhitelist(t *testing.T) {
 	gateRepo := NewMockGateRepository()
 	ticketRepo := &MockTicketRepository{tickets: make(map[string]*model.Ticket)}
 	userRepo := NewMockUserRepository()
+	orgRepo := NewMockOrganizerRepository()
 
-	svc := NewGateService(gateRepo, ticketRepo, userRepo, cfg)
+	svc := NewGateService(gateRepo, ticketRepo, userRepo, orgRepo, cfg)
 
 	tenantID := "tenant-1"
 	userID := "user-1"
@@ -201,8 +247,9 @@ func TestGateService_ValidateTicketOnline(t *testing.T) {
 	gateRepo := NewMockGateRepository()
 	ticketRepo := &MockTicketRepository{tickets: make(map[string]*model.Ticket)}
 	userRepo := NewMockUserRepository()
+	orgRepo := NewMockOrganizerRepository()
 
-	svc := NewGateService(gateRepo, ticketRepo, userRepo, cfg)
+	svc := NewGateService(gateRepo, ticketRepo, userRepo, orgRepo, cfg)
 
 	tenantID := "tenant-1"
 	userID := "user-1"
@@ -305,8 +352,9 @@ func TestGateService_SyncOfflineLogs(t *testing.T) {
 	gateRepo := NewMockGateRepository()
 	ticketRepo := &MockTicketRepository{tickets: make(map[string]*model.Ticket)}
 	userRepo := NewMockUserRepository()
+	orgRepo := NewMockOrganizerRepository()
 
-	svc := NewGateService(gateRepo, ticketRepo, userRepo, cfg)
+	svc := NewGateService(gateRepo, ticketRepo, userRepo, orgRepo, cfg)
 
 	tenantID := "tenant-1"
 	userID := "user-1"

@@ -246,6 +246,29 @@ func (h *EventHandler) UpdateEvent(c *gin.Context) {
 	})
 }
 
+// DeleteEvent handles deleting an event by the organizer.
+// DELETE /api/v1/organizer/events/:id
+func (h *EventHandler) DeleteEvent(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	eventID := c.Param("id")
+
+	err := h.eventSvc.DeleteEvent(userID, eventID)
+	if err != nil {
+		if errors.Is(err, service.ErrEventNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", "Event tidak ditemukan atau bukan milik Anda.")
+			return
+		}
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal menghapus event: "+err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "Event dan seluruh data terkait berhasil dihapus.",
+	})
+}
+
 // GetEventSchedules handles retrieving schedules for a public event.
 // GET /api/v1/events/:id/schedules
 func (h *EventHandler) GetEventSchedules(c *gin.Context) {

@@ -24,12 +24,19 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 
 	// Initialize repository and service layers
 	userRepo := repository.NewUserRepository(db)
+	vendorRepo := repository.NewVendorRepository(db)
 	authSvc := service.NewAuthService(userRepo, cfg)
 	oauthSvc := service.NewOAuthService(userRepo, cfg, authSvc)
+	cashierRepo := repository.NewCashierRepository(db)
+	cashierSvc := service.NewCashierService(cashierRepo, userRepo, vendorRepo, authSvc, cfg)
+	cashierHandler := handler.NewCashierHandler(cashierSvc)
 
 	// Health check
 	healthHandler := handler.NewHealthHandler(db)
 	r.GET("/health", healthHandler.HealthCheck)
+
+	// Static files serving for uploaded contracts and documents
+	r.Static("/uploads", "./uploads")
 
 	// API v1 routes group
 	v1 := r.Group("/api/v1")
@@ -41,6 +48,7 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			auth.POST("/register", authHandler.Register)
 			auth.POST("/login", authHandler.Login)
 			auth.POST("/refresh", authHandler.Refresh)
+			auth.POST("/cashier/login", cashierHandler.CashierLogin)
 
 			// Real OAuth 2.0 routes (Google, Facebook, TikTok)
 			auth.GET("/oauth/:provider", authHandler.InitiateOAuth)
@@ -82,7 +90,6 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 
 		// Cashless / Wallet Setup
 		walletRepo := repository.NewWalletRepository(db)
-		vendorRepo := repository.NewVendorRepository(db)
 		walletSvc := service.NewWalletService(walletRepo)
 		vendorSvc := service.NewVendorService(vendorRepo, walletRepo, userRepo, organizerRepo, cfg)
 		walletHandler := handler.NewWalletHandler(walletSvc, cache)
@@ -96,7 +103,7 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 
 		// Gate Access Control — services & handler
 		gateRepo := repository.NewGateRepository(db)
-		gateSvc := service.NewGateService(gateRepo, ticketRepo, userRepo, cfg)
+		gateSvc := service.NewGateService(gateRepo, ticketRepo, userRepo, organizerRepo, cfg)
 		gateHandler := handler.NewGateHandler(gateSvc)
 		adminHandler := handler.NewAdminHandler(db)
 
@@ -181,6 +188,7 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			orgEvents.GET("", eventHandler.ListOrganizerEvents)
 			orgEvents.GET("/:id", eventHandler.GetOrganizerEvent)
 			orgEvents.PATCH("/:id", eventHandler.UpdateEvent)
+			orgEvents.DELETE("/:id", eventHandler.DeleteEvent)
 			orgEvents.GET("/:id/sales", eventHandler.GetEventSalesReport)
 			orgEvents.GET("/:id/attendees", eventHandler.GetEventAttendees)
 			orgEvents.GET("/:id/analytics", eventHandler.GetEventAnalytics)
@@ -199,6 +207,7 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 
 			// Gates per event
 			orgEvents.GET("/:id/gates", gateHandler.ListGates)
+			orgEvents.GET("/:id/gate-reports", gateHandler.GetGateReport)
 
 			// Review Request & Promotion
 			orgEvents.POST("/:id/request-review", eventHandler.RequestReview)
@@ -228,6 +237,10 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 
 			// Gates (organizer creates gates for their events)
 			orgGroup.POST("/gates", gateHandler.RegisterGate)
+			orgGroup.DELETE("/gates/:id", gateHandler.DeleteGate)
+			orgGroup.GET("/staffs", gateHandler.ListOrganizerStaffs)
+			orgGroup.POST("/staffs", gateHandler.CreateOrganizerStaff)
+			orgGroup.DELETE("/staffs/:id", gateHandler.DeleteOrganizerStaff)
 
 			// Vendor Registration & Listing
 			orgGroup.POST("/vendors", vendorHandler.RegisterVendor)
@@ -259,6 +272,9 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			vendorGroup.GET("/invitations", vendorHandler.ListMyInvitations)
 			vendorGroup.POST("/invitations/:id/respond", vendorHandler.RespondToInvitation)
 			vendorGroup.GET("/booths", vendorHandler.ListMyBooths)
+			vendorGroup.POST("/booths", vendorHandler.CreateBooth)
+			vendorGroup.PATCH("/booths/:id", vendorHandler.UpdateBooth)
+			vendorGroup.DELETE("/booths/:id", vendorHandler.DeleteBooth)
 			vendorGroup.GET("/sales", vendorHandler.ListBoothSales)
 			vendorGroup.POST("/refunds", vendorHandler.RefundBoothTransaction)
 
@@ -276,6 +292,16 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			vendorGroup.DELETE("/products/:id", vendorHandler.DeleteProduct)
 			vendorGroup.POST("/products/:id/adjust-stock", vendorHandler.AdjustStock)
 			vendorGroup.POST("/booths/:boothId/assign-product", vendorHandler.AssignProductToBooth)
+
+			// Vendor Cashier Management & POS Reporting
+			vendorGroup.GET("/cashiers", cashierHandler.ListCashiers)
+			vendorGroup.POST("/cashiers", cashierHandler.CreateCashier)
+			vendorGroup.PATCH("/cashiers/:id/status", cashierHandler.SetCashierStatus)
+			vendorGroup.POST("/cashiers/:id/reset-code", cashierHandler.ResetLoginCode)
+			vendorGroup.DELETE("/cashiers/:id", cashierHandler.DeleteCashier)
+			vendorGroup.POST("/cashiers/:id/assign", cashierHandler.AssignCashierToBooth)
+			vendorGroup.POST("/cashiers/:id/unassign", cashierHandler.UnassignCashier)
+			vendorGroup.GET("/sales/overview", cashierHandler.GetVendorSalesReport)
 		}
 
 		// Gate Staff Routes (JWT + GATE_STAFF role only for scanning and syncing)
@@ -283,25 +309,80 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		gateGroup.Use(middleware.AuthMiddleware(authSvc))
 		gateGroup.Use(middleware.RequireRoles(model.RoleGateStaff))
 		{
+			gateGroup.GET("/assignment", gateHandler.GetStaffAssignment)
+			gateGroup.GET("/logs", gateHandler.GetMyGateLogs)
 			gateGroup.POST("/validate", gateHandler.ValidateTicketOnline)
 			gateGroup.GET("/devices/:deviceId", gateHandler.DownloadWhitelist)
 			gateGroup.POST("/sync", gateHandler.SyncOfflineLogs)
+		}
+
+		// Cashier Operational POS Routes (JWT + CASHIER role)
+		cashierGroup := v1.Group("/cashier")
+		cashierGroup.Use(middleware.AuthMiddleware(authSvc))
+		cashierGroup.Use(middleware.RequireRoles(model.RoleCashier))
+		{
+			cashierGroup.GET("/assignment", cashierHandler.GetCashierAssignment)
+			cashierGroup.GET("/booth/products", cashierHandler.GetBoothProducts)
+			cashierGroup.POST("/pos/orders", cashierHandler.CreatePosOrder)
+			cashierGroup.GET("/pos/orders/:id", cashierHandler.GetPosOrder)
+			cashierGroup.GET("/transactions", cashierHandler.GetCashierTransactions)
+			cashierGroup.GET("/stats", cashierHandler.GetCashierStats)
+		}
+
+		// Public & Visitor POS Payment Routes (Scan QR & Confirmation)
+		posPublic := v1.Group("/pos")
+		{
+			posPublic.GET("/orders/:id", cashierHandler.GetPosOrder)
+			posPublic.POST("/pay/:orderId/confirm", cashierHandler.ConfirmVisitorPayment)
 		}
 		// Super Admin Routes
 		adminGroup := v1.Group("/admin")
 		adminGroup.Use(middleware.AuthMiddleware(authSvc))
 		adminGroup.Use(middleware.RequireRoles(model.RoleSuperAdmin))
 		{
+			// Dashboard Overview
+			adminGroup.GET("/dashboard/overview", adminHandler.GetDashboardOverview)
+
+			// Users Management (CRUD all roles: VISITOR, ORGANIZER, GATE_STAFF, VENDOR, SUPER_ADMIN)
+			adminGroup.GET("/users", adminHandler.ListUsers)
+			adminGroup.POST("/users", adminHandler.CreateUser)
+			adminGroup.GET("/users/:id", adminHandler.GetUser)
+			adminGroup.PATCH("/users/:id", adminHandler.UpdateUser)
+			adminGroup.DELETE("/users/:id", adminHandler.DeleteUser)
+			adminGroup.POST("/users/:id/restore", adminHandler.RestoreUser)
+
+			// Tenants & Organizers
 			adminGroup.GET("/tenants", adminHandler.ListTenants)
 			adminGroup.GET("/organizers", adminHandler.ListOrganizers)
+			adminGroup.POST("/organizers", adminHandler.CreateOrganizer)
+
+			// Vendors
+			adminGroup.GET("/vendors", adminHandler.ListVendors)
+			adminGroup.POST("/vendors", adminHandler.CreateVendor)
+
+			// Venues
+			adminGroup.GET("/venues", adminHandler.ListVenues)
+
+			// SaaS Subscriptions & Contracts
 			adminGroup.GET("/subscriptions", adminHandler.ListSubscriptions)
-			adminGroup.GET("/audit-logs", adminHandler.ListAuditLogs)
-			adminGroup.GET("/system/health", adminHandler.SystemHealth)
+			adminGroup.GET("/subscriptions/:id", adminHandler.GetSubscription)
+			adminGroup.PATCH("/subscriptions/:id", adminHandler.UpdateSubscription)
+			adminGroup.POST("/contracts/upload", adminHandler.UploadContractFile)
 
 			// Event Reviews & Promotions
 			adminGroup.GET("/events", adminHandler.ListEventsForReview)
+			adminGroup.GET("/events/:id", adminHandler.GetEventDetails)
+			adminGroup.POST("/events/:id/approve", adminHandler.ApproveEvent)
+			adminGroup.POST("/events/:id/reject", adminHandler.RejectEvent)
 			adminGroup.POST("/events/:id/publish", adminHandler.ReviewAndPublishEvent)
+
 			adminGroup.GET("/promotions", adminHandler.ListPromotions)
+			adminGroup.POST("/promotions/:id/approve", adminHandler.ApprovePromotion)
+			adminGroup.POST("/promotions/:id/reject", adminHandler.RejectPromotion)
+
+			// Audit Logs & System Health
+			adminGroup.GET("/audit-logs", adminHandler.ListAuditLogs)
+			adminGroup.GET("/system/health", adminHandler.SystemHealth)
 		}
 	}
 

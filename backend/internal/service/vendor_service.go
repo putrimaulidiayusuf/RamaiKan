@@ -39,6 +39,9 @@ type VendorService interface {
 	ListVendorApplications(vendorUserID string) ([]model.EventVendor, error)
 	ListVendorInvitations(vendorUserID string) ([]model.EventVendor, error)
 	ListVendorAssignedBooths(vendorUserID string) ([]model.Booth, error)
+	CreateVendorBooth(vendorUserID string, req *CreateBoothRequest) (*model.Booth, error)
+	UpdateVendorBooth(vendorUserID string, boothID string, req *UpdateBoothRequest) (*model.Booth, error)
+	DeleteVendorBooth(vendorUserID string, boothID string) error
 	GetVendorOverview(vendorUserID string) (map[string]any, error)
 	ListAvailableEventsForVendor(vendorUserID string) ([]map[string]any, error)
 	SearchVendorsForOrganizer(organizerUserID string, search string) ([]model.Vendor, error)
@@ -58,6 +61,22 @@ type VendorService interface {
 	DeleteProduct(vendorUserID string, productID string) error
 	AdjustStock(vendorUserID string, productID string, req *AdjustStockRequest) (*model.Product, error)
 	AssignProductToBooth(vendorUserID string, req *AssignProductToBoothRequest) (*model.Product, error)
+}
+
+type CreateBoothRequest struct {
+	EventID       *string `json:"eventId"`
+	BoothName     string  `json:"boothName" binding:"required"`
+	BoothLocation *string `json:"boothLocation"`
+	GateID        *string `json:"gateId"`
+	Status        string  `json:"status"`
+}
+
+type UpdateBoothRequest struct {
+	EventID       *string `json:"eventId"`
+	BoothName     *string `json:"boothName"`
+	BoothLocation *string `json:"boothLocation"`
+	GateID        *string `json:"gateId"`
+	Status        *string `json:"status"`
 }
 
 type AssignProductToBoothRequest struct {
@@ -491,8 +510,8 @@ func (s *vendorService) ApplyToEvent(vendorUserID string, eventID string, notes 
 		return nil, err
 	}
 	if event != nil {
-		if event.Status != model.EventStatusPublished {
-			return nil, errors.New("event belum dipublikasikan, pendaftaran vendor hanya dibuka untuk event yang sudah terbit")
+		if event.Status == model.EventStatusCancelled || event.Status == model.EventStatusCompleted {
+			return nil, errors.New("event telah dibatalkan atau selesai, pendaftaran vendor tidak dapat dilakukan")
 		}
 		if !event.StartAt.IsZero() && time.Now().After(event.StartAt) {
 			return nil, errors.New("pendaftaran vendor telah ditutup karena event telah dimulai")
@@ -556,8 +575,11 @@ func (s *vendorService) InviteVendorToEvent(organizerUserID string, eventID stri
 		return nil, err
 	}
 	if event != nil {
-		if event.Status != model.EventStatusPublished {
-			return nil, errors.New("event belum dipublikasikan, hanya event yang telah terbit yang dapat mengundang mitra vendor")
+		if event.Status == model.EventStatusCancelled || event.Status == model.EventStatusCompleted {
+			return nil, errors.New("event telah dibatalkan atau selesai, tidak dapat mengundang mitra vendor")
+		}
+		if !event.StartAt.IsZero() && time.Now().After(event.StartAt) {
+			return nil, errors.New("undangan vendor telah ditutup karena event telah dimulai")
 		}
 	}
 
@@ -758,6 +780,117 @@ func (s *vendorService) ListVendorAssignedBooths(vendorUserID string) ([]model.B
 	}
 
 	return s.vendorRepo.FindBoothsWithEventByVendorID(vendor.ID)
+}
+
+func (s *vendorService) CreateVendorBooth(vendorUserID string, req *CreateBoothRequest) (*model.Booth, error) {
+	vendor, err := s.vendorRepo.FindVendorByOwnerID(vendorUserID)
+	if err != nil {
+		return nil, err
+	}
+	if vendor == nil {
+		return nil, ErrVendorNotFound
+	}
+
+	eventID := ""
+	if req.EventID != nil && *req.EventID != "" {
+		eventID = *req.EventID
+	} else {
+		apps, _ := s.vendorRepo.ListEventVendorsByVendorID(vendor.ID, "")
+		for _, a := range apps {
+			if a.Status == model.EventVendorStatusApproved {
+				eventID = a.EventID
+				break
+			}
+		}
+		if eventID == "" {
+			events, _ := s.vendorRepo.ListPublishedEventsInTenant(vendor.TenantID)
+			if len(events) > 0 {
+				eventID = events[0].ID
+			}
+		}
+	}
+
+	status := model.BoothStatusActive
+	if req.Status != "" {
+		status = req.Status
+	}
+
+	booth := &model.Booth{
+		ID:            uuid.NewString(),
+		VendorID:      vendor.ID,
+		EventID:       eventID,
+		BoothName:     req.BoothName,
+		BoothLocation: req.BoothLocation,
+		GateID:        req.GateID,
+		Status:        status,
+		CreatedAt:     time.Now(),
+		UpdatedAt:     time.Now(),
+	}
+
+	if err := s.vendorRepo.CreateBooth(booth); err != nil {
+		return nil, err
+	}
+	return booth, nil
+}
+
+func (s *vendorService) UpdateVendorBooth(vendorUserID string, boothID string, req *UpdateBoothRequest) (*model.Booth, error) {
+	vendor, err := s.vendorRepo.FindVendorByOwnerID(vendorUserID)
+	if err != nil {
+		return nil, err
+	}
+	if vendor == nil {
+		return nil, ErrVendorNotFound
+	}
+
+	booth, err := s.vendorRepo.FindBoothByID(boothID)
+	if err != nil {
+		return nil, err
+	}
+	if booth == nil || booth.VendorID != vendor.ID {
+		return nil, errors.New("booth not found or access denied")
+	}
+
+	if req.BoothName != nil && strings.TrimSpace(*req.BoothName) != "" {
+		booth.BoothName = strings.TrimSpace(*req.BoothName)
+	}
+	if req.BoothLocation != nil {
+		booth.BoothLocation = req.BoothLocation
+	}
+	if req.EventID != nil && *req.EventID != "" {
+		booth.EventID = *req.EventID
+	}
+	if req.GateID != nil {
+		booth.GateID = req.GateID
+	}
+	if req.Status != nil && *req.Status != "" {
+		booth.Status = *req.Status
+	}
+	booth.UpdatedAt = time.Now()
+
+	if err := s.vendorRepo.UpdateBooth(booth); err != nil {
+		return nil, err
+	}
+	return booth, nil
+}
+
+func (s *vendorService) DeleteVendorBooth(vendorUserID string, boothID string) error {
+	vendor, err := s.vendorRepo.FindVendorByOwnerID(vendorUserID)
+	if err != nil {
+		return err
+	}
+	if vendor == nil {
+		return ErrVendorNotFound
+	}
+
+	booth, err := s.vendorRepo.FindBoothByID(boothID)
+	if err != nil {
+		return err
+	}
+	if booth == nil || booth.VendorID != vendor.ID {
+		return errors.New("booth not found or access denied")
+	}
+
+	return s.vendorRepo.DeleteBooth(boothID)
 }
 
 func (s *vendorService) GetVendorOverview(vendorUserID string) (map[string]any, error) {

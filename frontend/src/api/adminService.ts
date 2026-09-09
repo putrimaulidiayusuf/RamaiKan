@@ -3,42 +3,138 @@ import type {
   ApiResponse,
   PaginatedResponse,
   SystemHealth,
+  PlatformOverviewStats,
   TenantAdmin,
   OrganizerAdmin,
+  VendorAdmin,
+  VenueAdmin,
   SubscriptionAdmin,
   AuditLogAdmin,
+  CreateOrganizerPayload,
+  CreateVendorPayload,
+  UpdateSubscriptionPayload,
+  UserAdmin,
+  CreateUserPayload,
+  UpdateUserPayload,
 } from '../types';
 
 export const adminService = {
+  getDashboardOverview: async () => {
+    const response = await apiClient.get<ApiResponse<PlatformOverviewStats>>('/admin/dashboard/overview');
+    return response.data.data;
+  },
+
   getSystemHealth: async () => {
     const response = await apiClient.get<ApiResponse<SystemHealth>>('/admin/system/health');
     return response.data.data;
   },
 
-  listTenants: async (page = 1, limit = 20) => {
+  // Users Management CRUD
+  listUsers: async (page = 1, limit = 10, search = '', role = 'ALL', status = 'ALL') => {
+    const response = await apiClient.get<PaginatedResponse<UserAdmin>>('/admin/users', {
+      params: { page, limit, search, role, status },
+    });
+    return response.data;
+  },
+
+  getUser: async (id: string) => {
+    const response = await apiClient.get<ApiResponse<UserAdmin>>(`/admin/users/${id}`);
+    return response.data.data;
+  },
+
+  createUser: async (payload: CreateUserPayload) => {
+    const response = await apiClient.post<ApiResponse<UserAdmin>>('/admin/users', payload);
+    return response.data;
+  },
+
+  updateUser: async (id: string, payload: UpdateUserPayload) => {
+    const response = await apiClient.patch<ApiResponse<UserAdmin>>(`/admin/users/${id}`, payload);
+    return response.data;
+  },
+
+  deleteUser: async (id: string, permanent: boolean = false) => {
+    const response = await apiClient.delete<ApiResponse<any>>(`/admin/users/${id}`, {
+      params: permanent ? { permanent: true } : undefined,
+    });
+    return response.data;
+  },
+
+  restoreUser: async (id: string) => {
+    const response = await apiClient.post<ApiResponse<UserAdmin>>(`/admin/users/${id}/restore`);
+    return response.data;
+  },
+
+  listTenants: async (page = 1, limit = 10) => {
     const response = await apiClient.get<PaginatedResponse<TenantAdmin>>('/admin/tenants', {
       params: { page, limit },
     });
     return response.data;
   },
 
-  listOrganizers: async (page = 1, limit = 20) => {
+  listOrganizers: async (page = 1, limit = 10, search = '', status = 'ALL') => {
     const response = await apiClient.get<PaginatedResponse<OrganizerAdmin>>('/admin/organizers', {
-      params: { page, limit },
+      params: { page, limit, search, status },
     });
     return response.data;
   },
 
-  listSubscriptions: async (page = 1, limit = 20) => {
+  createOrganizer: async (payload: CreateOrganizerPayload) => {
+    const response = await apiClient.post<ApiResponse<any>>('/admin/organizers', payload);
+    return response.data;
+  },
+
+  listVendors: async (page = 1, limit = 10, search = '', status = 'ALL', type = 'ALL') => {
+    const response = await apiClient.get<PaginatedResponse<VendorAdmin>>('/admin/vendors', {
+      params: { page, limit, search, status, type },
+    });
+    return response.data;
+  },
+
+  createVendor: async (payload: CreateVendorPayload) => {
+    const response = await apiClient.post<ApiResponse<any>>('/admin/vendors', payload);
+    return response.data;
+  },
+
+  listVenues: async (page = 1, limit = 10, search = '') => {
+    const response = await apiClient.get<PaginatedResponse<VenueAdmin>>('/admin/venues', {
+      params: { page, limit, search },
+    });
+    return response.data;
+  },
+
+  listSubscriptions: async (page = 1, limit = 10, status = 'ALL', accountType = 'ALL', search = '') => {
     const response = await apiClient.get<PaginatedResponse<SubscriptionAdmin>>('/admin/subscriptions', {
-      params: { page, limit },
+      params: { page, limit, status, accountType, search },
     });
     return response.data;
   },
 
-  listAuditLogs: async (page = 1, limit = 20) => {
+  getSubscription: async (id: string) => {
+    const response = await apiClient.get<ApiResponse<SubscriptionAdmin>>(`/admin/subscriptions/${id}`);
+    return response.data.data;
+  },
+
+  updateSubscription: async (id: string, payload: UpdateSubscriptionPayload) => {
+    const response = await apiClient.patch<ApiResponse<SubscriptionAdmin>>(`/admin/subscriptions/${id}`, payload);
+    return response.data;
+  },
+
+  uploadContract: async (file: File) => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const response = await apiClient.post<ApiResponse<{ fileUrl: string; fileName: string }>>(
+      '/admin/contracts/upload',
+      formData,
+      {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      }
+    );
+    return response.data.data;
+  },
+
+  listAuditLogs: async (page = 1, limit = 10, action = 'ALL') => {
     const response = await apiClient.get<PaginatedResponse<AuditLogAdmin>>('/admin/audit-logs', {
-      params: { page, limit },
+      params: { page, limit, action },
     });
     return response.data;
   },
@@ -48,6 +144,26 @@ export const adminService = {
       params: { status },
     });
     return response.data.data;
+  },
+
+  getEventDetails: async (id: string) => {
+    const response = await apiClient.get<ApiResponse<any>>(`/admin/events/${id}`);
+    return response.data.data;
+  },
+
+  approveEvent: async (id: string, checklist: string[] = [], notes: string = '') => {
+    const response = await apiClient.post<ApiResponse<any>>(`/admin/events/${id}/approve`, {
+      checklist,
+      notes,
+    });
+    return response.data;
+  },
+
+  rejectEvent: async (id: string, reason: string) => {
+    const response = await apiClient.post<ApiResponse<any>>(`/admin/events/${id}/reject`, {
+      reason,
+    });
+    return response.data;
   },
 
   reviewAndPublishEvent: async (eventId: string, checklist: string[]) => {
@@ -61,7 +177,16 @@ export const adminService = {
     const response = await apiClient.get<ApiResponse<any[]>>('/admin/promotions');
     return response.data.data;
   },
+
+  approvePromotion: async (id: string) => {
+    const response = await apiClient.post<ApiResponse<any>>(`/admin/promotions/${id}/approve`);
+    return response.data;
+  },
+
+  rejectPromotion: async (id: string, reason: string = '') => {
+    const response = await apiClient.post<ApiResponse<any>>(`/admin/promotions/${id}/reject`, { reason });
+    return response.data;
+  },
 };
 
 export default adminService;
-

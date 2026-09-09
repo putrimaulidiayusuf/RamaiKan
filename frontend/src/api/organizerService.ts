@@ -43,6 +43,11 @@ export const organizerService = {
     return response.data.data;
   },
 
+  deleteEvent: async (eventId: string) => {
+    const response = await apiClient.delete<ApiResponse<any>>(`/organizer/events/${eventId}`);
+    return response.data;
+  },
+
   requestEventReview: async (eventId: string) => {
     const response = await apiClient.post<ApiResponse<Event>>(`/organizer/events/${eventId}/request-review`);
     return response.data.data;
@@ -136,6 +141,11 @@ export const organizerService = {
     return response.data.data;
   },
 
+  deleteGate: async (gateId: string) => {
+    const response = await apiClient.delete<ApiResponse<any>>(`/organizer/gates/${gateId}`);
+    return response.data;
+  },
+
   registerVendor: async (payload: RegisterVendorPayload) => {
     const response = await apiClient.post<ApiResponse<{ id: string; name: string }>>('/organizer/vendors', payload);
     return response.data.data;
@@ -193,6 +203,29 @@ export const organizerService = {
     const response = await apiClient.get<PaginatedResponse<Payout>>('/organizer/payouts', {
       params: { page, limit },
     });
+    return response.data;
+  },
+
+  // Organizer Staff (Gate Staff Mobile Accounts)
+  listOrganizerStaffs: async () => {
+    const response = await apiClient.get<ApiResponse<any[]>>('/organizer/staffs');
+    return response.data.data;
+  },
+
+  createOrganizerStaff: async (payload: {
+    name: string;
+    email: string;
+    password: string;
+    staffCode: string;
+    position?: string;
+    gateId?: string;
+  }) => {
+    const response = await apiClient.post<ApiResponse<any>>('/organizer/staffs', payload);
+    return response.data.data;
+  },
+
+  deleteOrganizerStaff: async (staffId: string) => {
+    const response = await apiClient.delete<ApiResponse<any>>(`/organizer/staffs/${staffId}`);
     return response.data;
   },
 };

@@ -14,10 +14,11 @@ import (
 )
 
 var (
-	ErrEmailAlreadyExists = errors.New("email address is already registered")
-	ErrInvalidCredentials = errors.New("invalid email or password")
-	ErrInvalidToken       = errors.New("invalid token")
-	ErrExpiredToken       = errors.New("token has expired")
+	ErrEmailAlreadyExists   = errors.New("email address is already registered")
+	ErrInvalidCredentials   = errors.New("invalid email or password")
+	ErrInvalidToken         = errors.New("invalid token")
+	ErrExpiredToken         = errors.New("token has expired")
+	ErrSubscriptionExpired  = errors.New("Your subscription has expired. Please contact RamaiKan administrator.")
 )
 
 // Claims defines custom JWT claims.
@@ -39,15 +40,17 @@ type RegisterRequest struct {
 
 // LoginRequest holds user credentials for logging in.
 type LoginRequest struct {
-	Email    string `json:"email" binding:"required,email"`
-	Password string `json:"password" binding:"required"`
+	Email     string  `json:"email" binding:"required,email"`
+	Password  string  `json:"password" binding:"required"`
+	StaffCode *string `json:"staffCode,omitempty"`
 }
 
 // LoginResponse contains authentication tokens and user details.
 type LoginResponse struct {
-	AccessToken  string      `json:"accessToken"`
-	RefreshToken string      `json:"refreshToken"`
-	User         *model.User `json:"user"`
+	AccessToken  string                `json:"accessToken"`
+	RefreshToken string                `json:"refreshToken"`
+	User         *model.User           `json:"user"`
+	Staff        *model.OrganizerStaff `json:"staff,omitempty"`
 }
 
 // RefreshRequest holds the refresh token for renewal.
@@ -134,8 +137,51 @@ func (s *authService) Login(req *LoginRequest) (*LoginResponse, error) {
 		return nil, ErrInvalidCredentials
 	}
 
+	// Subscription expiration check for ORGANIZER and VENDOR
+	if user.Role == model.RoleOrganizer || user.Role == model.RoleVendor {
+		sub, err := s.repo.FindLatestSubscriptionByUserID(user.ID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to check subscription status: %w", err)
+		}
+		if sub != nil {
+			if sub.EndDate != nil && time.Now().After(*sub.EndDate) {
+				_ = s.repo.UpdateSubscriptionStatus(sub.ID, model.SubscriptionStatusExpired)
+				user.Status = model.StatusInactive
+				_ = s.repo.Update(user)
+				return nil, ErrSubscriptionExpired
+			}
+			if sub.Status == model.SubscriptionStatusExpired || sub.Status == model.SubscriptionStatusInactive {
+				return nil, ErrSubscriptionExpired
+			}
+		}
+	}
+
 	if user.Status != model.StatusActive {
+		if user.Role == model.RoleOrganizer || user.Role == model.RoleVendor {
+			return nil, ErrSubscriptionExpired
+		}
 		return nil, fmt.Errorf("user account status is %s", user.Status)
+	}
+
+	var staff *model.OrganizerStaff
+	if user.Role == model.RoleGateStaff {
+		sRecord, err := s.repo.FindStaffByUserID(user.ID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to load staff data: %w", err)
+		}
+		if sRecord == nil {
+			return nil, errors.New("data akun petugas gate tidak ditemukan di organizer")
+		}
+		if req.StaffCode == nil || *req.StaffCode == "" {
+			return nil, errors.New("kode staff wajib diisi untuk login petugas gate")
+		}
+		if sRecord.StaffCode == nil || *sRecord.StaffCode != *req.StaffCode {
+			return nil, errors.New("kode staff tidak cocok dengan akun petugas yang terdaftar")
+		}
+		if sRecord.Status != "ACTIVE" {
+			return nil, errors.New("akun petugas gate sedang dinonaktifkan oleh organizer")
+		}
+		staff = sRecord
 	}
 
 	// Issue tokens
@@ -153,6 +199,7 @@ func (s *authService) Login(req *LoginRequest) (*LoginResponse, error) {
 		AccessToken:  accessToken,
 		RefreshToken: refreshToken,
 		User:         user,
+		Staff:        staff,
 	}, nil
 }
 

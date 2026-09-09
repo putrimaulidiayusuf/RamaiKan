@@ -2,10 +2,29 @@
 
 export interface SystemHealth {
   status: string;
+  api: string;
   database: string;
+  storage: string;
   tenants: number;
   users: number;
   events: number;
+  uptime: string;
+}
+
+export interface PlatformOverviewStats {
+  totalVisitors: number;
+  totalOrganizers: number;
+  totalVendors: number;
+  totalVenues: number;
+  totalEvents: number;
+  activeEvents: number;
+  pendingEventReviews: number;
+  pendingPromotionRequests: number;
+  activeSubscriptions: number;
+  expiredSubscriptions: number;
+  expiringSoonSubscriptions: number;
+  totalOrganizerSubscriptions: number;
+  totalVendorSubscriptions: number;
 }
 
 export interface TenantAdmin {
@@ -22,27 +41,182 @@ export interface OrganizerAdmin {
   id: string;
   tenantId?: string;
   userId?: string;
-  name: string;
-  status?: string;
+  companyName: string;
+  idCard?: string;
+  address?: string;
+  phone?: string;
+  description?: string;
+  logoUrl?: string;
+  status: string;
   createdAt: string;
+  updatedAt?: string;
+  user?: {
+    id: string;
+    name: string;
+    email: string;
+    phone?: string;
+    status: string;
+  };
+  subscription?: SubscriptionAdmin;
+}
+
+export interface VendorAdmin {
+  id: string;
+  tenantId?: string;
+  organizerId?: string;
+  ownerId?: string;
+  name: string;
+  type: string;
+  idCard?: string;
+  location?: string;
+  phone?: string;
+  email?: string;
+  bankAccount?: string;
+  status: string;
+  createdAt: string;
+  updatedAt?: string;
+  owner?: {
+    id: string;
+    name: string;
+    email: string;
+    phone?: string;
+    status: string;
+  };
+  subscription?: SubscriptionAdmin;
+}
+
+export interface VenueAdmin {
+  id: string;
+  name: string;
+  address: string;
+  city: string;
+  capacity: number;
+  openingTime?: string;
+  closingTime?: string;
+  status: string;
+  createdAt: string;
+  organizer?: {
+    id: string;
+    companyName: string;
+    user?: {
+      name: string;
+      email: string;
+    };
+  };
 }
 
 export interface SubscriptionAdmin {
   id: string;
-  tenantId: string;
+  tenantId?: string;
+  userId?: string;
+  accountType: 'ORGANIZER' | 'VENDOR';
   plan: string;
   status: string;
-  startsAt?: string;
-  expiresAt?: string;
+  startDate?: string;
+  endDate?: string;
+  contractDuration?: string;
+  contractFile?: string;
   createdAt: string;
+  updatedAt?: string;
+  user?: {
+    id: string;
+    name: string;
+    email: string;
+    phone?: string;
+    status: string;
+  };
+  tenant?: {
+    id: string;
+    name: string;
+    subdomain: string;
+  };
 }
 
 export interface AuditLogAdmin {
   id: string;
-  tenantId?: string;
   userId?: string;
   action: string;
-  resource?: string;
-  ipAddress?: string;
+  entityType: string;
+  entityId?: string;
+  description?: string;
   createdAt: string;
+  user?: {
+    id: string;
+    name: string;
+    email: string;
+  };
 }
+
+export interface CreateOrganizerPayload {
+  name: string;
+  companyName: string;
+  idCard: string;
+  location: string;
+  email: string;
+  phone: string;
+  password: string;
+  subscriptionPlan: string;
+  subscriptionDuration: string;
+  startDate?: string;
+  endDate?: string;
+  contractFile?: string;
+}
+
+export interface CreateVendorPayload {
+  name: string;
+  ownerName: string;
+  type: string;
+  idCard: string;
+  location: string;
+  email: string;
+  phone: string;
+  password: string;
+  subscriptionPlan: string;
+  subscriptionDuration: string;
+  startDate?: string;
+  endDate?: string;
+  contractFile?: string;
+}
+
+export interface UpdateSubscriptionPayload {
+  startDate?: string;
+  endDate?: string;
+  contractDuration?: string;
+  contractFile?: string;
+  plan?: string;
+  status?: string;
+}
+
+export interface UserAdmin {
+  id: string;
+  tenantId?: string;
+  name: string;
+  email: string;
+  phone?: string;
+  role: 'VISITOR' | 'ORGANIZER' | 'GATE_STAFF' | 'VENDOR' | 'SUPER_ADMIN';
+  provider: string;
+  status: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
+  deletedAt?: string;
+  avatarUrl?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateUserPayload {
+  name: string;
+  email: string;
+  phone?: string;
+  password: string;
+  role: 'VISITOR' | 'ORGANIZER' | 'GATE_STAFF' | 'VENDOR' | 'SUPER_ADMIN';
+  status?: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
+}
+
+export interface UpdateUserPayload {
+  name?: string;
+  email?: string;
+  phone?: string;
+  password?: string;
+  role?: 'VISITOR' | 'ORGANIZER' | 'GATE_STAFF' | 'VENDOR' | 'SUPER_ADMIN';
+  status?: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
+}
+

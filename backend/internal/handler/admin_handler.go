@@ -2,13 +2,21 @@ package handler
 
 import (
 	"encoding/json"
+	"fmt"
+	"io"
 	"math"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/model"
+	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/service"
+	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
 
@@ -34,14 +42,34 @@ func (h *AdminHandler) respondError(c *gin.Context, status int, code, message st
 	})
 }
 
+func (h *AdminHandler) recordAuditLog(c *gin.Context, action, entityType string, entityID *string, description string) {
+	var adminID *string
+	if val, exists := c.Get("userId"); exists {
+		if uid, ok := val.(string); ok && uid != "" {
+			adminID = &uid
+		}
+	}
+
+	logEntry := model.AuditLog{
+		ID:          uuid.New().String(),
+		UserID:      adminID,
+		Action:      action,
+		EntityType:  entityType,
+		EntityID:    entityID,
+		Description: &description,
+		CreatedAt:   time.Now(),
+	}
+	_ = h.db.Create(&logEntry).Error
+}
+
 func parsePage(c *gin.Context) (page, limit int) {
 	page, _ = strconv.Atoi(c.DefaultQuery("page", "1"))
-	limit, _ = strconv.Atoi(c.DefaultQuery("limit", "20"))
+	limit, _ = strconv.Atoi(c.DefaultQuery("limit", "10"))
 	if page < 1 {
 		page = 1
 	}
 	if limit < 1 || limit > 100 {
-		limit = 20
+		limit = 10
 	}
 	return
 }
@@ -55,6 +83,65 @@ func calcTotalPages(total int64, limit int) int {
 		return 1
 	}
 	return tp
+}
+
+// GetDashboardOverview returns global real platform statistics from the database.
+// GET /admin/dashboard/overview
+func (h *AdminHandler) GetDashboardOverview(c *gin.Context) {
+	var totalVisitors int64
+	var totalOrganizers int64
+	var totalVendors int64
+	var totalVenues int64
+	var totalEvents int64
+	var activeEvents int64
+	var pendingEventReviews int64
+	var pendingPromotionRequests int64
+	var activeSubscriptions int64
+	var expiredSubscriptions int64
+	var expiringSoonSubscriptions int64
+	var totalOrganizerSubscriptions int64
+	var totalVendorSubscriptions int64
+
+	// Real DB counts
+	h.db.Model(&model.User{}).Where("role = ?", model.RoleVisitor).Count(&totalVisitors)
+	h.db.Model(&model.Organizer{}).Count(&totalOrganizers)
+	h.db.Model(&model.Vendor{}).Count(&totalVendors)
+	h.db.Model(&model.Venue{}).Count(&totalVenues)
+	h.db.Model(&model.Event{}).Count(&totalEvents)
+	h.db.Model(&model.Event{}).Where("status = ?", model.EventStatusPublished).Count(&activeEvents)
+	h.db.Model(&model.Event{}).Where("status = ?", model.EventStatusPendingReview).Count(&pendingEventReviews)
+	h.db.Model(&model.Event{}).Where("promotion_status = ?", model.PromotionStatusRequested).Count(&pendingPromotionRequests)
+
+	h.db.Model(&model.Subscription{}).Where("status = ?", model.SubscriptionStatusActive).Count(&activeSubscriptions)
+	h.db.Model(&model.Subscription{}).Where("status = ?", model.SubscriptionStatusExpired).Count(&expiredSubscriptions)
+
+	now := time.Now()
+	in7Days := now.Add(7 * 24 * time.Hour)
+	h.db.Model(&model.Subscription{}).
+		Where("status = ? AND end_date IS NOT NULL AND end_date >= ? AND end_date <= ?", model.SubscriptionStatusActive, now, in7Days).
+		Count(&expiringSoonSubscriptions)
+
+	h.db.Model(&model.Subscription{}).Where("account_type = ?", "ORGANIZER").Count(&totalOrganizerSubscriptions)
+	h.db.Model(&model.Subscription{}).Where("account_type = ?", "VENDOR").Count(&totalVendorSubscriptions)
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data": gin.H{
+			"totalVisitors":               totalVisitors,
+			"totalOrganizers":             totalOrganizers,
+			"totalVendors":                totalVendors,
+			"totalVenues":                 totalVenues,
+			"totalEvents":                 totalEvents,
+			"activeEvents":                activeEvents,
+			"pendingEventReviews":         pendingEventReviews,
+			"pendingPromotionRequests":    pendingPromotionRequests,
+			"activeSubscriptions":         activeSubscriptions,
+			"expiredSubscriptions":        expiredSubscriptions,
+			"expiringSoonSubscriptions":   expiringSoonSubscriptions,
+			"totalOrganizerSubscriptions": totalOrganizerSubscriptions,
+			"totalVendorSubscriptions":    totalVendorSubscriptions,
+		},
+	})
 }
 
 // ListTenants returns a paginated list of all platform tenants.
@@ -89,29 +176,69 @@ func (h *AdminHandler) ListTenants(c *gin.Context) {
 	})
 }
 
-// ListOrganizers returns a paginated list of all organizers.
+// OrganizerWithSubscriptionDTO holds organizer info combined with user and latest subscription.
+type OrganizerWithSubscriptionDTO struct {
+	model.Organizer
+	User         *model.User         `json:"user,omitempty"`
+	Subscription *model.Subscription `json:"subscription,omitempty"`
+}
+
+// ListOrganizers returns a paginated list of all organizers with their user and subscription info.
 // GET /admin/organizers
 func (h *AdminHandler) ListOrganizers(c *gin.Context) {
 	page, limit := parsePage(c)
+	search := strings.TrimSpace(c.Query("search"))
+	statusFilter := strings.TrimSpace(c.Query("status"))
 
 	var organizers []model.Organizer
 	var total int64
 
-	q := h.db.Model(&model.Organizer{})
+	q := h.db.Model(&model.Organizer{}).Preload("User")
+
+	if search != "" {
+		searchPattern := "%" + search + "%"
+		q = q.Joins("LEFT JOIN users ON users.id = organizers.user_id").
+			Where("organizers.company_name LIKE ? OR users.name LIKE ? OR users.email LIKE ? OR organizers.phone LIKE ?",
+				searchPattern, searchPattern, searchPattern, searchPattern)
+	}
+
+	if statusFilter != "" && statusFilter != "ALL" {
+		q = q.Where("organizers.status = ?", statusFilter)
+	}
+
 	if err := q.Count(&total).Error; err != nil {
 		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
 
 	offset := (page - 1) * limit
-	if err := q.Limit(limit).Offset(offset).Order("created_at DESC").Find(&organizers).Error; err != nil {
+	if err := q.Limit(limit).Offset(offset).Order("organizers.created_at DESC").Find(&organizers).Error; err != nil {
 		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
 
+	// Fetch latest subscription for each organizer
+	items := make([]OrganizerWithSubscriptionDTO, 0, len(organizers))
+	for _, org := range organizers {
+		var sub model.Subscription
+		err := h.db.Where("account_type = ? AND user_id = ?", "ORGANIZER", org.UserID).
+			Order("created_at DESC").First(&sub).Error
+
+		var subPtr *model.Subscription
+		if err == nil {
+			subPtr = &sub
+		}
+
+		items = append(items, OrganizerWithSubscriptionDTO{
+			Organizer:    org,
+			User:         org.User,
+			Subscription: subPtr,
+		})
+	}
+
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"data":    organizers,
+		"data":    items,
 		"pagination": gin.H{
 			"page":       page,
 			"limit":      limit,
@@ -121,22 +248,472 @@ func (h *AdminHandler) ListOrganizers(c *gin.Context) {
 	})
 }
 
-// ListSubscriptions returns a paginated list of all tenant subscriptions.
-// GET /admin/subscriptions
-func (h *AdminHandler) ListSubscriptions(c *gin.Context) {
-	page, limit := parsePage(c)
+// CreateOrganizerRequest defines payload for Super Admin creating an Organizer account.
+type CreateOrganizerRequest struct {
+	Name                 string     `json:"name" binding:"required"`
+	CompanyName          string     `json:"companyName" binding:"required"`
+	IDCard               string     `json:"idCard"`
+	Location             string     `json:"location"`
+	Email                string     `json:"email" binding:"required,email"`
+	Phone                string     `json:"phone"`
+	Password             string     `json:"password" binding:"required,min=6"`
+	SubscriptionPlan     string     `json:"subscriptionPlan"`
+	SubscriptionDuration string     `json:"subscriptionDuration"`
+	StartDate            *time.Time `json:"startDate"`
+	EndDate              *time.Time `json:"endDate"`
+	ContractFile         *string    `json:"contractFile"`
+}
 
-	var subs []model.Subscription
+// CreateOrganizer provisions a new Organizer account with SaaS subscription and contract.
+// POST /admin/organizers
+func (h *AdminHandler) CreateOrganizer(c *gin.Context) {
+	var req CreateOrganizerRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+		return
+	}
+
+	// Check if email already exists
+	var existingCount int64
+	h.db.Model(&model.User{}).Where("email = ?", req.Email).Count(&existingCount)
+	if existingCount > 0 {
+		h.respondError(c, http.StatusConflict, "EMAIL_EXISTS", "Alamat email sudah terdaftar di sistem.")
+		return
+	}
+
+	// Create Tenant for this Organizer
+	subdomainBase := strings.ToLower(strings.ReplaceAll(req.CompanyName, " ", ""))
+	if len(subdomainBase) > 20 {
+		subdomainBase = subdomainBase[:20]
+	}
+	subdomain := fmt.Sprintf("%s-%s", subdomainBase, uuid.New().String()[:6])
+
+	tenant := model.Tenant{
+		ID:        uuid.New().String(),
+		Name:      req.CompanyName,
+		Subdomain: subdomain,
+		Status:    "ACTIVE",
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now(),
+	}
+	if err := h.db.Create(&tenant).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal membuat tenant: "+err.Error())
+		return
+	}
+
+	// Hash password
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	if err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal memproses password.")
+		return
+	}
+
+	// Determine initial subscription and account status
+	now := time.Now()
+	subStatus := model.SubscriptionStatusActive
+	userStatus := model.StatusActive
+	if req.EndDate != nil && req.EndDate.Before(now) {
+		subStatus = model.SubscriptionStatusExpired
+		userStatus = model.StatusInactive
+	}
+
+	// Create User
+	userID := uuid.New().String()
+	user := model.User{
+		ID:        userID,
+		TenantID:  &tenant.ID,
+		Name:      req.Name,
+		Email:     req.Email,
+		Password:  string(hashedPassword),
+		Phone:     &req.Phone,
+		Role:      model.RoleOrganizer,
+		Status:    userStatus,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	if err := h.db.Create(&user).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal membuat akun user: "+err.Error())
+		return
+	}
+
+	// Create Organizer
+	orgStatus := "ACTIVE"
+	if userStatus == model.StatusInactive {
+		orgStatus = "INACTIVE"
+	}
+	organizer := model.Organizer{
+		ID:          uuid.New().String(),
+		TenantID:    tenant.ID,
+		UserID:      userID,
+		CompanyName: req.CompanyName,
+		IDCard:      &req.IDCard,
+		Address:     &req.Location,
+		Phone:       &req.Phone,
+		Status:      orgStatus,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	if err := h.db.Create(&organizer).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal membuat profil organizer: "+err.Error())
+		return
+	}
+
+	// Create SaaS Subscription
+	plan := req.SubscriptionPlan
+	if plan == "" {
+		plan = "PRO"
+	}
+	subscription := model.Subscription{
+		ID:               uuid.New().String(),
+		TenantID:         &tenant.ID,
+		UserID:           &userID,
+		AccountType:      "ORGANIZER",
+		Plan:             plan,
+		StartDate:        req.StartDate,
+		EndDate:          req.EndDate,
+		ContractDuration: &req.SubscriptionDuration,
+		ContractFile:     req.ContractFile,
+		Status:           subStatus,
+		CreatedAt:        now,
+		UpdatedAt:        now,
+	}
+	if err := h.db.Create(&subscription).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal mencatat subscription: "+err.Error())
+		return
+	}
+
+	// Audit Logs
+	h.recordAuditLog(c, "ORGANIZER_CREATED", "ORGANIZER", &organizer.ID,
+		fmt.Sprintf("Super Admin membuat akun Organizer %s (%s) dengan durasi subscription %s", req.Name, req.Email, req.SubscriptionDuration))
+
+	if req.ContractFile != nil && *req.ContractFile != "" {
+		h.recordAuditLog(c, "CONTRACT_UPLOADED", "CONTRACT", &subscription.ID,
+			fmt.Sprintf("Dokumen kontrak diunggah untuk Organizer %s", req.CompanyName))
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"success": true,
+		"data": gin.H{
+			"user":         user,
+			"organizer":    organizer,
+			"tenant":       tenant,
+			"subscription": subscription,
+		},
+		"message": "Akun Organizer dan Subscription berhasil dibuat!",
+	})
+}
+
+// VendorWithSubscriptionDTO holds vendor info combined with owner and latest subscription.
+type VendorWithSubscriptionDTO struct {
+	model.Vendor
+	Owner        *model.User         `json:"owner,omitempty"`
+	Subscription *model.Subscription `json:"subscription,omitempty"`
+}
+
+// ListVendors returns a paginated list of all vendors with owner and subscription info.
+// GET /admin/vendors
+func (h *AdminHandler) ListVendors(c *gin.Context) {
+	page, limit := parsePage(c)
+	search := strings.TrimSpace(c.Query("search"))
+	statusFilter := strings.TrimSpace(c.Query("status"))
+	typeFilter := strings.TrimSpace(c.Query("type"))
+
+	var vendors []model.Vendor
 	var total int64
 
-	q := h.db.Model(&model.Subscription{})
+	q := h.db.Model(&model.Vendor{}).Preload("Owner")
+
+	if search != "" {
+		searchPattern := "%" + search + "%"
+		q = q.Joins("LEFT JOIN users ON users.id = vendors.owner_id").
+			Where("vendors.name LIKE ? OR users.name LIKE ? OR users.email LIKE ? OR vendors.phone LIKE ? OR vendors.email LIKE ?",
+				searchPattern, searchPattern, searchPattern, searchPattern, searchPattern)
+	}
+
+	if statusFilter != "" && statusFilter != "ALL" {
+		q = q.Where("vendors.status = ?", statusFilter)
+	}
+
+	if typeFilter != "" && typeFilter != "ALL" {
+		q = q.Where("vendors.type = ?", typeFilter)
+	}
+
 	if err := q.Count(&total).Error; err != nil {
 		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
 
 	offset := (page - 1) * limit
-	if err := q.Limit(limit).Offset(offset).Order("created_at DESC").Find(&subs).Error; err != nil {
+	if err := q.Limit(limit).Offset(offset).Order("vendors.created_at DESC").Find(&vendors).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	// Fetch latest subscription for each vendor
+	items := make([]VendorWithSubscriptionDTO, 0, len(vendors))
+	for _, v := range vendors {
+		var sub model.Subscription
+		var subPtr *model.Subscription
+		if v.OwnerID != nil {
+			err := h.db.Where("account_type = ? AND user_id = ?", "VENDOR", *v.OwnerID).
+				Order("created_at DESC").First(&sub).Error
+			if err == nil {
+				subPtr = &sub
+			}
+		}
+
+		items = append(items, VendorWithSubscriptionDTO{
+			Vendor:       v,
+			Owner:        v.Owner,
+			Subscription: subPtr,
+		})
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    items,
+		"pagination": gin.H{
+			"page":       page,
+			"limit":      limit,
+			"totalItems": total,
+			"totalPages": calcTotalPages(total, limit),
+		},
+	})
+}
+
+// CreateVendorRequest defines payload for Super Admin creating a Vendor account.
+type CreateVendorRequest struct {
+	Name                 string     `json:"name" binding:"required"`
+	OwnerName            string     `json:"ownerName" binding:"required"`
+	Type                 string     `json:"type" binding:"required"` // FOOD, MERCHANDISE, OTHERS
+	IDCard               string     `json:"idCard"`
+	Location             string     `json:"location"`
+	Email                string     `json:"email" binding:"required,email"`
+	Phone                string     `json:"phone"`
+	Password             string     `json:"password" binding:"required,min=6"`
+	SubscriptionPlan     string     `json:"subscriptionPlan"`
+	SubscriptionDuration string     `json:"subscriptionDuration"`
+	StartDate            *time.Time `json:"startDate"`
+	EndDate              *time.Time `json:"endDate"`
+	ContractFile         *string    `json:"contractFile"`
+}
+
+// CreateVendor provisions a new Vendor account with SaaS subscription and contract.
+// POST /admin/vendors
+func (h *AdminHandler) CreateVendor(c *gin.Context) {
+	var req CreateVendorRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+		return
+	}
+
+	// Check if email already exists
+	var existingCount int64
+	h.db.Model(&model.User{}).Where("email = ?", req.Email).Count(&existingCount)
+	if existingCount > 0 {
+		h.respondError(c, http.StatusConflict, "EMAIL_EXISTS", "Alamat email sudah terdaftar di sistem.")
+		return
+	}
+
+	// Find default master tenant and master organizer for vendor association
+	var masterTenant model.Tenant
+	if err := h.db.Order("created_at ASC").First(&masterTenant).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Tenant platform belum tersedia.")
+		return
+	}
+
+	var masterOrganizer model.Organizer
+	if err := h.db.Order("created_at ASC").First(&masterOrganizer).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Organizer master platform belum tersedia.")
+		return
+	}
+
+	// Hash password
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	if err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal memproses password.")
+		return
+	}
+
+	// Determine initial subscription and account status
+	now := time.Now()
+	subStatus := model.SubscriptionStatusActive
+	userStatus := model.StatusActive
+	if req.EndDate != nil && req.EndDate.Before(now) {
+		subStatus = model.SubscriptionStatusExpired
+		userStatus = model.StatusInactive
+	}
+
+	// Create User
+	userID := uuid.New().String()
+	user := model.User{
+		ID:        userID,
+		TenantID:  &masterTenant.ID,
+		Name:      req.OwnerName,
+		Email:     req.Email,
+		Password:  string(hashedPassword),
+		Phone:     &req.Phone,
+		Role:      model.RoleVendor,
+		Status:    userStatus,
+		CreatedAt: now,
+		UpdatedAt: now,
+	}
+	if err := h.db.Create(&user).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal membuat akun user: "+err.Error())
+		return
+	}
+
+	// Create Vendor
+	vendorStatus := "ACTIVE"
+	if userStatus == model.StatusInactive {
+		vendorStatus = "INACTIVE"
+	}
+	vendor := model.Vendor{
+		ID:          uuid.New().String(),
+		TenantID:    masterTenant.ID,
+		OrganizerID: masterOrganizer.ID,
+		OwnerID:     &userID,
+		Name:        req.Name,
+		Type:        req.Type,
+		IDCard:      &req.IDCard,
+		Location:    &req.Location,
+		Phone:       &req.Phone,
+		Email:       &req.Email,
+		Status:      vendorStatus,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+	if err := h.db.Create(&vendor).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal membuat profil vendor: "+err.Error())
+		return
+	}
+
+	// Create SaaS Subscription
+	plan := req.SubscriptionPlan
+	if plan == "" {
+		plan = "PRO"
+	}
+	subscription := model.Subscription{
+		ID:               uuid.New().String(),
+		TenantID:         &masterTenant.ID,
+		UserID:           &userID,
+		AccountType:      "VENDOR",
+		Plan:             plan,
+		StartDate:        req.StartDate,
+		EndDate:          req.EndDate,
+		ContractDuration: &req.SubscriptionDuration,
+		ContractFile:     req.ContractFile,
+		Status:           subStatus,
+		CreatedAt:        now,
+		UpdatedAt:        now,
+	}
+	if err := h.db.Create(&subscription).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal mencatat subscription: "+err.Error())
+		return
+	}
+
+	// Audit Logs
+	h.recordAuditLog(c, "VENDOR_CREATED", "VENDOR", &vendor.ID,
+		fmt.Sprintf("Super Admin membuat akun Vendor %s (%s) dengan durasi subscription %s", req.Name, req.Email, req.SubscriptionDuration))
+
+	if req.ContractFile != nil && *req.ContractFile != "" {
+		h.recordAuditLog(c, "CONTRACT_UPLOADED", "CONTRACT", &subscription.ID,
+			fmt.Sprintf("Dokumen kontrak diunggah untuk Vendor %s", req.Name))
+	}
+
+	c.JSON(http.StatusCreated, gin.H{
+		"success": true,
+		"data": gin.H{
+			"user":         user,
+			"vendor":       vendor,
+			"subscription": subscription,
+		},
+		"message": "Akun Vendor dan Subscription berhasil dibuat!",
+	})
+}
+
+// ListVenues returns a paginated list of all venues for global platform visibility.
+// GET /admin/venues
+func (h *AdminHandler) ListVenues(c *gin.Context) {
+	page, limit := parsePage(c)
+	search := strings.TrimSpace(c.Query("search"))
+
+	var venues []model.Venue
+	var total int64
+
+	q := h.db.Model(&model.Venue{}).Preload("Organizer").Preload("Organizer.User")
+
+	if search != "" {
+		searchPattern := "%" + search + "%"
+		q = q.Where("venues.name LIKE ? OR venues.city LIKE ? OR venues.address LIKE ?",
+			searchPattern, searchPattern, searchPattern)
+	}
+
+	if err := q.Count(&total).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	offset := (page - 1) * limit
+	if err := q.Limit(limit).Offset(offset).Order("venues.created_at DESC").Find(&venues).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    venues,
+		"pagination": gin.H{
+			"page":       page,
+			"limit":      limit,
+			"totalItems": total,
+			"totalPages": calcTotalPages(total, limit),
+		},
+	})
+}
+
+// ListSubscriptions returns a paginated list of all platform subscriptions.
+// GET /admin/subscriptions
+func (h *AdminHandler) ListSubscriptions(c *gin.Context) {
+	h.reconcileMissingSubscriptions()
+	page, limit := parsePage(c)
+	statusFilter := strings.TrimSpace(c.Query("status"))
+	typeFilter := strings.TrimSpace(c.Query("accountType"))
+	search := strings.TrimSpace(c.Query("search"))
+
+	var subs []model.Subscription
+	var total int64
+
+	q := h.db.Model(&model.Subscription{}).Preload("User").Preload("Tenant")
+
+	if typeFilter != "" && typeFilter != "ALL" {
+		q = q.Where("account_type = ?", typeFilter)
+	}
+
+	now := time.Now()
+	if statusFilter != "" && statusFilter != "ALL" {
+		if statusFilter == "EXPIRING_SOON" {
+			in7Days := now.Add(7 * 24 * time.Hour)
+			q = q.Where("status = ? AND end_date IS NOT NULL AND end_date >= ? AND end_date <= ?",
+				model.SubscriptionStatusActive, now, in7Days)
+		} else {
+			q = q.Where("status = ?", statusFilter)
+		}
+	}
+
+	if search != "" {
+		searchPattern := "%" + search + "%"
+		q = q.Joins("LEFT JOIN users ON users.id = subscriptions.user_id").
+			Where("users.name LIKE ? OR users.email LIKE ?", searchPattern, searchPattern)
+	}
+
+	if err := q.Count(&total).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	offset := (page - 1) * limit
+	if err := q.Limit(limit).Offset(offset).Order("subscriptions.created_at DESC").Find(&subs).Error; err != nil {
 		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
@@ -153,15 +730,189 @@ func (h *AdminHandler) ListSubscriptions(c *gin.Context) {
 	})
 }
 
+// GetSubscription returns details of a single subscription.
+// GET /admin/subscriptions/:id
+func (h *AdminHandler) GetSubscription(c *gin.Context) {
+	id := c.Param("id")
+	var sub model.Subscription
+	if err := h.db.Preload("User").Preload("Tenant").Where("id = ?", id).First(&sub).Error; err != nil {
+		h.respondError(c, http.StatusNotFound, "NOT_FOUND", "Subscription tidak ditemukan.")
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    sub,
+	})
+}
+
+// UpdateSubscriptionRequest defines fields for subscription renewal or modification.
+type UpdateSubscriptionRequest struct {
+	StartDate        *time.Time `json:"startDate"`
+	EndDate          *time.Time `json:"endDate"`
+	ContractDuration *string    `json:"contractDuration"`
+	ContractFile     *string    `json:"contractFile"`
+	Plan             *string    `json:"plan"`
+	Status           *string    `json:"status"` // ACTIVE, EXPIRED, INACTIVE
+}
+
+// UpdateSubscription updates or renews an existing subscription and handles account status sync.
+// PATCH /admin/subscriptions/:id
+func (h *AdminHandler) UpdateSubscription(c *gin.Context) {
+	id := c.Param("id")
+	var req UpdateSubscriptionRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+		return
+	}
+
+	var sub model.Subscription
+	if err := h.db.Where("id = ?", id).First(&sub).Error; err != nil {
+		h.respondError(c, http.StatusNotFound, "NOT_FOUND", "Subscription tidak ditemukan.")
+		return
+	}
+
+	if req.StartDate != nil {
+		sub.StartDate = req.StartDate
+	}
+	if req.EndDate != nil {
+		sub.EndDate = req.EndDate
+	}
+	if req.ContractDuration != nil && *req.ContractDuration != "" {
+		sub.ContractDuration = req.ContractDuration
+	}
+	if req.ContractFile != nil && *req.ContractFile != "" {
+		sub.ContractFile = req.ContractFile
+		h.recordAuditLog(c, "CONTRACT_UPLOADED", "CONTRACT", &sub.ID, "File kontrak baru diunggah pada perpanjangan subscription")
+	}
+	if req.Plan != nil && *req.Plan != "" {
+		sub.Plan = *req.Plan
+	}
+
+	// Handle status renewal & account reconciliation
+	newStatus := sub.Status
+	if req.Status != nil && *req.Status != "" {
+		newStatus = *req.Status
+	} else if sub.EndDate != nil {
+		if sub.EndDate.After(time.Now()) {
+			newStatus = model.SubscriptionStatusActive
+		} else {
+			newStatus = model.SubscriptionStatusExpired
+		}
+	}
+	sub.Status = newStatus
+
+	if err := h.db.Save(&sub).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal memperbarui subscription: "+err.Error())
+		return
+	}
+
+	// Sync User and Entity status
+	if sub.UserID != nil {
+		var userStatus string
+		var entityStatus string
+		if newStatus == model.SubscriptionStatusActive {
+			userStatus = model.StatusActive
+			entityStatus = "ACTIVE"
+		} else {
+			userStatus = model.StatusInactive
+			entityStatus = "INACTIVE"
+		}
+
+		_ = h.db.Model(&model.User{}).Where("id = ?", *sub.UserID).Update("status", userStatus).Error
+
+		switch sub.AccountType {
+		case "ORGANIZER":
+			_ = h.db.Model(&model.Organizer{}).Where("user_id = ?", *sub.UserID).Update("status", entityStatus).Error
+		case "VENDOR":
+			_ = h.db.Model(&model.Vendor{}).Where("owner_id = ?", *sub.UserID).Update("status", entityStatus).Error
+		}
+	}
+
+	h.recordAuditLog(c, "SUBSCRIPTION_UPDATED", "SUBSCRIPTION", &sub.ID,
+		fmt.Sprintf("Super Admin memperbarui subscription (%s) status menjadi %s", sub.ID, sub.Status))
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    sub,
+		"message": "Subscription berhasil diperbarui!",
+	})
+}
+
+// UploadContractFile handles uploading PDF or document contract files.
+// POST /admin/contracts/upload
+func (h *AdminHandler) UploadContractFile(c *gin.Context) {
+	file, header, err := c.Request.FormFile("file")
+	if err != nil {
+		h.respondError(c, http.StatusBadRequest, "FILE_REQUIRED", "File kontrak wajib diunggah.")
+		return
+	}
+	defer file.Close()
+
+	ext := strings.ToLower(filepath.Ext(header.Filename))
+	allowed := map[string]bool{
+		".pdf":  true,
+		".doc":  true,
+		".docx": true,
+		".png":  true,
+		".jpg":  true,
+		".jpeg": true,
+	}
+	if !allowed[ext] {
+		h.respondError(c, http.StatusBadRequest, "INVALID_FILE_TYPE", "Format file tidak didukung. Harap unggah PDF, Word, atau gambar dokumen.")
+		return
+	}
+
+	uploadDir := "./uploads/contracts"
+	if err := os.MkdirAll(uploadDir, 0755); err != nil {
+		h.respondError(c, http.StatusInternalServerError, "STORAGE_ERROR", "Gagal menyiapkan direktori penyimpanan.")
+		return
+	}
+
+	cleanFileName := strings.ReplaceAll(filepath.Base(header.Filename), " ", "_")
+	uniqueName := fmt.Sprintf("%s_%s", uuid.New().String()[:8], cleanFileName)
+	dstPath := filepath.Join(uploadDir, uniqueName)
+
+	out, err := os.Create(dstPath)
+	if err != nil {
+		h.respondError(c, http.StatusInternalServerError, "STORAGE_ERROR", "Gagal menyimpan file: "+err.Error())
+		return
+	}
+	defer out.Close()
+
+	if _, err := io.Copy(out, file); err != nil {
+		h.respondError(c, http.StatusInternalServerError, "STORAGE_ERROR", "Gagal menulis file: "+err.Error())
+		return
+	}
+
+	fileURL := "/uploads/contracts/" + uniqueName
+	h.recordAuditLog(c, "CONTRACT_UPLOADED", "CONTRACT", nil, fmt.Sprintf("File kontrak %s diunggah ke platform", header.Filename))
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data": gin.H{
+			"fileUrl":  fileURL,
+			"fileName": header.Filename,
+		},
+		"message": "File kontrak berhasil diunggah.",
+	})
+}
+
 // ListAuditLogs returns a paginated list of audit log entries.
 // GET /admin/audit-logs
 func (h *AdminHandler) ListAuditLogs(c *gin.Context) {
 	page, limit := parsePage(c)
+	actionFilter := strings.TrimSpace(c.Query("action"))
 
 	var logs []model.AuditLog
 	var total int64
 
-	q := h.db.Model(&model.AuditLog{})
+	q := h.db.Model(&model.AuditLog{}).Preload("User")
+
+	if actionFilter != "" && actionFilter != "ALL" {
+		q = q.Where("action = ?", actionFilter)
+	}
+
 	if err := q.Count(&total).Error; err != nil {
 		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
@@ -185,7 +936,7 @@ func (h *AdminHandler) ListAuditLogs(c *gin.Context) {
 	})
 }
 
-// SystemHealth returns basic platform health metrics.
+// SystemHealth returns platform health metrics and service connectivity.
 // GET /admin/system/health
 func (h *AdminHandler) SystemHealth(c *gin.Context) {
 	var tenantCount int64
@@ -198,19 +949,30 @@ func (h *AdminHandler) SystemHealth(c *gin.Context) {
 
 	// Probe DB connectivity
 	sqlDB, err := h.db.DB()
-	dbStatus := "ok"
+	dbStatus := "HEALTHY"
 	if err != nil || sqlDB.Ping() != nil {
-		dbStatus = "degraded"
+		dbStatus = "DEGRADED"
+	}
+
+	// Check uploads storage
+	storageStatus := "HEALTHY"
+	if _, err := os.Stat("./uploads"); err != nil {
+		if err := os.MkdirAll("./uploads/contracts", 0755); err != nil {
+			storageStatus = "DEGRADED"
+		}
 	}
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data": gin.H{
-			"status":      "ok",
-			"database":    dbStatus,
-			"tenants":     tenantCount,
-			"users":       userCount,
-			"events":      eventCount,
+			"status":   "HEALTHY",
+			"api":      "HEALTHY",
+			"database": dbStatus,
+			"storage":  storageStatus,
+			"tenants":  tenantCount,
+			"users":    userCount,
+			"events":   eventCount,
+			"uptime":   "Operational",
 		},
 	})
 }
@@ -220,7 +982,7 @@ func (h *AdminHandler) SystemHealth(c *gin.Context) {
 func (h *AdminHandler) ListEventsForReview(c *gin.Context) {
 	statusFilter := c.DefaultQuery("status", model.EventStatusPendingReview)
 	var events []model.Event
-	q := h.db.Preload("Venue").Preload("Organizer")
+	q := h.db.Preload("Venue").Preload("Organizer").Preload("Organizer.User")
 	if statusFilter != "ALL" {
 		q = q.Where("status = ?", statusFilter)
 	}
@@ -256,22 +1018,89 @@ func (h *AdminHandler) ListEventsForReview(c *gin.Context) {
 	})
 }
 
-type AdminReviewRequest struct {
-	Checklist []string `json:"checklist" binding:"required"`
-}
-
-// ReviewAndPublishEvent verifies checklist and transitions event to PUBLISHED.
-// POST /admin/events/:id/publish
-func (h *AdminHandler) ReviewAndPublishEvent(c *gin.Context) {
+// GetEventDetails returns full event details for Super Admin review.
+// GET /admin/events/:id
+func (h *AdminHandler) GetEventDetails(c *gin.Context) {
 	id := c.Param("id")
-	var req AdminReviewRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		h.respondError(c, http.StatusBadRequest, "INVALID_REQUEST", "Checklist verifikasi wajib diisi.")
+	var event model.Event
+	if err := h.db.Preload("Venue").Preload("Organizer").Preload("Organizer.User").Where("id = ?", id).First(&event).Error; err != nil {
+		h.respondError(c, http.StatusNotFound, "NOT_FOUND", "Event tidak ditemukan.")
 		return
 	}
 
-	if len(req.Checklist) < 4 {
-		h.respondError(c, http.StatusBadRequest, "CHECKLIST_INCOMPLETE", "Semua 4 poin ceklist verifikasi wajib dicentang sebelum publikasi event.")
+	var tickets []model.TicketCategory
+	h.db.Where("event_id = ?", event.ID).Find(&tickets)
+
+	var schedules []model.EventSchedule
+	h.db.Where("event_id = ?", event.ID).Find(&schedules)
+
+	var gates []model.Gate
+	h.db.Where("event_id = ?", event.ID).Find(&gates)
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data": gin.H{
+			"event":     event,
+			"tickets":   tickets,
+			"schedules": schedules,
+			"gates":     gates,
+		},
+	})
+}
+
+// AdminReviewRequest contains verification checklist for approving an event.
+type AdminReviewRequest struct {
+	Checklist []string `json:"checklist"`
+	Notes     string   `json:"notes"`
+}
+
+// ApproveEvent approves the event and publishes it to the platform.
+// POST /admin/events/:id/approve
+func (h *AdminHandler) ApproveEvent(c *gin.Context) {
+	id := c.Param("id")
+	var req AdminReviewRequest
+	_ = c.ShouldBindJSON(&req)
+
+	var event model.Event
+	if err := h.db.Where("id = ?", id).First(&event).Error; err != nil {
+		h.respondError(c, http.StatusNotFound, "NOT_FOUND", "Event tidak ditemukan.")
+		return
+	}
+
+	event.Status = model.EventStatusPublished
+	checklistJSON, _ := json.Marshal(req.Checklist)
+	if len(req.Checklist) == 0 {
+		checklistJSON = []byte(`["VERIFIED_BY_ADMIN"]`)
+	}
+	checklistStr := string(checklistJSON)
+	event.AdminReviewChecklist = &checklistStr
+
+	if err := h.db.Save(&event).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	h.recordAuditLog(c, "EVENT_REVIEWED", "EVENT", &event.ID, fmt.Sprintf("Event '%s' disetujui dan dipublikasikan oleh Super Admin", event.Title))
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    event,
+		"message": "Event berhasil disetujui dan dipublikasikan!",
+	})
+}
+
+// RejectEventRequest contains rejection reason.
+type RejectEventRequest struct {
+	Reason string `json:"reason" binding:"required"`
+}
+
+// RejectEvent rejects the event and sets status back to DRAFT for organizer edits.
+// POST /admin/events/:id/reject
+func (h *AdminHandler) RejectEvent(c *gin.Context) {
+	id := c.Param("id")
+	var req RejectEventRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "REASON_REQUIRED", "Alasan penolakan event wajib diisi.")
 		return
 	}
 
@@ -281,28 +1110,42 @@ func (h *AdminHandler) ReviewAndPublishEvent(c *gin.Context) {
 		return
 	}
 
-	checklistJSON, _ := json.Marshal(req.Checklist)
-	checklistStr := string(checklistJSON)
-	event.Status = model.EventStatusPublished
-	event.AdminReviewChecklist = &checklistStr
+	event.Status = model.EventStatusDraft
+	noteJSON, _ := json.Marshal(map[string]string{
+		"status":   "REJECTED",
+		"reason":   req.Reason,
+		"rejected": time.Now().Format(time.RFC3339),
+	})
+	noteStr := string(noteJSON)
+	event.AdminReviewChecklist = &noteStr
 
 	if err := h.db.Save(&event).Error; err != nil {
 		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
 
+	h.recordAuditLog(c, "EVENT_REVIEWED", "EVENT", &event.ID, fmt.Sprintf("Event '%s' ditolak oleh Super Admin: %s", event.Title, req.Reason))
+
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data":    event,
-		"message": "Event berhasil diverifikasi dan dipublikasikan ke publik!",
+		"message": "Event telah ditolak dan dikembalikan ke status Draft untuk diperbaiki oleh Organizer.",
 	})
+}
+
+// ReviewAndPublishEvent verifies checklist and transitions event to PUBLISHED (legacy endpoint compatibility).
+// POST /admin/events/:id/publish
+func (h *AdminHandler) ReviewAndPublishEvent(c *gin.Context) {
+	h.ApproveEvent(c)
 }
 
 // ListPromotions lists events with submitted promotional materials.
 // GET /admin/promotions
 func (h *AdminHandler) ListPromotions(c *gin.Context) {
 	var events []model.Event
-	if err := h.db.Preload("Venue").Where("promotion_status != ?", model.PromotionStatusNone).Order("updated_at DESC").Find(&events).Error; err != nil {
+	if err := h.db.Preload("Venue").Preload("Organizer").Preload("Organizer.User").
+		Where("promotion_status != ?", model.PromotionStatusNone).
+		Order("updated_at DESC").Find(&events).Error; err != nil {
 		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
@@ -311,4 +1154,466 @@ func (h *AdminHandler) ListPromotions(c *gin.Context) {
 		"data":    events,
 	})
 }
+
+// ApprovePromotion approves a promotion request for an event.
+// POST /admin/promotions/:id/approve
+func (h *AdminHandler) ApprovePromotion(c *gin.Context) {
+	id := c.Param("id")
+	var event model.Event
+	if err := h.db.Where("id = ?", id).First(&event).Error; err != nil {
+		h.respondError(c, http.StatusNotFound, "NOT_FOUND", "Event tidak ditemukan.")
+		return
+	}
+
+	event.PromotionStatus = model.PromotionStatusApproved
+	if err := h.db.Save(&event).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	h.recordAuditLog(c, "PROMOTION_REVIEWED", "PROMOTION", &event.ID, fmt.Sprintf("Pengajuan promosi event '%s' disetujui oleh Super Admin", event.Title))
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    event,
+		"message": "Pengajuan promosi event berhasil disetujui!",
+	})
+}
+
+// RejectPromotion rejects a promotion request for an event.
+// POST /admin/promotions/:id/reject
+func (h *AdminHandler) RejectPromotion(c *gin.Context) {
+	id := c.Param("id")
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	_ = c.ShouldBindJSON(&req)
+
+	var event model.Event
+	if err := h.db.Where("id = ?", id).First(&event).Error; err != nil {
+		h.respondError(c, http.StatusNotFound, "NOT_FOUND", "Event tidak ditemukan.")
+		return
+	}
+
+	event.PromotionStatus = model.PromotionStatusRejected
+	if err := h.db.Save(&event).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	h.recordAuditLog(c, "PROMOTION_REVIEWED", "PROMOTION", &event.ID, fmt.Sprintf("Pengajuan promosi event '%s' ditolak oleh Super Admin", event.Title))
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    event,
+		"message": "Pengajuan promosi event telah ditolak.",
+	})
+}
+
+// =========================================================================
+// SUPER ADMIN USER MANAGEMENT CRUD (VISITOR, ORGANIZER, GATE_STAFF, VENDOR, SUPER_ADMIN)
+// =========================================================================
+
+// CreateUserRequest defines body for creating any user by Super Admin.
+type CreateUserRequest struct {
+	Name     string  `json:"name" binding:"required"`
+	Email    string  `json:"email" binding:"required,email"`
+	Phone    *string `json:"phone"`
+	Password string  `json:"password" binding:"required,min=6"`
+	Role     string  `json:"role" binding:"required"`
+	Status   *string `json:"status"`
+}
+
+// UpdateUserRequest defines body for editing user details or status.
+type UpdateUserRequest struct {
+	Name     *string `json:"name"`
+	Email    *string `json:"email"`
+	Phone    *string `json:"phone"`
+	Password *string `json:"password"`
+	Role     *string `json:"role"`
+	Status   *string `json:"status"`
+}
+
+// ListUsers lists all registered users with pagination, role filter, status filter, and keyword search.
+// GET /admin/users
+func (h *AdminHandler) ListUsers(c *gin.Context) {
+	page, limit := parsePage(c)
+	search := strings.TrimSpace(c.Query("search"))
+	role := strings.TrimSpace(c.Query("role"))
+	status := strings.TrimSpace(c.Query("status"))
+
+	var users []model.User
+	var total int64
+
+	q := h.db.Model(&model.User{})
+
+	if search != "" {
+		likeTerm := "%" + search + "%"
+		q = q.Where("name LIKE ? OR email LIKE ? OR phone LIKE ?", likeTerm, likeTerm, likeTerm)
+	}
+
+	if role != "" && role != "ALL" {
+		q = q.Where("role = ?", role)
+	}
+
+	if status == "DELETED" || status == "TRASH" {
+		q = q.Where("deleted_at IS NOT NULL")
+	} else if status != "" && status != "ALL" {
+		q = q.Where("status = ? AND deleted_at IS NULL", status)
+	} else if c.Query("includeDeleted") != "true" {
+		q = q.Where("deleted_at IS NULL")
+	}
+
+	if err := q.Count(&total).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	offset := (page - 1) * limit
+	if err := q.Limit(limit).Offset(offset).Order("created_at DESC").Find(&users).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    users,
+		"pagination": gin.H{
+			"page":       page,
+			"limit":      limit,
+			"totalItems": total,
+			"totalPages": calcTotalPages(total, limit),
+		},
+	})
+}
+
+// CreateUser provisions any new user account with role assignment.
+// POST /admin/users
+func (h *AdminHandler) CreateUser(c *gin.Context) {
+	var req CreateUserRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+		return
+	}
+
+	// Validate role
+	validRoles := map[string]bool{
+		model.RoleVisitor:    true,
+		model.RoleOrganizer:  true,
+		model.RoleGateStaff:  true,
+		model.RoleVendor:     true,
+		model.RoleSuperAdmin: true,
+	}
+	if !validRoles[req.Role] {
+		h.respondError(c, http.StatusBadRequest, "INVALID_ROLE", "Role yang dipilih tidak valid.")
+		return
+	}
+
+	// Check if email already registered
+	var existingCount int64
+	h.db.Model(&model.User{}).Where("email = ?", req.Email).Count(&existingCount)
+	if existingCount > 0 {
+		h.respondError(c, http.StatusConflict, "EMAIL_EXISTS", "Alamat email sudah terdaftar.")
+		return
+	}
+
+	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	if err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal mengenkripsi kata sandi.")
+		return
+	}
+
+	userStatus := model.StatusActive
+	if req.Status != nil && *req.Status != "" {
+		userStatus = *req.Status
+	}
+
+	newUser := model.User{
+		ID:        uuid.New().String(),
+		Name:      req.Name,
+		Email:     req.Email,
+		Password:  string(hashedPassword),
+		Phone:     req.Phone,
+		Role:      req.Role,
+		Provider:  "LOCAL",
+		Status:    userStatus,
+		CreatedAt: time.Now(),
+		UpdatedAt: time.Now(),
+	}
+
+	if err := h.db.Create(&newUser).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal membuat pengguna: "+err.Error())
+		return
+	}
+
+	h.recordAuditLog(c, "USER_CREATED", "USER", &newUser.ID,
+		fmt.Sprintf("Super Admin membuat pengguna baru: %s (%s, role: %s)", newUser.Name, newUser.Email, newUser.Role))
+
+	c.JSON(http.StatusCreated, gin.H{
+		"success": true,
+		"data":    newUser,
+		"message": "Pengguna baru berhasil ditambahkan!",
+	})
+}
+
+// GetUser returns single user details.
+// GET /admin/users/:id
+func (h *AdminHandler) GetUser(c *gin.Context) {
+	id := c.Param("id")
+	var user model.User
+	if err := h.db.Where("id = ?", id).First(&user).Error; err != nil {
+		h.respondError(c, http.StatusNotFound, "NOT_FOUND", "Pengguna tidak ditemukan.")
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    user,
+	})
+}
+
+// UpdateUser modifies user details, role, status, or optional password.
+// PATCH /admin/users/:id
+func (h *AdminHandler) UpdateUser(c *gin.Context) {
+	id := c.Param("id")
+	var req UpdateUserRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+		return
+	}
+
+	var user model.User
+	if err := h.db.Where("id = ?", id).First(&user).Error; err != nil {
+		h.respondError(c, http.StatusNotFound, "NOT_FOUND", "Pengguna tidak ditemukan.")
+		return
+	}
+
+	if req.Email != nil && *req.Email != user.Email {
+		var existingCount int64
+		h.db.Model(&model.User{}).Where("email = ? AND id != ?", *req.Email, id).Count(&existingCount)
+		if existingCount > 0 {
+			h.respondError(c, http.StatusConflict, "EMAIL_EXISTS", "Alamat email sudah digunakan oleh pengguna lain.")
+			return
+		}
+		user.Email = *req.Email
+	}
+
+	if req.Name != nil && *req.Name != "" {
+		user.Name = *req.Name
+	}
+
+	if req.Phone != nil {
+		user.Phone = req.Phone
+	}
+
+	if req.Role != nil && *req.Role != "" {
+		user.Role = *req.Role
+	}
+
+	if req.Status != nil && *req.Status != "" {
+		user.Status = *req.Status
+		entityStatus := "ACTIVE"
+		subStatus := model.SubscriptionStatusActive
+		if *req.Status != model.StatusActive {
+			entityStatus = "INACTIVE"
+			subStatus = model.SubscriptionStatusInactive
+		}
+		_ = h.db.Model(&model.Organizer{}).Where("user_id = ?", user.ID).Update("status", entityStatus).Error
+		_ = h.db.Model(&model.Vendor{}).Where("owner_id = ?", user.ID).Update("status", entityStatus).Error
+		_ = h.db.Model(&model.Subscription{}).Where("user_id = ?", user.ID).Update("status", subStatus).Error
+	}
+
+	if req.Password != nil && len(*req.Password) >= 6 {
+		hashed, err := bcrypt.GenerateFromPassword([]byte(*req.Password), bcrypt.DefaultCost)
+		if err != nil {
+			h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal memproses kata sandi.")
+			return
+		}
+		user.Password = string(hashed)
+	}
+
+	user.UpdatedAt = time.Now()
+	if err := h.db.Save(&user).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal menyimpan perubahan pengguna: "+err.Error())
+		return
+	}
+
+	h.recordAuditLog(c, "USER_UPDATED", "USER", &user.ID,
+		fmt.Sprintf("Super Admin memperbarui data pengguna: %s (%s)", user.Name, user.Email))
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    user,
+		"message": "Data pengguna berhasil diperbarui!",
+	})
+}
+
+// DeleteUser removes a user account: default soft-delete (7-day restore window) or permanent purge.
+// DELETE /admin/users/:id?permanent=true
+func (h *AdminHandler) DeleteUser(c *gin.Context) {
+	id := c.Param("id")
+	currentUserID := c.GetString("userID")
+	if id == currentUserID {
+		h.respondError(c, http.StatusBadRequest, "FORBIDDEN_SELF_DELETE", "Anda tidak dapat menghapus akun Anda sendiri.")
+		return
+	}
+
+	var user model.User
+	if err := h.db.Where("id = ?", id).First(&user).Error; err != nil {
+		h.respondError(c, http.StatusNotFound, "NOT_FOUND", "Pengguna tidak ditemukan.")
+		return
+	}
+
+	isPermanent := c.Query("permanent") == "true"
+
+	if isPermanent {
+		// Hard delete with comprehensive cascade cleanup
+		if err := service.PermanentlyCascadeDeleteUser(h.db, id); err != nil {
+			h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal menghapus pengguna secara permanen: "+err.Error())
+			return
+		}
+
+		h.recordAuditLog(c, "USER_PERMANENTLY_DELETED", "USER", &id,
+			fmt.Sprintf("Super Admin menghapus permanen pengguna: %s (%s)", user.Name, user.Email))
+
+		c.JSON(http.StatusOK, gin.H{
+			"success": true,
+			"message": "Pengguna dan seluruh data terkait telah dihapus secara permanen dari basis data.",
+		})
+		return
+	}
+
+	// Soft delete (7 days retention window)
+	now := time.Now()
+	user.DeletedAt = &now
+	user.Status = model.StatusInactive
+	user.UpdatedAt = now
+
+	if err := h.db.Save(&user).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal memindahkan pengguna ke tempat sampah: "+err.Error())
+		return
+	}
+
+	// Deactivate linked organizer, vendor, and subscriptions
+	_ = h.db.Model(&model.Organizer{}).Where("user_id = ?", id).Update("status", "INACTIVE").Error
+	_ = h.db.Model(&model.Vendor{}).Where("owner_id = ?", id).Update("status", "INACTIVE").Error
+	_ = h.db.Model(&model.Subscription{}).Where("user_id = ?", id).Update("status", model.SubscriptionStatusInactive).Error
+
+	h.recordAuditLog(c, "USER_SOFT_DELETED", "USER", &id,
+		fmt.Sprintf("Super Admin memindahkan pengguna ke Tempat Sampah (Masa tenggang 7 hari): %s (%s)", user.Name, user.Email))
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "Pengguna berhasil dipindahkan ke Tempat Sampah. Anda dapat memulihkannya dalam waktu 7 hari sebelum dihapus permanen otomatis.",
+	})
+}
+
+// RestoreUser restores a soft-deleted user account within the 7-day retention window.
+// POST /admin/users/:id/restore
+func (h *AdminHandler) RestoreUser(c *gin.Context) {
+	id := c.Param("id")
+
+	var user model.User
+	if err := h.db.Where("id = ?", id).First(&user).Error; err != nil {
+		h.respondError(c, http.StatusNotFound, "NOT_FOUND", "Pengguna tidak ditemukan.")
+		return
+	}
+
+	if user.DeletedAt == nil {
+		h.respondError(c, http.StatusBadRequest, "ALREADY_ACTIVE", "Akun pengguna ini tidak berada di tempat sampah.")
+		return
+	}
+
+	now := time.Now()
+	user.DeletedAt = nil
+	user.Status = model.StatusActive
+	user.UpdatedAt = now
+
+	if err := h.db.Save(&user).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal memulihkan pengguna: "+err.Error())
+		return
+	}
+
+	// Reactivate linked organizer, vendor, and subscriptions if contract is still valid
+	_ = h.db.Model(&model.Organizer{}).Where("user_id = ?", id).Update("status", "ACTIVE").Error
+	_ = h.db.Model(&model.Vendor{}).Where("owner_id = ?", id).Update("status", "ACTIVE").Error
+	_ = h.db.Model(&model.Subscription{}).Where("user_id = ? AND (end_date IS NULL OR end_date > ?)", id, now).Update("status", model.SubscriptionStatusActive).Error
+
+	h.recordAuditLog(c, "USER_RESTORED", "USER", &id,
+		fmt.Sprintf("Super Admin memulihkan akun pengguna: %s (%s)", user.Name, user.Email))
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    user,
+		"message": "Akun pengguna dan seluruh akses terkait berhasil dipulihkan!",
+	})
+}
+
+// reconcileMissingSubscriptions ensures that every active Organizer and Vendor has a corresponding Subscription record.
+func (h *AdminHandler) reconcileMissingSubscriptions() {
+	var orgs []model.Organizer
+	_ = h.db.Find(&orgs).Error
+	now := time.Now()
+	for _, org := range orgs {
+		var subCount int64
+		h.db.Model(&model.Subscription{}).Where("account_type = ? AND user_id = ?", "ORGANIZER", org.UserID).Count(&subCount)
+		if subCount == 0 {
+			dur := "12 Months"
+			endDate := now.AddDate(1, 0, 0)
+			subStatus := model.SubscriptionStatusActive
+			if org.Status != "ACTIVE" {
+				subStatus = model.SubscriptionStatusInactive
+			}
+			uid := org.UserID
+			tid := org.TenantID
+			_ = h.db.Create(&model.Subscription{
+				ID:               uuid.New().String(),
+				TenantID:         &tid,
+				UserID:           &uid,
+				AccountType:      "ORGANIZER",
+				Plan:             "PRO",
+				StartDate:        &now,
+				EndDate:          &endDate,
+				ContractDuration: &dur,
+				Status:           subStatus,
+				CreatedAt:        now,
+				UpdatedAt:        now,
+			}).Error
+		}
+	}
+
+	var vendors []model.Vendor
+	_ = h.db.Where("owner_id IS NOT NULL").Find(&vendors).Error
+	for _, v := range vendors {
+		if v.OwnerID == nil {
+			continue
+		}
+		var subCount int64
+		h.db.Model(&model.Subscription{}).Where("account_type = ? AND user_id = ?", "VENDOR", *v.OwnerID).Count(&subCount)
+		if subCount == 0 {
+			dur := "12 Months"
+			endDate := now.AddDate(1, 0, 0)
+			subStatus := model.SubscriptionStatusActive
+			if v.Status != "ACTIVE" {
+				subStatus = model.SubscriptionStatusInactive
+			}
+			uid := *v.OwnerID
+			tid := v.TenantID
+			_ = h.db.Create(&model.Subscription{
+				ID:               uuid.New().String(),
+				TenantID:         &tid,
+				UserID:           &uid,
+				AccountType:      "VENDOR",
+				Plan:             "PRO",
+				StartDate:        &now,
+				EndDate:          &endDate,
+				ContractDuration: &dur,
+				Status:           subStatus,
+				CreatedAt:        now,
+				UpdatedAt:        now,
+			}).Error
+		}
+	}
+}
+
 
