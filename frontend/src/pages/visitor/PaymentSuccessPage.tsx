@@ -1,15 +1,23 @@
 import { useParams, Link } from 'react-router-dom';
 import { usePayment, useSimulatePaymentCallback } from '../../hooks/useTicketing';
-import { formatCurrency, generatePaymentSignature } from '../../utils';
+import { formatCurrency, generatePaymentSignature, openMidtransSnap } from '../../utils';
 import {
   CheckCircle2, Clock, XCircle, Loader2, Ticket,
-  Zap, AlertCircle, ArrowLeft
+  Zap, AlertCircle, ArrowLeft, ExternalLink, RefreshCw
 } from 'lucide-react';
 
 export const PaymentSuccessPage = () => {
   const { paymentId = '' } = useParams<{ paymentId: string }>();
-  const { data: payment, isLoading, isError, error } = usePayment(paymentId);
+  const { data: payment, isLoading, isError, error, refetch } = usePayment(paymentId);
   const simulatePaymentMutation = useSimulatePaymentCallback();
+
+  const handleReopenSnap = async () => {
+    if (payment?.snapToken) {
+      await openMidtransSnap(payment.snapToken);
+    } else if (payment?.redirectUrl) {
+      window.open(payment.redirectUrl, '_blank');
+    }
+  };
 
   const handleSimulatePayment = async () => {
     if (!payment) return;
@@ -137,22 +145,43 @@ export const PaymentSuccessPage = () => {
 
           {isPending && (
             <>
+              {(payment.snapToken || payment.redirectUrl) && (
+                <button
+                  type="button"
+                  onClick={handleReopenSnap}
+                  className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 py-3.5 px-4 text-sm font-bold text-white shadow-md shadow-red-500/25 transition-all hover:opacity-95 cursor-pointer"
+                >
+                  <ExternalLink className="h-4 w-4" />
+                  <span>Buka / Lanjutkan Pembayaran Midtrans</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => refetch()}
+                className="flex w-full items-center justify-center space-x-2 rounded-2xl border border-[#ebdcc4] bg-[#f7edd9]/50 py-3 px-4 text-xs font-semibold text-[#5a3825] hover:bg-[#f5ebd9] dark:border-[#45141b] dark:bg-[#200c10]/40 dark:text-[#decbaa] cursor-pointer"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>Cek Status Pembayaran Manual</span>
+              </button>
+
               <button
                 onClick={handleSimulatePayment}
                 disabled={simulatePaymentMutation.isPending}
-                className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 py-3.5 px-4 text-sm font-bold text-white shadow-md shadow-amber-500/20 transition-all hover:brightness-110 disabled:opacity-50"
+                className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 py-2.5 px-4 text-xs font-bold text-white shadow-xs transition-all hover:brightness-110 disabled:opacity-50"
               >
                 {simulatePaymentMutation.isPending ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
-                  <Zap className="h-5 w-5 fill-current" />
+                  <Zap className="h-3.5 w-3.5 fill-current" />
                 )}
-                <span>Simulasi Selesaikan Pembayaran (Demo Callback)</span>
+                <span>Simulasi Webhook (Dev / Test)</span>
               </button>
 
-              <p className="text-xs text-[#a88d7b]">
-                Polling otomatis berjalan setiap 3 detik...
-              </p>
+              <div className="flex items-center justify-center space-x-1.5 text-xs text-[#a88d7b]">
+                <Clock className="h-3.5 w-3.5 text-amber-500 animate-spin" />
+                <span>Menunggu konfirmasi Midtrans... Polling otomatis setiap 3 detik</span>
+              </div>
             </>
           )}
 

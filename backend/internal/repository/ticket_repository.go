@@ -136,7 +136,9 @@ func (r *ticketRepository) Update(ticket *model.Ticket) error {
 
 func (r *ticketRepository) FindByToken(token string) (*model.Ticket, error) {
 	var ticket model.Ticket
-	err := r.db.Where("dynamic_qr_token = ?", token).First(&ticket).Error
+	err := r.db.Select("tickets.*, tc.event_id as event_id").
+		Joins("LEFT JOIN ticket_categories tc ON tc.id = tickets.ticket_category_id").
+		Where("tickets.dynamic_qr_token = ?", token).First(&ticket).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -148,7 +150,9 @@ func (r *ticketRepository) FindByToken(token string) (*model.Ticket, error) {
 
 func (r *ticketRepository) FindByCode(code string) (*model.Ticket, error) {
 	var ticket model.Ticket
-	err := r.db.Where("ticket_code = ?", code).First(&ticket).Error
+	err := r.db.Select("tickets.*, tc.event_id as event_id").
+		Joins("LEFT JOIN ticket_categories tc ON tc.id = tickets.ticket_category_id").
+		Where("tickets.ticket_code = ?", code).First(&ticket).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil

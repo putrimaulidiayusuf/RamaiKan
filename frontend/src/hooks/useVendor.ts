@@ -281,4 +281,53 @@ export const useAssignProductToBooth = () => {
   });
 };
 
+// ── Cashier Hooks ─────────────────────────────────────────────────────────────
+export const useVendorCashiers = () =>
+  useQuery({
+    queryKey: ['vendor', 'cashiers'],
+    queryFn: vendorService.listCashiers,
+  });
+
+export const useCreateVendorCashier = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: vendorService.createCashier,
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['vendor', 'cashiers'] });
+    },
+  });
+};
+
+export const useDeleteVendorCashier = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (cashierId: string) => vendorService.deleteCashier(cashierId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['vendor', 'cashiers'] });
+    },
+  });
+};
+
+export const useResetCashierCode = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (cashierId: string) => vendorService.resetCashierCode(cashierId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['vendor', 'cashiers'] });
+    },
+  });
+};
+
+export const useAssignCashierToBooth = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ cashierId, boothId }: { cashierId: string; boothId: string }) =>
+      vendorService.assignCashierToBooth(cashierId, boothId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['vendor', 'cashiers'] });
+    },
+  });
+};
+
+
 

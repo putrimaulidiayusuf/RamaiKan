@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   X,
   CheckCircle2,
@@ -249,7 +249,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
   >([]);
 
   // Save current form state to localStorage as DRAFT
-  const saveCurrentToDraft = () => {
+  const saveCurrentToDraft = useCallback(() => {
     const draftData: EventStudioData = {
       id: currentEventId || initialData?.id,
       title,
@@ -279,14 +279,13 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
     } catch (e) {
       console.warn('Failed to save draft to localStorage:', e);
     }
-  };
+  }, [currentEventId, initialData, title, description, bannerUrl, scale, category, complianceChecklist, complianceUploads, venueId, startDate, startTime, endDate, endTime, ticketCategories, seatRows, seatCols, seatLayoutUrl, schedules, gates, vendors, draftKey]);
 
   // Continuous Autosave on Form Changes
+  // Autosave draft when form changes. Added missing dependency `saveCurrentToDraft`.
   useEffect(() => {
     if (!isOpen || !isInitializedRef.current) return;
-    const timer = setTimeout(() => {
-      saveCurrentToDraft();
-    }, 250);
+    const timer = setTimeout(() => saveCurrentToDraft(), 250);
     return () => clearTimeout(timer);
   }, [
     isOpen,
@@ -309,7 +308,32 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
     schedules,
     gates,
     vendors,
+    saveCurrentToDraft,
   ]);
+
+  const initCleanForm = useCallback(() => {
+    setCurrentEventId(undefined);
+    setTitle('');
+    setDescription('');
+    setBannerUrl('');
+    setScale('LARGE');
+    setCategory('CONCERT');
+    setComplianceChecklist({});
+    setComplianceUploads({});
+    setVenueId(venues[0]?.id || '');
+    const nextWeek = new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0];
+    setStartDate(nextWeek);
+    setEndDate(nextWeek);
+    setStartTime('18:00');
+    setEndTime('23:00');
+    setTicketCategories([]);
+    setSeatRows(10);
+    setSeatCols(20);
+    setSeatLayoutUrl('/layouts/seating_blueprint_3_4.jpg');
+    setSchedules([]);
+    setGates([]);
+    setVendors([]);
+  }, [venues]);
 
   // Initialize or reset form when modal opens (guarded by isInitializedRef so external updates don't wipe data)
   useEffect(() => {
@@ -402,31 +426,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
     } else {
       isInitializedRef.current = false;
     }
-  }, [isOpen, initialData]);
-
-  const initCleanForm = () => {
-    setCurrentEventId(undefined);
-    setTitle('');
-    setDescription('');
-    setBannerUrl('');
-    setScale('LARGE');
-    setCategory('CONCERT');
-    setComplianceChecklist({});
-    setComplianceUploads({});
-    setVenueId(venues[0]?.id || '');
-    const nextWeek = new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0];
-    setStartDate(nextWeek);
-    setEndDate(nextWeek);
-    setStartTime('18:00');
-    setEndTime('23:00');
-    setTicketCategories([]);
-    setSeatRows(10);
-    setSeatCols(20);
-    setSeatLayoutUrl('/layouts/seating_blueprint_3_4.jpg');
-    setSchedules([]);
-    setGates([]);
-    setVendors([]);
-  };
+  }, [isOpen, initialData, initCleanForm, draftKey, venues]);
 
   const handleClearDraft = () => {
     if (window.confirm('Hapus seluruh draf event ini dan mulai dari formulir kosong? Tindakan ini tidak dapat dibatalkan.')) {

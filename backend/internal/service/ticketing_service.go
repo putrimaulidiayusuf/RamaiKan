@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -69,23 +70,26 @@ type TicketingService interface {
 	ListTickets(userID string, page, limit int) ([]model.Ticket, int64, error)
 	GetTicket(userID string, ticketID string) (*model.Ticket, error)
 
-	// Payment/Webhook Simulation
+	// Payment/Webhook
 	InitiatePayment(userID string, req *InitiatePaymentRequest, idempotencyKey string) (*model.Payment, error)
 	GetPayment(userID string, paymentID string) (*model.Payment, error)
 	ProcessPaymentCallback(req *PaymentCallbackRequest, signatureHeader string) error
+	ProcessMidtransNotification(payload *MidtransNotificationPayload, rawBody []byte) error
+	SetPaymentProvider(p PaymentProvider)
 }
 
 type ticketingService struct {
-	cache               database.Cache
-	seatRepo            repository.SeatRepository
-	ticketCategoryRepo  repository.TicketCategoryRepository
-	eventScheduleRepo   repository.EventScheduleRepository
-	orderRepo           repository.OrderRepository
-	ticketRepo          repository.TicketRepository
-	paymentRepo         repository.PaymentRepository
-	userRepo            repository.UserRepository
-	cfg                 *config.Config
-	walletSvc           WalletService
+	cache              database.Cache
+	seatRepo           repository.SeatRepository
+	ticketCategoryRepo repository.TicketCategoryRepository
+	eventScheduleRepo  repository.EventScheduleRepository
+	orderRepo          repository.OrderRepository
+	ticketRepo         repository.TicketRepository
+	paymentRepo        repository.PaymentRepository
+	userRepo           repository.UserRepository
+	cfg                *config.Config
+	walletSvc          WalletService
+	midtransProvider   PaymentProvider
 }
 
 func NewTicketingService(
@@ -111,7 +115,12 @@ func NewTicketingService(
 		userRepo:           userRepo,
 		cfg:                cfg,
 		walletSvc:          walletSvc,
+		midtransProvider:   NewMidtransProvider(cfg),
 	}
+}
+
+func (s *ticketingService) SetPaymentProvider(p PaymentProvider) {
+	s.midtransProvider = p
 }
 
 func (s *ticketingService) CreateHold(userID string, req *CreateHoldRequest) (*model.TicketHold, error) {
@@ -582,19 +591,70 @@ func (s *ticketingService) InitiatePayment(userID string, req *InitiatePaymentRe
 		return nil, errors.New("order has expired")
 	}
 
-	// Create payment entry
-	payID := uuid.NewString()
-	payment := &model.Payment{
-		ID:            payID,
-		OrderID:       req.OrderID,
-		PaymentMethod: model.PaymentMethodVirtualAccount,
-		Amount:        order.TotalAmount,
-		Status:        model.PaymentStatusPending,
+	// Check if payment already exists for this order
+	var payment *model.Payment
+	existingPayment, err := s.paymentRepo.FindByOrderID(req.OrderID)
+	if err == nil && existingPayment != nil {
+		payment = existingPayment
+	} else {
+		payID := uuid.NewString()
+		payment = &model.Payment{
+			ID:            payID,
+			OrderID:       req.OrderID,
+			PaymentMethod: model.PaymentMethodVirtualAccount,
+			Amount:        order.TotalAmount,
+			Status:        model.PaymentStatusPending,
+		}
+
+		if err := s.paymentRepo.Create(payment); err != nil {
+			cleanupCache()
+			return nil, err
+		}
 	}
 
-	if err := s.paymentRepo.Create(payment); err != nil {
-		cleanupCache()
-		return nil, err
+	// Midtrans Snap Transaction Creation
+	if s.midtransProvider != nil {
+		var snapItems []MidtransSnapItem
+		for i, it := range order.Items {
+			snapItems = append(snapItems, MidtransSnapItem{
+				ID:       it.ID,
+				Price:    int64(it.Price),
+				Quantity: 1,
+				Name:     fmt.Sprintf("Tiket %d", i+1),
+			})
+		}
+		if len(snapItems) == 0 {
+			snapItems = append(snapItems, MidtransSnapItem{
+				ID:       order.ID,
+				Price:    int64(order.TotalAmount),
+				Quantity: 1,
+				Name:     "Tiket Event RamaiKan",
+			})
+		}
+
+		custDetails := &MidtransCustomerDetails{
+			FirstName: user.Name,
+			Email:     user.Email,
+		}
+		if user.Phone != nil {
+			custDetails.Phone = *user.Phone
+		}
+
+		snapResp, err := s.midtransProvider.CreateSnapTransaction(&MidtransSnapRequest{
+			TransactionDetails: MidtransTransactionDetails{
+				OrderID:     order.ID,
+				GrossAmount: int64(order.TotalAmount),
+			},
+			CustomerDetails: custDetails,
+			ItemDetails:     snapItems,
+		})
+		if err == nil && snapResp != nil {
+			payment.SnapToken = &snapResp.Token
+			payment.RedirectURL = &snapResp.RedirectURL
+
+			cacheKeySnap := fmt.Sprintf("midtrans:snap:%s", order.ID)
+			_ = s.cache.Set(cacheKeySnap, snapResp.Token+"|"+snapResp.RedirectURL, 24*time.Hour)
+		}
 	}
 
 	paymentBytes, _ := json.Marshal(payment)
@@ -774,5 +834,142 @@ func (s *ticketingService) GetPayment(userID string, paymentID string) (*model.P
 		return nil, ErrPaymentNotFound
 	}
 
+	// Attach cached snap token if available
+	cacheKeySnap := fmt.Sprintf("midtrans:snap:%s", payment.OrderID)
+	if snapVal, err := s.cache.Get(cacheKeySnap); err == nil && snapVal != "" {
+		parts := strings.Split(snapVal, "|")
+		if len(parts) >= 1 && parts[0] != "" {
+			payment.SnapToken = &parts[0]
+		}
+		if len(parts) >= 2 && parts[1] != "" {
+			payment.RedirectURL = &parts[1]
+		}
+	}
+
 	return payment, nil
 }
+
+func (s *ticketingService) ProcessMidtransNotification(payload *MidtransNotificationPayload, rawBody []byte) error {
+	if payload == nil {
+		return errors.New("empty midtrans notification payload")
+	}
+
+	// 1. Signature Verification
+	if !s.midtransProvider.VerifySignature(payload.OrderID, payload.StatusCode, payload.GrossAmount, payload.SignatureKey) {
+		return errors.New("invalid midtrans webhook signature")
+	}
+
+	// 2. Webhook Idempotency Check in payment_callbacks
+	existingCb, err := s.paymentRepo.FindCallback(payload.TransactionID, payload.TransactionStatus)
+	if err == nil && existingCb != nil {
+		// Already processed — return 200 OK without re-processing
+		return nil
+	}
+
+	// 3. Find payment by order ID
+	payment, err := s.paymentRepo.FindByOrderID(payload.OrderID)
+	if err != nil {
+		return err
+	}
+	if payment == nil {
+		return errors.New("payment not found for midtrans order")
+	}
+
+	// 4. Record callback in payment_callbacks table for audit & idempotency
+	cb := &model.PaymentCallback{
+		ID:            uuid.NewString(),
+		PaymentID:     payment.ID,
+		Gateway:       "midtrans",
+		TransactionID: payload.TransactionID,
+		Status:        payload.TransactionStatus,
+		Payload:       string(rawBody),
+		ReceivedAt:    time.Now(),
+	}
+	_ = s.paymentRepo.SaveCallback(cb)
+
+	// 5. Status mapping
+	internalStatus := s.midtransProvider.MapStatus(payload.TransactionStatus, payload.FraudStatus)
+
+	// 6. Find order
+	order, err := s.orderRepo.FindByIDWithoutUser(payload.OrderID)
+	if err != nil {
+		return err
+	}
+	if order == nil {
+		return ErrOrderNotFound
+	}
+
+	now := time.Now()
+
+	switch internalStatus {
+	case model.PaymentStatusSettled:
+		if payment.Status == model.PaymentStatusSettled {
+			// Already settled
+			return nil
+		}
+
+		payment.Status = model.PaymentStatusSettled
+		payment.TransactionID = &payload.TransactionID
+		payment.PaymentMethod = s.midtransProvider.MapPaymentMethod(payload.PaymentType)
+		payment.PaidAt = &now
+
+		order.Status = model.OrderStatusPaid
+
+		user, err := s.userRepo.FindByID(order.UserID)
+		if err != nil || user == nil {
+			return errors.New("order user not found")
+		}
+
+		// Generate tickets
+		var tickets []model.Ticket
+		for _, item := range order.Items {
+			hName := user.Name
+			if item.HolderName != nil && *item.HolderName != "" {
+				hName = *item.HolderName
+			}
+			hEmail := user.Email
+			if item.HolderEmail != nil && *item.HolderEmail != "" {
+				hEmail = *item.HolderEmail
+			}
+			ticket := model.Ticket{
+				ID:               uuid.NewString(),
+				OrderID:          order.ID,
+				OrderItemID:      item.ID,
+				TicketCategoryID: item.TicketCategoryID,
+				SeatID:           item.SeatID,
+				TicketCode:       generateTicketCode(),
+				Status:           model.TicketStatusUnused,
+				HolderName:       hName,
+				HolderEmail:      hEmail,
+				HolderNIK:        item.HolderNIK,
+				HolderPhone:      item.HolderPhone,
+				EmergencyContact: item.EmergencyContact,
+				CreatedAt:        now,
+				UpdatedAt:        now,
+			}
+			tickets = append(tickets, ticket)
+		}
+
+		return s.paymentRepo.UpdatePaymentAndSettleOrder(payment, order, tickets)
+
+	case model.PaymentStatusPending:
+		payment.Status = model.PaymentStatusPending
+		payment.TransactionID = &payload.TransactionID
+		payment.PaymentMethod = s.midtransProvider.MapPaymentMethod(payload.PaymentType)
+		return s.paymentRepo.UpdatePaymentAndSettleOrder(payment, order, nil)
+
+	case model.PaymentStatusExpired:
+		payment.Status = model.PaymentStatusExpired
+		order.Status = model.OrderStatusExpired
+		return s.paymentRepo.UpdatePaymentAndSettleOrder(payment, order, nil)
+
+	case model.PaymentStatusFailed:
+		payment.Status = model.PaymentStatusFailed
+		order.Status = model.OrderStatusCancelled
+		return s.paymentRepo.UpdatePaymentAndSettleOrder(payment, order, nil)
+
+	default:
+		return nil
+	}
+}
+

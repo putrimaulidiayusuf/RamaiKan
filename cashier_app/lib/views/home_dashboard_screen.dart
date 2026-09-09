@@ -1,7 +1,9 @@
 // ignore_for_file: deprecated_member_use, use_null_aware_elements
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../core/constants.dart';
+import '../main.dart';
 import '../services/cashier_auth_service.dart';
 import '../services/pos_service.dart';
 import '../models/cashier_assignment.dart';
@@ -91,7 +93,7 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
     final todayTx = (_stats['todayTransactions'] as num?)?.toInt() ?? 0;
 
     return Scaffold(
-      backgroundColor: AppConstants.surface,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
       body: SafeArea(
         child: _loading
             ? const Center(
@@ -135,6 +137,25 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
                                         fontWeight: FontWeight.w500),
                                   ),
                               ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          GestureDetector(
+                            onTap: () async {
+                              final prefs = await SharedPreferences.getInstance();
+                              final current = prefs.getBool('cashier_dark_theme') ?? true;
+                              await prefs.setBool('cashier_dark_theme', !current);
+                              if (!mounted) return;
+                              CashierApp.of(context)?.setTheme(!current);
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: AppConstants.surfaceCard,
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(color: AppConstants.primary.withOpacity(0.3)),
+                              ),
+                              child: const Icon(Icons.brightness_6_rounded, color: AppConstants.primary, size: 22),
                             ),
                           ),
                           GestureDetector(

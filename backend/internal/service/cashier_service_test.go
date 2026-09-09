@@ -109,6 +109,10 @@ func (m *mockCashierRepo) CreateAssignment(assignment *model.CashierAssignment) 
 	return nil
 }
 
+func (m *mockCashierRepo) CreateAuditLog(auditLog *model.AuditLog) error {
+	return nil
+}
+
 func (m *mockCashierRepo) EndAssignment(assignmentID string, endAt time.Time) error {
 	if a, ok := m.assignments[assignmentID]; ok {
 		a.Status = model.AssignmentStatusEnded
@@ -204,12 +208,13 @@ func (m *mockCashierRepo) GetVendorSalesOverview(vendorID string) (float64, int6
 	for _, o := range m.orders {
 		if o.VendorID == vendorID {
 			total++
-			if o.Status == model.PosOrderStatusCompleted {
+			switch o.Status {
+			case model.PosOrderStatusCompleted:
 				rev += o.TotalAmount
 				succ++
-			} else if o.Status == model.PosOrderStatusCancelled {
+			case model.PosOrderStatusCancelled:
 				canc++
-			} else if o.Status == model.PosOrderStatusExpired {
+			case model.PosOrderStatusExpired:
 				fail++
 			}
 		}
@@ -228,7 +233,7 @@ func (m *mockCashierRepo) GetVendorCashierSalesBreakdown(vendorID string) ([]rep
 func TestCashierService_POSFlowAndAssignment(t *testing.T) {
 	cfg := &config.Config{JWTSecret: "test-jwt-secret"}
 	cashierRepo := newMockCashierRepo()
-	userRepo := &MockUserRepository{users: make(map[string]*model.User)}
+	userRepo := NewMockUserRepository()
 	vendorRepo := &MockVendorRepository{
 		vendors: make(map[string]*model.Vendor),
 		booths:  make(map[string]*model.Booth),

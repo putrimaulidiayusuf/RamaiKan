@@ -32,6 +32,7 @@ type CashierRepository interface {
 	ListAllActiveCashiers() ([]model.Cashier, error)
 	UpdateCashier(cashier *model.Cashier) error
 	DeleteCashier(id string) error
+	CreateAuditLog(auditLog *model.AuditLog) error
 
 	// Assignment
 	FindActiveAssignmentByCashierID(cashierID string) (*model.CashierAssignment, error)
@@ -128,6 +129,10 @@ func (r *cashierRepository) DeleteCashier(id string) error {
 		}).Error
 
 	return r.db.Model(&model.Cashier{}).Where("id = ?", id).Update("deleted_at", now).Error
+}
+
+func (r *cashierRepository) CreateAuditLog(auditLog *model.AuditLog) error {
+	return r.db.Create(auditLog).Error
 }
 
 func (r *cashierRepository) FindActiveAssignmentByCashierID(cashierID string) (*model.CashierAssignment, error) {
@@ -229,10 +234,11 @@ func (r *cashierRepository) ListPosOrdersByCashier(cashierID string, filterDate 
 	var orders []model.PosOrder
 	query := r.db.Preload("Items").Where("cashier_id = ?", cashierID)
 
-	if filterDate == "today" {
+	switch filterDate {
+	case "today":
 		startOfDay := time.Now().Truncate(24 * time.Hour)
 		query = query.Where("created_at >= ?", startOfDay)
-	} else if filterDate == "yesterday" {
+	case "yesterday":
 		startOfDay := time.Now().Truncate(24 * time.Hour).Add(-24 * time.Hour)
 		endOfDay := time.Now().Truncate(24 * time.Hour)
 		query = query.Where("created_at >= ? AND created_at < ?", startOfDay, endOfDay)

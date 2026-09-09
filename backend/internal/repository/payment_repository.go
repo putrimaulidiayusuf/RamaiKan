@@ -12,6 +12,8 @@ type PaymentRepository interface {
 	FindByID(id string) (*model.Payment, error)
 	FindByOrderID(orderID string) (*model.Payment, error)
 	UpdatePaymentAndSettleOrder(payment *model.Payment, order *model.Order, tickets []model.Ticket) error
+	SaveCallback(callback *model.PaymentCallback) error
+	FindCallback(transactionID string, status string) (*model.PaymentCallback, error)
 }
 
 type paymentRepository struct {
@@ -68,4 +70,20 @@ func (r *paymentRepository) UpdatePaymentAndSettleOrder(payment *model.Payment, 
 		}
 		return nil
 	})
+}
+
+func (r *paymentRepository) SaveCallback(callback *model.PaymentCallback) error {
+	return r.db.Create(callback).Error
+}
+
+func (r *paymentRepository) FindCallback(transactionID string, status string) (*model.PaymentCallback, error) {
+	var cb model.PaymentCallback
+	err := r.db.Where("transaction_id = ? AND status = ?", transactionID, status).First(&cb).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &cb, nil
 }

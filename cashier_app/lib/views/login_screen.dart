@@ -1,6 +1,8 @@
 // ignore_for_file: deprecated_member_use
+import 'dart:convert';
 import 'package:flutter/material.dart';
-import '../core/constants.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../services/cashier_auth_service.dart';
 import 'home_dashboard_screen.dart';
 
@@ -12,24 +14,54 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   final _codeController = TextEditingController();
   final _formKey = GlobalKey<FormState>();
   final _authService = CashierAuthService();
+
   bool _loading = false;
+  bool _isDark = true;
+  bool _showScanner = false;
+  bool _scanDone = false;
   String? _error;
+
   late AnimationController _animController;
   late Animation<double> _fadeAnim;
+
+  // ── RamaiKan Brand Colors ────────────────────────────────
+  static const _coral = Color(0xFFEC5B13);
+  static const _darkBg = Color(0xFF140A0C);
+  static const _darkCard = Color(0xFF1A0A0D);
+  static const _darkBorder = Color(0xFF381015);
+  static const _cream = Color(0xFFFFFDF8);
+  static const _creamCard = Color(0xFFFFFAF0);
+  static const _lightBorder = Color(0xFFEBDCC4);
 
   @override
   void initState() {
     super.initState();
+    _loadTheme();
     _animController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 800),
+      duration: const Duration(milliseconds: 700),
     );
     _fadeAnim = CurvedAnimation(parent: _animController, curve: Curves.easeOut);
     _animController.forward();
+  }
+
+  Future<void> _loadTheme() async {
+    final prefs = await SharedPreferences.getInstance();
+    if (mounted) {
+      setState(() {
+        _isDark = prefs.getBool('cashier_dark_theme') ?? true;
+      });
+    }
+  }
+
+  Future<void> _toggleTheme() async {
+    final prefs = await SharedPreferences.getInstance();
+    setState(() => _isDark = !_isDark);
+    await prefs.setBool('cashier_dark_theme', _isDark);
   }
 
   @override
@@ -39,189 +71,299 @@ class _LoginScreenState extends State<LoginScreen>
     super.dispose();
   }
 
-  Future<void> _login() async {
-    if (!_formKey.currentState!.validate()) return;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
+  Future<void> _login({String? code}) async {
+    final loginCode = code ?? _codeController.text.trim();
+    if (loginCode.isEmpty) {
+      setState(() => _error = 'Masukkan Login Code terlebih dahulu.');
+      return;
+    }
+    setState(() { _loading = true; _error = null; });
     try {
-      await _authService.login(_codeController.text);
+      await _authService.login(loginCode);
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(builder: (_) => const HomeDashboardScreen()),
       );
     } catch (e) {
-      setState(() => _error = e.toString());
+      setState(() => _error = e.toString().replaceAll('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
   }
 
+  void _onQRDetected(BarcodeCapture capture) {
+    if (_scanDone) return;
+    final raw = capture.barcodes.firstOrNull?.rawValue;
+    if (raw == null) return;
+
+    // Try JSON badge first (RAMAIKAN_CASHIER_BADGE)
+    try {
+      final data = json.decode(raw) as Map<String, dynamic>;
+      if (data['type'] == 'RAMAIKAN_CASHIER_BADGE') {
+        _scanDone = true;
+        final code = data['loginCode'] as String? ?? '';
+        setState(() {
+          _showScanner = false;
+          _codeController.text = code;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            backgroundColor: const Color(0xFF1A3A1A),
+            duration: const Duration(seconds: 2),
+            content: Row(children: [
+              const Icon(Icons.check_circle_rounded, color: Colors.greenAccent, size: 18),
+              const SizedBox(width: 8),
+              Expanded(child: Text('Kartu Kasir terdeteksi! Login otomatis…', style: const TextStyle(color: Colors.white, fontSize: 12))),
+            ]),
+          ),
+        );
+        _login(code: code);
+        return;
+      }
+    } catch (_) { /* bukan JSON */ }
+
+    // Fallback: treat raw as loginCode directly
+    _scanDone = true;
+    setState(() {
+      _showScanner = false;
+      _codeController.text = raw;
+    });
+    _login(code: raw);
+  }
+
+  // ── Theming helpers ──────────────────────────────────────
+  Color get _bg => _isDark ? _darkBg : _cream;
+  Color get _cardBg => _isDark ? _darkCard : _creamCard;
+  Color get _border => _isDark ? _darkBorder : _lightBorder;
+  Color get _textPrimary => _isDark ? const Color(0xFFFFF8EB) : const Color(0xFF2C1710);
+  Color get _textSecondary => _isDark ? const Color(0xFFCBB59D) : const Color(0xFF7A5C48);
+  Color get _inputFill => _isDark ? const Color(0xFF250D11) : Colors.white;
+  Color get _inputBorder => _isDark ? const Color(0xFF45141B) : _lightBorder;
+
+  InputDecoration _inputDeco({required String hint, required IconData icon}) {
+    return InputDecoration(
+      hintText: hint,
+      hintStyle: TextStyle(color: _textSecondary.withAlpha(128), fontSize: 13),
+      prefixIcon: Icon(icon, color: _coral, size: 18),
+      filled: true,
+      fillColor: _inputFill,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 16),
+      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: _inputBorder)),
+      focusedBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: _coral, width: 1.5)),
+      errorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Colors.redAccent)),
+      focusedErrorBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: const BorderSide(color: Colors.redAccent, width: 1.5)),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppConstants.surface,
+      backgroundColor: _bg,
       body: SafeArea(
         child: FadeTransition(
           opacity: _fadeAnim,
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 40),
-            child: Form(
-              key: _formKey,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  const SizedBox(height: 40),
-                  // Logo / brand
-                  Container(
-                    width: 88,
-                    height: 88,
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [AppConstants.primary, AppConstants.primaryDark],
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                      ),
-                      borderRadius: BorderRadius.circular(24),
-                      boxShadow: [
-                        BoxShadow(
-                          color: AppConstants.primary.withOpacity(0.4),
-                          blurRadius: 24,
-                          offset: const Offset(0, 8),
-                        ),
-                      ],
-                    ),
-                    child: const Icon(Icons.point_of_sale_rounded,
-                        color: Colors.white, size: 44),
-                  ),
-                  const SizedBox(height: 24),
-                  Text(
-                    'RamaiKan POS',
-                    style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                          color: AppConstants.textPrimary,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.5,
-                        ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Masuk menggunakan Login Code kasir Anda',
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: AppConstants.textSecondary,
-                        ),
-                    textAlign: TextAlign.center,
-                  ),
-                  const SizedBox(height: 48),
-
-                  // Login Code field
-                  Container(
-                    decoration: BoxDecoration(
-                      color: AppConstants.surfaceCard,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: AppConstants.primary.withOpacity(0.3),
-                      ),
-                    ),
-                    child: TextFormField(
-                      controller: _codeController,
-                      style: const TextStyle(
-                        color: AppConstants.textPrimary,
-                        fontSize: 18,
-                        letterSpacing: 2,
-                        fontWeight: FontWeight.w600,
-                      ),
-                      textCapitalization: TextCapitalization.characters,
-                      decoration: const InputDecoration(
-                        labelText: 'Login Code',
-                        labelStyle: TextStyle(color: AppConstants.textSecondary),
-                        hintText: 'CSH-XXXXXX',
-                        hintStyle: TextStyle(color: AppConstants.textMuted, letterSpacing: 1),
-                        border: InputBorder.none,
-                        contentPadding:
-                            EdgeInsets.symmetric(horizontal: 20, vertical: 18),
-                        prefixIcon: Icon(Icons.vpn_key_rounded,
-                            color: AppConstants.primary),
-                      ),
-                      validator: (v) {
-                        if (v == null || v.trim().isEmpty) {
-                          return 'Login Code wajib diisi';
-                        }
-                        return null;
-                      },
-                      onFieldSubmitted: (_) => _login(),
-                    ),
-                  ),
-
-                  if (_error != null) ...[
-                    const SizedBox(height: 16),
-                    Container(
-                      padding: const EdgeInsets.all(14),
+          child: Stack(
+            children: [
+              // ── Main login form ───────────────────────────────────
+              Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 32),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 440),
+                    child: Container(
+                      padding: const EdgeInsets.all(28),
                       decoration: BoxDecoration(
-                        color: AppConstants.error.withOpacity(0.12),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                            color: AppConstants.error.withOpacity(0.4)),
+                        color: _cardBg,
+                        borderRadius: BorderRadius.circular(28),
+                        border: Border.all(color: _border, width: 1.5),
+                        boxShadow: [BoxShadow(color: Colors.black.withAlpha(120), blurRadius: 32, offset: const Offset(0, 16))],
                       ),
-                      child: Row(
-                        children: [
-                          const Icon(Icons.error_outline_rounded,
-                              color: AppConstants.error, size: 20),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Text(
-                              _error!,
-                              style: const TextStyle(
-                                  color: AppConstants.error, fontSize: 13),
+                      child: Form(
+                        key: _formKey,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            // Logo
+                            Center(
+                              child: Container(
+                                width: 72, height: 72,
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(colors: [_coral, Color(0xFFDC2626)], begin: Alignment.topLeft, end: Alignment.bottomRight),
+                                  borderRadius: BorderRadius.circular(22),
+                                  boxShadow: [BoxShadow(color: _coral.withAlpha(89), blurRadius: 18, offset: const Offset(0, 6))],
+                                ),
+                                child: const Icon(Icons.point_of_sale_rounded, size: 38, color: Colors.white),
+                              ),
+                            ),
+                            const SizedBox(height: 18),
+                            Text('RamaiKan Kasir POS', textAlign: TextAlign.center, style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: _textPrimary, letterSpacing: -0.5)),
+                            const SizedBox(height: 6),
+                            Text('Portal Login Kasir Booth Vendor', textAlign: TextAlign.center, style: TextStyle(fontSize: 12, color: _textSecondary)),
+                            const SizedBox(height: 24),
+
+                            // ── QR Scan Button ───
+                            GestureDetector(
+                              onTap: () => setState(() { _showScanner = true; _scanDone = false; }),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(vertical: 13),
+                                decoration: BoxDecoration(
+                                  gradient: const LinearGradient(colors: [Color(0xFF1A3A20), Color(0xFF1A2E20)]),
+                                  borderRadius: BorderRadius.circular(16),
+                                  border: Border.all(color: Colors.greenAccent.withAlpha(80)),
+                                ),
+                                child: const Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(Icons.qr_code_scanner_rounded, color: Colors.greenAccent, size: 22),
+                                    SizedBox(width: 10),
+                                    Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text('Scan Barcode / QR Kasir', style: TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.w800, fontSize: 13)),
+                                        Text('Dari Kartu Kasir (Web Vendor Dashboard)', style: TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.w400, fontSize: 10)),
+                                      ],
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 18),
+
+                            Row(children: [
+                              Expanded(child: Divider(color: _border)),
+                              Padding(padding: const EdgeInsets.symmetric(horizontal: 8), child: Text('atau ketik kode', style: TextStyle(color: _textSecondary, fontSize: 11))),
+                              Expanded(child: Divider(color: _border)),
+                            ]),
+                            const SizedBox(height: 18),
+
+                            // ── Error ───
+                            if (_error != null) ...[
+                              Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(color: Colors.red.withAlpha(31), border: Border.all(color: Colors.red.withAlpha(89)), borderRadius: BorderRadius.circular(14)),
+                                child: Row(children: [
+                                  const Icon(Icons.error_outline_rounded, color: Colors.redAccent, size: 18),
+                                  const SizedBox(width: 8),
+                                  Expanded(child: Text(_error!, style: const TextStyle(color: Colors.redAccent, fontSize: 12, fontWeight: FontWeight.w600))),
+                                ]),
+                              ),
+                              const SizedBox(height: 14),
+                            ],
+
+                            // ── Login Code Field ───
+                            Text('LOGIN CODE *', style: TextStyle(fontSize: 10, fontWeight: FontWeight.w900, letterSpacing: 1, color: _textSecondary)),
+                            const SizedBox(height: 6),
+                            TextFormField(
+                              controller: _codeController,
+                              textCapitalization: TextCapitalization.characters,
+                              style: TextStyle(color: const Color(0xFFFCA5A5), fontFamily: 'monospace', fontWeight: FontWeight.w900, fontSize: 18, letterSpacing: 2),
+                              textAlign: TextAlign.center,
+                              decoration: _inputDeco(hint: 'Contoh: CSH-XXXXXX', icon: Icons.key_rounded),
+                            ),
+                            const SizedBox(height: 8),
+
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(color: _coral.withAlpha(20), borderRadius: BorderRadius.circular(10), border: Border.all(color: _coral.withAlpha(60))),
+                              child: Row(children: [
+                                Icon(Icons.info_outline_rounded, color: _coral, size: 15),
+                                const SizedBox(width: 6),
+                                Expanded(child: Text('Login Code diberikan oleh Vendor di web dashboard menu "Kasir POS". Atau scan QR Kartu Kasir.',
+                                  style: TextStyle(fontSize: 10, color: _textSecondary, height: 1.4))),
+                              ]),
+                            ),
+                            const SizedBox(height: 24),
+
+                            // ── Login Button ───
+                            Container(
+                              height: 50,
+                              decoration: BoxDecoration(
+                                gradient: const LinearGradient(colors: [_coral, Color(0xFFDC2626)]),
+                                borderRadius: BorderRadius.circular(14),
+                                boxShadow: [BoxShadow(color: _coral.withAlpha(89), blurRadius: 14, offset: const Offset(0, 4))],
+                              ),
+                              child: ElevatedButton(
+                                onPressed: _loading ? null : () => _login(),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: Colors.transparent,
+                                  shadowColor: Colors.transparent,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                ),
+                                child: _loading
+                                    ? const SizedBox(height: 22, width: 22, child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white))
+                                    : const Text('Masuk sebagai Kasir →', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w900, color: Colors.white)),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+
+              // ── Theme toggle button ───────────────────────────────
+              Positioned(
+                top: 8, right: 8,
+                child: IconButton(
+                  tooltip: _isDark ? 'Mode Terang' : 'Mode Gelap',
+                  onPressed: _toggleTheme,
+                  icon: Icon(
+                    _isDark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+                    color: _isDark ? Colors.amber : const Color(0xFF2C1710),
+                    size: 22,
+                  ),
+                ),
+              ),
+
+              // ── QR Scanner Overlay ────────────────────────────────
+              if (_showScanner)
+                Positioned.fill(
+                  child: Container(
+                    color: Colors.black.withAlpha(235),
+                    child: Column(
+                      children: [
+                        const SizedBox(height: 48),
+                        const Text('Scan QR Kartu Kasir', style: TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w900)),
+                        const SizedBox(height: 6),
+                        const Text('Arahkan ke QR Login di Web Vendor Dashboard', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                        const SizedBox(height: 24),
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 28),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(24),
+                              child: Stack(
+                                children: [
+                                  MobileScanner(onDetect: _onQRDetected),
+                                  // Scanning frame overlay
+                                  Center(
+                                    child: Container(
+                                      width: 200, height: 200,
+                                      decoration: BoxDecoration(
+                                        border: Border.all(color: _coral, width: 3),
+                                        borderRadius: BorderRadius.circular(16),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
-                        ],
-                      ),
-                    ),
-                  ],
-
-                  const SizedBox(height: 32),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 54,
-                    child: ElevatedButton(
-                      onPressed: _loading ? null : _login,
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: AppConstants.primary,
-                        foregroundColor: Colors.white,
-                        disabledBackgroundColor:
-                            AppConstants.primary.withOpacity(0.5),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16),
                         ),
-                        elevation: 0,
-                      ),
-                      child: _loading
-                          ? const SizedBox(
-                              width: 22,
-                              height: 22,
-                              child: CircularProgressIndicator(
-                                  strokeWidth: 2.5,
-                                  valueColor: AlwaysStoppedAnimation<Color>(
-                                      Colors.white)),
-                            )
-                          : const Text(
-                              'Masuk',
-                              style: TextStyle(
-                                  fontSize: 16, fontWeight: FontWeight.w700),
-                            ),
+                        const SizedBox(height: 24),
+                        TextButton.icon(
+                          onPressed: () => setState(() => _showScanner = false),
+                          icon: const Icon(Icons.close_rounded, color: Colors.white),
+                          label: const Text('Batal / Tutup Scanner', style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700)),
+                        ),
+                        const SizedBox(height: 40),
+                      ],
                     ),
                   ),
-                  const SizedBox(height: 24),
-                  Text(
-                    'Login Code diberikan oleh pemilik booth.\nHubungi Vendor Anda jika kehilangan akses.',
-                    style: const TextStyle(
-                        color: AppConstants.textMuted, fontSize: 12),
-                    textAlign: TextAlign.center,
-                  ),
-                ],
-              ),
-            ),
+                ),
+            ],
           ),
         ),
       ),
