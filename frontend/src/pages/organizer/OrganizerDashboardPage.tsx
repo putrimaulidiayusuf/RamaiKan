@@ -61,7 +61,7 @@ import {
   Trash2, Menu, Sparkles, Sun, Moon, LogOut,
   Search, Check, CheckCircle2, XCircle, Send, Inbox, MapPin, Maximize2,
   QrCode, Phone, FileText, Megaphone, Image as ImageIcon,
-  Smartphone, Copy, UserPlus, Eye, EyeOff,
+  Smartphone, Copy, UserPlus, Eye, EyeOff, Settings,
 } from 'lucide-react';
 import { Pagination } from '../../components/common/Pagination';
 import organizerService from '../../api/organizerService';
@@ -1119,6 +1119,23 @@ export const OrganizerDashboardPage = () => {
               </div>
             )}
           </div>
+          <div className="relative group">
+            <Link
+              to="/settings"
+              title="Pengaturan Akun Organizer"
+              className={`flex w-full items-center ${
+                isSidebarExpanded ? 'justify-center space-x-2 px-3.5 py-2' : 'justify-center p-2'
+              } rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-xs font-bold text-[#5a3825] transition hover:bg-[#f7edd9] hover:text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:bg-white/5 active:scale-95 cursor-pointer`}
+            >
+              <Settings className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              {isSidebarExpanded && <span>Pengaturan Akun</span>}
+            </Link>
+            {!isSidebarExpanded && (
+              <div className="pointer-events-none absolute left-full ml-3.5 top-1/2 -translate-y-1/2 z-50 whitespace-nowrap rounded-xl bg-[#2c1710] px-3 py-1.5 text-xs font-black text-white shadow-2xl opacity-0 invisible transition-all duration-200 group-hover:opacity-100 group-hover:visible dark:bg-[#fff8eb] dark:text-[#2c1710] border border-amber-500/30">
+                Pengaturan Akun
+              </div>
+            )}
+          </div>
         </div>
       </aside>
 
@@ -1223,6 +1240,14 @@ export const OrganizerDashboardPage = () => {
             <DollarSign className="h-4 w-4" />
             <span>Tarik Saldo (Payout)</span>
           </button>
+          <Link
+            to="/settings"
+            onClick={() => setIsSidebarExpanded(false)}
+            className="flex w-full items-center justify-center space-x-1.5 rounded-xl border border-[#ebdcc4] bg-[#fffdf8] px-3.5 py-2 text-xs font-bold text-[#5a3825] transition hover:bg-[#f7edd9] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] active:scale-95 cursor-pointer"
+          >
+            <Settings className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+            <span>Pengaturan Akun</span>
+          </Link>
         </div>
       </aside>
 
@@ -1256,6 +1281,15 @@ export const OrganizerDashboardPage = () => {
           </div>
 
           <div className="flex items-center space-x-2 sm:space-x-3">
+            {/* Settings Quick Nav */}
+            <Link
+              to="/settings"
+              title="Pengaturan Akun Organizer"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] shadow-xs transition hover:bg-amber-50 hover:border-amber-300 hover:text-amber-700 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:bg-amber-950/40 dark:hover:border-amber-900 dark:hover:text-amber-300 cursor-pointer"
+            >
+              <Settings className="h-4 w-4" />
+            </Link>
+
             {/* Theme Switcher */}
             <button
               type="button"
@@ -2735,7 +2769,7 @@ export const OrganizerDashboardPage = () => {
               className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 cursor-pointer self-start sm:self-auto"
             >
               <Plus className="h-4 w-4" />
-              <span>+ Daftarkan Gate & Petugas Scanner</span>
+              <span>Daftarkan Gate & Petugas Scanner</span>
             </button>
           </div>
 

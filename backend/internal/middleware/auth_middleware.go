@@ -54,11 +54,14 @@ func AuthMiddleware(authSvc service.AuthService) gin.HandlerFunc {
 
 		// Inject user identity claims into Gin context
 		c.Set("userId", claims.UserID)
+		c.Set("userID", claims.UserID)
 		c.Set("role", claims.Role)
 		if claims.TenantID != nil {
 			c.Set("tenantId", *claims.TenantID)
+			c.Set("tenantID", *claims.TenantID)
 		} else {
 			c.Set("tenantId", "")
+			c.Set("tenantID", "")
 		}
 
 		c.Next()

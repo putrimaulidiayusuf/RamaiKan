@@ -436,7 +436,7 @@ export const AdminDashboardPage = () => {
     if (!selectedAccessCodeUser) return;
     try {
       await updateAccessCodeMutation.mutateAsync({
-        id: selectedAccessCodeUser.id,
+        userId: selectedAccessCodeUser.id,
         accessCode: customAccessCodeInput.trim(),
       });
       alert(`Kode akses pengaturan untuk akun "${selectedAccessCodeUser.name}" berhasil diperbarui!`);

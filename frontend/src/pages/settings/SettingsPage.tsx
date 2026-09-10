@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { Link } from 'react-router-dom';
 import useAuthStore from '../../stores/useAuthStore';
 import {
   useUserSettings,
@@ -10,7 +11,7 @@ import type { UpdateSettingsPayload } from '../../types';
 import {
   KeyRound, Lock, Unlock, User, Mail, Phone, Building2,
   Store, Eye, EyeOff, Save, RefreshCw, CheckCircle2,
-  ShieldCheck, AlertCircle, MapPin, CreditCard, Sparkles,
+  ShieldCheck, AlertCircle, MapPin, CreditCard, Sparkles, ArrowLeft,
 } from 'lucide-react';
 
 const getPasswordStrength = (password: string): { score: number; label: string; color: string } => {
@@ -41,8 +42,10 @@ const AccessCodeGuard: React.FC<{ onUnlock: () => void }> = ({ onUnlock }) => {
     e.preventDefault();
     if (!code.trim()) return;
     try {
-      await verifyMutation.mutateAsync(code.trim().toUpperCase());
+      const cleanCode = code.trim().toUpperCase();
+      await verifyMutation.mutateAsync(cleanCode);
       sessionStorage.setItem('settings_unlocked', '1');
+      sessionStorage.setItem('settings_access_code', cleanCode);
       onUnlock();
     } catch (err: any) {
       setError(err?.response?.data?.error?.message || 'Kode akses salah. Hubungi Super Admin untuk mendapatkan kode akses Anda.');
@@ -150,7 +153,13 @@ const SettingsContent: React.FC<{ user: any; onLock: () => void }> = ({ user, on
     if (pwForm.newPassword !== pwForm.confirmPassword) { setPwError('Password baru dan konfirmasi tidak cocok.'); return; }
     if (pwForm.newPassword.length < 6) { setPwError('Password baru minimal 6 karakter.'); return; }
     try {
-      await changePasswordMutation.mutateAsync({ currentPassword: pwForm.currentPassword || undefined, newPassword: pwForm.newPassword, confirmPassword: pwForm.confirmPassword });
+      const savedAccessCode = sessionStorage.getItem('settings_access_code') || undefined;
+      await changePasswordMutation.mutateAsync({
+        currentPassword: pwForm.currentPassword || undefined,
+        newPassword: pwForm.newPassword,
+        confirmPassword: pwForm.confirmPassword,
+        accessCode: savedAccessCode,
+      });
       showSuccess('Password berhasil diubah!');
       setPwForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
     } catch (err: any) { setPwError(err?.response?.data?.error?.message || 'Gagal mengubah password'); }
@@ -162,7 +171,7 @@ const SettingsContent: React.FC<{ user: any; onLock: () => void }> = ({ user, on
   return (
     <div className="mx-auto max-w-3xl space-y-6 py-4">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-3">
           <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-tr from-amber-500/20 to-rose-500/10 ring-1 ring-amber-400/30">
             <ShieldCheck className="h-5 w-5 text-amber-600 dark:text-amber-400" />
@@ -172,9 +181,18 @@ const SettingsContent: React.FC<{ user: any; onLock: () => void }> = ({ user, on
             <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">{role} · {user?.email}</p>
           </div>
         </div>
-        <button type="button" onClick={onLock} title="Kunci kembali pengaturan" className="flex items-center gap-1.5 rounded-xl border border-amber-300/60 bg-amber-50/80 px-3 py-2 text-xs font-bold text-amber-800 hover:bg-amber-100 dark:border-amber-800/50 dark:bg-amber-950/40 dark:text-amber-300 transition cursor-pointer">
-          <Lock className="h-3.5 w-3.5" /><span className="hidden sm:inline">Kunci</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <Link
+            to={role === 'ORGANIZER' ? '/organizer' : role === 'VENDOR' ? '/vendor' : role === 'SUPER_ADMIN' ? '/admin' : '/'}
+            className="flex items-center gap-1.5 rounded-xl border border-[#ebdcc4] bg-[#fffdf8] px-3.5 py-2 text-xs font-bold text-[#5a3825] hover:bg-[#f7edd9] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] transition"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>{role === 'ORGANIZER' ? 'Kembali ke Organizer' : role === 'VENDOR' ? 'Kembali ke Vendor' : 'Kembali ke Beranda'}</span>
+          </Link>
+          <button type="button" onClick={onLock} title="Kunci kembali pengaturan" className="flex items-center gap-1.5 rounded-xl border border-amber-300/60 bg-amber-50/80 px-3 py-2 text-xs font-bold text-amber-800 hover:bg-amber-100 dark:border-amber-800/50 dark:bg-amber-950/40 dark:text-amber-300 transition cursor-pointer">
+            <Lock className="h-3.5 w-3.5" /><span className="hidden sm:inline">Kunci</span>
+          </button>
+        </div>
       </div>
 
       {successMsg && (
@@ -366,7 +384,11 @@ const SettingsPage: React.FC = () => {
   const { user } = useAuthStore();
   const [isUnlocked, setIsUnlocked] = useState(() => sessionStorage.getItem('settings_unlocked') === '1');
   const handleUnlock = () => setIsUnlocked(true);
-  const handleLock = () => { sessionStorage.removeItem('settings_unlocked'); setIsUnlocked(false); };
+  const handleLock = () => {
+    sessionStorage.removeItem('settings_unlocked');
+    sessionStorage.removeItem('settings_access_code');
+    setIsUnlocked(false);
+  };
 
   if (!isUnlocked) return <AccessCodeGuard onUnlock={handleUnlock} />;
   return <SettingsContent user={user} onLock={handleLock} />;

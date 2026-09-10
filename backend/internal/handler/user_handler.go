@@ -218,6 +218,9 @@ func (h *UserHandler) UpdateSettings(c *gin.Context) {
 		return
 	}
 
+	var updatedOrg *model.Organizer
+	var updatedVen *model.Vendor
+
 	// Update Organizer linked entity if user is ORGANIZER
 	if user.Role == model.RoleOrganizer {
 		var org model.Organizer
@@ -239,6 +242,31 @@ func (h *UserHandler) UpdateSettings(c *gin.Context) {
 			}
 			org.UpdatedAt = time.Now()
 			_ = h.db.Save(&org).Error
+			updatedOrg = &org
+		} else {
+			tid := ""
+			if user.TenantID != nil {
+				tid = *user.TenantID
+			}
+			compName := user.Name
+			if req.CompanyName != nil && strings.TrimSpace(*req.CompanyName) != "" {
+				compName = strings.TrimSpace(*req.CompanyName)
+			}
+			newOrg := model.Organizer{
+				ID:          uuid.New().String(),
+				TenantID:    tid,
+				UserID:      user.ID,
+				CompanyName: compName,
+				Description: req.CompanyDescription,
+				Phone:       req.CompanyPhone,
+				Address:     req.CompanyAddress,
+				LogoURL:     req.CompanyLogoURL,
+				Status:      "ACTIVE",
+				CreatedAt:   time.Now(),
+				UpdatedAt:   time.Now(),
+			}
+			_ = h.db.Create(&newOrg).Error
+			updatedOrg = &newOrg
 		}
 	}
 
@@ -266,6 +294,37 @@ func (h *UserHandler) UpdateSettings(c *gin.Context) {
 			}
 			ven.UpdatedAt = time.Now()
 			_ = h.db.Save(&ven).Error
+			updatedVen = &ven
+		} else {
+			var masterTenant model.Tenant
+			_ = h.db.Order("created_at ASC").First(&masterTenant).Error
+			var masterOrganizer model.Organizer
+			_ = h.db.Order("created_at ASC").First(&masterOrganizer).Error
+			storeName := user.Name
+			if req.StoreName != nil && strings.TrimSpace(*req.StoreName) != "" {
+				storeName = strings.TrimSpace(*req.StoreName)
+			}
+			storeType := "FOOD"
+			if req.StoreType != nil && strings.TrimSpace(*req.StoreType) != "" {
+				storeType = strings.TrimSpace(*req.StoreType)
+			}
+			newVen := model.Vendor{
+				ID:          uuid.New().String(),
+				TenantID:    masterTenant.ID,
+				OrganizerID: masterOrganizer.ID,
+				OwnerID:     &user.ID,
+				Name:        storeName,
+				Location:    req.StoreLocation,
+				Phone:       req.StorePhone,
+				Email:       req.StoreEmail,
+				Type:        storeType,
+				BankAccount: req.StoreBankAccount,
+				Status:      "ACTIVE",
+				CreatedAt:   time.Now(),
+				UpdatedAt:   time.Now(),
+			}
+			_ = h.db.Create(&newVen).Error
+			updatedVen = &newVen
 		}
 	}
 
@@ -281,6 +340,8 @@ func (h *UserHandler) UpdateSettings(c *gin.Context) {
 			Status:    user.Status,
 			AvatarURL: user.AvatarURL,
 			CreatedAt: user.CreatedAt,
+			Organizer: updatedOrg,
+			Vendor:    updatedVen,
 		},
 	})
 }

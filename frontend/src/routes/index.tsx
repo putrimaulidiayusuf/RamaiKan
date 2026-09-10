@@ -70,7 +70,7 @@ export const router = createBrowserRouter([
       {
         path: 'checkout/:holdId',
         element: (
-          <ProtectedRoute allowedRoles={['VISITOR']}>
+          <ProtectedRoute allowedRoles={['VISITOR', 'ORGANIZER', 'VENDOR']}>
             <CheckoutPage />
           </ProtectedRoute>
         ),
@@ -78,7 +78,7 @@ export const router = createBrowserRouter([
       {
         path: 'payment/:paymentId',
         element: (
-          <ProtectedRoute allowedRoles={['VISITOR']}>
+          <ProtectedRoute allowedRoles={['VISITOR', 'ORGANIZER', 'VENDOR']}>
             <PaymentSuccessPage />
           </ProtectedRoute>
         ),
@@ -86,7 +86,7 @@ export const router = createBrowserRouter([
       {
         path: 'tickets',
         element: (
-          <ProtectedRoute allowedRoles={['VISITOR']}>
+          <ProtectedRoute allowedRoles={['VISITOR', 'ORGANIZER', 'VENDOR']}>
             <TicketsPage />
           </ProtectedRoute>
         ),
@@ -94,7 +94,7 @@ export const router = createBrowserRouter([
       {
         path: 'wishlist',
         element: (
-          <ProtectedRoute allowedRoles={['VISITOR']}>
+          <ProtectedRoute allowedRoles={['VISITOR', 'ORGANIZER', 'VENDOR']}>
             <WishlistPage />
           </ProtectedRoute>
         ),
@@ -102,7 +102,7 @@ export const router = createBrowserRouter([
       {
         path: 'favorites',
         element: (
-          <ProtectedRoute allowedRoles={['VISITOR']}>
+          <ProtectedRoute allowedRoles={['VISITOR', 'ORGANIZER', 'VENDOR']}>
             <WishlistPage />
           </ProtectedRoute>
         ),
@@ -110,7 +110,7 @@ export const router = createBrowserRouter([
       {
         path: 'wallet',
         element: (
-          <ProtectedRoute allowedRoles={['VISITOR']}>
+          <ProtectedRoute allowedRoles={['VISITOR', 'ORGANIZER', 'VENDOR']}>
             <WalletPage />
           </ProtectedRoute>
         ),

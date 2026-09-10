@@ -4,7 +4,7 @@ import useThemeStore from '../stores/useThemeStore';
 import { useMyActiveTickets } from '../hooks/useTicketing';
 import {
   Compass, Ticket, Wallet, Home, Sun, Moon,
-  Store, Shield, Settings
+  Store, Shield, Settings, Building2
 } from 'lucide-react';
 import type { Ticket as TicketType } from '../types';
 
@@ -19,11 +19,14 @@ export const FloatingNavbar = () => {
     (t: TicketType) => t.status === 'UNUSED' || t.status === 'ISSUED'
   ).length;
 
-  const isOrganizer = user?.role === 'ORGANIZER';
-  const isVendor = user?.role === 'VENDOR' || location.pathname.startsWith('/vendor');
+  // Inside operational portals (which use dedicated full-height sidebars), hide floating bottom dock
+  const isInsideOperationalPortal =
+    location.pathname.startsWith('/organizer') ||
+    location.pathname.startsWith('/vendor') ||
+    location.pathname.startsWith('/admin') ||
+    location.pathname.startsWith('/gate');
 
-  // For Organizer and Vendor portals, navigation is dedicated/internal; hide visitor floating bottom dock
-  if (isOrganizer || isVendor) {
+  if (isInsideOperationalPortal) {
     return null;
   }
 
@@ -78,6 +81,14 @@ export const FloatingNavbar = () => {
         shortLabel: 'POS',
         path: '/vendor',
         icon: Store,
+        activeBg: 'bg-amber-600/15 text-amber-800 dark:bg-amber-600/25 dark:text-amber-300',
+      });
+    } else if (user?.role === 'ORGANIZER') {
+      navItems.push({
+        label: 'Organizer',
+        shortLabel: 'Event',
+        path: '/organizer',
+        icon: Building2,
         activeBg: 'bg-amber-600/15 text-amber-800 dark:bg-amber-600/25 dark:text-amber-300',
       });
     } else if (user?.role === 'GATE_STAFF' || user?.role === 'SUPER_ADMIN') {

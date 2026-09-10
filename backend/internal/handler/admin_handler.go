@@ -1369,9 +1369,98 @@ func (h *AdminHandler) CreateUser(c *gin.Context) {
 		UpdatedAt:  time.Now(),
 	}
 
+	// Auto-provision Tenant & Entity for ORGANIZER role
+	var createdTenant *model.Tenant
+	if req.Role == model.RoleOrganizer {
+		subdomainBase := strings.ToLower(strings.ReplaceAll(req.Name, " ", ""))
+		if len(subdomainBase) > 20 {
+			subdomainBase = subdomainBase[:20]
+		}
+		subdomain := fmt.Sprintf("%s-%s", subdomainBase, uuid.New().String()[:6])
+		tenant := model.Tenant{
+			ID:        uuid.New().String(),
+			Name:      req.Name + " Org",
+			Subdomain: subdomain,
+			Status:    "ACTIVE",
+			CreatedAt: time.Now(),
+			UpdatedAt: time.Now(),
+		}
+		_ = h.db.Create(&tenant).Error
+		createdTenant = &tenant
+		newUser.TenantID = &tenant.ID
+	} else if req.Role == model.RoleVendor {
+		var masterTenant model.Tenant
+		if err := h.db.Order("created_at ASC").First(&masterTenant).Error; err == nil {
+			newUser.TenantID = &masterTenant.ID
+		}
+	}
+
 	if err := h.db.Create(&newUser).Error; err != nil {
 		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal membuat pengguna: "+err.Error())
 		return
+	}
+
+	// Create linked Organizer or Vendor and initial Subscription
+	now := time.Now()
+	dur := "12 Bulan"
+	if req.Role == model.RoleOrganizer && createdTenant != nil {
+		organizer := model.Organizer{
+			ID:          uuid.New().String(),
+			TenantID:    createdTenant.ID,
+			UserID:      newUser.ID,
+			CompanyName: newUser.Name,
+			Phone:       newUser.Phone,
+			Status:      "ACTIVE",
+			CreatedAt:   now,
+			UpdatedAt:   now,
+		}
+		_ = h.db.Create(&organizer).Error
+
+		_ = h.db.Create(&model.Subscription{
+			ID:               uuid.New().String(),
+			TenantID:         &createdTenant.ID,
+			UserID:           &newUser.ID,
+			AccountType:      "ORGANIZER",
+			Plan:             "PRO",
+			ContractDuration: &dur,
+			Status:           model.SubscriptionStatusActive,
+			CreatedAt:        now,
+			UpdatedAt:        now,
+		}).Error
+	} else if req.Role == model.RoleVendor {
+		var masterOrganizer model.Organizer
+		_ = h.db.Order("created_at ASC").First(&masterOrganizer).Error
+		var tid string
+		if newUser.TenantID != nil {
+			tid = *newUser.TenantID
+		}
+
+		vendor := model.Vendor{
+			ID:          uuid.New().String(),
+			TenantID:    tid,
+			OrganizerID: masterOrganizer.ID,
+			OwnerID:     &newUser.ID,
+			Name:        newUser.Name + " Store",
+			Phone:       newUser.Phone,
+			Email:       &newUser.Email,
+			Type:        "FOOD",
+			Status:      "ACTIVE",
+			CreatedAt:   now,
+			UpdatedAt:   now,
+		}
+		_ = h.db.Create(&vendor).Error
+
+		_ = h.db.Create(&model.Subscription{
+			ID:               uuid.New().String(),
+			TenantID:         newUser.TenantID,
+			UserID:           &newUser.ID,
+			AccountType:      "VENDOR",
+			Plan:             "PRO",
+			ContractDuration: &dur,
+			Status:           model.SubscriptionStatusActive,
+			CreatedAt:        now,
+			UpdatedAt:        now,
+		}).Error
 	}
 
 	h.recordAuditLog(c, "USER_CREATED", "USER", &newUser.ID,
@@ -1457,7 +1546,66 @@ func (h *AdminHandler) UpdateUser(c *gin.Context) {
 	}
 
 	if req.Role != nil && *req.Role != "" {
-		user.Role = *req.Role
+		newRole := *req.Role
+		if newRole != user.Role {
+			// If transitioning to ORGANIZER, ensure Tenant & Organizer record exist
+			if newRole == model.RoleOrganizer {
+				if user.TenantID == nil || *user.TenantID == "" {
+					subdomain := fmt.Sprintf("org-%s", uuid.New().String()[:6])
+					tenant := model.Tenant{
+						ID:        uuid.New().String(),
+						Name:      user.Name + " Org",
+						Subdomain: subdomain,
+						Status:    "ACTIVE",
+						CreatedAt: time.Now(),
+						UpdatedAt: time.Now(),
+					}
+					_ = h.db.Create(&tenant).Error
+					user.TenantID = &tenant.ID
+				}
+				var orgCount int64
+				h.db.Model(&model.Organizer{}).Where("user_id = ?", user.ID).Count(&orgCount)
+				if orgCount == 0 {
+					tid := ""
+					if user.TenantID != nil {
+						tid = *user.TenantID
+					}
+					_ = h.db.Create(&model.Organizer{
+						ID:          uuid.New().String(),
+						TenantID:    tid,
+						UserID:      user.ID,
+						CompanyName: user.Name,
+						Phone:       user.Phone,
+						Status:      "ACTIVE",
+						CreatedAt:   time.Now(),
+						UpdatedAt:   time.Now(),
+					}).Error
+				}
+			} else if newRole == model.RoleVendor {
+				var venCount int64
+				h.db.Model(&model.Vendor{}).Where("owner_id = ?", user.ID).Count(&venCount)
+				if venCount == 0 {
+					var masterTenant model.Tenant
+					_ = h.db.Order("created_at ASC").First(&masterTenant).Error
+					var masterOrganizer model.Organizer
+					_ = h.db.Order("created_at ASC").First(&masterOrganizer).Error
+					_ = h.db.Create(&model.Vendor{
+						ID:          uuid.New().String(),
+						TenantID:    masterTenant.ID,
+						OrganizerID: masterOrganizer.ID,
+						OwnerID:     &user.ID,
+						Name:        user.Name + " Store",
+						Phone:       user.Phone,
+						Email:       &user.Email,
+						Type:        "FOOD",
+						Status:      "ACTIVE",
+						CreatedAt:   time.Now(),
+						UpdatedAt:   time.Now(),
+					}).Error
+				}
+			}
+		}
+		user.Role = newRole
 	}
 
 	if req.AccessCode != nil {
@@ -1511,7 +1659,10 @@ func (h *AdminHandler) UpdateUser(c *gin.Context) {
 // DELETE /admin/users/:id?permanent=true
 func (h *AdminHandler) DeleteUser(c *gin.Context) {
 	id := c.Param("id")
-	currentUserID := c.GetString("userID")
+	currentUserID := c.GetString("userId")
+	if currentUserID == "" {
+		currentUserID = c.GetString("userID")
+	}
 	if id == currentUserID {
 		h.respondError(c, http.StatusBadRequest, "FORBIDDEN_SELF_DELETE", "Anda tidak dapat menghapus akun Anda sendiri.")
 		return
