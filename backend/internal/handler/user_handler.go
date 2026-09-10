@@ -125,12 +125,13 @@ func (h *UserHandler) GetSettings(c *gin.Context) {
 		CreatedAt: user.CreatedAt,
 	}
 
-	if user.Role == model.RoleOrganizer {
+	switch user.Role {
+	case model.RoleOrganizer:
 		var org model.Organizer
 		if err := h.db.Where("user_id = ?", user.ID).First(&org).Error; err == nil {
 			resp.Organizer = &org
 		}
-	} else if user.Role == model.RoleVendor {
+	case model.RoleVendor:
 		var ven model.Vendor
 		if err := h.db.Where("owner_id = ?", user.ID).First(&ven).Error; err == nil {
 			resp.Vendor = &ven

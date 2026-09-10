@@ -1371,7 +1371,8 @@ func (h *AdminHandler) CreateUser(c *gin.Context) {
 
 	// Auto-provision Tenant & Entity for ORGANIZER role
 	var createdTenant *model.Tenant
-	if req.Role == model.RoleOrganizer {
+	switch req.Role {
+	case model.RoleOrganizer:
 		subdomainBase := strings.ToLower(strings.ReplaceAll(req.Name, " ", ""))
 		if len(subdomainBase) > 20 {
 			subdomainBase = subdomainBase[:20]
@@ -1388,7 +1389,7 @@ func (h *AdminHandler) CreateUser(c *gin.Context) {
 		_ = h.db.Create(&tenant).Error
 		createdTenant = &tenant
 		newUser.TenantID = &tenant.ID
-	} else if req.Role == model.RoleVendor {
+	case model.RoleVendor:
 		var masterTenant model.Tenant
 		if err := h.db.Order("created_at ASC").First(&masterTenant).Error; err == nil {
 			newUser.TenantID = &masterTenant.ID
@@ -1549,7 +1550,8 @@ func (h *AdminHandler) UpdateUser(c *gin.Context) {
 		newRole := *req.Role
 		if newRole != user.Role {
 			// If transitioning to ORGANIZER, ensure Tenant & Organizer record exist
-			if newRole == model.RoleOrganizer {
+			switch newRole {
+			case model.RoleOrganizer:
 				if user.TenantID == nil || *user.TenantID == "" {
 					subdomain := fmt.Sprintf("org-%s", uuid.New().String()[:6])
 					tenant := model.Tenant{
@@ -1581,7 +1583,7 @@ func (h *AdminHandler) UpdateUser(c *gin.Context) {
 						UpdatedAt:   time.Now(),
 					}).Error
 				}
-			} else if newRole == model.RoleVendor {
+			case model.RoleVendor:
 				var venCount int64
 				h.db.Model(&model.Vendor{}).Where("owner_id = ?", user.ID).Count(&venCount)
 				if venCount == 0 {
@@ -1887,9 +1889,10 @@ func (h *AdminHandler) ListAccessCodes(c *gin.Context) {
 		q = q.Where("role = ?", role)
 	}
 
-	if hasCode == "YES" {
+	switch hasCode {
+	case "YES":
 		q = q.Where("access_code IS NOT NULL AND access_code != ''")
-	} else if hasCode == "NO" {
+	case "NO":
 		q = q.Where("access_code IS NULL OR access_code = ''")
 	}
 
