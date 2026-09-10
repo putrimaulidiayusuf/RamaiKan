@@ -196,6 +196,7 @@ export interface UserAdmin {
   role: 'VISITOR' | 'ORGANIZER' | 'GATE_STAFF' | 'VENDOR' | 'SUPER_ADMIN';
   provider: string;
   status: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
+  accessCode?: string;
   deletedAt?: string;
   avatarUrl?: string;
   createdAt: string;
@@ -207,8 +208,9 @@ export interface CreateUserPayload {
   email: string;
   phone?: string;
   password: string;
-  role: 'VISITOR' | 'ORGANIZER' | 'GATE_STAFF' | 'VENDOR' | 'SUPER_ADMIN';
+  role: 'VISITOR' | 'ORGANIZER' | 'VENDOR';
   status?: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
+  accessCode?: string;
 }
 
 export interface UpdateUserPayload {
@@ -216,7 +218,21 @@ export interface UpdateUserPayload {
   email?: string;
   phone?: string;
   password?: string;
-  role?: 'VISITOR' | 'ORGANIZER' | 'GATE_STAFF' | 'VENDOR' | 'SUPER_ADMIN';
+  role?: 'VISITOR' | 'ORGANIZER' | 'VENDOR';
   status?: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
+  accessCode?: string;
+}
+
+export interface AccessCodeUser {
+  id: string;
+  name: string;
+  email: string;
+  phone?: string;
+  role: 'VISITOR' | 'ORGANIZER' | 'VENDOR';
+  status: string;
+  avatarUrl?: string;
+  accessCode?: string;
+  createdAt: string;
+  updatedAt: string;
 }
 

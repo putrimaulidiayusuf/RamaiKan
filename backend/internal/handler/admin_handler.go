@@ -1,6 +1,7 @@
 package handler
 
 import (
+	crand "crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -1216,25 +1217,28 @@ func (h *AdminHandler) RejectPromotion(c *gin.Context) {
 
 // CreateUserRequest defines body for creating any user by Super Admin.
 type CreateUserRequest struct {
-	Name     string  `json:"name" binding:"required"`
-	Email    string  `json:"email" binding:"required,email"`
-	Phone    *string `json:"phone"`
-	Password string  `json:"password" binding:"required,min=6"`
-	Role     string  `json:"role" binding:"required"`
-	Status   *string `json:"status"`
+	Name       string  `json:"name" binding:"required"`
+	Email      string  `json:"email" binding:"required,email"`
+	Phone      *string `json:"phone"`
+	Password   string  `json:"password" binding:"required,min=6"`
+	Role       string  `json:"role" binding:"required"`
+	Status     *string `json:"status"`
+	AccessCode *string `json:"accessCode"`
 }
 
 // UpdateUserRequest defines body for editing user details or status.
 type UpdateUserRequest struct {
-	Name     *string `json:"name"`
-	Email    *string `json:"email"`
-	Phone    *string `json:"phone"`
-	Password *string `json:"password"`
-	Role     *string `json:"role"`
-	Status   *string `json:"status"`
+	Name       *string `json:"name"`
+	Email      *string `json:"email"`
+	Phone      *string `json:"phone"`
+	Password   *string `json:"password"`
+	Role       *string `json:"role"`
+	Status     *string `json:"status"`
+	AccessCode *string `json:"accessCode"`
 }
 
 // ListUsers lists all registered users with pagination, role filter, status filter, and keyword search.
+// Super Admin excludes internal operational roles (GATE_STAFF and CASHIER).
 // GET /admin/users
 func (h *AdminHandler) ListUsers(c *gin.Context) {
 	page, limit := parsePage(c)
@@ -1246,6 +1250,9 @@ func (h *AdminHandler) ListUsers(c *gin.Context) {
 	var total int64
 
 	q := h.db.Model(&model.User{})
+
+	// Exclude internal operational roles: GATE_STAFF belongs to Organizer, CASHIER belongs to Vendor
+	q = q.Where("role NOT IN (?, ?)", model.RoleGateStaff, model.RoleCashier)
 
 	if search != "" {
 		likeTerm := "%" + search + "%"
@@ -1296,16 +1303,26 @@ func (h *AdminHandler) CreateUser(c *gin.Context) {
 		return
 	}
 
+	// Super Admin protection: Cannot create SUPER_ADMIN via UI/API
+	if req.Role == model.RoleSuperAdmin {
+		h.respondError(c, http.StatusForbidden, "FORBIDDEN_ADMIN_CREATE", "Akun Super Admin tidak dapat dibuat melalui antarmuka atau API. Pembuatan akun admin hanya dapat dilakukan langsung melalui basis data.")
+		return
+	}
+
+	// Gate Staff & Cashier separation: Handled internally by Organizer and Vendor
+	if req.Role == model.RoleGateStaff || req.Role == model.RoleCashier {
+		h.respondError(c, http.StatusBadRequest, "INVALID_ROLE", "Role Gate Staff dan Cashier dikelola secara internal oleh masing-masing Organizer dan Vendor.")
+		return
+	}
+
 	// Validate role
 	validRoles := map[string]bool{
-		model.RoleVisitor:    true,
-		model.RoleOrganizer:  true,
-		model.RoleGateStaff:  true,
-		model.RoleVendor:     true,
-		model.RoleSuperAdmin: true,
+		model.RoleVisitor:   true,
+		model.RoleOrganizer: true,
+		model.RoleVendor:    true,
 	}
 	if !validRoles[req.Role] {
-		h.respondError(c, http.StatusBadRequest, "INVALID_ROLE", "Role yang dipilih tidak valid.")
+		h.respondError(c, http.StatusBadRequest, "INVALID_ROLE", "Role yang dipilih tidak valid. Admin hanya dapat membuat akun VISITOR, ORGANIZER, atau VENDOR.")
 		return
 	}
 
@@ -1328,22 +1345,122 @@ func (h *AdminHandler) CreateUser(c *gin.Context) {
 		userStatus = *req.Status
 	}
 
+	// Handle access code: assign requested code or automatically generate a random one
+	var accessCode *string
+	if req.AccessCode != nil && strings.TrimSpace(*req.AccessCode) != "" {
+		code := strings.ToUpper(strings.TrimSpace(*req.AccessCode))
+		accessCode = &code
+	} else {
+		code := generateRandomAccessCode()
+		accessCode = &code
+	}
+
 	newUser := model.User{
-		ID:        uuid.New().String(),
-		Name:      req.Name,
-		Email:     req.Email,
-		Password:  string(hashedPassword),
-		Phone:     req.Phone,
-		Role:      req.Role,
-		Provider:  "LOCAL",
-		Status:    userStatus,
-		CreatedAt: time.Now(),
-		UpdatedAt: time.Now(),
+		ID:         uuid.New().String(),
+		Name:       req.Name,
+		Email:      req.Email,
+		Password:   string(hashedPassword),
+		Phone:      req.Phone,
+		Role:       req.Role,
+		Provider:   "LOCAL",
+		AccessCode: accessCode,
+		Status:     userStatus,
+		CreatedAt:  time.Now(),
+		UpdatedAt:  time.Now(),
+	}
+
+	// Auto-provision Tenant & Entity for ORGANIZER role
+	var createdTenant *model.Tenant
+	if req.Role == model.RoleOrganizer {
+		subdomainBase := strings.ToLower(strings.ReplaceAll(req.Name, " ", ""))
+		if len(subdomainBase) > 20 {
+			subdomainBase = subdomainBase[:20]
+		}
+		subdomain := fmt.Sprintf("%s-%s", subdomainBase, uuid.New().String()[:6])
+		tenant := model.Tenant{
+			ID:        uuid.New().String(),
+			Name:      req.Name + " Org",
+			Subdomain: subdomain,
+			Status:    "ACTIVE",
+			CreatedAt: time.Now(),
+			UpdatedAt: time.Now(),
+		}
+		_ = h.db.Create(&tenant).Error
+		createdTenant = &tenant
+		newUser.TenantID = &tenant.ID
+	} else if req.Role == model.RoleVendor {
+		var masterTenant model.Tenant
+		if err := h.db.Order("created_at ASC").First(&masterTenant).Error; err == nil {
+			newUser.TenantID = &masterTenant.ID
+		}
 	}
 
 	if err := h.db.Create(&newUser).Error; err != nil {
 		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal membuat pengguna: "+err.Error())
 		return
+	}
+
+	// Create linked Organizer or Vendor and initial Subscription
+	now := time.Now()
+	dur := "12 Bulan"
+	if req.Role == model.RoleOrganizer && createdTenant != nil {
+		organizer := model.Organizer{
+			ID:          uuid.New().String(),
+			TenantID:    createdTenant.ID,
+			UserID:      newUser.ID,
+			CompanyName: newUser.Name,
+			Phone:       newUser.Phone,
+			Status:      "ACTIVE",
+			CreatedAt:   now,
+			UpdatedAt:   now,
+		}
+		_ = h.db.Create(&organizer).Error
+
+		_ = h.db.Create(&model.Subscription{
+			ID:               uuid.New().String(),
+			TenantID:         &createdTenant.ID,
+			UserID:           &newUser.ID,
+			AccountType:      "ORGANIZER",
+			Plan:             "PRO",
+			ContractDuration: &dur,
+			Status:           model.SubscriptionStatusActive,
+			CreatedAt:        now,
+			UpdatedAt:        now,
+		}).Error
+	} else if req.Role == model.RoleVendor {
+		var masterOrganizer model.Organizer
+		_ = h.db.Order("created_at ASC").First(&masterOrganizer).Error
+		var tid string
+		if newUser.TenantID != nil {
+			tid = *newUser.TenantID
+		}
+
+		vendor := model.Vendor{
+			ID:          uuid.New().String(),
+			TenantID:    tid,
+			OrganizerID: masterOrganizer.ID,
+			OwnerID:     &newUser.ID,
+			Name:        newUser.Name + " Store",
+			Phone:       newUser.Phone,
+			Email:       &newUser.Email,
+			Type:        "FOOD",
+			Status:      "ACTIVE",
+			CreatedAt:   now,
+			UpdatedAt:   now,
+		}
+		_ = h.db.Create(&vendor).Error
+
+		_ = h.db.Create(&model.Subscription{
+			ID:               uuid.New().String(),
+			TenantID:         newUser.TenantID,
+			UserID:           &newUser.ID,
+			AccountType:      "VENDOR",
+			Plan:             "PRO",
+			ContractDuration: &dur,
+			Status:           model.SubscriptionStatusActive,
+			CreatedAt:        now,
+			UpdatedAt:        now,
+		}).Error
 	}
 
 	h.recordAuditLog(c, "USER_CREATED", "USER", &newUser.ID,
@@ -1388,6 +1505,28 @@ func (h *AdminHandler) UpdateUser(c *gin.Context) {
 		return
 	}
 
+	// Super Admin protection: Admin accounts cannot be edited via UI/API
+	if user.Role == model.RoleSuperAdmin {
+		h.respondError(c, http.StatusForbidden, "FORBIDDEN_ADMIN_EDIT", "Akun Super Admin bersifat permanen dan tidak dapat diedit melalui antarmuka atau API. Perubahan hanya dapat dilakukan langsung melalui basis data.")
+		return
+	}
+
+	// Role protection: Cannot promote any user to Super Admin via API
+	if req.Role != nil && *req.Role == model.RoleSuperAdmin {
+		h.respondError(c, http.StatusForbidden, "FORBIDDEN_ROLE_ASSIGN", "Role Super Admin tidak dapat diberikan melalui antarmuka atau API.")
+		return
+	}
+
+	// Gate & Cashier separation: Cannot manage or switch to Gate/Cashier via platform admin
+	if user.Role == model.RoleGateStaff || user.Role == model.RoleCashier {
+		h.respondError(c, http.StatusForbidden, "FORBIDDEN_INTERNAL_ROLE", "Akun Gate Staff dan Cashier dikelola secara internal oleh masing-masing Organizer dan Vendor.")
+		return
+	}
+	if req.Role != nil && (*req.Role == model.RoleGateStaff || *req.Role == model.RoleCashier) {
+		h.respondError(c, http.StatusBadRequest, "INVALID_ROLE", "Role Gate Staff dan Cashier dikelola secara internal oleh masing-masing Organizer dan Vendor.")
+		return
+	}
+
 	if req.Email != nil && *req.Email != user.Email {
 		var existingCount int64
 		h.db.Model(&model.User{}).Where("email = ? AND id != ?", *req.Email, id).Count(&existingCount)
@@ -1407,7 +1546,75 @@ func (h *AdminHandler) UpdateUser(c *gin.Context) {
 	}
 
 	if req.Role != nil && *req.Role != "" {
-		user.Role = *req.Role
+		newRole := *req.Role
+		if newRole != user.Role {
+			// If transitioning to ORGANIZER, ensure Tenant & Organizer record exist
+			if newRole == model.RoleOrganizer {
+				if user.TenantID == nil || *user.TenantID == "" {
+					subdomain := fmt.Sprintf("org-%s", uuid.New().String()[:6])
+					tenant := model.Tenant{
+						ID:        uuid.New().String(),
+						Name:      user.Name + " Org",
+						Subdomain: subdomain,
+						Status:    "ACTIVE",
+						CreatedAt: time.Now(),
+						UpdatedAt: time.Now(),
+					}
+					_ = h.db.Create(&tenant).Error
+					user.TenantID = &tenant.ID
+				}
+				var orgCount int64
+				h.db.Model(&model.Organizer{}).Where("user_id = ?", user.ID).Count(&orgCount)
+				if orgCount == 0 {
+					tid := ""
+					if user.TenantID != nil {
+						tid = *user.TenantID
+					}
+					_ = h.db.Create(&model.Organizer{
+						ID:          uuid.New().String(),
+						TenantID:    tid,
+						UserID:      user.ID,
+						CompanyName: user.Name,
+						Phone:       user.Phone,
+						Status:      "ACTIVE",
+						CreatedAt:   time.Now(),
+						UpdatedAt:   time.Now(),
+					}).Error
+				}
+			} else if newRole == model.RoleVendor {
+				var venCount int64
+				h.db.Model(&model.Vendor{}).Where("owner_id = ?", user.ID).Count(&venCount)
+				if venCount == 0 {
+					var masterTenant model.Tenant
+					_ = h.db.Order("created_at ASC").First(&masterTenant).Error
+					var masterOrganizer model.Organizer
+					_ = h.db.Order("created_at ASC").First(&masterOrganizer).Error
+					_ = h.db.Create(&model.Vendor{
+						ID:          uuid.New().String(),
+						TenantID:    masterTenant.ID,
+						OrganizerID: masterOrganizer.ID,
+						OwnerID:     &user.ID,
+						Name:        user.Name + " Store",
+						Phone:       user.Phone,
+						Email:       &user.Email,
+						Type:        "FOOD",
+						Status:      "ACTIVE",
+						CreatedAt:   time.Now(),
+						UpdatedAt:   time.Now(),
+					}).Error
+				}
+			}
+		}
+		user.Role = newRole
+	}
+
+	if req.AccessCode != nil {
+		if strings.TrimSpace(*req.AccessCode) == "" {
+			user.AccessCode = nil
+		} else {
+			code := strings.ToUpper(strings.TrimSpace(*req.AccessCode))
+			user.AccessCode = &code
+		}
 	}
 
 	if req.Status != nil && *req.Status != "" {
@@ -1452,7 +1659,10 @@ func (h *AdminHandler) UpdateUser(c *gin.Context) {
 // DELETE /admin/users/:id?permanent=true
 func (h *AdminHandler) DeleteUser(c *gin.Context) {
 	id := c.Param("id")
-	currentUserID := c.GetString("userID")
+	currentUserID := c.GetString("userId")
+	if currentUserID == "" {
+		currentUserID = c.GetString("userID")
+	}
 	if id == currentUserID {
 		h.respondError(c, http.StatusBadRequest, "FORBIDDEN_SELF_DELETE", "Anda tidak dapat menghapus akun Anda sendiri.")
 		return
@@ -1461,6 +1671,12 @@ func (h *AdminHandler) DeleteUser(c *gin.Context) {
 	var user model.User
 	if err := h.db.Where("id = ?", id).First(&user).Error; err != nil {
 		h.respondError(c, http.StatusNotFound, "NOT_FOUND", "Pengguna tidak ditemukan.")
+		return
+	}
+
+	// Super Admin protection: Admin accounts cannot be deleted via UI/API
+	if user.Role == model.RoleSuperAdmin {
+		h.respondError(c, http.StatusForbidden, "FORBIDDEN_ADMIN_DELETE", "Akun Super Admin bersifat permanen dan tidak dapat dihapus melalui antarmuka atau API. Penghapusan hanya dapat dilakukan langsung melalui basis data.")
 		return
 	}
 
@@ -1614,6 +1830,265 @@ func (h *AdminHandler) reconcileMissingSubscriptions() {
 			}).Error
 		}
 	}
+}
+
+// generateRandomAccessCode generates a clean, cryptographically secure 6-character access code with prefix RK-
+func generateRandomAccessCode() string {
+	const charset = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" // 32 chars, eliminates ambiguous 0, O, 1, I
+	b := make([]byte, 6)
+	var randomBytes [6]byte
+	_, _ = crand.Read(randomBytes[:])
+	for i := 0; i < 6; i++ {
+		b[i] = charset[int(randomBytes[i])%len(charset)]
+	}
+	return fmt.Sprintf("RK-%s", string(b))
+}
+
+// AccessCodeUserDTO represents a user with access code details for admin overview.
+type AccessCodeUserDTO struct {
+	ID         string     `json:"id"`
+	Name       string     `json:"name"`
+	Email      string     `json:"email"`
+	Phone      *string    `json:"phone"`
+	Role       string     `json:"role"`
+	Status     string     `json:"status"`
+	AvatarURL  *string    `json:"avatarUrl"`
+	AccessCode *string    `json:"accessCode"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	UpdatedAt  time.Time  `json:"updatedAt"`
+}
+
+// SetAccessCodeRequest defines body for setting custom access code.
+type SetAccessCodeRequest struct {
+	AccessCode string `json:"accessCode" binding:"required"`
+}
+
+// ListAccessCodes returns users with access codes (Visitor, Organizer, Vendor).
+// GET /admin/access-codes
+func (h *AdminHandler) ListAccessCodes(c *gin.Context) {
+	page, limit := parsePage(c)
+	search := strings.TrimSpace(c.Query("search"))
+	role := strings.TrimSpace(c.Query("role"))
+	hasCode := strings.TrimSpace(c.Query("hasCode"))
+
+	var users []model.User
+	var total int64
+
+	q := h.db.Model(&model.User{}).
+		Where("role IN (?, ?, ?)", model.RoleVisitor, model.RoleOrganizer, model.RoleVendor).
+		Where("deleted_at IS NULL")
+
+	if search != "" {
+		likeTerm := "%" + search + "%"
+		q = q.Where("name LIKE ? OR email LIKE ? OR phone LIKE ? OR access_code LIKE ?", likeTerm, likeTerm, likeTerm, likeTerm)
+	}
+
+	if role != "" && role != "ALL" {
+		q = q.Where("role = ?", role)
+	}
+
+	if hasCode == "YES" {
+		q = q.Where("access_code IS NOT NULL AND access_code != ''")
+	} else if hasCode == "NO" {
+		q = q.Where("access_code IS NULL OR access_code = ''")
+	}
+
+	if err := q.Count(&total).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	offset := (page - 1) * limit
+	if err := q.Limit(limit).Offset(offset).Order("created_at DESC").Find(&users).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	dtos := make([]AccessCodeUserDTO, len(users))
+	for i, u := range users {
+		dtos[i] = AccessCodeUserDTO{
+			ID:         u.ID,
+			Name:       u.Name,
+			Email:      u.Email,
+			Phone:      u.Phone,
+			Role:       u.Role,
+			Status:     u.Status,
+			AvatarURL:  u.AvatarURL,
+			AccessCode: u.AccessCode,
+			CreatedAt:  u.CreatedAt,
+			UpdatedAt:  u.UpdatedAt,
+		}
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    dtos,
+		"pagination": gin.H{
+			"page":       page,
+			"limit":      limit,
+			"totalItems": total,
+			"totalPages": calcTotalPages(total, limit),
+		},
+	})
+}
+
+// UpdateAccessCode sets or modifies custom access code for a user.
+// PATCH /admin/access-codes/:userId
+func (h *AdminHandler) UpdateAccessCode(c *gin.Context) {
+	userId := c.Param("userId")
+	var req SetAccessCodeRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "INVALID_REQUEST", "Kode akses wajib diisi.")
+		return
+	}
+
+	code := strings.ToUpper(strings.TrimSpace(req.AccessCode))
+	if len(code) < 3 {
+		h.respondError(c, http.StatusBadRequest, "INVALID_CODE_LENGTH", "Kode akses minimal harus 3 karakter.")
+		return
+	}
+
+	var user model.User
+	if err := h.db.Where("id = ? AND deleted_at IS NULL", userId).First(&user).Error; err != nil {
+		h.respondError(c, http.StatusNotFound, "NOT_FOUND", "Pengguna tidak ditemukan.")
+		return
+	}
+
+	if user.Role == model.RoleSuperAdmin {
+		h.respondError(c, http.StatusForbidden, "FORBIDDEN", "Akun Super Admin tidak memerlukan kode akses pengaturan.")
+		return
+	}
+
+	user.AccessCode = &code
+	user.UpdatedAt = time.Now()
+	if err := h.db.Save(&user).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal menyimpan kode akses: "+err.Error())
+		return
+	}
+
+	h.recordAuditLog(c, "ACCESS_CODE_UPDATED", "USER", &user.ID,
+		fmt.Sprintf("Super Admin memperbarui kode akses untuk %s (%s): %s", user.Name, user.Email, code))
+
+	c.JSON(http.StatusOK, gin.H{
+		"success":    true,
+		"accessCode": code,
+		"message":    "Kode akses pengaturan berhasil disimpan!",
+		"data": AccessCodeUserDTO{
+			ID:         user.ID,
+			Name:       user.Name,
+			Email:      user.Email,
+			Phone:      user.Phone,
+			Role:       user.Role,
+			Status:     user.Status,
+			AvatarURL:  user.AvatarURL,
+			AccessCode: user.AccessCode,
+			CreatedAt:  user.CreatedAt,
+			UpdatedAt:  user.UpdatedAt,
+		},
+	})
+}
+
+// GenerateRandomAccessCode generates an automatic random code for a user.
+// POST /admin/access-codes/:userId/random
+func (h *AdminHandler) GenerateRandomAccessCode(c *gin.Context) {
+	userId := c.Param("userId")
+
+	var user model.User
+	if err := h.db.Where("id = ? AND deleted_at IS NULL", userId).First(&user).Error; err != nil {
+		h.respondError(c, http.StatusNotFound, "NOT_FOUND", "Pengguna tidak ditemukan.")
+		return
+	}
+
+	if user.Role == model.RoleSuperAdmin {
+		h.respondError(c, http.StatusForbidden, "FORBIDDEN", "Akun Super Admin tidak memerlukan kode akses pengaturan.")
+		return
+	}
+
+	code := generateRandomAccessCode()
+	user.AccessCode = &code
+	user.UpdatedAt = time.Now()
+	if err := h.db.Save(&user).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal menyimpan kode acak baru: "+err.Error())
+		return
+	}
+
+	h.recordAuditLog(c, "ACCESS_CODE_GENERATED", "USER", &user.ID,
+		fmt.Sprintf("Super Admin men-generate kode akses acak untuk %s (%s): %s", user.Name, user.Email, code))
+
+	c.JSON(http.StatusOK, gin.H{
+		"success":    true,
+		"accessCode": code,
+		"message":    "Kode akses acak berhasil dibuat otomatis!",
+		"data": AccessCodeUserDTO{
+			ID:         user.ID,
+			Name:       user.Name,
+			Email:      user.Email,
+			Phone:      user.Phone,
+			Role:       user.Role,
+			Status:     user.Status,
+			AvatarURL:  user.AvatarURL,
+			AccessCode: user.AccessCode,
+			CreatedAt:  user.CreatedAt,
+			UpdatedAt:  user.UpdatedAt,
+		},
+	})
+}
+
+// DeleteAccessCode revokes the access code for a user.
+// DELETE /admin/access-codes/:userId
+func (h *AdminHandler) DeleteAccessCode(c *gin.Context) {
+	userId := c.Param("userId")
+
+	var user model.User
+	if err := h.db.Where("id = ? AND deleted_at IS NULL", userId).First(&user).Error; err != nil {
+		h.respondError(c, http.StatusNotFound, "NOT_FOUND", "Pengguna tidak ditemukan.")
+		return
+	}
+
+	user.AccessCode = nil
+	user.UpdatedAt = time.Now()
+	if err := h.db.Save(&user).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal menghapus kode akses: "+err.Error())
+		return
+	}
+
+	h.recordAuditLog(c, "ACCESS_CODE_DELETED", "USER", &user.ID,
+		fmt.Sprintf("Super Admin menghapus kode akses untuk %s (%s)", user.Name, user.Email))
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "Kode akses berhasil dihapus. Pengguna tidak dapat membuka halaman pengaturan sampai kode baru diberikan.",
+	})
+}
+
+// BatchGenerateAccessCodes generates unique codes for all accounts missing one.
+// POST /admin/access-codes/batch-random
+func (h *AdminHandler) BatchGenerateAccessCodes(c *gin.Context) {
+	var users []model.User
+	err := h.db.Where("role IN (?, ?, ?)", model.RoleVisitor, model.RoleOrganizer, model.RoleVendor).
+		Where("deleted_at IS NULL").
+		Where("access_code IS NULL OR access_code = ''").
+		Find(&users).Error
+	if err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	updatedCount := 0
+	for _, u := range users {
+		code := generateRandomAccessCode()
+		_ = h.db.Model(&model.User{}).Where("id = ?", u.ID).Updates(map[string]interface{}{
+			"access_code": code,
+			"updated_at":  time.Now(),
+		}).Error
+		updatedCount++
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success":      true,
+		"updatedCount": updatedCount,
+		"message":      fmt.Sprintf("Berhasil men-generate kode akses otomatis untuk %d pengguna.", updatedCount),
+	})
 }
 
 

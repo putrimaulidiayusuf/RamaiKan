@@ -106,6 +106,7 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		gateSvc := service.NewGateService(gateRepo, ticketRepo, userRepo, organizerRepo, cfg)
 		gateHandler := handler.NewGateHandler(gateSvc)
 		adminHandler := handler.NewAdminHandler(db)
+		userHandler := handler.NewUserHandler(db)
 
 		// Organizer Rating & Profiles Setup
 		organizerRatingRepo := repository.NewOrganizerRatingRepository(db)
@@ -177,6 +178,12 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 
 			// Booth Transactions (vendor staff scans visitor QR)
 			authed.POST("/booth-transactions", vendorHandler.ProcessBoothPayment)
+
+			// User Settings & Profile (Visitor, Organizer, Vendor)
+			authed.POST("/users/verify-access-code", userHandler.VerifyAccessCode)
+			authed.GET("/users/settings", userHandler.GetSettings)
+			authed.PATCH("/users/settings", userHandler.UpdateSettings)
+			authed.PATCH("/users/settings/password", userHandler.ChangePassword)
 		}
 
 		// Organizer Event Routes (authenticated + isolated)
@@ -369,6 +376,13 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			adminGroup.GET("/subscriptions/:id", adminHandler.GetSubscription)
 			adminGroup.PATCH("/subscriptions/:id", adminHandler.UpdateSubscription)
 			adminGroup.POST("/contracts/upload", adminHandler.UploadContractFile)
+
+			// Account Settings Access Codes (CRUD & Random generator per account)
+			adminGroup.GET("/access-codes", adminHandler.ListAccessCodes)
+			adminGroup.PATCH("/access-codes/:userId", adminHandler.UpdateAccessCode)
+			adminGroup.POST("/access-codes/:userId/random", adminHandler.GenerateRandomAccessCode)
+			adminGroup.DELETE("/access-codes/:userId", adminHandler.DeleteAccessCode)
+			adminGroup.POST("/access-codes/batch-random", adminHandler.BatchGenerateAccessCodes)
 
 			// Event Reviews & Promotions
 			adminGroup.GET("/events", adminHandler.ListEventsForReview)

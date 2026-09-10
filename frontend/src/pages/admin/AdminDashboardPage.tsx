@@ -17,9 +17,14 @@ import {
   useCreateUser,
   useUpdateUser,
   useDeleteUser,
+  useAdminAccessCodes,
+  useUpdateAccessCode,
+  useGenerateRandomAccessCode,
+  useDeleteAccessCode,
+  useBatchGenerateAccessCodes,
 } from '../../hooks/useAdmin';
 import adminService from '../../api/adminService';
-import type { SubscriptionAdmin, UserAdmin } from '../../types';
+import type { SubscriptionAdmin, UserAdmin, AccessCodeUser } from '../../types';
 import useAuthStore from '../../stores/useAuthStore';
 import useThemeStore from '../../stores/useThemeStore';
 import { ConfirmActionModal } from '../../components/common/ConfirmActionModal';
@@ -33,7 +38,7 @@ import {
   FileCheck, ArrowUpRight, Check,
   Eye, EyeOff, LayoutGrid, Trash2, Edit3, AlertTriangle, KeyRound, UserPlus, Ticket, MapPin,
   ChevronLeft, Menu, ExternalLink, Download, Clock,
-  Sun, Moon, LogOut,
+  Sun, Moon, LogOut, Copy, CheckCheck, Sparkles,
 } from 'lucide-react';
 
 const formatDate = (iso?: string) =>
@@ -54,7 +59,7 @@ export const AdminDashboardPage = () => {
   };
 
   const [activeNav, setActiveNav] = useState<
-    'overview' | 'events' | 'promotions' | 'organizers' | 'vendors' | 'subscriptions' | 'users' | 'health' | 'audit'
+    'overview' | 'events' | 'promotions' | 'organizers' | 'vendors' | 'subscriptions' | 'access-codes' | 'users' | 'health' | 'audit'
   >('overview');
   const [isSidebarExpanded, setIsSidebarExpanded] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
@@ -88,6 +93,19 @@ export const AdminDashboardPage = () => {
   const [userStatusFilter, setUserStatusFilter] = useState('ALL');
   const [userPage, setUserPage] = useState(1);
 
+  // Access Code Management State (CRUD + Random)
+  const [accessCodeSearch, setAccessCodeSearch] = useState('');
+  const [accessCodeRoleFilter, setAccessCodeRoleFilter] = useState('ALL');
+  const [accessCodeHasFilter, setAccessCodeHasFilter] = useState('ALL');
+  const [accessCodePage, setAccessCodePage] = useState(1);
+  const [copiedCodeId, setCopiedCodeId] = useState<string | null>(null);
+
+  // Modal State for Access Code Edit / Reset
+  const [selectedAccessCodeUser, setSelectedAccessCodeUser] = useState<AccessCodeUser | null>(null);
+  const [customAccessCodeInput, setCustomAccessCodeInput] = useState('');
+  const [isEditAccessCodeModalOpen, setIsEditAccessCodeModalOpen] = useState(false);
+  const [deleteAccessCodeTarget, setDeleteAccessCodeTarget] = useState<AccessCodeUser | null>(null);
+
   const [auditAction, setAuditAction] = useState('ALL');
   const [auditPage, setAuditPage] = useState(1);
 
@@ -99,6 +117,7 @@ export const AdminDashboardPage = () => {
   const { data: vendorsData, isLoading: isVendorsLoading, refetch: refetchVendors } = useAdminVendors(vendorPage, 10, vendorSearch, vendorStatus, vendorType);
   const { data: subsData, isLoading: isSubsLoading, refetch: refetchSubs } = useAdminSubscriptions(subPage, 10, subStatus, subType, subSearch);
   const { data: usersData, isLoading: isUsersLoading, refetch: refetchUsers } = useAdminUsers(userPage, 10, userSearch, userRoleFilter, userStatusFilter);
+  const { data: accessCodesData, isLoading: isAccessCodesLoading, refetch: refetchAccessCodes } = useAdminAccessCodes(accessCodePage, 10, accessCodeSearch, accessCodeRoleFilter, accessCodeHasFilter);
   const { data: auditData, isLoading: isAuditLoading, refetch: refetchAudit } = useAdminAuditLogs(auditPage, 10, auditAction);
   const { data: eventsForReview, isLoading: isEventsLoading, refetch: refetchEvents } = useAdminEventsForReview(eventFilterStatus);
   const { data: promotionsData, isLoading: isPromotionsLoading, refetch: refetchPromotions } = useAdminPromotions();
@@ -110,6 +129,10 @@ export const AdminDashboardPage = () => {
   const createUserMutation = useCreateUser();
   const updateUserMutation = useUpdateUser();
   const deleteUserMutation = useDeleteUser();
+  const updateAccessCodeMutation = useUpdateAccessCode();
+  const generateRandomAccessCodeMutation = useGenerateRandomAccessCode();
+  const deleteAccessCodeMutation = useDeleteAccessCode();
+  const batchGenerateAccessCodesMutation = useBatchGenerateAccessCodes();
 
   // Modal States
   const [isCreateOrgModalOpen, setIsCreateOrgModalOpen] = useState(false);
@@ -143,6 +166,7 @@ export const AdminDashboardPage = () => {
     password: '',
     role: 'VISITOR' as any,
     status: 'ACTIVE' as any,
+    accessCode: '',
   });
   const [selectedEditUser, setSelectedEditUser] = useState<UserAdmin | null>(null);
   const [editUserForm, setEditUserForm] = useState({
@@ -152,6 +176,7 @@ export const AdminDashboardPage = () => {
     password: '',
     role: 'VISITOR' as any,
     status: 'ACTIVE' as any,
+    accessCode: '',
   });
   const [deleteUserTarget, setDeleteUserTarget] = useState<UserAdmin | null>(null);
 
@@ -332,11 +357,24 @@ export const AdminDashboardPage = () => {
     }
   };
 
+  // Helper to generate a random 6-character access code client-side
+  const generateClientAccessCode = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let code = 'RK-';
+    for (let i = 0; i < 6; i++) {
+      code += chars.charAt(Math.floor(Math.random() * chars.length));
+    }
+    return code;
+  };
+
   // Submit Create User (Admin CRUD)
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await createUserMutation.mutateAsync(userForm);
+      await createUserMutation.mutateAsync({
+        ...userForm,
+        accessCode: userForm.accessCode ? userForm.accessCode.trim() : undefined,
+      });
       alert(`Pengguna baru "${userForm.name}" (${userForm.role}) berhasil ditambahkan!`);
       setIsCreateUserModalOpen(false);
       setUserForm({
@@ -346,7 +384,9 @@ export const AdminDashboardPage = () => {
         password: '',
         role: 'VISITOR',
         status: 'ACTIVE',
+        accessCode: '',
       });
+      refetchAccessCodes();
     } catch (err: any) {
       alert(err?.response?.data?.error?.message || err.message || 'Gagal menambahkan pengguna baru');
     }
@@ -366,10 +406,12 @@ export const AdminDashboardPage = () => {
           role: editUserForm.role,
           status: editUserForm.status,
           password: editUserForm.password && editUserForm.password.trim().length >= 6 ? editUserForm.password : undefined,
+          accessCode: editUserForm.accessCode ? editUserForm.accessCode.trim() : undefined,
         },
       });
       alert(`Data pengguna "${editUserForm.name}" berhasil diperbarui!`);
       setSelectedEditUser(null);
+      refetchAccessCodes();
     } catch (err: any) {
       alert(err?.response?.data?.error?.message || err.message || 'Gagal memperbarui pengguna');
     }
@@ -382,8 +424,42 @@ export const AdminDashboardPage = () => {
       await deleteUserMutation.mutateAsync(deleteUserTarget.id);
       alert(`Pengguna "${deleteUserTarget.name}" berhasil dihapus dari platform.`);
       setDeleteUserTarget(null);
+      refetchAccessCodes();
     } catch (err: any) {
       alert(err?.response?.data?.error?.message || err.message || 'Gagal menghapus pengguna');
+    }
+  };
+
+  // Submit Save Access Code (Admin CRUD)
+  const handleSaveAccessCode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedAccessCodeUser) return;
+    try {
+      await updateAccessCodeMutation.mutateAsync({
+        userId: selectedAccessCodeUser.id,
+        accessCode: customAccessCodeInput.trim(),
+      });
+      alert(`Kode akses pengaturan untuk akun "${selectedAccessCodeUser.name}" berhasil diperbarui!`);
+      setIsEditAccessCodeModalOpen(false);
+      setSelectedAccessCodeUser(null);
+      refetchAccessCodes();
+      refetchUsers();
+    } catch (err: any) {
+      alert(err?.response?.data?.error?.message || err.message || 'Gagal memperbarui kode akses');
+    }
+  };
+
+  // Confirm Delete / Reset Access Code (Admin CRUD)
+  const handleDeleteAccessCode = async () => {
+    if (!deleteAccessCodeTarget) return;
+    try {
+      await deleteAccessCodeMutation.mutateAsync(deleteAccessCodeTarget.id);
+      alert(`Kode akses untuk akun "${deleteAccessCodeTarget.name}" berhasil dihapus.`);
+      setDeleteAccessCodeTarget(null);
+      refetchAccessCodes();
+      refetchUsers();
+    } catch (err: any) {
+      alert(err?.response?.data?.error?.message || err.message || 'Gagal menghapus kode akses');
     }
   };
 
@@ -531,6 +607,12 @@ export const AdminDashboardPage = () => {
       label: 'Kelola Pengguna',
       icon: Users,
       badge: usersData?.pagination?.totalItems,
+    },
+    {
+      id: 'access-codes',
+      label: 'Kode Akses',
+      icon: KeyRound,
+      badge: accessCodesData?.pagination?.totalItems,
     },
     {
       id: 'organizers',
@@ -1260,7 +1342,7 @@ export const AdminDashboardPage = () => {
               className="flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 transition self-start sm:self-auto"
             >
               <Plus className="h-4 w-4" />
-              + Buat Akun Organizer
+              Buat Akun Organizer
             </button>
           </div>
 
@@ -1453,7 +1535,7 @@ export const AdminDashboardPage = () => {
               className="flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 transition self-start sm:self-auto"
             >
               <Plus className="h-4 w-4" />
-              + Buat Akun Vendor
+              Buat Akun Vendor
             </button>
           </div>
 
@@ -1856,7 +1938,7 @@ export const AdminDashboardPage = () => {
             <div>
               <h2 className="text-xl font-black text-[#2c1710] dark:text-[#fff8eb]">Manajemen Pengguna Platform</h2>
               <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                Kelola hak akses, status akun, dan buat akun baru untuk seluruh role (Visitor, Organizer, Gate Staff, Vendor, & Super Admin).
+                Kelola hak akses dan status akun platform (Visitor, Organizer, Vendor). Catatan: Akun Super Admin dilindungi (hanya via DB), sedangkan Gate Staff & Cashier dikelola secara internal oleh Organizer & Vendor.
               </p>
             </div>
 
@@ -1868,8 +1950,9 @@ export const AdminDashboardPage = () => {
                   email: '',
                   phone: '',
                   password: '',
-                  role: 'VISITOR',
-                  status: 'ACTIVE',
+                  role: 'VISITOR' as any,
+                  status: 'ACTIVE' as any,
+                  accessCode: '',
                 });
                 setIsCreateUserModalOpen(true);
               }}
@@ -1909,7 +1992,6 @@ export const AdminDashboardPage = () => {
                   <option value="ALL">Semua Role</option>
                   <option value="VISITOR">Visitor</option>
                   <option value="ORGANIZER">Organizer</option>
-                  <option value="GATE_STAFF">Gate Staff</option>
                   <option value="VENDOR">Vendor</option>
                   <option value="SUPER_ADMIN">Super Admin</option>
                 </select>
@@ -1940,6 +2022,7 @@ export const AdminDashboardPage = () => {
                     <th className="px-5 py-3.5">Nama & Profil</th>
                     <th className="px-5 py-3.5">Kontak</th>
                     <th className="px-5 py-3.5">Role Akses</th>
+                    <th className="px-5 py-3.5">Kode Akses Pengaturan</th>
                     <th className="px-5 py-3.5">Status Akun</th>
                     <th className="px-5 py-3.5">Terdaftar</th>
                     <th className="px-5 py-3.5 text-right">Aksi</th>
@@ -1948,11 +2031,11 @@ export const AdminDashboardPage = () => {
                 <tbody className="divide-y divide-[#ebdcc4]/40 dark:divide-[#381015]/40 text-[#2c1710] dark:text-[#fff8eb]">
                   {isUsersLoading ? (
                     <tr>
-                      <td colSpan={6} className="p-8 text-center text-xs text-[#7a5c48] dark:text-[#decbaa]">Memuat data pengguna...</td>
+                      <td colSpan={7} className="p-8 text-center text-xs text-[#7a5c48] dark:text-[#decbaa]">Memuat data pengguna...</td>
                     </tr>
                   ) : !usersData?.data || usersData.data.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="p-8 text-center text-xs text-[#7a5c48] dark:text-[#decbaa]">Tidak ada pengguna yang cocok dengan kriteria filter.</td>
+                      <td colSpan={7} className="p-8 text-center text-xs text-[#7a5c48] dark:text-[#decbaa]">Tidak ada pengguna yang cocok dengan kriteria filter.</td>
                     </tr>
                   ) : (
                     usersData.data.map((user: any) => (
@@ -1981,13 +2064,38 @@ export const AdminDashboardPage = () => {
                                 ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
                                 : user.role === 'VENDOR'
                                 ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                                : user.role === 'GATE_STAFF'
-                                ? 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
                                 : 'bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300'
                             }`}
                           >
                             {user.role}
                           </span>
+                        </td>
+                        <td className="px-5 py-4">
+                          {user.role === 'SUPER_ADMIN' ? (
+                            <span className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] italic">Akses Database Langsung</span>
+                          ) : user.accessCode ? (
+                            <div className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300/60 bg-amber-50/70 px-2 py-0.5 text-xs font-mono font-bold text-amber-900 dark:border-amber-700/40 dark:bg-amber-950/40 dark:text-amber-200">
+                              <span>{user.accessCode}</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard.writeText(user.accessCode || '');
+                                  setCopiedCodeId(user.id);
+                                  setTimeout(() => setCopiedCodeId(null), 2000);
+                                }}
+                                className="text-amber-700 hover:text-amber-900 dark:text-amber-300 transition cursor-pointer"
+                                title="Salin kode akses"
+                              >
+                                {copiedCodeId === user.id ? (
+                                  <CheckCheck className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                                ) : (
+                                  <Copy className="h-3 w-3" />
+                                )}
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="text-[10px] font-medium text-rose-500 dark:text-rose-400">Belum diatur</span>
+                          )}
                         </td>
                         <td className="px-5 py-4">
                           <span
@@ -2006,34 +2114,46 @@ export const AdminDashboardPage = () => {
                           {formatDate(user.createdAt)}
                         </td>
                         <td className="px-5 py-4 text-right">
-                          <div className="flex items-center justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelectedEditUser(user);
-                                setEditUserForm({
-                                  name: user.name,
-                                  email: user.email,
-                                  phone: user.phone || '',
-                                  role: user.role,
-                                  status: user.status,
-                                  password: '',
-                                });
-                              }}
-                              className="rounded-xl border border-[#ebdcc4] bg-[#fffdfa] p-1.5 text-xs font-bold text-[#5a3825] hover:border-red-400 hover:text-red-600 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] transition cursor-pointer"
-                              title="Edit Pengguna"
-                            >
-                              <Edit3 className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setDeleteUserTarget(user)}
-                              className="rounded-xl border border-rose-200 bg-rose-50/60 p-1.5 text-xs font-bold text-rose-600 hover:bg-rose-100 dark:border-rose-900/40 dark:bg-rose-950/30 dark:text-rose-400 transition cursor-pointer"
-                              title="Hapus Pengguna"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
+                          {user.role === 'SUPER_ADMIN' ? (
+                            <div className="flex items-center justify-end">
+                              <span
+                                className="inline-flex items-center gap-1 rounded-xl bg-red-100/80 px-2.5 py-1 text-[10px] font-bold text-red-800 dark:bg-red-950/60 dark:text-red-300 border border-red-200/60"
+                                title="Akun Super Admin dilindungi. Hanya dapat diubah atau dihapus langsung di basis data."
+                              >
+                                🔒 Terproteksi (Hanya DB)
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedEditUser(user);
+                                  setEditUserForm({
+                                    name: user.name,
+                                    email: user.email,
+                                    phone: user.phone || '',
+                                    role: user.role,
+                                    status: user.status,
+                                    password: '',
+                                    accessCode: user.accessCode || '',
+                                  });
+                                }}
+                                className="rounded-xl border border-[#ebdcc4] bg-[#fffdfa] p-1.5 text-xs font-bold text-[#5a3825] hover:border-red-400 hover:text-red-600 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] transition cursor-pointer"
+                                title="Edit Pengguna"
+                              >
+                                <Edit3 className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDeleteUserTarget(user)}
+                                className="rounded-xl border border-rose-200 bg-rose-50/60 p-1.5 text-xs font-bold text-rose-600 hover:bg-rose-100 dark:border-rose-900/40 dark:bg-rose-950/30 dark:text-rose-400 transition cursor-pointer"
+                                title="Hapus Pengguna"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          )}
                         </td>
                       </tr>
                     ))
@@ -2051,6 +2171,251 @@ export const AdminDashboardPage = () => {
                 onPageChange={(p) => setUserPage(p)}
                 pageSize={10}
                 paginationId="admin-users-pagination"
+              />
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* 8. KELOLA KODE AKSES PENGATURAN (SUPER ADMIN ACCESS CODES CRUD + RANDOM) */}
+      {/* ========================================================================= */}
+      {activeNav === 'access-codes' && (
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <div className="flex items-center space-x-2">
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:bg-amber-500/25 dark:text-amber-400">
+                  <KeyRound className="h-4 w-4" />
+                </span>
+                <h2 className="text-xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                  Manajemen Kode Akses Pengaturan
+                </h2>
+              </div>
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] mt-1">
+                Kelola kode akses khusus per akun untuk membuka halaman pengaturan informasi pribadi dan kata sandi (Visitor, Organizer, & Vendor). Tiap akun memiliki kode unik yang dapat dibuat acak secara otomatis.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              disabled={batchGenerateAccessCodesMutation.isPending}
+              onClick={async () => {
+                if (confirm('Buat kode akses acak otomatis untuk semua akun yang belum memiliki kode?')) {
+                  try {
+                    await batchGenerateAccessCodesMutation.mutateAsync();
+                    refetchAccessCodes();
+                    refetchUsers();
+                    alert('Berhasil men-generate kode akses acak otomatis untuk akun yang belum memilikinya!');
+                  } catch (err: any) {
+                    alert(err?.response?.data?.error?.message || 'Gagal membuat kode akses otomatis.');
+                  }
+                }
+              }}
+              className="inline-flex items-center space-x-2 rounded-2xl bg-gradient-to-r from-amber-600 via-amber-500 to-yellow-500 px-4 py-2.5 text-xs font-black text-white shadow-md shadow-amber-500/25 hover:brightness-105 active:scale-95 transition cursor-pointer disabled:opacity-50"
+            >
+              <Sparkles className="h-4 w-4" />
+              <span>{batchGenerateAccessCodesMutation.isPending ? 'Memproses...' : 'Acak Semua yang Belum Ada'}</span>
+            </button>
+          </div>
+
+          {/* Search & Filters */}
+          <div className="glass-card rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3 shadow-xs">
+            <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+              <div className="relative flex-1">
+                <Search className="absolute left-3.5 top-3 h-4 w-4 text-[#7a5c48] dark:text-[#decbaa]" />
+                <input
+                  type="text"
+                  placeholder="Cari nama pengguna, email, nomor telepon, atau kode akses..."
+                  value={accessCodeSearch}
+                  onChange={(e) => {
+                    setAccessCodeSearch(e.target.value);
+                    setAccessCodePage(1);
+                  }}
+                  className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] py-2.5 pl-10 pr-4 text-xs text-[#2c1710] focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                />
+              </div>
+
+              <div className="flex items-center gap-2">
+                <select
+                  value={accessCodeRoleFilter}
+                  onChange={(e) => {
+                    setAccessCodeRoleFilter(e.target.value);
+                    setAccessCodePage(1);
+                  }}
+                  className="rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] px-3 py-2 text-xs font-bold text-[#5a3825] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa]"
+                >
+                  <option value="ALL">Semua Role</option>
+                  <option value="VISITOR">Visitor</option>
+                  <option value="ORGANIZER">Organizer</option>
+                  <option value="VENDOR">Vendor</option>
+                </select>
+
+                <select
+                  value={accessCodeHasFilter}
+                  onChange={(e) => {
+                    setAccessCodeHasFilter(e.target.value);
+                    setAccessCodePage(1);
+                  }}
+                  className="rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] px-3 py-2 text-xs font-bold text-[#5a3825] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa]"
+                >
+                  <option value="ALL">Semua Status Kode</option>
+                  <option value="YES">Sudah Ada Kode</option>
+                  <option value="NO">Belum Ada Kode</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* Access Codes Table */}
+          <div className="glass-card overflow-hidden rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] shadow-sm dark:border-[#381015] dark:bg-[#1a0a0d]">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs text-[#5a3825] dark:text-[#decbaa]">
+                <thead className="border-b border-[#ebdcc4] bg-gradient-to-r from-amber-500/10 via-rose-500/5 to-amber-500/10 font-bold uppercase tracking-wider text-[#5a3825] dark:border-[#381015] dark:text-[#decbaa]">
+                  <tr>
+                    <th className="px-5 py-3.5">Nama & Profil Pengguna</th>
+                    <th className="px-5 py-3.5">Kontak</th>
+                    <th className="px-5 py-3.5">Role Platform</th>
+                    <th className="px-5 py-3.5">Kode Akses Pengaturan</th>
+                    <th className="px-5 py-3.5">Terakhir Diperbarui</th>
+                    <th className="px-5 py-3.5 text-right">Aksi Manajemen</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#ebdcc4]/40 dark:divide-[#381015]/40 text-[#2c1710] dark:text-[#fff8eb]">
+                  {isAccessCodesLoading ? (
+                    <tr>
+                      <td colSpan={6} className="p-8 text-center text-xs text-[#7a5c48] dark:text-[#decbaa]">Memuat daftar kode akses...</td>
+                    </tr>
+                  ) : !accessCodesData?.data || accessCodesData.data.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="p-8 text-center text-xs text-[#7a5c48] dark:text-[#decbaa]">Tidak ada akun yang sesuai dengan kriteria filter.</td>
+                    </tr>
+                  ) : (
+                    accessCodesData.data.map((account: AccessCodeUser) => (
+                      <tr key={account.id} className="hover:bg-amber-50/40 dark:hover:bg-[#200c10]/50 transition">
+                        <td className="px-5 py-4">
+                          <div className="flex items-center space-x-3">
+                            <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-tr from-amber-600 to-rose-500 font-black text-white text-xs shadow-xs">
+                              {account.name.charAt(0).toUpperCase()}
+                            </div>
+                            <div>
+                              <span className="font-bold text-[#2c1710] dark:text-[#fff8eb] block">{account.name}</span>
+                              <span className="text-[10px] text-[#a88d7b] font-mono">ID: {account.id.slice(0, 8)}...</span>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-5 py-4">
+                          <span className="block font-medium text-[#2c1710] dark:text-[#fff8eb]">{account.email}</span>
+                          <span className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">{account.phone || '-'}</span>
+                        </td>
+                        <td className="px-5 py-4">
+                          <span
+                            className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider ${
+                              account.role === 'ORGANIZER'
+                                ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
+                                : account.role === 'VENDOR'
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                : 'bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300'
+                            }`}
+                          >
+                            {account.role}
+                          </span>
+                        </td>
+                        <td className="px-5 py-4">
+                          {account.accessCode ? (
+                            <div className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300/70 bg-amber-50/80 px-2.5 py-1 text-xs font-mono font-black text-amber-900 shadow-2xs dark:border-amber-700/50 dark:bg-amber-950/40 dark:text-amber-200">
+                              <span>{account.accessCode}</span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard.writeText(account.accessCode || '');
+                                  setCopiedCodeId(account.id);
+                                  setTimeout(() => setCopiedCodeId(null), 2000);
+                                }}
+                                className="rounded-md p-1 text-amber-700 hover:bg-amber-200/60 dark:text-amber-300 dark:hover:bg-amber-900/60 transition cursor-pointer"
+                                title="Salin kode akses ke papan klip"
+                              >
+                                {copiedCodeId === account.id ? (
+                                  <CheckCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                                ) : (
+                                  <Copy className="h-3.5 w-3.5" />
+                                )}
+                              </button>
+                            </div>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 rounded-xl bg-rose-50 px-2.5 py-0.5 text-[10px] font-bold text-rose-600 dark:bg-rose-950/40 dark:text-rose-300 border border-rose-200/40">
+                              Belum Diset
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-5 py-4 text-[#7a5c48] dark:text-[#decbaa] text-[11px]">
+                          {formatDateTime(account.updatedAt)}
+                        </td>
+                        <td className="px-5 py-4 text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            {/* Tombol Acak Otomatis */}
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await generateRandomAccessCodeMutation.mutateAsync(account.id);
+                                  refetchAccessCodes();
+                                  refetchUsers();
+                                } catch (err: any) {
+                                  alert(err?.response?.data?.error?.message || 'Gagal mengacak kode akses.');
+                                }
+                              }}
+                              disabled={generateRandomAccessCodeMutation.isPending}
+                              className="rounded-xl border border-amber-300 bg-amber-50/80 px-2.5 py-1 text-xs font-bold text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300 transition cursor-pointer flex items-center gap-1"
+                              title="Acak Kode Akses Otomatis"
+                            >
+                              <Sparkles className="h-3 w-3" />
+                              <span>Acak</span>
+                            </button>
+
+                            {/* Tombol Ubah / Set Custom */}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedAccessCodeUser(account);
+                                setCustomAccessCodeInput(account.accessCode || '');
+                                setIsEditAccessCodeModalOpen(true);
+                              }}
+                              className="rounded-xl border border-[#ebdcc4] bg-[#fffdfa] p-1.5 text-xs font-bold text-[#5a3825] hover:border-amber-400 hover:text-amber-700 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] transition cursor-pointer"
+                              title="Atur / Ubah Kode Akses Manual"
+                            >
+                              <Edit3 className="h-3.5 w-3.5" />
+                            </button>
+
+                            {/* Tombol Hapus Kode */}
+                            {account.accessCode && (
+                              <button
+                                type="button"
+                                onClick={() => setDeleteAccessCodeTarget(account)}
+                                className="rounded-xl border border-rose-200 bg-rose-50/60 p-1.5 text-xs font-bold text-rose-600 hover:bg-rose-100 dark:border-rose-900/40 dark:bg-rose-950/30 dark:text-rose-400 transition cursor-pointer"
+                                title="Hapus / Cabut Kode Akses"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Pagination for Access Codes */}
+            {accessCodesData?.pagination && (
+              <Pagination
+                totalItems={accessCodesData.pagination.totalItems}
+                currentPage={accessCodePage}
+                totalPages={accessCodesData.pagination.totalPages}
+                onPageChange={(p) => setAccessCodePage(p)}
+                pageSize={10}
+                paginationId="admin-access-codes-pagination"
               />
             )}
           </div>
@@ -3487,7 +3852,7 @@ export const AdminDashboardPage = () => {
               <div>
                 <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fceddd]">Tambah Pengguna Baru</h3>
                 <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                  Super Admin dapat membuat akun pengguna untuk peran Visitor, Organizer, Gate Staff, Vendor, atau Admin.
+                  Super Admin dapat membuat akun pengguna untuk peran Visitor, Organizer, atau Vendor. Akun Super Admin hanya dapat dibuat langsung di database, sedangkan Gate Staff & Cashier dikelola internal oleh Organizer & Vendor.
                 </p>
               </div>
               <button
@@ -3545,9 +3910,7 @@ export const AdminDashboardPage = () => {
                   >
                     <option value="VISITOR">VISITOR (Pengunjung)</option>
                     <option value="ORGANIZER">ORGANIZER (Penyelenggara)</option>
-                    <option value="GATE_STAFF">GATE_STAFF (Petugas Pintu)</option>
                     <option value="VENDOR">VENDOR (Tenant Booth)</option>
-                    <option value="SUPER_ADMIN">SUPER_ADMIN (Pengelola Platform)</option>
                   </select>
                 </div>
 
@@ -3585,6 +3948,33 @@ export const AdminDashboardPage = () => {
                       {showUserPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </button>
                   </div>
+                </div>
+
+                {/* Kode Akses Pengaturan (Opsional saat buat akun) */}
+                <div className="sm:col-span-2">
+                  <div className="flex items-center justify-between">
+                    <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">
+                      Kode Akses Pengaturan (Opsional)
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setUserForm({ ...userForm, accessCode: generateClientAccessCode() })}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-600 hover:text-amber-700 dark:text-amber-400 cursor-pointer"
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      Acak Kode Otomatis
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    placeholder="Contoh: RK-9X72BW (Kosongkan jika ingin dibuat nanti)"
+                    value={userForm.accessCode}
+                    onChange={(e) => setUserForm({ ...userForm, accessCode: e.target.value.toUpperCase() })}
+                    className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 font-mono text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white uppercase"
+                  />
+                  <p className="mt-1 text-[10px] text-[#7a5c48] dark:text-[#decbaa]">
+                    Kode ini digunakan pengguna untuk membuka halaman pengaturan informasi pribadi dan ganti password.
+                  </p>
                 </div>
               </div>
 
@@ -3674,9 +4064,7 @@ export const AdminDashboardPage = () => {
                   >
                     <option value="VISITOR">VISITOR (Pengunjung)</option>
                     <option value="ORGANIZER">ORGANIZER (Penyelenggara)</option>
-                    <option value="GATE_STAFF">GATE_STAFF (Petugas Pintu)</option>
                     <option value="VENDOR">VENDOR (Tenant Booth)</option>
-                    <option value="SUPER_ADMIN">SUPER_ADMIN (Pengelola Platform)</option>
                   </select>
                 </div>
 
@@ -3691,6 +4079,33 @@ export const AdminDashboardPage = () => {
                     <option value="INACTIVE">INACTIVE (Nonaktif)</option>
                     <option value="SUSPENDED">SUSPENDED (Ditangguhkan)</option>
                   </select>
+                </div>
+
+                {/* Edit Kode Akses Pengaturan */}
+                <div className="sm:col-span-2">
+                  <div className="flex items-center justify-between">
+                    <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">
+                      Kode Akses Pengaturan
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => setEditUserForm({ ...editUserForm, accessCode: generateClientAccessCode() })}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-600 hover:text-amber-700 dark:text-amber-400 cursor-pointer"
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      Acak Kode Otomatis
+                    </button>
+                  </div>
+                  <input
+                    type="text"
+                    placeholder="Contoh: RK-9X72BW"
+                    value={editUserForm.accessCode}
+                    onChange={(e) => setEditUserForm({ ...editUserForm, accessCode: e.target.value.toUpperCase() })}
+                    className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 font-mono text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white uppercase"
+                  />
+                  <p className="mt-1 text-[10px] text-[#7a5c48] dark:text-[#decbaa]">
+                    Digunakan pengguna untuk membuka halaman pengaturan informasi pribadi dan kata sandi.
+                  </p>
                 </div>
 
                 <div className="sm:col-span-2">
@@ -3737,6 +4152,105 @@ export const AdminDashboardPage = () => {
             </form>
           </div>
         </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: EDIT / ATUR KODE AKSES PENGATURAN (SUPER ADMIN CRUD ACCESS CODE) */}
+      {/* ========================================================================= */}
+      {isEditAccessCodeModalOpen && selectedAccessCodeUser && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-3xl bg-[#fffdfa] p-6 shadow-2xl dark:bg-[#1a0a0d] border border-[#ebdcc4] dark:border-[#45141b]">
+            <div className="flex items-center justify-between pb-4 border-b border-[#ebdcc4] dark:border-[#45141b]">
+              <div className="flex items-center space-x-2">
+                <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:bg-amber-500/25 dark:text-amber-400">
+                  <KeyRound className="h-4 w-4" />
+                </span>
+                <div>
+                  <h3 className="text-base font-black text-[#2c1710] dark:text-[#fceddd]">Atur Kode Akses</h3>
+                  <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+                    {selectedAccessCodeUser.name} ({selectedAccessCodeUser.role})
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsEditAccessCodeModalOpen(false);
+                  setSelectedAccessCodeUser(null);
+                }}
+                className="rounded-full p-1.5 text-[#7a5c48] hover:bg-[#f5ebd9] dark:text-[#decbaa] dark:hover:bg-[#2e1216] transition cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveAccessCode} className="mt-4 space-y-4">
+              <div>
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">
+                    Kode Akses Pengaturan *
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setCustomAccessCodeInput(generateClientAccessCode())}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-600 hover:text-amber-700 dark:text-amber-400 cursor-pointer"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    Acak Kode Baru
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  required
+                  placeholder="Contoh: RK-9X72BW"
+                  value={customAccessCodeInput}
+                  onChange={(e) => setCustomAccessCodeInput(e.target.value.toUpperCase())}
+                  className="mt-1.5 w-full rounded-xl border border-[#ebdcc4] bg-white p-3 font-mono text-sm font-bold tracking-widest text-center text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white uppercase"
+                />
+                <p className="mt-1.5 text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+                  Kode ini akan diberikan oleh Super Admin kepada pemilik akun agar mereka dapat membuka halaman pengaturan profil dan password.
+                </p>
+              </div>
+
+              <div className="flex justify-end gap-2.5 pt-3 border-t border-[#ebdcc4] dark:border-[#45141b]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsEditAccessCodeModalOpen(false);
+                    setSelectedAccessCodeUser(null);
+                  }}
+                  className="rounded-xl border border-[#ebdcc4] px-4 py-2 text-xs font-bold text-[#5a3825] hover:bg-[#f5ebd9] dark:border-[#45141b] dark:text-[#decbaa] cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={updateAccessCodeMutation.isPending || !customAccessCodeInput.trim()}
+                  className="rounded-xl bg-gradient-to-r from-amber-600 to-amber-500 px-5 py-2 text-xs font-bold text-white shadow-md hover:brightness-105 disabled:opacity-50 transition cursor-pointer"
+                >
+                  {updateAccessCodeMutation.isPending ? 'Menyimpan...' : 'Simpan Kode Akses'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: KONFIRMASI HAPUS / CABUT KODE AKSES */}
+      {/* ========================================================================= */}
+      {deleteAccessCodeTarget && (
+        <ConfirmActionModal
+          isOpen={!!deleteAccessCodeTarget}
+          onClose={() => setDeleteAccessCodeTarget(null)}
+          onConfirm={handleDeleteAccessCode}
+          title="Cabut Kode Akses Pengaturan"
+          description={`Apakah Anda yakin ingin menghapus kode akses pengaturan untuk akun "${deleteAccessCodeTarget.name}" (${deleteAccessCodeTarget.email})? Pengguna tidak akan dapat mengakses halaman pengaturan sebelum diberi kode akses baru.`}
+          expectedPhrase="CABUT KODE"
+          confirmButtonLabel="Ya, Cabut Kode Akses"
+          variant="danger"
+          isLoading={deleteAccessCodeMutation.isPending}
+        />
       )}
 
       {/* ========================================================================= */}

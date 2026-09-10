@@ -42,7 +42,8 @@ import {
   Check, XCircle, ShieldCheck, Menu,
   Sparkles, Sun, Moon, LogOut, Shield, Plus, Trash2, Phone,
   Package, Search, Edit3, SlidersHorizontal, KeyRound,
-  AlertTriangle, Layers, Eye, Info, Clock, Building2, Upload, Mail, LayoutGrid
+  AlertTriangle, Layers, Eye, Info, Clock, Building2, Upload, Mail, LayoutGrid,
+  Settings,
 } from 'lucide-react';
 import type {
   BoothTransaction,
@@ -853,6 +854,23 @@ export const VendorDashboardPage = () => {
             <Package className="h-4 w-4 shrink-0" />
             {isSidebarExpanded && <span>Katalog & Stok</span>}
           </button>
+          <div className="relative group">
+            <Link
+              to="/settings"
+              title="Pengaturan Akun Vendor"
+              className={`flex w-full items-center ${
+                isSidebarExpanded ? 'justify-center space-x-2 px-3.5 py-2' : 'justify-center p-2'
+              } rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-xs font-bold text-[#5a3825] transition hover:bg-[#f7edd9] hover:text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:bg-white/5 active:scale-95 cursor-pointer`}
+            >
+              <Settings className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              {isSidebarExpanded && <span>Pengaturan Akun</span>}
+            </Link>
+            {!isSidebarExpanded && (
+              <div className="pointer-events-none absolute left-full ml-3.5 top-1/2 -translate-y-1/2 z-50 whitespace-nowrap rounded-xl bg-[#2c1710] px-3 py-1.5 text-xs font-black text-white shadow-2xl opacity-0 invisible transition-all duration-200 group-hover:opacity-100 group-hover:visible dark:bg-[#fff8eb] dark:text-[#2c1710] border border-amber-500/30">
+                Pengaturan Akun
+              </div>
+            )}
+          </div>
         </div>
       </aside>
 
@@ -939,7 +957,7 @@ export const VendorDashboardPage = () => {
           </nav>
         </div>
 
-        <div className="pt-4 border-t border-[#ebdcc4]/80 dark:border-[#381015]">
+        <div className="pt-4 border-t border-[#ebdcc4]/80 dark:border-[#381015] space-y-2">
           <button
             type="button"
             onClick={() => {
@@ -951,6 +969,14 @@ export const VendorDashboardPage = () => {
             <Package className="h-4 w-4" />
             <span>Kelola Katalog & Stok</span>
           </button>
+          <Link
+            to="/settings"
+            onClick={() => setIsSidebarExpanded(false)}
+            className="flex w-full items-center justify-center space-x-1.5 rounded-xl border border-[#ebdcc4] bg-[#fffdf8] px-3.5 py-2.5 text-xs font-bold text-[#5a3825] transition hover:bg-[#f7edd9] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] active:scale-95 cursor-pointer"
+          >
+            <Settings className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+            <span>Pengaturan Akun</span>
+          </Link>
         </div>
       </aside>
 
@@ -998,6 +1024,15 @@ export const VendorDashboardPage = () => {
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
               <span>{activeBooths.length} Booth Aktif</span>
             </div>
+
+            {/* Settings Quick Nav */}
+            <Link
+              to="/settings"
+              title="Pengaturan Akun Vendor"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] shadow-xs hover:bg-amber-50 hover:border-amber-300 hover:text-amber-700 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:bg-amber-950/40 dark:hover:border-amber-900 dark:hover:text-amber-300 transition cursor-pointer"
+            >
+              <Settings className="h-4 w-4" />
+            </Link>
 
             {/* Theme Toggle */}
             <button

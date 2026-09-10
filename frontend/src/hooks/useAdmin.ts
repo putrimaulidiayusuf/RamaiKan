@@ -84,6 +84,58 @@ export const useRestoreUser = () => {
   });
 };
 
+// Access Code Management Hooks
+export const useAdminAccessCodes = (page = 1, limit = 10, search = '', role = 'ALL', hasCode = 'ALL') =>
+  useQuery({
+    queryKey: ['admin-access-codes', page, limit, search, role, hasCode],
+    queryFn: () => adminService.listAccessCodes(page, limit, search, role, hasCode),
+  });
+
+export const useUpdateAccessCode = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ userId, accessCode }: { userId: string; accessCode: string }) =>
+      adminService.updateAccessCode(userId, accessCode),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-access-codes'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+    },
+  });
+};
+
+export const useGenerateRandomAccessCode = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (userId: string) => adminService.generateRandomAccessCode(userId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-access-codes'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+    },
+  });
+};
+
+export const useDeleteAccessCode = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (userId: string) => adminService.deleteAccessCode(userId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-access-codes'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+    },
+  });
+};
+
+export const useBatchGenerateAccessCodes = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => adminService.batchGenerateAccessCodes(),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-access-codes'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+    },
+  });
+};
+
 export const useAdminTenants = (page = 1, limit = 10) =>
   useQuery({
     queryKey: ['admin-tenants', page, limit],
