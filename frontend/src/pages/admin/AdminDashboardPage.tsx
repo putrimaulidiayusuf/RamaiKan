@@ -22,6 +22,7 @@ import {
   useGenerateRandomAccessCode,
   useDeleteAccessCode,
   useBatchGenerateAccessCodes,
+  useRestoreUser,
 } from '../../hooks/useAdmin';
 import adminService from '../../api/adminService';
 import type { SubscriptionAdmin, UserAdmin, AccessCodeUser } from '../../types';
@@ -38,7 +39,7 @@ import {
   FileCheck, ArrowUpRight, Check,
   Eye, EyeOff, LayoutGrid, Trash2, Edit3, AlertTriangle, KeyRound, UserPlus, Ticket, MapPin,
   ChevronLeft, Menu, ExternalLink, Download, Clock,
-  Sun, Moon, LogOut, Copy, CheckCheck, Sparkles,
+  Sun, Moon, LogOut, Copy, CheckCheck, Sparkles, RotateCcw,
 } from 'lucide-react';
 
 const formatDate = (iso?: string) =>
@@ -133,6 +134,7 @@ export const AdminDashboardPage = () => {
   const generateRandomAccessCodeMutation = useGenerateRandomAccessCode();
   const deleteAccessCodeMutation = useDeleteAccessCode();
   const batchGenerateAccessCodesMutation = useBatchGenerateAccessCodes();
+  const restoreUserMutation = useRestoreUser();
 
   // Modal States
   const [isCreateOrgModalOpen, setIsCreateOrgModalOpen] = useState(false);
@@ -2008,6 +2010,7 @@ export const AdminDashboardPage = () => {
                   <option value="ACTIVE">ACTIVE</option>
                   <option value="INACTIVE">INACTIVE</option>
                   <option value="SUSPENDED">SUSPENDED</option>
+                  <option value="TRASH">🗑️ Tempat Sampah (Akun Terhapus)</option>
                 </select>
               </div>
             </div>
@@ -2098,17 +2101,23 @@ export const AdminDashboardPage = () => {
                           )}
                         </td>
                         <td className="px-5 py-4">
-                          <span
-                            className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider ${
-                              user.status === 'ACTIVE'
-                                ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
-                                : user.status === 'SUSPENDED'
-                                ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
-                                : 'bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
-                            }`}
-                          >
-                            {user.status}
-                          </span>
+                          {user.deletedAt ? (
+                            <span className="inline-block rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300 border border-rose-300/40">
+                              🗑️ Di Tempat Sampah
+                            </span>
+                          ) : (
+                            <span
+                              className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider ${
+                                user.status === 'ACTIVE'
+                                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                                  : user.status === 'SUSPENDED'
+                                  ? 'bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300'
+                                  : 'bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
+                              }`}
+                            >
+                              {user.status}
+                            </span>
+                          )}
                         </td>
                         <td className="px-5 py-4 text-[#7a5c48] dark:text-[#decbaa] text-[11px]">
                           {formatDate(user.createdAt)}
@@ -2122,6 +2131,59 @@ export const AdminDashboardPage = () => {
                               >
                                 🔒 Terproteksi (Hanya DB)
                               </span>
+                            </div>
+                          ) : user.deletedAt ? (
+                            <div className="flex items-center justify-end gap-1.5">
+                              <button
+                                type="button"
+                                disabled={restoreUserMutation.isPending}
+                                onClick={async () => {
+                                  if (confirm(`Pulihkan akun "${user.name}"? Seluruh entitas dan akses terkait akan diaktifkan kembali.`)) {
+                                    try {
+                                      await restoreUserMutation.mutateAsync(user.id);
+                                      alert(`Akun "${user.name}" berhasil dipulihkan!`);
+                                      refetchUsers();
+                                      refetchOverview();
+                                      refetchOrganizers();
+                                      refetchVendors();
+                                      refetchSubs();
+                                      refetchEvents();
+                                      refetchPromotions();
+                                    } catch (err: any) {
+                                      alert(err?.response?.data?.error?.message || 'Gagal memulihkan pengguna.');
+                                    }
+                                  }
+                                }}
+                                className="inline-flex items-center gap-1 rounded-xl border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 transition cursor-pointer"
+                                title="Pulihkan Akun dari Tempat Sampah"
+                              >
+                                <RotateCcw className="h-3 w-3" />
+                                <span>Pulihkan</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  if (confirm(`PERINGATAN KERAS: Hapus permanen akun "${user.name}"?\n\nSeluruh data pengguna, subscription, event, dan booth akan dihapus selamanya dari basis data dan tidak dapat dipulihkan!`)) {
+                                    try {
+                                      await deleteUserMutation.mutateAsync({ id: user.id, permanent: true });
+                                      alert(`Akun "${user.name}" telah dihapus secara permanen dari sistem.`);
+                                      refetchUsers();
+                                      refetchOverview();
+                                      refetchOrganizers();
+                                      refetchVendors();
+                                      refetchSubs();
+                                      refetchEvents();
+                                      refetchPromotions();
+                                    } catch (err: any) {
+                                      alert(err?.response?.data?.error?.message || 'Gagal menghapus akun secara permanen.');
+                                    }
+                                  }
+                                }}
+                                className="rounded-xl border border-rose-200 bg-rose-50/60 p-1.5 text-xs font-bold text-rose-600 hover:bg-rose-100 dark:border-rose-900/40 dark:bg-rose-950/30 dark:text-rose-400 transition cursor-pointer"
+                                title="Hapus Permanen dari Basis Data"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
                             </div>
                           ) : (
                             <div className="flex items-center justify-end gap-2">

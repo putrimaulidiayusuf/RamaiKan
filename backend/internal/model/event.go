@@ -42,7 +42,7 @@ type Event struct {
 	AdminReviewChecklist *string    `gorm:"column:admin_review_checklist;type:longtext" json:"adminReviewChecklist,omitempty"`
 	CreatedAt            time.Time  `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
 	UpdatedAt            time.Time  `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
-	DeletedAt            time.Time  `gorm:"index" json:"deletedAt,omitempty"`
+	DeletedAt            *time.Time `gorm:"column:deleted_at" json:"deletedAt,omitempty"`
 	Venue                *Venue     `gorm:"foreignKey:VenueID" json:"venue,omitempty"`
 	Organizer            *Organizer `gorm:"foreignKey:OrganizerID" json:"organizer,omitempty"`
 }

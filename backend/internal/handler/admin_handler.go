@@ -103,27 +103,27 @@ func (h *AdminHandler) GetDashboardOverview(c *gin.Context) {
 	var totalOrganizerSubscriptions int64
 	var totalVendorSubscriptions int64
 
-	// Real DB counts
-	h.db.Model(&model.User{}).Where("role = ?", model.RoleVisitor).Count(&totalVisitors)
-	h.db.Model(&model.Organizer{}).Count(&totalOrganizers)
-	h.db.Model(&model.Vendor{}).Count(&totalVendors)
+	// Real DB counts filtered by active non-deleted users
+	h.db.Model(&model.User{}).Where("role = ? AND deleted_at IS NULL", model.RoleVisitor).Count(&totalVisitors)
+	h.db.Table("organizers").Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").Where("organizers.status = 'ACTIVE'").Count(&totalOrganizers)
+	h.db.Table("vendors").Joins("JOIN users ON users.id = vendors.owner_id AND users.deleted_at IS NULL").Where("vendors.status = 'ACTIVE'").Count(&totalVendors)
 	h.db.Model(&model.Venue{}).Count(&totalVenues)
-	h.db.Model(&model.Event{}).Count(&totalEvents)
-	h.db.Model(&model.Event{}).Where("status = ?", model.EventStatusPublished).Count(&activeEvents)
-	h.db.Model(&model.Event{}).Where("status = ?", model.EventStatusPendingReview).Count(&pendingEventReviews)
-	h.db.Model(&model.Event{}).Where("promotion_status = ?", model.PromotionStatusRequested).Count(&pendingPromotionRequests)
+	h.db.Table("events").Joins("JOIN organizers ON organizers.id = events.organizer_id").Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").Where("events.status != ?", model.EventStatusCancelled).Count(&totalEvents)
+	h.db.Table("events").Joins("JOIN organizers ON organizers.id = events.organizer_id").Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").Where("events.status = ?", model.EventStatusPublished).Count(&activeEvents)
+	h.db.Table("events").Joins("JOIN organizers ON organizers.id = events.organizer_id").Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").Where("events.status = ?", model.EventStatusPendingReview).Count(&pendingEventReviews)
+	h.db.Table("events").Joins("JOIN organizers ON organizers.id = events.organizer_id").Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").Where("events.promotion_status = ?", model.PromotionStatusRequested).Count(&pendingPromotionRequests)
 
-	h.db.Model(&model.Subscription{}).Where("status = ?", model.SubscriptionStatusActive).Count(&activeSubscriptions)
-	h.db.Model(&model.Subscription{}).Where("status = ?", model.SubscriptionStatusExpired).Count(&expiredSubscriptions)
+	h.db.Table("subscriptions").Joins("JOIN users ON users.id = subscriptions.user_id AND users.deleted_at IS NULL").Where("subscriptions.status = ?", model.SubscriptionStatusActive).Count(&activeSubscriptions)
+	h.db.Table("subscriptions").Joins("JOIN users ON users.id = subscriptions.user_id AND users.deleted_at IS NULL").Where("subscriptions.status = ?", model.SubscriptionStatusExpired).Count(&expiredSubscriptions)
 
 	now := time.Now()
 	in7Days := now.Add(7 * 24 * time.Hour)
-	h.db.Model(&model.Subscription{}).
-		Where("status = ? AND end_date IS NOT NULL AND end_date >= ? AND end_date <= ?", model.SubscriptionStatusActive, now, in7Days).
+	h.db.Table("subscriptions").Joins("JOIN users ON users.id = subscriptions.user_id AND users.deleted_at IS NULL").
+		Where("subscriptions.status = ? AND subscriptions.end_date IS NOT NULL AND subscriptions.end_date >= ? AND subscriptions.end_date <= ?", model.SubscriptionStatusActive, now, in7Days).
 		Count(&expiringSoonSubscriptions)
 
-	h.db.Model(&model.Subscription{}).Where("account_type = ?", "ORGANIZER").Count(&totalOrganizerSubscriptions)
-	h.db.Model(&model.Subscription{}).Where("account_type = ?", "VENDOR").Count(&totalVendorSubscriptions)
+	h.db.Table("subscriptions").Joins("JOIN users ON users.id = subscriptions.user_id AND users.deleted_at IS NULL").Where("subscriptions.account_type = ?", "ORGANIZER").Count(&totalOrganizerSubscriptions)
+	h.db.Table("subscriptions").Joins("JOIN users ON users.id = subscriptions.user_id AND users.deleted_at IS NULL").Where("subscriptions.account_type = ?", "VENDOR").Count(&totalVendorSubscriptions)
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
@@ -194,13 +194,14 @@ func (h *AdminHandler) ListOrganizers(c *gin.Context) {
 	var organizers []model.Organizer
 	var total int64
 
-	q := h.db.Model(&model.Organizer{}).Preload("User")
+	q := h.db.Model(&model.Organizer{}).
+		Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").
+		Preload("User")
 
 	if search != "" {
 		searchPattern := "%" + search + "%"
-		q = q.Joins("LEFT JOIN users ON users.id = organizers.user_id").
-			Where("organizers.company_name LIKE ? OR users.name LIKE ? OR users.email LIKE ? OR organizers.phone LIKE ?",
-				searchPattern, searchPattern, searchPattern, searchPattern)
+		q = q.Where("organizers.company_name LIKE ? OR users.name LIKE ? OR users.email LIKE ? OR organizers.phone LIKE ?",
+			searchPattern, searchPattern, searchPattern, searchPattern)
 	}
 
 	if statusFilter != "" && statusFilter != "ALL" {
@@ -422,13 +423,14 @@ func (h *AdminHandler) ListVendors(c *gin.Context) {
 	var vendors []model.Vendor
 	var total int64
 
-	q := h.db.Model(&model.Vendor{}).Preload("Owner")
+	q := h.db.Model(&model.Vendor{}).
+		Joins("JOIN users ON users.id = vendors.owner_id AND users.deleted_at IS NULL").
+		Preload("Owner")
 
 	if search != "" {
 		searchPattern := "%" + search + "%"
-		q = q.Joins("LEFT JOIN users ON users.id = vendors.owner_id").
-			Where("vendors.name LIKE ? OR users.name LIKE ? OR users.email LIKE ? OR vendors.phone LIKE ? OR vendors.email LIKE ?",
-				searchPattern, searchPattern, searchPattern, searchPattern, searchPattern)
+		q = q.Where("vendors.name LIKE ? OR users.name LIKE ? OR users.email LIKE ? OR vendors.phone LIKE ? OR vendors.email LIKE ?",
+			searchPattern, searchPattern, searchPattern, searchPattern, searchPattern)
 	}
 
 	if statusFilter != "" && statusFilter != "ALL" {
@@ -685,27 +687,28 @@ func (h *AdminHandler) ListSubscriptions(c *gin.Context) {
 	var subs []model.Subscription
 	var total int64
 
-	q := h.db.Model(&model.Subscription{}).Preload("User").Preload("Tenant")
+	q := h.db.Model(&model.Subscription{}).
+		Joins("JOIN users ON users.id = subscriptions.user_id AND users.deleted_at IS NULL").
+		Preload("User").Preload("Tenant")
 
 	if typeFilter != "" && typeFilter != "ALL" {
-		q = q.Where("account_type = ?", typeFilter)
+		q = q.Where("subscriptions.account_type = ?", typeFilter)
 	}
 
 	now := time.Now()
 	if statusFilter != "" && statusFilter != "ALL" {
 		if statusFilter == "EXPIRING_SOON" {
 			in7Days := now.Add(7 * 24 * time.Hour)
-			q = q.Where("status = ? AND end_date IS NOT NULL AND end_date >= ? AND end_date <= ?",
+			q = q.Where("subscriptions.status = ? AND subscriptions.end_date IS NOT NULL AND subscriptions.end_date >= ? AND subscriptions.end_date <= ?",
 				model.SubscriptionStatusActive, now, in7Days)
 		} else {
-			q = q.Where("status = ?", statusFilter)
+			q = q.Where("subscriptions.status = ?", statusFilter)
 		}
 	}
 
 	if search != "" {
 		searchPattern := "%" + search + "%"
-		q = q.Joins("LEFT JOIN users ON users.id = subscriptions.user_id").
-			Where("users.name LIKE ? OR users.email LIKE ?", searchPattern, searchPattern)
+		q = q.Where("users.name LIKE ? OR users.email LIKE ? OR subscriptions.plan LIKE ?", searchPattern, searchPattern, searchPattern)
 	}
 
 	if err := q.Count(&total).Error; err != nil {
@@ -983,11 +986,14 @@ func (h *AdminHandler) SystemHealth(c *gin.Context) {
 func (h *AdminHandler) ListEventsForReview(c *gin.Context) {
 	statusFilter := c.DefaultQuery("status", model.EventStatusPendingReview)
 	var events []model.Event
-	q := h.db.Preload("Venue").Preload("Organizer").Preload("Organizer.User")
+	q := h.db.Model(&model.Event{}).
+		Joins("JOIN organizers ON organizers.id = events.organizer_id").
+		Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").
+		Preload("Venue").Preload("Organizer").Preload("Organizer.User")
 	if statusFilter != "ALL" {
-		q = q.Where("status = ?", statusFilter)
+		q = q.Where("events.status = ?", statusFilter)
 	}
-	if err := q.Order("updated_at DESC").Find(&events).Error; err != nil {
+	if err := q.Order("events.updated_at DESC").Find(&events).Error; err != nil {
 		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
@@ -1144,9 +1150,12 @@ func (h *AdminHandler) ReviewAndPublishEvent(c *gin.Context) {
 // GET /admin/promotions
 func (h *AdminHandler) ListPromotions(c *gin.Context) {
 	var events []model.Event
-	if err := h.db.Preload("Venue").Preload("Organizer").Preload("Organizer.User").
-		Where("promotion_status != ?", model.PromotionStatusNone).
-		Order("updated_at DESC").Find(&events).Error; err != nil {
+	if err := h.db.Model(&model.Event{}).
+		Joins("JOIN organizers ON organizers.id = events.organizer_id").
+		Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").
+		Preload("Venue").Preload("Organizer").Preload("Organizer.User").
+		Where("events.promotion_status != ? AND events.status != ?", model.PromotionStatusNone, model.EventStatusCancelled).
+		Order("events.updated_at DESC").Find(&events).Error; err != nil {
 		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
@@ -1717,6 +1726,16 @@ func (h *AdminHandler) DeleteUser(c *gin.Context) {
 	_ = h.db.Model(&model.Vendor{}).Where("owner_id = ?", id).Update("status", "INACTIVE").Error
 	_ = h.db.Model(&model.Subscription{}).Where("user_id = ?", id).Update("status", model.SubscriptionStatusInactive).Error
 
+	// Also cancel events and clear promotion status for this user's organizers so they vanish from active views
+	var userOrgIDs []string
+	h.db.Model(&model.Organizer{}).Where("user_id = ?", id).Pluck("id", &userOrgIDs)
+	if len(userOrgIDs) > 0 {
+		_ = h.db.Model(&model.Event{}).Where("organizer_id IN (?)", userOrgIDs).Updates(map[string]interface{}{
+			"status":           model.EventStatusCancelled,
+			"promotion_status": model.PromotionStatusNone,
+		}).Error
+	}
+
 	h.recordAuditLog(c, "USER_SOFT_DELETED", "USER", &id,
 		fmt.Sprintf("Super Admin memindahkan pengguna ke Tempat Sampah (Masa tenggang 7 hari): %s (%s)", user.Name, user.Email))
 
@@ -1757,6 +1776,14 @@ func (h *AdminHandler) RestoreUser(c *gin.Context) {
 	_ = h.db.Model(&model.Vendor{}).Where("owner_id = ?", id).Update("status", "ACTIVE").Error
 	_ = h.db.Model(&model.Subscription{}).Where("user_id = ? AND (end_date IS NULL OR end_date > ?)", id, now).Update("status", model.SubscriptionStatusActive).Error
 
+	// Reactivate events to DRAFT so organizer can manage them again
+	var restoreOrgIDs []string
+	h.db.Model(&model.Organizer{}).Where("user_id = ?", id).Pluck("id", &restoreOrgIDs)
+	if len(restoreOrgIDs) > 0 {
+		_ = h.db.Model(&model.Event{}).Where("organizer_id IN (?) AND status = ?", restoreOrgIDs, model.EventStatusCancelled).
+			Update("status", model.EventStatusDraft).Error
+	}
+
 	h.recordAuditLog(c, "USER_RESTORED", "USER", &id,
 		fmt.Sprintf("Super Admin memulihkan akun pengguna: %s (%s)", user.Name, user.Email))
 
@@ -1770,7 +1797,10 @@ func (h *AdminHandler) RestoreUser(c *gin.Context) {
 // reconcileMissingSubscriptions ensures that every active Organizer and Vendor has a corresponding Subscription record.
 func (h *AdminHandler) reconcileMissingSubscriptions() {
 	var orgs []model.Organizer
-	_ = h.db.Find(&orgs).Error
+	_ = h.db.Model(&model.Organizer{}).
+		Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").
+		Where("organizers.status = 'ACTIVE'").
+		Find(&orgs).Error
 	now := time.Now()
 	for _, org := range orgs {
 		var subCount int64
@@ -1779,9 +1809,6 @@ func (h *AdminHandler) reconcileMissingSubscriptions() {
 			dur := "12 Months"
 			endDate := now.AddDate(1, 0, 0)
 			subStatus := model.SubscriptionStatusActive
-			if org.Status != "ACTIVE" {
-				subStatus = model.SubscriptionStatusInactive
-			}
 			uid := org.UserID
 			tid := org.TenantID
 			_ = h.db.Create(&model.Subscription{
@@ -1801,7 +1828,10 @@ func (h *AdminHandler) reconcileMissingSubscriptions() {
 	}
 
 	var vendors []model.Vendor
-	_ = h.db.Where("owner_id IS NOT NULL").Find(&vendors).Error
+	_ = h.db.Model(&model.Vendor{}).
+		Joins("JOIN users ON users.id = vendors.owner_id AND users.deleted_at IS NULL").
+		Where("vendors.status = 'ACTIVE' AND vendors.owner_id IS NOT NULL").
+		Find(&vendors).Error
 	for _, v := range vendors {
 		if v.OwnerID == nil {
 			continue
