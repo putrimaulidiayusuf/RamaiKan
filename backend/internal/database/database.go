@@ -5,6 +5,7 @@ import (
 	"log"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/config"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/model"
 	"gorm.io/driver/mysql"
@@ -67,10 +68,23 @@ func Connect(cfg *config.Config) (*gorm.DB, error) {
 	// Ensure CASHIER role is present in users table enum
 	_ = db.Exec("ALTER TABLE `users` MODIFY COLUMN `role` ENUM('VISITOR','ORGANIZER','GATE_STAFF','VENDOR','CASHIER','SUPER_ADMIN') NOT NULL").Error
 
-	// Safe auto-migration for Cashier & POS tables
+	// Run automigrations for domain models
 	if err := db.AutoMigrate(
-		&model.Cashier{},
-		&model.CashierAssignment{},
+		&model.Tenant{},
+		&model.User{},
+		&model.AuditLog{},
+		&model.Organizer{},
+		&model.OrganizerStaff{},
+		&model.Venue{},
+		&model.Event{},
+		&model.EventSchedule{},
+		&model.TicketCategory{},
+		&model.Ticket{},
+		&model.Gate{},
+		&model.Subscription{},
+		&model.Vendor{},
+		&model.Booth{},
+		&model.Product{},
 		&model.PosOrder{},
 		&model.PosOrderItem{},
 	); err != nil {
@@ -89,7 +103,7 @@ func ReconcileRoleIntegrity(db *gorm.DB) {
 	var masterTenant model.Tenant
 	if err := db.Order("created_at ASC").First(&masterTenant).Error; err != nil {
 		masterTenant = model.Tenant{
-			ID:        "tenant-master-001",
+			ID:        uuid.New().String(),
 			Name:      "RamaiKan Platform Master",
 			Subdomain: "platform-master",
 			Status:    "ACTIVE",
@@ -99,20 +113,24 @@ func ReconcileRoleIntegrity(db *gorm.DB) {
 		_ = db.Create(&masterTenant).Error
 	}
 
-	// 2. Ensure every ORGANIZER has Tenant and Organizer record
+	// 2. Ensure every active ORGANIZER has Tenant, Organizer, and Subscription
 	var orgUsers []model.User
 	_ = db.Where("role = ? AND deleted_at IS NULL", model.RoleOrganizer).Find(&orgUsers).Error
+	now := time.Now()
+	dur := "12 Bulan"
+	endYear := now.AddDate(1, 0, 0)
+
 	for _, u := range orgUsers {
 		tid := ""
 		if u.TenantID == nil || *u.TenantID == "" {
 			subdomain := fmt.Sprintf("org-%s", u.ID[:8])
 			t := model.Tenant{
-				ID:        "tenant-" + u.ID,
+				ID:        uuid.New().String(),
 				Name:      u.Name + " Org",
 				Subdomain: subdomain,
 				Status:    "ACTIVE",
-				CreatedAt: time.Now(),
-				UpdatedAt: time.Now(),
+				CreatedAt: now,
+				UpdatedAt: now,
 			}
 			_ = db.Create(&t).Error
 			tid = t.ID
@@ -125,33 +143,54 @@ func ReconcileRoleIntegrity(db *gorm.DB) {
 		db.Model(&model.Organizer{}).Where("user_id = ?", u.ID).Count(&count)
 		if count == 0 {
 			_ = db.Create(&model.Organizer{
-				ID:          "org-" + u.ID,
+				ID:          uuid.New().String(),
 				TenantID:    tid,
 				UserID:      u.ID,
 				CompanyName: u.Name,
 				Phone:       u.Phone,
 				Status:      "ACTIVE",
-				CreatedAt:   time.Now(),
-				UpdatedAt:   time.Now(),
+				CreatedAt:   now,
+				UpdatedAt:   now,
+			}).Error
+		}
+
+		// Ensure active subscription exists for active organizer
+		var subCount int64
+		db.Model(&model.Subscription{}).Where("user_id = ? AND account_type = 'ORGANIZER'", u.ID).Count(&subCount)
+		if subCount == 0 {
+			_ = db.Create(&model.Subscription{
+				ID:               uuid.New().String(),
+				TenantID:         &tid,
+				UserID:           &u.ID,
+				AccountType:      "ORGANIZER",
+				Plan:             "PRO",
+				StartDate:        &now,
+				EndDate:          &endYear,
+				ContractDuration: &dur,
+				Status:           model.SubscriptionStatusActive,
+				CreatedAt:        now,
+				UpdatedAt:        now,
 			}).Error
 		}
 	}
 
-	// 3. Ensure every VENDOR has Vendor record
+	// 3. Ensure every active VENDOR has Vendor record and Subscription
 	var venUsers []model.User
 	_ = db.Where("role = ? AND deleted_at IS NULL", model.RoleVendor).Find(&venUsers).Error
 	var masterOrganizer model.Organizer
 	_ = db.Order("created_at ASC").First(&masterOrganizer).Error
+
 	for _, u := range venUsers {
+		tid := masterTenant.ID
+		if u.TenantID != nil && *u.TenantID != "" {
+			tid = *u.TenantID
+		}
+
 		var count int64
 		db.Model(&model.Vendor{}).Where("owner_id = ?", u.ID).Count(&count)
 		if count == 0 {
-			tid := masterTenant.ID
-			if u.TenantID != nil && *u.TenantID != "" {
-				tid = *u.TenantID
-			}
 			_ = db.Create(&model.Vendor{
-				ID:          "ven-" + u.ID,
+				ID:          uuid.New().String(),
 				TenantID:    tid,
 				OrganizerID: masterOrganizer.ID,
 				OwnerID:     &u.ID,
@@ -160,9 +199,47 @@ func ReconcileRoleIntegrity(db *gorm.DB) {
 				Email:       &u.Email,
 				Type:        "FOOD",
 				Status:      "ACTIVE",
-				CreatedAt:   time.Now(),
-				UpdatedAt:   time.Now(),
+				CreatedAt:   now,
+				UpdatedAt:   now,
 			}).Error
+		}
+
+		// Ensure active subscription exists for active vendor
+		var subCount int64
+		db.Model(&model.Subscription{}).Where("user_id = ? AND account_type = 'VENDOR'", u.ID).Count(&subCount)
+		if subCount == 0 {
+			_ = db.Create(&model.Subscription{
+				ID:               uuid.New().String(),
+				TenantID:         &tid,
+				UserID:           &u.ID,
+				AccountType:      "VENDOR",
+				Plan:             "PRO",
+				StartDate:        &now,
+				EndDate:          &endYear,
+				ContractDuration: &dur,
+				Status:           model.SubscriptionStatusActive,
+				CreatedAt:        now,
+				UpdatedAt:        now,
+			}).Error
+		}
+	}
+
+	// 4. Synchronize soft-deleted users: deactivate their linked records and cancel pending events/promotions
+	var deletedUserIDs []string
+	db.Table("users").Where("deleted_at IS NOT NULL").Pluck("id", &deletedUserIDs)
+	if len(deletedUserIDs) > 0 {
+		db.Table("organizers").Where("user_id IN (?)", deletedUserIDs).Update("status", "INACTIVE")
+		db.Table("vendors").Where("owner_id IN (?)", deletedUserIDs).Update("status", "INACTIVE")
+		db.Table("subscriptions").Where("user_id IN (?)", deletedUserIDs).Update("status", model.SubscriptionStatusInactive)
+
+		// For organizers of deleted users, cancel events and remove promotion requests
+		var deletedOrgIDs []string
+		db.Table("organizers").Where("user_id IN (?)", deletedUserIDs).Pluck("id", &deletedOrgIDs)
+		if len(deletedOrgIDs) > 0 {
+			db.Table("events").Where("organizer_id IN (?)", deletedOrgIDs).Updates(map[string]interface{}{
+				"status":           model.EventStatusCancelled,
+				"promotion_status": model.PromotionStatusNone,
+			})
 		}
 	}
 }
