@@ -43,6 +43,11 @@ func (m *MockVendorRepository) CreateVendor(vendor *model.Vendor) error {
 	return nil
 }
 
+func (m *MockVendorRepository) UpdateVendor(vendor *model.Vendor) error {
+	m.vendors[vendor.ID] = vendor
+	return nil
+}
+
 func (m *MockVendorRepository) FindVendorByID(id string) (*model.Vendor, error) {
 	return m.vendors[id], nil
 }

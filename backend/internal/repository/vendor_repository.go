@@ -10,6 +10,7 @@ import (
 
 type VendorRepository interface {
 	CreateVendor(vendor *model.Vendor) error
+	UpdateVendor(vendor *model.Vendor) error
 	FindVendorByID(id string) (*model.Vendor, error)
 	FindVendorByOwnerID(ownerID string) (*model.Vendor, error)
 	FindVendorsByTenantID(tenantID string) ([]model.Vendor, error)
@@ -64,6 +65,10 @@ func (r *vendorRepository) CreateVendor(vendor *model.Vendor) error {
 	return r.db.Create(vendor).Error
 }
 
+func (r *vendorRepository) UpdateVendor(vendor *model.Vendor) error {
+	return r.db.Save(vendor).Error
+}
+
 func (r *vendorRepository) FindVendorsByOrganizerID(organizerID string) ([]model.Vendor, error) {
 	var vendors []model.Vendor
 	err := r.db.Where("organizer_id = ?", organizerID).Order("created_at DESC").Find(&vendors).Error
@@ -84,7 +89,7 @@ func (r *vendorRepository) FindVendorByID(id string) (*model.Vendor, error) {
 
 func (r *vendorRepository) FindVendorByOwnerID(ownerID string) (*model.Vendor, error) {
 	var vendor model.Vendor
-	err := r.db.Where("owner_id = ?", ownerID).First(&vendor).Error
+	err := r.db.Where("owner_id = ?", ownerID).Order("created_at DESC").First(&vendor).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			var user model.User
