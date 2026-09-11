@@ -6,7 +6,8 @@ import "time"
 type Venue struct {
 	ID          string    `gorm:"primaryKey;type:varchar(36)" json:"id"`
 	TenantID    string    `gorm:"column:tenant_id;type:varchar(36);not null" json:"tenantId"`
-	OrganizerID string    `gorm:"column:organizer_id;type:varchar(36);not null" json:"organizerId"`
+	OrganizerID string     `gorm:"column:organizer_id;type:varchar(36);not null" json:"organizerId"`
+	Organizer   *Organizer `gorm:"foreignKey:OrganizerID;references:ID" json:"organizer,omitempty"`
 	Name        string    `gorm:"type:varchar(100);not null" json:"name"`
 	Address     string    `gorm:"type:text;not null" json:"address"`
 	City        string    `gorm:"type:varchar(50);not null" json:"city"`

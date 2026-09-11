@@ -23,9 +23,12 @@ import {
   useDeleteAccessCode,
   useBatchGenerateAccessCodes,
   useRestoreUser,
+  useAdminVenues,
+  useUpdateVenueStatus,
+  useDeleteVenue,
 } from '../../hooks/useAdmin';
 import adminService from '../../api/adminService';
-import type { SubscriptionAdmin, UserAdmin, AccessCodeUser } from '../../types';
+import type { SubscriptionAdmin, UserAdmin, AccessCodeUser, CreateUserPayload, VenueAdmin } from '../../types';
 import useAuthStore from '../../stores/useAuthStore';
 import useThemeStore from '../../stores/useThemeStore';
 import { ConfirmActionModal } from '../../components/common/ConfirmActionModal';
@@ -60,7 +63,7 @@ export const AdminDashboardPage = () => {
   };
 
   const [activeNav, setActiveNav] = useState<
-    'overview' | 'events' | 'promotions' | 'organizers' | 'vendors' | 'subscriptions' | 'access-codes' | 'users' | 'health' | 'audit'
+    'overview' | 'events' | 'promotions' | 'organizers' | 'vendors' | 'venues' | 'subscriptions' | 'access-codes' | 'users' | 'health' | 'audit'
   >('overview');
   const [isSidebarExpanded, setIsSidebarExpanded] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
@@ -82,6 +85,14 @@ export const AdminDashboardPage = () => {
   const [vendorStatus, setVendorStatus] = useState('ALL');
   const [vendorType, setVendorType] = useState('ALL');
   const [vendorPage, setVendorPage] = useState(1);
+
+  // Master Lokasi (Venues) State
+  const [venueSearch, setVenueSearch] = useState('');
+  const [venueStatus, setVenueStatus] = useState('ALL');
+  const [venuePage, setVenuePage] = useState(1);
+  const [selectedVenueDetail, setSelectedVenueDetail] = useState<VenueAdmin | null>(null);
+  const [venueToDelete, setVenueToDelete] = useState<VenueAdmin | null>(null);
+  const [venueToToggleStatus, setVenueToToggleStatus] = useState<VenueAdmin | null>(null);
 
   const [subStatus, setSubStatus] = useState('ALL');
   const [subType, setSubType] = useState('ALL');
@@ -116,12 +127,17 @@ export const AdminDashboardPage = () => {
   // Queries
   const { data: organizersData, isLoading: isOrgLoading, refetch: refetchOrganizers } = useAdminOrganizers(orgPage, 10, orgSearch, orgStatus);
   const { data: vendorsData, isLoading: isVendorsLoading, refetch: refetchVendors } = useAdminVendors(vendorPage, 10, vendorSearch, vendorStatus, vendorType);
+  const { data: venuesData, isLoading: isVenuesLoading, refetch: refetchVenues } = useAdminVenues(venuePage, 10, venueSearch, venueStatus);
   const { data: subsData, isLoading: isSubsLoading, refetch: refetchSubs } = useAdminSubscriptions(subPage, 10, subStatus, subType, subSearch);
   const { data: usersData, isLoading: isUsersLoading, refetch: refetchUsers } = useAdminUsers(userPage, 10, userSearch, userRoleFilter, userStatusFilter);
   const { data: accessCodesData, isLoading: isAccessCodesLoading, refetch: refetchAccessCodes } = useAdminAccessCodes(accessCodePage, 10, accessCodeSearch, accessCodeRoleFilter, accessCodeHasFilter);
   const { data: auditData, isLoading: isAuditLoading, refetch: refetchAudit } = useAdminAuditLogs(auditPage, 10, auditAction);
   const { data: eventsForReview, isLoading: isEventsLoading, refetch: refetchEvents } = useAdminEventsForReview(eventFilterStatus);
   const { data: promotionsData, isLoading: isPromotionsLoading, refetch: refetchPromotions } = useAdminPromotions();
+
+  // Mutations
+  const updateVenueStatusMutation = useUpdateVenueStatus();
+  const deleteVenueMutation = useDeleteVenue();
 
   // Mutations
   const createOrganizerMutation = useCreateOrganizer();
@@ -166,10 +182,16 @@ export const AdminDashboardPage = () => {
     email: '',
     phone: '',
     password: '',
-    role: 'VISITOR' as any,
-    status: 'ACTIVE' as any,
+    role: 'ORGANIZER' as 'VISITOR' | 'ORGANIZER' | 'VENDOR',
+    status: 'ACTIVE' as 'ACTIVE' | 'INACTIVE' | 'SUSPENDED',
     accessCode: '',
+    subscriptionPlan: 'PRO',
+    subscriptionDuration: '1 Month',
+    startDate: new Date().toISOString().split('T')[0],
+    endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+    contractFile: '',
   });
+  const [isUploadingContractUser, setIsUploadingContractUser] = useState(false);
   const [selectedEditUser, setSelectedEditUser] = useState<UserAdmin | null>(null);
   const [editUserForm, setEditUserForm] = useState({
     name: '',
@@ -249,18 +271,20 @@ export const AdminDashboardPage = () => {
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
 
   // Contract Upload Handler
-  const handleFileUpload = async (file: File, target: 'ORG' | 'VENDOR' | 'RENEW' | 'ATTACH') => {
+  const handleFileUpload = async (file: File, target: 'ORG' | 'VENDOR' | 'RENEW' | 'ATTACH' | 'USER') => {
     try {
       if (target === 'ORG') setIsUploadingContractOrg(true);
       if (target === 'VENDOR') setIsUploadingContractVendor(true);
       if (target === 'RENEW') setIsUploadingContractRenew(true);
       if (target === 'ATTACH') setIsUploadingAttachContract(true);
+      if (target === 'USER') setIsUploadingContractUser(true);
 
       const res = await adminService.uploadContract(file);
       if (target === 'ORG') setOrgForm((prev) => ({ ...prev, contractFile: res.fileUrl }));
       if (target === 'VENDOR') setVendorForm((prev) => ({ ...prev, contractFile: res.fileUrl }));
       if (target === 'RENEW') setRenewForm((prev) => ({ ...prev, contractFile: res.fileUrl }));
       if (target === 'ATTACH') setAttachContractFileUrl(res.fileUrl);
+      if (target === 'USER') setUserForm((prev) => ({ ...prev, contractFile: res.fileUrl }));
       alert(`File kontrak "${res.fileName}" berhasil diunggah!`);
     } catch (err: any) {
       alert(err?.response?.data?.error?.message || err.message || 'Gagal mengunggah file kontrak');
@@ -269,6 +293,7 @@ export const AdminDashboardPage = () => {
       if (target === 'VENDOR') setIsUploadingContractVendor(false);
       if (target === 'RENEW') setIsUploadingContractRenew(false);
       if (target === 'ATTACH') setIsUploadingAttachContract(false);
+      if (target === 'USER') setIsUploadingContractUser(false);
     }
   };
 
@@ -373,10 +398,33 @@ export const AdminDashboardPage = () => {
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await createUserMutation.mutateAsync({
-        ...userForm,
-        accessCode: userForm.accessCode ? userForm.accessCode.trim() : undefined,
-      });
+      const payload: CreateUserPayload = {
+        name: userForm.name.trim(),
+        email: userForm.email.trim(),
+        phone: userForm.phone?.trim() ? userForm.phone.trim() : undefined,
+        password: userForm.password,
+        role: userForm.role,
+        status: userForm.status,
+        accessCode: userForm.accessCode?.trim() ? userForm.accessCode.trim() : undefined,
+      };
+
+      if (userForm.role === 'ORGANIZER' || userForm.role === 'VENDOR') {
+        payload.subscriptionPlan = userForm.subscriptionPlan;
+        payload.subscriptionDuration = userForm.subscriptionDuration;
+        if (userForm.startDate) {
+          const s = new Date(userForm.startDate);
+          if (!isNaN(s.getTime())) payload.startDate = s.toISOString();
+        }
+        if (userForm.endDate) {
+          const en = new Date(userForm.endDate);
+          if (!isNaN(en.getTime())) payload.endDate = en.toISOString();
+        }
+        if (userForm.contractFile?.trim()) {
+          payload.contractFile = userForm.contractFile.trim();
+        }
+      }
+
+      await createUserMutation.mutateAsync(payload);
       alert(`Pengguna baru "${userForm.name}" (${userForm.role}) berhasil ditambahkan!`);
       setIsCreateUserModalOpen(false);
       setUserForm({
@@ -384,13 +432,19 @@ export const AdminDashboardPage = () => {
         email: '',
         phone: '',
         password: '',
-        role: 'VISITOR',
+        role: 'ORGANIZER',
         status: 'ACTIVE',
         accessCode: '',
+        subscriptionPlan: 'PRO',
+        subscriptionDuration: '1 Month',
+        startDate: new Date().toISOString().split('T')[0],
+        endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+        contractFile: '',
       });
       refetchAccessCodes();
     } catch (err: any) {
-      alert(err?.response?.data?.error?.message || err.message || 'Gagal menambahkan pengguna baru');
+      console.error('Error creating user:', err);
+      alert(err?.response?.data?.error?.message || err?.response?.data?.message || err.message || 'Gagal menambahkan pengguna baru');
     }
   };
 
@@ -627,6 +681,12 @@ export const AdminDashboardPage = () => {
       label: 'Vendors',
       icon: Store,
       badge: overview?.totalVendors,
+    },
+    {
+      id: 'venues',
+      label: 'Master Lokasi',
+      icon: MapPin,
+      badge: venuesData?.pagination?.totalItems ?? overview?.totalVenues,
     },
     {
       id: 'subscriptions',
@@ -924,48 +984,93 @@ export const AdminDashboardPage = () => {
             </div>
 
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
-              <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/50">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Visitors</span>
+              <div
+                onClick={() => setActiveNav('users')}
+                className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/50 cursor-pointer hover:border-red-300 dark:hover:border-red-800 hover:scale-[1.02] transition-all shadow-xs"
+                title="Klik untuk membuka tab Kelola Pengguna"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Visitors</span>
+                  <Users className="h-4 w-4 text-slate-400" />
+                </div>
                 <p className="mt-2 text-2xl font-black text-slate-900 dark:text-white">
                   {isOverviewLoading ? '...' : (overview?.totalVisitors ?? 0).toLocaleString()}
                 </p>
                 <span className="text-[11px] text-slate-500">Role VISITOR</span>
               </div>
 
-              <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/50">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Organizers</span>
+              <div
+                onClick={() => setActiveNav('organizers')}
+                className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/50 cursor-pointer hover:border-red-300 dark:hover:border-red-800 hover:scale-[1.02] transition-all shadow-xs"
+                title="Klik untuk membuka tab Organizers"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Organizers</span>
+                  <Store className="h-4 w-4 text-emerald-500" />
+                </div>
                 <p className="mt-2 text-2xl font-black text-slate-900 dark:text-white">
                   {isOverviewLoading ? '...' : (overview?.totalOrganizers ?? 0).toLocaleString()}
                 </p>
                 <span className="text-[11px] text-emerald-600 font-medium">SaaS Mitras</span>
               </div>
 
-              <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/50">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Vendors</span>
+              <div
+                onClick={() => setActiveNav('vendors')}
+                className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/50 cursor-pointer hover:border-red-300 dark:hover:border-red-800 hover:scale-[1.02] transition-all shadow-xs"
+                title="Klik untuk membuka tab Vendors"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Vendors</span>
+                  <Store className="h-4 w-4 text-indigo-500" />
+                </div>
                 <p className="mt-2 text-2xl font-black text-slate-900 dark:text-white">
                   {isOverviewLoading ? '...' : (overview?.totalVendors ?? 0).toLocaleString()}
                 </p>
                 <span className="text-[11px] text-indigo-600 font-medium">F&B / Merch</span>
               </div>
 
-              <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/50">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Venues</span>
+              <div
+                onClick={() => setActiveNav('venues')}
+                className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/50 cursor-pointer hover:border-red-400 dark:hover:border-red-700 hover:scale-[1.02] transition-all shadow-xs ring-1 ring-red-500/20"
+                title="Klik untuk membuka Master Lokasi & Venues"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Venues</span>
+                  <MapPin className="h-4 w-4 text-rose-500" />
+                </div>
                 <p className="mt-2 text-2xl font-black text-slate-900 dark:text-white">
                   {isOverviewLoading ? '...' : (overview?.totalVenues ?? 0).toLocaleString()}
                 </p>
-                <span className="text-[11px] text-slate-500">Master Lokasi</span>
+                <div className="flex items-center justify-between mt-1">
+                  <span className="text-[11px] text-slate-500">Master Lokasi</span>
+                  <span className="text-[10px] font-bold text-red-600 dark:text-red-400">Buka &rarr;</span>
+                </div>
               </div>
 
-              <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/50">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Events</span>
+              <div
+                onClick={() => setActiveNav('events')}
+                className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/50 cursor-pointer hover:border-red-300 dark:hover:border-red-800 hover:scale-[1.02] transition-all shadow-xs"
+                title="Klik untuk membuka Event Review"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Events</span>
+                  <ShieldCheck className="h-4 w-4 text-amber-500" />
+                </div>
                 <p className="mt-2 text-2xl font-black text-slate-900 dark:text-white">
                   {isOverviewLoading ? '...' : (overview?.totalEvents ?? 0).toLocaleString()}
                 </p>
                 <span className="text-[11px] text-slate-500">{overview?.activeEvents ?? 0} Aktif</span>
               </div>
 
-              <div className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/50">
-                <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Active Subs</span>
+              <div
+                onClick={() => setActiveNav('subscriptions')}
+                className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/50 cursor-pointer hover:border-red-300 dark:hover:border-red-800 hover:scale-[1.02] transition-all shadow-xs"
+                title="Klik untuk membuka SaaS Subscriptions"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Active Subs</span>
+                  <CreditCard className="h-4 w-4 text-emerald-500" />
+                </div>
                 <p className="mt-2 text-2xl font-black text-emerald-600 dark:text-emerald-400">
                   {isOverviewLoading ? '...' : (overview?.activeSubscriptions ?? 0).toLocaleString()}
                 </p>
@@ -1726,6 +1831,280 @@ export const AdminDashboardPage = () => {
       )}
 
       {/* ========================================================================= */}
+      {/* 5.5 MASTER LOKASI (VENUES) TAB */}
+      {/* ========================================================================= */}
+      {activeNav === 'venues' && (
+        <div className="space-y-6">
+          {/* Header */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <div className="flex items-center gap-2">
+                <MapPin className="h-6 w-6 text-red-600 dark:text-red-400" />
+                <h2 className="text-xl font-bold text-slate-900 dark:text-white">Master Lokasi & Venues</h2>
+              </div>
+              <p className="text-xs text-slate-500 mt-1">
+                Katalog master lokasi acara terdaftar di platform RamaiKan dari seluruh Organizer mitra.
+              </p>
+            </div>
+
+            <button
+              onClick={() => {
+                refetchVenues();
+                refetchOverview();
+              }}
+              className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 transition cursor-pointer shadow-xs"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Segarkan Data
+            </button>
+          </div>
+
+          {/* Metric Stats Cards */}
+          <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-4.5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total Venues</span>
+              <p className="mt-2 text-2xl font-black text-slate-900 dark:text-white">
+                {isVenuesLoading ? '...' : (venuesData?.pagination?.totalItems ?? 0)}
+              </p>
+              <span className="text-[11px] text-slate-500">Terdata di basis data</span>
+            </div>
+
+            <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4.5 shadow-xs dark:border-emerald-950/60 dark:bg-emerald-950/20">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Venue Aktif</span>
+              <p className="mt-2 text-2xl font-black text-emerald-700 dark:text-emerald-300">
+                {isVenuesLoading ? '...' : ((venuesData?.data ?? []).filter((v) => v.status === 'ACTIVE').length)}
+              </p>
+              <span className="text-[11px] text-emerald-600/80 dark:text-emerald-400/80">Siap dialokasikan event</span>
+            </div>
+
+            <div className="rounded-2xl border border-rose-200/80 bg-rose-50/40 p-4.5 shadow-xs dark:border-rose-950/60 dark:bg-rose-950/20">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">Nonaktif / Pending</span>
+              <p className="mt-2 text-2xl font-black text-rose-700 dark:text-rose-300">
+                {isVenuesLoading ? '...' : ((venuesData?.data ?? []).filter((v) => v.status === 'INACTIVE').length)}
+              </p>
+              <span className="text-[11px] text-rose-600/80 dark:text-rose-400/80">Tergantung status mitra</span>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-4.5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total Kapasitas</span>
+              <p className="mt-2 text-2xl font-black text-indigo-600 dark:text-indigo-400">
+                {isVenuesLoading ? '...' : (venuesData?.data ?? []).reduce((acc, v) => acc + (v.capacity || 0), 0).toLocaleString()}
+              </p>
+              <span className="text-[11px] text-slate-500">Akumulasi kuota penonton</span>
+            </div>
+          </div>
+
+          {/* Filters (Search and Status) */}
+          <div className="flex flex-col sm:flex-row gap-3">
+            <div className="relative flex-1">
+              <Search className="absolute left-3.5 top-3 h-4 w-4 text-slate-400" />
+              <input
+                type="text"
+                placeholder="Cari nama venue, kota, alamat..."
+                value={venueSearch}
+                onChange={(e) => {
+                  setVenueSearch(e.target.value);
+                  setVenuePage(1);
+                }}
+                className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-10 pr-4 text-xs dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+              />
+            </div>
+
+            <select
+              value={venueStatus}
+              onChange={(e) => {
+                setVenueStatus(e.target.value);
+                setVenuePage(1);
+              }}
+              className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+            >
+              <option value="ALL">Semua Status (All)</option>
+              <option value="ACTIVE">ACTIVE</option>
+              <option value="INACTIVE">INACTIVE</option>
+            </select>
+          </div>
+
+          {/* Table */}
+          <div className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs text-slate-600 dark:text-slate-400">
+                <thead className="border-b border-slate-200 bg-slate-50 font-bold uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-800/60">
+                  <tr>
+                    <th className="px-5 py-3.5">Nama Venue & Kapasitas</th>
+                    <th className="px-5 py-3.5">Kota & Alamat</th>
+                    <th className="px-5 py-3.5">Organizer Pemilik</th>
+                    <th className="px-5 py-3.5">Jam Operasional</th>
+                    <th className="px-5 py-3.5">Status Venue</th>
+                    <th className="px-5 py-3.5">Tanggal Terdaftar</th>
+                    <th className="px-5 py-3.5 text-right">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                  {isVenuesLoading ? (
+                    <tr>
+                      <td colSpan={7} className="px-5 py-8 text-center text-slate-400">
+                        Memuat data master venue...
+                      </td>
+                    </tr>
+                  ) : !venuesData?.data || venuesData.data.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="px-5 py-12 text-center text-slate-400">
+                        <MapPin className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-700 mb-2 opacity-60" />
+                        <p className="font-bold text-slate-700 dark:text-slate-300">Belum ada data master venue</p>
+                        <p className="text-[11px] text-slate-400 mt-0.5">
+                          {venueSearch || venueStatus !== 'ALL'
+                            ? 'Tidak ada venue yang sesuai dengan filter pencarian.'
+                            : 'Venue akan terdaftar secara otomatis saat Organizer mitra mendaftarkan lokasi baru.'}
+                        </p>
+                      </td>
+                    </tr>
+                  ) : (
+                    venuesData.data.map((venue) => {
+                      const isOrgDeleted = !!venue.organizer?.user && (venue.organizer.user as any).deletedAt;
+                      return (
+                        <tr key={venue.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition">
+                          <td className="px-5 py-4">
+                            <div className="flex items-center gap-2.5">
+                              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-100 dark:bg-red-950/60 text-red-600 dark:text-red-400 font-bold">
+                                <MapPin className="h-4.5 w-4.5" />
+                              </div>
+                              <div>
+                                <div className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                                  {venue.name}
+                                </div>
+                                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
+                                  Kapasitas: <span className="font-bold text-slate-700 dark:text-slate-300">{venue.capacity?.toLocaleString() ?? 0}</span> orang
+                                </span>
+                              </div>
+                            </div>
+                          </td>
+
+                          <td className="px-5 py-4 max-w-[220px]">
+                            <p className="font-bold text-slate-800 dark:text-slate-200">{venue.city}</p>
+                            <p className="text-[11px] text-slate-400 truncate" title={venue.address}>
+                              {venue.address}
+                            </p>
+                          </td>
+
+                          <td className="px-5 py-4">
+                            {venue.organizer ? (
+                              <div>
+                                <p className="font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
+                                  {venue.organizer.companyName}
+                                  {isOrgDeleted && (
+                                    <span className="rounded-md bg-amber-100 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                                      User Trash
+                                    </span>
+                                  )}
+                                </p>
+                                <p className="text-[11px] text-slate-400">
+                                  {venue.organizer.user?.email || '-'}
+                                </p>
+                              </div>
+                            ) : (
+                              <span className="text-[11px] text-slate-400 italic">Platform Default</span>
+                            )}
+                          </td>
+
+                          <td className="px-5 py-4">
+                            <span className="inline-flex items-center gap-1 text-[11px] text-slate-600 dark:text-slate-300">
+                              <Clock className="h-3 w-3 text-slate-400" />
+                              {venue.openingTime || '08:00'} - {venue.closingTime || '22:00'}
+                            </span>
+                          </td>
+
+                          <td className="px-5 py-4">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                                venue.status === 'ACTIVE'
+                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                  : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                              }`}
+                            >
+                              <span className={`h-1.5 w-1.5 rounded-full ${venue.status === 'ACTIVE' ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                              {venue.status}
+                            </span>
+                          </td>
+
+                          <td className="px-5 py-4 text-[11px] text-slate-400">
+                            {formatDate(venue.createdAt)}
+                          </td>
+
+                          <td className="px-5 py-4 text-right">
+                            <div className="flex items-center justify-end gap-1.5">
+                              {/* Detail Modal Trigger */}
+                              <button
+                                type="button"
+                                onClick={() => setSelectedVenueDetail(venue)}
+                                className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 transition cursor-pointer shadow-2xs"
+                                title="Lihat detail lengkap venue"
+                              >
+                                <Eye className="h-3.5 w-3.5" />
+                                Detail
+                              </button>
+
+                              {/* Status Toggle Button */}
+                              <button
+                                type="button"
+                                disabled={updateVenueStatusMutation.isPending}
+                                onClick={() => setVenueToToggleStatus(venue)}
+                                className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1 text-xs font-bold transition cursor-pointer shadow-2xs ${
+                                  venue.status === 'ACTIVE'
+                                    ? 'border border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300'
+                                    : 'border border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300'
+                                }`}
+                                title={venue.status === 'ACTIVE' ? 'Nonaktifkan venue ini' : 'Aktifkan venue ini'}
+                              >
+                                {venue.status === 'ACTIVE' ? (
+                                  <>
+                                    <EyeOff className="h-3 w-3" />
+                                    Nonaktifkan
+                                  </>
+                                ) : (
+                                  <>
+                                    <Check className="h-3 w-3" />
+                                    Aktifkan
+                                  </>
+                                )}
+                              </button>
+
+                              {/* Delete Button */}
+                              <button
+                                type="button"
+                                onClick={() => setVenueToDelete(venue)}
+                                className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-700 hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300 transition cursor-pointer shadow-2xs"
+                                title="Hapus venue dari sistem"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Hapus
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Pagination */}
+            {venuesData?.pagination && venuesData.pagination.totalPages > 1 && (
+              <div className="border-t border-slate-200 dark:border-slate-800 p-4">
+                <Pagination
+                  totalItems={venuesData.pagination.totalItems}
+                  currentPage={venuePage}
+                  totalPages={venuesData.pagination.totalPages}
+                  onPageChange={setVenuePage}
+                  paginationId="admin-venues-pagination"
+                />
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
       {/* 6. SAAS SUBSCRIPTIONS TAB */}
       {/* ========================================================================= */}
       {activeNav === 'subscriptions' && (
@@ -1952,9 +2331,14 @@ export const AdminDashboardPage = () => {
                   email: '',
                   phone: '',
                   password: '',
-                  role: 'VISITOR' as any,
-                  status: 'ACTIVE' as any,
+                  role: 'ORGANIZER',
+                  status: 'ACTIVE',
                   accessCode: '',
+                  subscriptionPlan: 'PRO',
+                  subscriptionDuration: '1 Month',
+                  startDate: new Date().toISOString().split('T')[0],
+                  endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+                  contractFile: '',
                 });
                 setIsCreateUserModalOpen(true);
               }}
@@ -2129,7 +2513,7 @@ export const AdminDashboardPage = () => {
                                 className="inline-flex items-center gap-1 rounded-xl bg-red-100/80 px-2.5 py-1 text-[10px] font-bold text-red-800 dark:bg-red-950/60 dark:text-red-300 border border-red-200/60"
                                 title="Akun Super Admin dilindungi. Hanya dapat diubah atau dihapus langsung di basis data."
                               >
-                                🔒 Terproteksi (Hanya DB)
+                                🔒 Terproteksi
                               </span>
                             </div>
                           ) : user.deletedAt ? (
@@ -3909,13 +4293,18 @@ export const AdminDashboardPage = () => {
       {/* ========================================================================= */}
       {isCreateUserModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-xl rounded-3xl bg-[#fffdfa] p-6 shadow-2xl dark:bg-[#1a0a0d] border border-[#ebdcc4] dark:border-[#45141b]">
+          <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-3xl bg-[#fffdfa] p-6 shadow-2xl dark:bg-[#1a0a0d] border border-[#ebdcc4] dark:border-[#45141b] custom-scrollbar">
             <div className="flex items-center justify-between pb-4 border-b border-[#ebdcc4] dark:border-[#45141b]">
-              <div>
-                <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fceddd]">Tambah Pengguna Baru</h3>
-                <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                  Super Admin dapat membuat akun pengguna untuk peran Visitor, Organizer, atau Vendor. Akun Super Admin hanya dapat dibuat langsung di database, sedangkan Gate Staff & Cashier dikelola internal oleh Organizer & Vendor.
-                </p>
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-tr from-rose-500 to-amber-500 text-white shadow-md shadow-rose-500/20">
+                  <UserPlus className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fceddd]">Tambah Pengguna Baru</h3>
+                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                    Buat akun pengguna dan konfigurasikan paket subscription SaaS yang sesuai.
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
@@ -3927,118 +4316,281 @@ export const AdminDashboardPage = () => {
             </div>
 
             <form onSubmit={handleCreateUser} className="mt-4 space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Nama Lengkap *</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="Contoh: Budi Santoso"
-                    value={userForm.name}
-                    onChange={(e) => setUserForm({ ...userForm, name: e.target.value })}
-                    className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                  />
+              {/* Bagian 1: Informasi Pengguna & Peran */}
+              <div className="space-y-3">
+                <div className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-[#5a3825] dark:text-[#decbaa]">
+                  <span>1. Informasi Identitas & Akses</span>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Alamat Email *</label>
-                  <input
-                    type="email"
-                    required
-                    placeholder="user@example.com"
-                    value={userForm.email}
-                    onChange={(e) => setUserForm({ ...userForm, email: e.target.value })}
-                    className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Nomor Telepon</label>
-                  <input
-                    type="tel"
-                    placeholder="08123456789"
-                    value={userForm.phone}
-                    onChange={(e) => setUserForm({ ...userForm, phone: e.target.value })}
-                    className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Peran (Role) *</label>
-                  <select
-                    value={userForm.role}
-                    onChange={(e) => setUserForm({ ...userForm, role: e.target.value as any })}
-                    className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                  >
-                    <option value="VISITOR">VISITOR (Pengunjung)</option>
-                    <option value="ORGANIZER">ORGANIZER (Penyelenggara)</option>
-                    <option value="VENDOR">VENDOR (Tenant Booth)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Status Akun *</label>
-                  <select
-                    value={userForm.status}
-                    onChange={(e) => setUserForm({ ...userForm, status: e.target.value as any })}
-                    className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                  >
-                    <option value="ACTIVE">ACTIVE (Aktif)</option>
-                    <option value="INACTIVE">INACTIVE (Nonaktif)</option>
-                    <option value="SUSPENDED">SUSPENDED (Ditangguhkan)</option>
-                  </select>
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Password Akun *</label>
-                  <div className="relative mt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Nama Lengkap *</label>
                     <input
-                      type={showUserPassword ? 'text' : 'password'}
+                      type="text"
                       required
-                      minLength={6}
-                      placeholder="Minimal 6 karakter"
-                      value={userForm.password}
-                      onChange={(e) => setUserForm({ ...userForm, password: e.target.value })}
-                      className="w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 pr-10 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                      placeholder="Contoh: Budi Santoso / PT Mega Kreasi"
+                      value={userForm.name}
+                      onChange={(e) => setUserForm({ ...userForm, name: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
                     />
-                    <button
-                      type="button"
-                      onClick={() => setShowUserPassword(!showUserPassword)}
-                      className="absolute inset-y-0 right-0 flex items-center pr-3 text-[#7a5c48] hover:text-[#2c1710] dark:text-[#decbaa] dark:hover:text-white cursor-pointer"
-                      title={showUserPassword ? 'Sembunyikan password' : 'Lihat password'}
-                    >
-                      {showUserPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
                   </div>
-                </div>
 
-                {/* Kode Akses Pengaturan (Opsional saat buat akun) */}
-                <div className="sm:col-span-2">
-                  <div className="flex items-center justify-between">
-                    <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">
-                      Kode Akses Pengaturan (Opsional)
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setUserForm({ ...userForm, accessCode: generateClientAccessCode() })}
-                      className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-600 hover:text-amber-700 dark:text-amber-400 cursor-pointer"
-                    >
-                      <Sparkles className="h-3 w-3" />
-                      Acak Kode Otomatis
-                    </button>
+                  <div>
+                    <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Alamat Email *</label>
+                    <input
+                      type="email"
+                      required
+                      placeholder="user@example.com"
+                      value={userForm.email}
+                      onChange={(e) => setUserForm({ ...userForm, email: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                    />
                   </div>
-                  <input
-                    type="text"
-                    placeholder="Contoh: RK-9X72BW (Kosongkan jika ingin dibuat nanti)"
-                    value={userForm.accessCode}
-                    onChange={(e) => setUserForm({ ...userForm, accessCode: e.target.value.toUpperCase() })}
-                    className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 font-mono text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white uppercase"
-                  />
-                  <p className="mt-1 text-[10px] text-[#7a5c48] dark:text-[#decbaa]">
-                    Kode ini digunakan pengguna untuk membuka halaman pengaturan informasi pribadi dan ganti password.
-                  </p>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Nomor Telepon</label>
+                    <input
+                      type="tel"
+                      placeholder="08123456789"
+                      value={userForm.phone}
+                      onChange={(e) => setUserForm({ ...userForm, phone: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Peran (Role) *</label>
+                    <select
+                      value={userForm.role}
+                      onChange={(e) => {
+                        const newRole = e.target.value as 'VISITOR' | 'ORGANIZER' | 'VENDOR';
+                        setUserForm({ ...userForm, role: newRole });
+                      }}
+                      className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs font-bold text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                    >
+                      <option value="ORGANIZER">ORGANIZER (Penyelenggara Event - SaaS)</option>
+                      <option value="VENDOR">VENDOR (Tenant & Booth - SaaS)</option>
+                      <option value="VISITOR">VISITOR (Pengunjung / Pembeli Tiket)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Status Akun *</label>
+                    <select
+                      value={userForm.status}
+                      onChange={(e) => setUserForm({ ...userForm, status: e.target.value as any })}
+                      className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                    >
+                      <option value="ACTIVE">ACTIVE (Aktif)</option>
+                      <option value="INACTIVE">INACTIVE (Nonaktif)</option>
+                      <option value="SUSPENDED">SUSPENDED (Ditangguhkan)</option>
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Password Akun *</label>
+                    <div className="relative mt-1">
+                      <input
+                        type={showUserPassword ? 'text' : 'password'}
+                        required
+                        minLength={6}
+                        placeholder="Minimal 6 karakter"
+                        value={userForm.password}
+                        onChange={(e) => setUserForm({ ...userForm, password: e.target.value })}
+                        className="w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 pr-10 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowUserPassword(!showUserPassword)}
+                        className="absolute inset-y-0 right-0 flex items-center pr-3 text-[#7a5c48] hover:text-[#2c1710] dark:text-[#decbaa] dark:hover:text-white cursor-pointer"
+                        title={showUserPassword ? 'Sembunyikan password' : 'Lihat password'}
+                      >
+                        {showUserPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Kode Akses Pengaturan (Opsional saat buat akun) */}
+                  <div className="sm:col-span-2">
+                    <div className="flex items-center justify-between">
+                      <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">
+                        Kode Akses Pengaturan (Opsional)
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setUserForm({ ...userForm, accessCode: generateClientAccessCode() })}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-600 hover:text-amber-700 dark:text-amber-400 cursor-pointer"
+                      >
+                        <Sparkles className="h-3 w-3" />
+                        Acak Kode Otomatis
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="Contoh: RK-9X72BW (Kosongkan jika ingin dibuat nanti)"
+                      value={userForm.accessCode}
+                      onChange={(e) => setUserForm({ ...userForm, accessCode: e.target.value.toUpperCase() })}
+                      className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 font-mono text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white uppercase"
+                    />
+                    <p className="mt-1 text-[10px] text-[#7a5c48] dark:text-[#decbaa]">
+                      Kode ini digunakan pengguna untuk verifikasi saat mengatur profil dan mengubah kata sandi.
+                    </p>
+                  </div>
                 </div>
               </div>
+
+              {/* Bagian 2: Paket Subscription & Layanan SaaS */}
+              {userForm.role === 'ORGANIZER' || userForm.role === 'VENDOR' ? (
+                <div className="rounded-2xl border border-amber-200/90 bg-gradient-to-br from-amber-50/70 via-orange-50/30 to-amber-100/40 p-4 dark:border-amber-900/40 dark:from-amber-950/20 dark:via-rose-950/10 dark:to-amber-950/30 space-y-3.5 shadow-xs">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-amber-950 dark:text-amber-300">
+                      <Sparkles className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                      <span>2. Paket Subscription & Layanan SaaS</span>
+                    </div>
+                    <span className="rounded-full bg-amber-200/80 px-2.5 py-0.5 text-[10px] font-black text-amber-900 dark:bg-amber-900/50 dark:text-amber-200 uppercase">
+                      Peran: {userForm.role}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Paket Plan *</label>
+                      <select
+                        value={userForm.subscriptionPlan}
+                        onChange={(e) => setUserForm({ ...userForm, subscriptionPlan: e.target.value })}
+                        className="mt-1 w-full rounded-xl border border-amber-200 bg-white p-2.5 text-xs font-bold text-[#2c1710] dark:border-amber-900/50 dark:bg-[#200c10] dark:text-white"
+                      >
+                        <option value="PRO">PRO (Rekomendasi)</option>
+                        <option value="ENTERPRISE">ENTERPRISE (Skala Besar)</option>
+                        <option value="BASIC">BASIC (Standar)</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Durasi Kontrak *</label>
+                      <select
+                        value={userForm.subscriptionDuration}
+                        onChange={(e) => {
+                          const dur = e.target.value;
+                          let days = 30;
+                          if (dur === '3 Months') days = 90;
+                          if (dur === '6 Months') days = 180;
+                          if (dur === '12 Months') days = 365;
+                          const start = userForm.startDate ? new Date(userForm.startDate) : new Date();
+                          const nextEnd = new Date(start.getTime() + days * 24 * 60 * 60 * 1000);
+                          setUserForm({
+                            ...userForm,
+                            subscriptionDuration: dur,
+                            endDate: nextEnd.toISOString().split('T')[0],
+                          });
+                        }}
+                        className="mt-1 w-full rounded-xl border border-amber-200 bg-white p-2.5 text-xs font-bold text-[#2c1710] dark:border-amber-900/50 dark:bg-[#200c10] dark:text-white"
+                      >
+                        <option value="1 Month">1 Bulan</option>
+                        <option value="3 Months">3 Bulan</option>
+                        <option value="6 Months">6 Bulan</option>
+                        <option value="12 Months">12 Bulan (1 Tahun)</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Tanggal Mulai *</label>
+                      <input
+                        type="date"
+                        required
+                        value={userForm.startDate}
+                        onChange={(e) => {
+                          const startStr = e.target.value;
+                          let days = 30;
+                          if (userForm.subscriptionDuration === '3 Months') days = 90;
+                          if (userForm.subscriptionDuration === '6 Months') days = 180;
+                          if (userForm.subscriptionDuration === '12 Months') days = 365;
+                          const start = startStr ? new Date(startStr) : new Date();
+                          const nextEnd = new Date(start.getTime() + days * 24 * 60 * 60 * 1000);
+                          setUserForm({
+                            ...userForm,
+                            startDate: startStr,
+                            endDate: nextEnd.toISOString().split('T')[0],
+                          });
+                        }}
+                        className="mt-1 w-full rounded-xl border border-amber-200 bg-white p-2.5 text-xs text-[#2c1710] dark:border-amber-900/50 dark:bg-[#200c10] dark:text-white"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Tanggal Selesai *</label>
+                      <input
+                        type="date"
+                        required
+                        value={userForm.endDate}
+                        onChange={(e) => setUserForm({ ...userForm, endDate: e.target.value })}
+                        className="mt-1 w-full rounded-xl border border-amber-200 bg-white p-2.5 text-xs text-[#2c1710] dark:border-amber-900/50 dark:bg-[#200c10] dark:text-white"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Upload Dokumen Kontrak (Opsional) */}
+                  <div className="pt-1">
+                    <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">
+                      Dokumen Kontrak Kerja Sama (Opsional - PDF / DOC / Foto)
+                    </label>
+                    <div className="mt-1.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                      <label className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-amber-300 bg-white/80 px-4 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100/60 dark:border-amber-800 dark:bg-[#200c10] dark:text-amber-300 dark:hover:bg-[#2a1015] transition cursor-pointer">
+                        <Upload className="h-3.5 w-3.5" />
+                        <span>{isUploadingContractUser ? 'Mengunggah Berkas...' : 'Pilih Berkas Kontrak'}</span>
+                        <input
+                          type="file"
+                          accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
+                          disabled={isUploadingContractUser}
+                          onChange={(e) => {
+                            if (e.target.files && e.target.files[0]) {
+                              handleFileUpload(e.target.files[0], 'USER');
+                            }
+                          }}
+                          className="hidden"
+                        />
+                      </label>
+                      {userForm.contractFile ? (
+                        <div className="flex flex-1 items-center justify-between rounded-xl bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                          <div className="flex items-center gap-1.5 truncate">
+                            <FileCheck className="h-4 w-4 shrink-0 text-emerald-600" />
+                            <span className="truncate font-mono text-[11px]">{userForm.contractFile}</span>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <a
+                              href={userForm.contractFile}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-[11px] font-bold underline hover:text-emerald-950"
+                            >
+                              Buka
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => setUserForm({ ...userForm, contractFile: '' })}
+                              className="text-red-500 hover:text-red-700 cursor-pointer"
+                              title="Hapus berkas"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-[#7a5c48] dark:text-[#decbaa] italic">
+                          Belum ada berkas terlampir (bisa ditautkan kapan saja setelah akun dibuat).
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-[#ebdcc4] bg-[#f9f5ed]/70 p-3.5 dark:border-[#45141b] dark:bg-[#200c10]/50 text-xs text-[#7a5c48] dark:text-[#decbaa] flex items-start gap-2.5">
+                  <span className="text-base leading-none">💡</span>
+                  <div>
+                    <strong className="text-[#2c1710] dark:text-white">Akun Pengunjung (Visitor):</strong> Pengguna dengan peran Visitor adalah pembeli tiket dan tidak memerlukan paket subscription SaaS berbayar. Jika akun ini ditujukan untuk mitra penyelenggara atau vendor booth, ubah <strong>Peran (Role)</strong> di atas ke <strong>ORGANIZER</strong> atau <strong>VENDOR</strong> untuk mengaktifkan pengaturan paket langganan.
+                  </div>
+                </div>
+              )}
 
               <div className="flex justify-end gap-3 pt-3 border-t border-[#ebdcc4] dark:border-[#45141b]">
                 <button
@@ -4050,10 +4602,17 @@ export const AdminDashboardPage = () => {
                 </button>
                 <button
                   type="submit"
-                  disabled={createUserMutation.isPending}
-                  className="rounded-xl bg-gradient-to-r from-red-600 to-rose-600 px-6 py-2.5 text-xs font-bold text-white shadow-md hover:from-red-700 hover:to-rose-700 disabled:opacity-50 transition cursor-pointer"
+                  disabled={createUserMutation.isPending || isUploadingContractUser}
+                  className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 px-6 py-2.5 text-xs font-black text-white shadow-md hover:from-red-700 hover:to-rose-700 disabled:opacity-50 transition cursor-pointer"
                 >
-                  {createUserMutation.isPending ? 'Menyimpan...' : 'Simpan Pengguna'}
+                  {createUserMutation.isPending ? (
+                    <>
+                      <RotateCcw className="h-3.5 w-3.5 animate-spin" />
+                      <span>Menyimpan Pengguna...</span>
+                    </>
+                  ) : (
+                    <span>Simpan Pengguna & Subscription</span>
+                  )}
                 </button>
               </div>
             </form>
@@ -4373,6 +4932,196 @@ export const AdminDashboardPage = () => {
             </div>
           </div>
         </div>
+      )}
+      {/* ========================================================================= */}
+      {/* MODAL: DETAIL MASTER VENUE */}
+      {/* ========================================================================= */}
+      {selectedVenueDetail && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-xl rounded-3xl bg-[#fffdfa] p-6 shadow-2xl dark:bg-[#1a0a0d] border border-[#ebdcc4] dark:border-[#45141b] space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-[#ebdcc4] dark:border-[#45141b]">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-100 text-red-600 dark:bg-red-950/60 dark:text-red-400">
+                  <MapPin className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-[#2c1710] dark:text-[#fceddd]">Detail Master Lokasi</h3>
+                  <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">ID: {selectedVenueDetail.id}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedVenueDetail(null)}
+                className="rounded-full p-1.5 text-[#7a5c48] hover:bg-[#f5ebd9] dark:text-[#decbaa] dark:hover:bg-[#2e1216] transition cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-4 text-xs">
+              <div className="rounded-2xl border border-[#ebdcc4] bg-[#fcf9f2] p-4 dark:border-[#45141b] dark:bg-[#240e12] space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold text-slate-500 uppercase">Nama Venue</span>
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                      selectedVenueDetail.status === 'ACTIVE'
+                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                        : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                    }`}
+                  >
+                    {selectedVenueDetail.status}
+                  </span>
+                </div>
+                <p className="text-base font-black text-slate-900 dark:text-white">{selectedVenueDetail.name}</p>
+                <p className="text-slate-600 dark:text-slate-300 leading-relaxed">{selectedVenueDetail.address}</p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="rounded-xl border border-[#ebdcc4] bg-white p-3 dark:border-[#45141b] dark:bg-[#1a0a0d]">
+                  <span className="text-[10px] font-bold uppercase text-slate-400">Kota / Wilayah</span>
+                  <p className="text-sm font-bold text-slate-800 dark:text-slate-200 mt-0.5">{selectedVenueDetail.city}</p>
+                </div>
+
+                <div className="rounded-xl border border-[#ebdcc4] bg-white p-3 dark:border-[#45141b] dark:bg-[#1a0a0d]">
+                  <span className="text-[10px] font-bold uppercase text-slate-400">Kapasitas Maksimal</span>
+                  <p className="text-sm font-bold text-indigo-600 dark:text-indigo-400 mt-0.5">
+                    {selectedVenueDetail.capacity?.toLocaleString() ?? 0} orang
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-[#ebdcc4] bg-white p-3 dark:border-[#45141b] dark:bg-[#1a0a0d]">
+                  <span className="text-[10px] font-bold uppercase text-slate-400">Jam Operasional</span>
+                  <p className="text-sm font-bold text-slate-800 dark:text-slate-200 mt-0.5">
+                    {selectedVenueDetail.openingTime || '08:00'} - {selectedVenueDetail.closingTime || '22:00'}
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-[#ebdcc4] bg-white p-3 dark:border-[#45141b] dark:bg-[#1a0a0d]">
+                  <span className="text-[10px] font-bold uppercase text-slate-400">Terdaftar Sejak</span>
+                  <p className="text-sm font-bold text-slate-800 dark:text-slate-200 mt-0.5">
+                    {formatDate(selectedVenueDetail.createdAt)}
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-[#ebdcc4] bg-[#fcf9f2] p-4 dark:border-[#45141b] dark:bg-[#240e12] space-y-1.5">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Organizer Pemilik</span>
+                {selectedVenueDetail.organizer ? (
+                  <div>
+                    <p className="font-bold text-slate-900 dark:text-white text-sm">
+                      {selectedVenueDetail.organizer.companyName}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      PIC: {selectedVenueDetail.organizer.user?.name || '-'} ({selectedVenueDetail.organizer.user?.email || '-'})
+                    </p>
+                  </div>
+                ) : (
+                  <p className="text-slate-500 italic">Didaftarkan langsung oleh Platform Master.</p>
+                )}
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2.5 pt-3 border-t border-[#ebdcc4] dark:border-[#45141b]">
+              <button
+                type="button"
+                onClick={() => setSelectedVenueDetail(null)}
+                className="rounded-xl bg-[#2c1710] px-5 py-2 text-xs font-bold text-white shadow-md hover:bg-[#45141b] dark:bg-red-600 dark:hover:bg-red-700 transition cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: KONFIRMASI UBAH STATUS VENUE */}
+      {/* ========================================================================= */}
+      {venueToToggleStatus && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-3xl bg-[#fffdfa] p-6 shadow-2xl dark:bg-[#1a0a0d] border border-[#ebdcc4] dark:border-[#45141b] space-y-4">
+            <div className="flex items-center gap-2.5 pb-2 border-b border-[#ebdcc4] dark:border-[#45141b]">
+              <AlertTriangle className="h-5 w-5 text-amber-600" />
+              <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                {venueToToggleStatus.status === 'ACTIVE' ? 'Nonaktifkan Venue' : 'Aktifkan Venue'}
+              </h3>
+            </div>
+
+            <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+              Apakah Anda yakin ingin mengubah status venue <strong className="text-slate-900 dark:text-white">"{venueToToggleStatus.name}"</strong> menjadi{' '}
+              <strong className={venueToToggleStatus.status === 'ACTIVE' ? 'text-rose-600' : 'text-emerald-600'}>
+                {venueToToggleStatus.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE'}
+              </strong>
+              ?
+              {venueToToggleStatus.status === 'ACTIVE' && (
+                <span className="block mt-1.5 text-amber-600 dark:text-amber-400 text-[11px]">
+                  *Venue nonaktif tidak dapat dipilih saat pembuatan event baru oleh Organizer.
+                </span>
+              )}
+            </p>
+
+            <div className="flex justify-end gap-2.5 pt-3 border-t border-[#ebdcc4] dark:border-[#45141b]">
+              <button
+                type="button"
+                onClick={() => setVenueToToggleStatus(null)}
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={updateVenueStatusMutation.isPending}
+                onClick={async () => {
+                  const targetStatus = venueToToggleStatus.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+                  try {
+                    await updateVenueStatusMutation.mutateAsync({
+                      id: venueToToggleStatus.id,
+                      status: targetStatus,
+                    });
+                    setVenueToToggleStatus(null);
+                    refetchVenues();
+                    refetchOverview();
+                  } catch (err: any) {
+                    alert(err?.response?.data?.error?.message || 'Gagal mengubah status venue.');
+                  }
+                }}
+                className={`rounded-xl px-5 py-2 text-xs font-bold text-white shadow-md transition cursor-pointer ${
+                  venueToToggleStatus.status === 'ACTIVE'
+                    ? 'bg-amber-600 hover:bg-amber-700'
+                    : 'bg-emerald-600 hover:bg-emerald-700'
+                }`}
+              >
+                {updateVenueStatusMutation.isPending ? 'Menyimpan...' : 'Ya, Ubah Status'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: KONFIRMASI HAPUS VENUE */}
+      {/* ========================================================================= */}
+      {venueToDelete && (
+        <ConfirmActionModal
+          isOpen={!!venueToDelete}
+          onClose={() => setVenueToDelete(null)}
+          onConfirm={async () => {
+            try {
+              await deleteVenueMutation.mutateAsync(venueToDelete.id);
+              setVenueToDelete(null);
+              refetchVenues();
+              refetchOverview();
+            } catch (err: any) {
+              alert(err?.response?.data?.error?.message || 'Gagal menghapus master venue.');
+            }
+          }}
+          title="Hapus Master Venue"
+          description={`Apakah Anda yakin ingin menghapus master venue "${venueToDelete.name}" (${venueToDelete.city}) secara permanen? Perhatian: Tindakan ini tidak dapat dibatalkan.`}
+          expectedPhrase="HAPUS VENUE"
+          confirmButtonLabel="Ya, Hapus Venue"
+          variant="danger"
+          isLoading={deleteVenueMutation.isPending}
+        />
       )}
     </div>
   );

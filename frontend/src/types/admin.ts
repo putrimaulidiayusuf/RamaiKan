@@ -211,6 +211,11 @@ export interface CreateUserPayload {
   role: 'VISITOR' | 'ORGANIZER' | 'VENDOR';
   status?: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
   accessCode?: string;
+  subscriptionPlan?: string;
+  subscriptionDuration?: string;
+  startDate?: string;
+  endDate?: string;
+  contractFile?: string;
 }
 
 export interface UpdateUserPayload {

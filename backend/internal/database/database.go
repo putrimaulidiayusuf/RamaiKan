@@ -1,13 +1,16 @@
 package database
 
 import (
+	crand "crypto/rand"
 	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/config"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/model"
+	"golang.org/x/crypto/bcrypt"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -58,6 +61,20 @@ func Connect(cfg *config.Config) (*gorm.DB, error) {
 		_ = db.Exec("ALTER TABLE `users` ADD COLUMN `deleted_at` DATETIME NULL AFTER `status`").Error
 	}
 
+	// Ensure deleted_at column exists in events table
+	var eventDelColCount int64
+	_ = db.Raw("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'events' AND COLUMN_NAME = 'deleted_at'").Scan(&eventDelColCount)
+	if eventDelColCount == 0 {
+		_ = db.Exec("ALTER TABLE `events` ADD COLUMN `deleted_at` DATETIME NULL AFTER `updated_at`").Error
+	}
+
+	// Ensure gate_id column exists in booths table
+	var boothGateColCount int64
+	_ = db.Raw("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'booths' AND COLUMN_NAME = 'gate_id'").Scan(&boothGateColCount)
+	if boothGateColCount == 0 {
+		_ = db.Exec("ALTER TABLE `booths` ADD COLUMN `gate_id` VARCHAR(36) NULL AFTER `booth_location`").Error
+	}
+
 	// Ensure access_code column exists in users table for settings page security
 	var accessCodeColCount int64
 	_ = db.Raw("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'users' AND COLUMN_NAME = 'access_code'").Scan(&accessCodeColCount)
@@ -97,33 +114,268 @@ func Connect(cfg *config.Config) (*gorm.DB, error) {
 	return db, nil
 }
 
-// ReconcileRoleIntegrity ensures all users with ORGANIZER and VENDOR roles have proper database records.
+// GenerateRandomAccessCode creates a cryptographically secure 6-character access code with prefix RK-
+func GenerateRandomAccessCode() string {
+	const charset = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789" // 32 chars, eliminates ambiguous 0, O, 1, I
+	b := make([]byte, 6)
+	var randomBytes [6]byte
+	_, _ = crand.Read(randomBytes[:])
+	for i := 0; i < 6; i++ {
+		b[i] = charset[int(randomBytes[i])%len(charset)]
+	}
+	return fmt.Sprintf("RK-%s", string(b))
+}
+
+// ReconcileRoleIntegrity ensures all users with ORGANIZER and VENDOR roles have proper database records and vice-versa.
 func ReconcileRoleIntegrity(db *gorm.DB) {
+	now := time.Now()
+	dur := "12 Bulan"
+	endYear := now.AddDate(1, 0, 0)
+	defaultHashed, _ := bcrypt.GenerateFromPassword([]byte("password"), bcrypt.DefaultCost)
+
 	// 1. Ensure master tenant exists
 	var masterTenant model.Tenant
 	if err := db.Order("created_at ASC").First(&masterTenant).Error; err != nil {
 		masterTenant = model.Tenant{
-			ID:        uuid.New().String(),
+			ID:        "a0000000-0000-0000-0000-000000000001",
 			Name:      "RamaiKan Platform Master",
 			Subdomain: "platform-master",
 			Status:    "ACTIVE",
-			CreatedAt: time.Now(),
-			UpdatedAt: time.Now(),
+			CreatedAt: now,
+			UpdatedAt: now,
 		}
 		_ = db.Create(&masterTenant).Error
 	}
 
-	// 2. Ensure every active ORGANIZER has Tenant, Organizer, and Subscription
+	// 2. Ensure master organizer exists
+	var masterOrganizer model.Organizer
+	if err := db.Order("created_at ASC").First(&masterOrganizer).Error; err != nil {
+		masterOrganizer = model.Organizer{
+			ID:          "c0000000-0000-0000-0000-000000000001",
+			TenantID:    masterTenant.ID,
+			UserID:      masterTenant.ID,
+			CompanyName: "RamaiKan Organizer Master",
+			Phone:       nil,
+			Status:      "ACTIVE",
+			CreatedAt:   now,
+			UpdatedAt:   now,
+		}
+		_ = db.Create(&masterOrganizer).Error
+	}
+
+	// 3. Reverse Sync: For every Organizer in organizers table, ensure user & subscription exist
+	var allOrgs []model.Organizer
+	_ = db.Find(&allOrgs).Error
+	for _, org := range allOrgs {
+		var u model.User
+		err := db.Unscoped().Where("id = ?", org.UserID).First(&u).Error
+		if err != nil {
+			// User is missing, recreate user
+			code := GenerateRandomAccessCode()
+			cleanOrgID := org.ID
+			if len(cleanOrgID) > 8 {
+				cleanOrgID = cleanOrgID[:8]
+			}
+			email := fmt.Sprintf("organizer-%s@ramaikan.com", cleanOrgID)
+			newUser := model.User{
+				ID:         org.UserID,
+				TenantID:   &org.TenantID,
+				Name:       org.CompanyName,
+				Email:      email,
+				Password:   string(defaultHashed),
+				Phone:      org.Phone,
+				Role:       model.RoleOrganizer,
+				Provider:   "LOCAL",
+				AccessCode: &code,
+				Status:     org.Status,
+				CreatedAt:  now,
+				UpdatedAt:  now,
+			}
+			_ = db.Create(&newUser).Error
+		} else {
+			// User exists: if organizer is ACTIVE but user was soft-deleted or inactive, restore
+			if org.Status == "ACTIVE" && u.DeletedAt != nil {
+				_ = db.Model(&model.User{}).Where("id = ?", u.ID).Updates(map[string]interface{}{
+					"deleted_at": nil,
+					"status":     model.StatusActive,
+					"role":       model.RoleOrganizer,
+				}).Error
+			} else if u.Role != model.RoleOrganizer && u.Role != model.RoleSuperAdmin {
+				_ = db.Model(&model.User{}).Where("id = ?", u.ID).Update("role", model.RoleOrganizer).Error
+			}
+		}
+
+		// Ensure subscription exists
+		var subCount int64
+		db.Model(&model.Subscription{}).Where("user_id = ? AND account_type = 'ORGANIZER'", org.UserID).Count(&subCount)
+		if subCount == 0 {
+			subStatus := model.SubscriptionStatusActive
+			if org.Status != "ACTIVE" {
+				subStatus = model.SubscriptionStatusInactive
+			}
+			orgTenantID := org.TenantID
+			orgUserID := org.UserID
+			_ = db.Create(&model.Subscription{
+				ID:               uuid.New().String(),
+				TenantID:         &orgTenantID,
+				UserID:           &orgUserID,
+				AccountType:      "ORGANIZER",
+				Plan:             "PRO",
+				StartDate:        &now,
+				EndDate:          &endYear,
+				ContractDuration: &dur,
+				Status:           subStatus,
+				CreatedAt:        now,
+				UpdatedAt:        now,
+			}).Error
+		}
+	}
+
+	// 4. Reverse Sync: For every Vendor in vendors table, ensure user & subscription exist
+	var allVendors []model.Vendor
+	_ = db.Find(&allVendors).Error
+	for _, v := range allVendors {
+		vendorOwnerID := ""
+		if v.OwnerID != nil && *v.OwnerID != "" {
+			vendorOwnerID = *v.OwnerID
+		}
+
+		var u model.User
+		var err error
+		if vendorOwnerID != "" {
+			err = db.Unscoped().Where("id = ?", vendorOwnerID).First(&u).Error
+		} else {
+			err = gorm.ErrRecordNotFound
+		}
+
+		if err != nil {
+			// Create user for vendor
+			code := GenerateRandomAccessCode()
+			cleanVID := v.ID
+			if len(cleanVID) > 8 {
+				cleanVID = cleanVID[:8]
+			}
+			email := fmt.Sprintf("vendor-%s@ramaikan.com", cleanVID)
+			if v.Email != nil && *v.Email != "" {
+				email = *v.Email
+			}
+			newUID := uuid.New().String()
+			if vendorOwnerID != "" {
+				newUID = vendorOwnerID
+			}
+			newUser := model.User{
+				ID:         newUID,
+				TenantID:   &v.TenantID,
+				Name:       v.Name,
+				Email:      email,
+				Password:   string(defaultHashed),
+				Phone:      v.Phone,
+				Role:       model.RoleVendor,
+				Provider:   "LOCAL",
+				AccessCode: &code,
+				Status:     v.Status,
+				CreatedAt:  now,
+				UpdatedAt:  now,
+			}
+			_ = db.Create(&newUser).Error
+			_ = db.Model(&model.Vendor{}).Where("id = ?", v.ID).Update("owner_id", newUID).Error
+			vendorOwnerID = newUID
+		} else {
+			// User exists: if vendor is ACTIVE and user was soft-deleted, restore
+			if v.Status == "ACTIVE" && u.DeletedAt != nil {
+				_ = db.Model(&model.User{}).Where("id = ?", u.ID).Updates(map[string]interface{}{
+					"deleted_at": nil,
+					"status":     model.StatusActive,
+					"role":       model.RoleVendor,
+				}).Error
+			} else if u.Role != model.RoleVendor && u.Role != model.RoleSuperAdmin {
+				_ = db.Model(&model.User{}).Where("id = ?", u.ID).Update("role", model.RoleVendor).Error
+			}
+		}
+
+		// Ensure subscription exists
+		if vendorOwnerID != "" {
+			var subCount int64
+			db.Model(&model.Subscription{}).Where("user_id = ? AND account_type = 'VENDOR'", vendorOwnerID).Count(&subCount)
+			if subCount == 0 {
+				subStatus := model.SubscriptionStatusActive
+				if v.Status != "ACTIVE" {
+					subStatus = model.SubscriptionStatusInactive
+				}
+				vTenantID := v.TenantID
+				vUID := vendorOwnerID
+				_ = db.Create(&model.Subscription{
+					ID:               uuid.New().String(),
+					TenantID:         &vTenantID,
+					UserID:           &vUID,
+					AccountType:      "VENDOR",
+					Plan:             "PRO",
+					StartDate:        &now,
+					EndDate:          &endYear,
+					ContractDuration: &dur,
+					Status:           subStatus,
+					CreatedAt:        now,
+					UpdatedAt:        now,
+				}).Error
+			}
+		}
+	}
+
+	// 5. Reverse Sync: For every Subscription in subscriptions table, ensure user exists
+	var allSubs []model.Subscription
+	_ = db.Find(&allSubs).Error
+	for _, sub := range allSubs {
+		if sub.UserID == nil || *sub.UserID == "" {
+			continue
+		}
+		var u model.User
+		if err := db.Unscoped().Where("id = ?", *sub.UserID).First(&u).Error; err != nil {
+			// Missing user, recreate user
+			code := GenerateRandomAccessCode()
+			cleanSubID := sub.ID
+			if len(cleanSubID) > 8 {
+				cleanSubID = cleanSubID[:8]
+			}
+			email := fmt.Sprintf("sub-%s@ramaikan.com", cleanSubID)
+			role := model.RoleVisitor
+			if sub.AccountType == "ORGANIZER" {
+				role = model.RoleOrganizer
+			} else if sub.AccountType == "VENDOR" {
+				role = model.RoleVendor
+			}
+			newUser := model.User{
+				ID:         *sub.UserID,
+				TenantID:   sub.TenantID,
+				Name:       fmt.Sprintf("Akun %s (%s)", sub.AccountType, cleanSubID),
+				Email:      email,
+				Password:   string(defaultHashed),
+				Role:       role,
+				Provider:   "LOCAL",
+				AccessCode: &code,
+				Status:     sub.Status,
+				CreatedAt:  now,
+				UpdatedAt:  now,
+			}
+			_ = db.Create(&newUser).Error
+		} else if sub.Status == model.SubscriptionStatusActive && u.DeletedAt != nil {
+			_ = db.Model(&model.User{}).Where("id = ?", u.ID).Updates(map[string]interface{}{
+				"deleted_at": nil,
+				"status":     model.StatusActive,
+			}).Error
+		}
+	}
+
+	// 6. Forward Sync: Ensure every active non-deleted ORGANIZER user has Tenant, Organizer, and Subscription
 	var orgUsers []model.User
 	_ = db.Where("role = ? AND deleted_at IS NULL", model.RoleOrganizer).Find(&orgUsers).Error
-	now := time.Now()
-	dur := "12 Bulan"
-	endYear := now.AddDate(1, 0, 0)
-
 	for _, u := range orgUsers {
-		tid := ""
+		tid := masterTenant.ID
 		if u.TenantID == nil || *u.TenantID == "" {
-			subdomain := fmt.Sprintf("org-%s", u.ID[:8])
+			subdomainBase := strings.ToLower(strings.ReplaceAll(u.Name, " ", ""))
+			if len(subdomainBase) > 15 {
+				subdomainBase = subdomainBase[:15]
+			}
+			subdomain := fmt.Sprintf("%s-%s", subdomainBase, uuid.New().String()[:6])
 			t := model.Tenant{
 				ID:        uuid.New().String(),
 				Name:      u.Name + " Org",
@@ -154,7 +406,6 @@ func ReconcileRoleIntegrity(db *gorm.DB) {
 			}).Error
 		}
 
-		// Ensure active subscription exists for active organizer
 		var subCount int64
 		db.Model(&model.Subscription{}).Where("user_id = ? AND account_type = 'ORGANIZER'", u.ID).Count(&subCount)
 		if subCount == 0 {
@@ -174,12 +425,9 @@ func ReconcileRoleIntegrity(db *gorm.DB) {
 		}
 	}
 
-	// 3. Ensure every active VENDOR has Vendor record and Subscription
+	// 7. Forward Sync: Ensure every active non-deleted VENDOR user has Vendor record and Subscription
 	var venUsers []model.User
 	_ = db.Where("role = ? AND deleted_at IS NULL", model.RoleVendor).Find(&venUsers).Error
-	var masterOrganizer model.Organizer
-	_ = db.Order("created_at ASC").First(&masterOrganizer).Error
-
 	for _, u := range venUsers {
 		tid := masterTenant.ID
 		if u.TenantID != nil && *u.TenantID != "" {
@@ -204,7 +452,6 @@ func ReconcileRoleIntegrity(db *gorm.DB) {
 			}).Error
 		}
 
-		// Ensure active subscription exists for active vendor
 		var subCount int64
 		db.Model(&model.Subscription{}).Where("user_id = ? AND account_type = 'VENDOR'", u.ID).Count(&subCount)
 		if subCount == 0 {
@@ -224,7 +471,16 @@ func ReconcileRoleIntegrity(db *gorm.DB) {
 		}
 	}
 
-	// 4. Synchronize soft-deleted users: deactivate their linked records and cancel pending events/promotions
+	// 8. Access Code Generator for all users missing access codes
+	var usersWithoutCode []model.User
+	_ = db.Where("(access_code IS NULL OR access_code = '') AND role IN (?, ?, ?)",
+		model.RoleVisitor, model.RoleOrganizer, model.RoleVendor).Find(&usersWithoutCode).Error
+	for _, u := range usersWithoutCode {
+		code := GenerateRandomAccessCode()
+		_ = db.Model(&model.User{}).Where("id = ?", u.ID).Update("access_code", code).Error
+	}
+
+	// 9. Synchronize soft-deleted users: deactivate their linked records and cancel pending events/promotions
 	var deletedUserIDs []string
 	db.Table("users").Where("deleted_at IS NOT NULL").Pluck("id", &deletedUserIDs)
 	if len(deletedUserIDs) > 0 {
@@ -232,7 +488,6 @@ func ReconcileRoleIntegrity(db *gorm.DB) {
 		db.Table("vendors").Where("owner_id IN (?)", deletedUserIDs).Update("status", "INACTIVE")
 		db.Table("subscriptions").Where("user_id IN (?)", deletedUserIDs).Update("status", model.SubscriptionStatusInactive)
 
-		// For organizers of deleted users, cancel events and remove promotion requests
 		var deletedOrgIDs []string
 		db.Table("organizers").Where("user_id IN (?)", deletedUserIDs).Pluck("id", &deletedOrgIDs)
 		if len(deletedOrgIDs) > 0 {
@@ -240,6 +495,7 @@ func ReconcileRoleIntegrity(db *gorm.DB) {
 				"status":           model.EventStatusCancelled,
 				"promotion_status": model.PromotionStatusNone,
 			})
+			db.Table("venues").Where("organizer_id IN (?)", deletedOrgIDs).Update("status", "INACTIVE")
 		}
 	}
 }

@@ -368,8 +368,10 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			adminGroup.GET("/vendors", adminHandler.ListVendors)
 			adminGroup.POST("/vendors", adminHandler.CreateVendor)
 
-			// Venues
+			// Venues (Master Lokasi)
 			adminGroup.GET("/venues", adminHandler.ListVenues)
+			adminGroup.PATCH("/venues/:id/status", adminHandler.UpdateVenueStatus)
+			adminGroup.DELETE("/venues/:id", adminHandler.DeleteVenue)
 
 			// SaaS Subscriptions & Contracts
 			adminGroup.GET("/subscriptions", adminHandler.ListSubscriptions)

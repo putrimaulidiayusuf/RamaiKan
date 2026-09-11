@@ -128,10 +128,20 @@ export const adminService = {
     return response.data;
   },
 
-  listVenues: async (page = 1, limit = 10, search = '') => {
+  listVenues: async (page = 1, limit = 10, search = '', status = 'ALL') => {
     const response = await apiClient.get<PaginatedResponse<VenueAdmin>>('/admin/venues', {
-      params: { page, limit, search },
+      params: { page, limit, search, status },
     });
+    return response.data;
+  },
+
+  updateVenueStatus: async (id: string, status: 'ACTIVE' | 'INACTIVE') => {
+    const response = await apiClient.patch<ApiResponse<VenueAdmin>>(`/admin/venues/${id}/status`, { status });
+    return response.data;
+  },
+
+  deleteVenue: async (id: string) => {
+    const response = await apiClient.delete<ApiResponse<null>>(`/admin/venues/${id}`);
     return response.data;
   },
 
