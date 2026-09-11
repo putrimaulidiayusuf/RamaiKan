@@ -95,8 +95,8 @@ func (h *OrganizerRatingHandler) GetOrganizerProfile(c *gin.Context) {
 // SubmitRating handles POST /api/v1/organizers/:id/ratings
 func (h *OrganizerRatingHandler) SubmitRating(c *gin.Context) {
 	organizerID := c.Param("id")
-	userObj, exists := c.Get("user")
-	if !exists {
+	userIDVal, exists := c.Get("userId")
+	if !exists || userIDVal == "" {
 		c.JSON(http.StatusUnauthorized, gin.H{
 			"error": gin.H{
 				"code":    "UNAUTHORIZED",
@@ -105,9 +105,11 @@ func (h *OrganizerRatingHandler) SubmitRating(c *gin.Context) {
 		})
 		return
 	}
-	user := userObj.(*model.User)
+	userID := userIDVal.(string)
 
-	if user.Role != model.RoleVisitor {
+	roleVal, _ := c.Get("role")
+	role, _ := roleVal.(string)
+	if role != model.RoleVisitor {
 		c.JSON(http.StatusForbidden, gin.H{
 			"error": gin.H{
 				"code":    "FORBIDDEN",
@@ -129,14 +131,14 @@ func (h *OrganizerRatingHandler) SubmitRating(c *gin.Context) {
 	}
 
 	tenantID := "a0000000-0000-0000-0000-000000000001"
-	if user.TenantID != nil && *user.TenantID != "" {
-		tenantID = *user.TenantID
+	if tenantVal, ok := c.Get("tenantId"); ok && tenantVal.(string) != "" {
+		tenantID = tenantVal.(string)
 	}
 
 	rating, err := h.ratingService.SubmitRating(
 		c.Request.Context(),
 		tenantID,
-		user.ID,
+		userID,
 		organizerID,
 		req.EventID,
 		req.Rating,
@@ -175,8 +177,8 @@ func (h *OrganizerRatingHandler) CheckRatingEligibility(c *gin.Context) {
 		return
 	}
 
-	userObj, exists := c.Get("user")
-	if !exists {
+	userIDVal, exists := c.Get("userId")
+	if !exists || userIDVal == "" {
 		c.JSON(http.StatusUnauthorized, gin.H{
 			"error": gin.H{
 				"code":    "UNAUTHORIZED",
@@ -185,9 +187,9 @@ func (h *OrganizerRatingHandler) CheckRatingEligibility(c *gin.Context) {
 		})
 		return
 	}
-	user := userObj.(*model.User)
+	userID := userIDVal.(string)
 
-	eligibility, err := h.ratingService.CheckRatingEligibility(c.Request.Context(), user.ID, organizerID, eventID)
+	eligibility, err := h.ratingService.CheckRatingEligibility(c.Request.Context(), userID, organizerID, eventID)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{
 			"error": gin.H{

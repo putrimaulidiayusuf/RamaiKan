@@ -179,6 +179,19 @@ func (s *vendorService) CreateVendor(organizerUserID string, name string, ownerE
 		return nil, err
 	}
 
+	// Check if vendor record already exists for this owner
+	existingVendor, err := s.vendorRepo.FindVendorByOwnerID(owner.ID)
+	if err == nil && existingVendor != nil {
+		existingVendor.TenantID = org.TenantID
+		existingVendor.OrganizerID = org.ID
+		existingVendor.Name = name
+		existingVendor.Status = model.VendorStatusActive
+		if err := s.vendorRepo.UpdateVendor(existingVendor); err != nil {
+			return nil, err
+		}
+		return existingVendor, nil
+	}
+
 	vendor := &model.Vendor{
 		ID:          uuid.NewString(),
 		TenantID:    org.TenantID,

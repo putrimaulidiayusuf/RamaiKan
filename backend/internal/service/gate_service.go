@@ -313,7 +313,7 @@ func (s *gateService) ValidateTicketOnline(userID string, req *OnlineValidateReq
 				venueID = *gate.VenueID
 			}
 			newDevice := &model.GateDevice{
-				ID:         "dev-gate-" + gate.ID,
+				ID:         uuid.NewString(),
 				VenueID:    venueID,
 				DeviceName: "Mobile Scanner - " + gate.Name,
 				DeviceType: model.DeviceTypeQrScanner,
@@ -680,7 +680,7 @@ func (s *gateService) GetStaffAssignment(userID string) (*StaffAssignmentRespons
 			venueID = *targetGate.VenueID
 		}
 		newDev := &model.GateDevice{
-			ID:         "dev-gate-" + targetGate.ID,
+			ID:         uuid.NewString(),
 			VenueID:    venueID,
 			DeviceName: "Mobile Scanner - " + targetGate.Name,
 			DeviceType: model.DeviceTypeQrScanner,
