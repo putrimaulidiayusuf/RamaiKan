@@ -63,13 +63,14 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			}
 		}
 
-		// Event Management Setup
+		// Gate & Event Management Setup
+		gateRepo := repository.NewGateRepository(db)
 		eventRepo := repository.NewEventRepository(db)
 		organizerRepo := repository.NewOrganizerRepository(db)
 		eventScheduleRepo := repository.NewEventScheduleRepository(db)
 		ticketCategoryRepo := repository.NewTicketCategoryRepository(db)
 		payoutRepo := repository.NewPayoutRepository(db)
-		eventSvc := service.NewEventService(eventRepo, organizerRepo, eventScheduleRepo, ticketCategoryRepo, payoutRepo)
+		eventSvc := service.NewEventService(eventRepo, organizerRepo, eventScheduleRepo, ticketCategoryRepo, payoutRepo, gateRepo)
 		eventHandler := handler.NewEventHandler(eventSvc)
 
 		// Venue & Seat Management Setup
@@ -102,7 +103,6 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		ticketingHandler := handler.NewTicketingHandler(ticketingSvc)
 
 		// Gate Access Control — services & handler
-		gateRepo := repository.NewGateRepository(db)
 		gateSvc := service.NewGateService(gateRepo, ticketRepo, userRepo, organizerRepo, cfg)
 		gateHandler := handler.NewGateHandler(gateSvc)
 		adminHandler := handler.NewAdminHandler(db)

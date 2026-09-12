@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -162,7 +163,8 @@ func TestEventService_CreateEvent(t *testing.T) {
 	schedRepo := &MockEventScheduleRepository{schedules: make(map[string]*model.EventSchedule)}
 	catRepo := &MockTicketCategoryRepository{categories: make(map[string]*model.TicketCategory)}
 	payoutRepo := NewMockPayoutRepository()
-	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo, catRepo, payoutRepo)
+	gateRepo := NewMockGateRepository()
+	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo, catRepo, payoutRepo, gateRepo)
 
 	userID := "user-org-1"
 	tenantID := "tenant-xyz-9"
@@ -231,7 +233,8 @@ func TestEventService_TenantIsolation(t *testing.T) {
 	schedRepo := &MockEventScheduleRepository{schedules: make(map[string]*model.EventSchedule)}
 	catRepo := &MockTicketCategoryRepository{categories: make(map[string]*model.TicketCategory)}
 	payoutRepo := NewMockPayoutRepository()
-	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo, catRepo, payoutRepo)
+	gateRepo := NewMockGateRepository()
+	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo, catRepo, payoutRepo, gateRepo)
 
 	userID := "user-org-1"
 	tenantID := "tenant-xyz-9"
@@ -284,7 +287,8 @@ func TestEventService_PublicRetrieval(t *testing.T) {
 	schedRepo := &MockEventScheduleRepository{schedules: make(map[string]*model.EventSchedule)}
 	catRepo := &MockTicketCategoryRepository{categories: make(map[string]*model.TicketCategory)}
 	payoutRepo := NewMockPayoutRepository()
-	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo, catRepo, payoutRepo)
+	gateRepo := NewMockGateRepository()
+	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo, catRepo, payoutRepo, gateRepo)
 
 	// Add one DRAFT event and one PUBLISHED event
 	draftID := "event-draft"
@@ -335,7 +339,8 @@ func TestEventService_MultiOrganizerIsolation(t *testing.T) {
 	schedRepo := &MockEventScheduleRepository{schedules: make(map[string]*model.EventSchedule)}
 	catRepo := &MockTicketCategoryRepository{categories: make(map[string]*model.TicketCategory)}
 	payoutRepo := NewMockPayoutRepository()
-	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo, catRepo, payoutRepo)
+	gateRepo := NewMockGateRepository()
+	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo, catRepo, payoutRepo, gateRepo)
 
 	tenantID := "shared-tenant-001"
 	userA := "user-org-A"
@@ -397,4 +402,112 @@ func TestEventService_MultiOrganizerIsolation(t *testing.T) {
 		t.Errorf("Expected Org B fetching Event A to return ErrEventNotFound, got %v", err)
 	}
 }
+
+func TestEventService_RequestEventReview_Validation(t *testing.T) {
+	eventRepo := NewMockEventRepository()
+	orgRepo := NewMockOrganizerRepository()
+	schedRepo := &MockEventScheduleRepository{schedules: make(map[string]*model.EventSchedule)}
+	catRepo := &MockTicketCategoryRepository{categories: make(map[string]*model.TicketCategory)}
+	payoutRepo := NewMockPayoutRepository()
+	gateRepo := NewMockGateRepository()
+	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo, catRepo, payoutRepo, gateRepo)
+
+	userID := "user-org-val"
+	tenantID := "tenant-val"
+	orgID := "org-val"
+	eventID := "event-val"
+	venueID := "venue-val"
+
+	orgRepo.contexts[userID] = &model.Organizer{ID: orgID, TenantID: tenantID, UserID: userID}
+
+	// 1. Missing Venue -> should fail
+	eventRepo.events[eventID] = &model.Event{
+		ID:          eventID,
+		TenantID:    tenantID,
+		OrganizerID: orgID,
+		Title:       "Incomplete Event",
+		Status:      model.EventStatusDraft,
+	}
+	_, err := eventSvc.RequestEventReview(userID, eventID)
+	if err == nil || !strings.Contains(err.Error(), "venue acara belum dipilih") {
+		t.Errorf("Expected venue validation error, got %v", err)
+	}
+
+	// Set venue, but missing banner
+	eventRepo.events[eventID].VenueID = venueID
+	_, err = eventSvc.RequestEventReview(userID, eventID)
+	if err == nil || !strings.Contains(err.Error(), "banner/poster acara wajib diunggah") {
+		t.Errorf("Expected banner validation error, got %v", err)
+	}
+
+	// Set banner, but missing description
+	bannerUrl := "https://example.com/banner.jpg"
+	eventRepo.events[eventID].BannerURL = &bannerUrl
+	_, err = eventSvc.RequestEventReview(userID, eventID)
+	if err == nil || !strings.Contains(err.Error(), "deskripsi acara belum diisi") {
+		t.Errorf("Expected description validation error, got %v", err)
+	}
+
+	// Set description, but missing ticket categories
+	desc := "Deskripsi lengkap acara"
+	eventRepo.events[eventID].Description = &desc
+	_, err = eventSvc.RequestEventReview(userID, eventID)
+	if err == nil || !strings.Contains(err.Error(), "belum ada kategori tiket") {
+		t.Errorf("Expected ticket category validation error, got %v", err)
+	}
+
+	// Add ticket category with capacity 0 -> should fail
+	catRepo.categories["cat-1"] = &model.TicketCategory{
+		ID:       "cat-1",
+		EventID:  eventID,
+		Name:     "VIP",
+		Capacity: 0,
+	}
+	_, err = eventSvc.RequestEventReview(userID, eventID)
+	if err == nil || !strings.Contains(err.Error(), "memiliki kuota 0") {
+		t.Errorf("Expected ticket capacity > 0 validation error, got %v", err)
+	}
+
+	// Fix capacity to 100, but missing schedule
+	catRepo.categories["cat-1"].Capacity = 100
+	_, err = eventSvc.RequestEventReview(userID, eventID)
+	if err == nil || !strings.Contains(err.Error(), "rundown jadwal panggung belum dikonfigurasi") {
+		t.Errorf("Expected schedule validation error, got %v", err)
+	}
+
+	// Add schedule, but missing gates
+	schedRepo.schedules["sched-1"] = &model.EventSchedule{
+		ID:      "sched-1",
+		EventID: eventID,
+		Name:    "Main Show",
+	}
+	_, err = eventSvc.RequestEventReview(userID, eventID)
+	if err == nil || !strings.Contains(err.Error(), "pintu akses masuk (scanner gate) belum didaftarkan") {
+		t.Errorf("Expected gate validation error, got %v", err)
+	}
+
+	// Add gate, but missing compliance checklist
+	gateRepo.gates["gate-1"] = &model.Gate{
+		ID:      "gate-1",
+		EventID: &eventID,
+		Name:    "Gate 1",
+	}
+	_, err = eventSvc.RequestEventReview(userID, eventID)
+	if err == nil || !strings.Contains(err.Error(), "dokumen kepatuhan dan legalitas regulasi acara belum dilengkapi") {
+		t.Errorf("Expected compliance validation error, got %v", err)
+	}
+
+	// Set valid compliance checklist -> should succeed!
+	compliance := `{"checklist":{"req1":true},"uploads":{"req1":{"value":"https://example.com/doc.pdf"}}}`
+	eventRepo.events[eventID].ComplianceChecklist = &compliance
+
+	reviewedEvt, err := eventSvc.RequestEventReview(userID, eventID)
+	if err != nil {
+		t.Fatalf("Expected review request to succeed, got %v", err)
+	}
+	if reviewedEvt.Status != model.EventStatusPendingReview {
+		t.Errorf("Expected status %s, got %s", model.EventStatusPendingReview, reviewedEvt.Status)
+	}
+}
+
 

@@ -649,8 +649,18 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
   if (!bannerUrl.trim()) unmetPublicationRequirements.push('Banner / Poster Acara wajib diunggah (URL atau File)');
   if (!venueId) unmetPublicationRequirements.push('Master Venue Acara belum dipilih');
   if (venueTimeWarning) unmetPublicationRequirements.push(venueTimeWarning);
-  if (ticketCategories.length === 0) unmetPublicationRequirements.push('Belum ada kategori tiket (wajib minimal 1 kategori tiket)');
+  if (ticketCategories.length === 0) {
+    unmetPublicationRequirements.push('Belum ada kategori tiket (wajib minimal 1 kategori tiket)');
+  } else {
+    if (ticketCategories.some((tc) => !tc.capacity || Number(tc.capacity) <= 0)) {
+      unmetPublicationRequirements.push('Setiap kategori tiket wajib memiliki kuota kapasitas lebih dari 0 kursi/pax');
+    }
+    if (totalAllocatedTickets <= 0) {
+      unmetPublicationRequirements.push('Total alokasi kuota tiket acara harus lebih dari 0 pax');
+    }
+  }
   if (schedules.length === 0) unmetPublicationRequirements.push('Belum ada jadwal rundown acara (wajib minimal 1 sesi rundown)');
+  if (gates.length === 0) unmetPublicationRequirements.push('Pintu akses masuk (Gate Scanner) belum didaftarkan (wajib minimal 1 gate)');
   if (isCapacityExceeded) {
     unmetPublicationRequirements.push(`Total alokasi tiket (${totalAllocatedTickets.toLocaleString('id-ID')} pax) melebihi kapasitas venue (${venueCapacity.toLocaleString('id-ID')} pax). Sesuaikan kuota tiket agar tidak melebihi kapasitas venue.`);
   }
