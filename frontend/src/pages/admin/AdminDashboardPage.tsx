@@ -760,7 +760,6 @@ export const AdminDashboardPage = () => {
 
   const pendingEventsCount = overview?.pendingEventReviews ?? (eventsForReview?.length ?? 0);
   const pendingPromotionsCount = overview?.pendingPromotionRequests ?? 0;
-  const expiringSoonCount = overview?.expiringSoonSubscriptions ?? 0;
 
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
 
@@ -812,8 +811,7 @@ export const AdminDashboardPage = () => {
       id: 'subscriptions',
       label: 'SaaS Subscriptions',
       icon: CreditCard,
-      badge: expiringSoonCount > 0 ? `${expiringSoonCount} Expiring` : undefined,
-      badgeColor: 'bg-amber-500 text-white',
+      badge: subsData?.pagination?.totalItems ?? overview?.totalSubscriptions,
     },
     { id: 'health', label: 'System Health', icon: Database },
     { id: 'audit', label: 'Audit Logs', icon: FileText },
@@ -901,7 +899,7 @@ export const AdminDashboardPage = () => {
                   </div>
                   {isSidebarExpanded && item.badge !== undefined && (
                     <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
-                      isActive ? 'bg-white/20 text-white' : item.badgeColor ? item.badgeColor : 'bg-[#ebdcc4]/60 text-[#5a3825] dark:bg-[#381015] dark:text-[#decbaa]'
+                      isActive ? 'bg-white/20 text-white' : 'bg-[#ebdcc4]/60 text-[#5a3825] dark:bg-[#381015] dark:text-[#decbaa]'
                     }`}>
                       {item.badge}
                     </span>
@@ -984,7 +982,9 @@ export const AdminDashboardPage = () => {
                         <span>{item.label}</span>
                       </div>
                       {item.badge !== undefined && (
-                        <span className="rounded-full bg-white/20 px-2 py-0.5 text-[10px] font-black">
+                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                          isActive ? 'bg-white/20 text-white' : 'bg-[#ebdcc4]/60 text-[#5a3825] dark:bg-[#381015] dark:text-[#decbaa]'
+                        }`}>
                           {item.badge}
                         </span>
                       )}
