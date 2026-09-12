@@ -101,7 +101,7 @@ export const EventCard: React.FC<EventCardProps> = ({
           >
             Promosi
           </button>
-          {event.status === 'DRAFT' || (event.status === 'PUBLISHED' && !event.isVerified) ? (
+          {event.status === 'DRAFT' ? (
             <button
               onClick={() => onVerify(event)}
               className="rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1.5 text-[11px] font-black transition cursor-pointer"

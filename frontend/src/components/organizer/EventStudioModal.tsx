@@ -121,6 +121,28 @@ const STEPS = [
   { id: 7, title: 'Review & Terbit', icon: Sparkles, desc: 'Ringkasan & publikasi' },
 ];
 
+export const toDatetimeLocal = (dateStr?: string | null): string => {
+  if (!dateStr) return '';
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(dateStr)) {
+    return dateStr;
+  }
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(dateStr)) {
+    return dateStr.slice(0, 16);
+  }
+  try {
+    const d = new Date(dateStr);
+    if (isNaN(d.getTime())) return '';
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    const hours = String(d.getHours()).padStart(2, '0');
+    const minutes = String(d.getMinutes()).padStart(2, '0');
+    return `${year}-${month}-${day}T${hours}:${minutes}`;
+  } catch {
+    return '';
+  }
+};
+
 export const EventStudioModal: React.FC<EventStudioModalProps> = ({
   isOpen,
   onClose,
@@ -263,7 +285,11 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
       startAt: startDate && startTime ? `${startDate}T${startTime}:00Z` : '',
       endAt: endDate && endTime ? `${endDate}T${endTime}:00Z` : '',
       status: 'DRAFT',
-      ticketCategories,
+      ticketCategories: ticketCategories.map((tc) => ({
+        ...tc,
+        saleStartAt: toDatetimeLocal(tc.saleStartAt),
+        saleEndAt: toDatetimeLocal(tc.saleEndAt),
+      })),
       seatRows,
       seatCols,
       seatLayoutUrl,
@@ -366,7 +392,13 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
             setEndDate(new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0]);
             setEndTime('23:00');
           }
-          setTicketCategories(initialData.ticketCategories || []);
+          setTicketCategories(
+            (initialData.ticketCategories || []).map((tc) => ({
+              ...tc,
+              saleStartAt: toDatetimeLocal(tc.saleStartAt),
+              saleEndAt: toDatetimeLocal(tc.saleEndAt),
+            }))
+          );
           if (initialData.seatRows) setSeatRows(initialData.seatRows);
           if (initialData.seatCols) setSeatCols(initialData.seatCols);
           if (initialData.seatLayoutUrl) setSeatLayoutUrl(initialData.seatLayoutUrl);
@@ -406,7 +438,13 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                 setEndDate(nextWeek);
                 setEndTime('23:00');
               }
-              setTicketCategories(draft.ticketCategories || []);
+              setTicketCategories(
+                (draft.ticketCategories || []).map((tc: any) => ({
+                  ...tc,
+                  saleStartAt: toDatetimeLocal(tc.saleStartAt),
+                  saleEndAt: toDatetimeLocal(tc.saleEndAt),
+                }))
+              );
               if (draft.seatRows) setSeatRows(draft.seatRows);
               if (draft.seatCols) setSeatCols(draft.seatCols);
               if (draft.seatLayoutUrl) setSeatLayoutUrl(draft.seatLayoutUrl);
@@ -717,7 +755,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
       let saleStartIso = tc.saleStartAt;
       if (saleStartIso) {
         try {
-          saleStartIso = new Date(saleStartIso).toISOString();
+          saleStartIso = saleStartIso.includes('Z') ? saleStartIso : new Date(saleStartIso).toISOString();
         } catch {
           saleStartIso = undefined;
         }
@@ -725,7 +763,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
       let saleEndIso = tc.saleEndAt;
       if (saleEndIso) {
         try {
-          saleEndIso = new Date(saleEndIso).toISOString();
+          saleEndIso = saleEndIso.includes('Z') ? saleEndIso : new Date(saleEndIso).toISOString();
         } catch {
           saleEndIso = undefined;
         }
@@ -1559,7 +1597,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      const nowIso = new Date().toISOString().slice(0, 16);
+                      const nowLocal = toDatetimeLocal(new Date().toISOString());
                       setTicketCategories([
                         ...ticketCategories,
                         {
@@ -1571,7 +1609,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                           perks: 'Akses masuk reguler',
                           isRefundable: false,
                           whatsIncluded: 'Akses masuk venue konser, gelang festival regular',
-                          saleStartAt: nowIso,
+                          saleStartAt: nowLocal,
                           saleEndAt: startDate ? `${startDate}T${startTime || '18:00'}` : '',
                         },
                       ]);
@@ -1667,7 +1705,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            const nowIso = new Date().toISOString().slice(0, 16);
+                            const nowLocal = toDatetimeLocal(new Date().toISOString());
                             setTicketCategories([
                               ...ticketCategories,
                               {
@@ -1679,7 +1717,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                 perks: 'Kursi bernomor, Snack box, Merchandise eksklusif',
                                 isRefundable: true,
                                 whatsIncluded: 'Jalur Fast-Track VIP, Kursi Bernomor, Exclusive Merch & Snack Box',
-                                saleStartAt: nowIso,
+                                saleStartAt: nowLocal,
                                 saleEndAt: startDate ? `${startDate}T${startTime || '18:00'}` : '',
                               },
                             ]);
@@ -1691,7 +1729,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            const nowIso = new Date().toISOString().slice(0, 16);
+                            const nowLocal = toDatetimeLocal(new Date().toISOString());
                             setTicketCategories([
                               ...ticketCategories,
                               {
@@ -1703,7 +1741,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                 perks: 'Standing area dekat panggung utama, wristband',
                                 isRefundable: false,
                                 whatsIncluded: 'Akses Festival Pit dekat panggung utama, wristband resmi festival',
-                                saleStartAt: nowIso,
+                                saleStartAt: nowLocal,
                                 saleEndAt: startDate ? `${startDate}T${startTime || '18:00'}` : '',
                               },
                             ]);
@@ -1715,7 +1753,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            const nowIso = new Date().toISOString().slice(0, 16);
+                            const nowLocal = toDatetimeLocal(new Date().toISOString());
                             setTicketCategories([
                               ...ticketCategories,
                               {
@@ -1727,7 +1765,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                 perks: 'Harga spesial kuota terbatas',
                                 isRefundable: false,
                                 whatsIncluded: 'Akses masuk venue konser tribun, kuota early bird',
-                                saleStartAt: nowIso,
+                                saleStartAt: nowLocal,
                                 saleEndAt: startDate ? `${startDate}T${startTime || '18:00'}` : '',
                               },
                             ]);
@@ -1739,7 +1777,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                         <button
                           type="button"
                           onClick={() => {
-                            const nowIso = new Date().toISOString().slice(0, 16);
+                            const nowLocal = toDatetimeLocal(new Date().toISOString());
                             setTicketCategories([
                               ...ticketCategories,
                               {
@@ -1751,7 +1789,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                 perks: 'Akses standar',
                                 isRefundable: false,
                                 whatsIncluded: 'Akses standar area venue acara',
-                                saleStartAt: nowIso,
+                                saleStartAt: nowLocal,
                                 saleEndAt: startDate ? `${startDate}T${startTime || '18:00'}` : '',
                               },
                             ]);
@@ -2004,7 +2042,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                 <label className="text-[10px] font-bold text-neutral-500">Mulai War Tiket</label>
                                 <input
                                   type="datetime-local"
-                                  value={tc.saleStartAt || ''}
+                                  value={toDatetimeLocal(tc.saleStartAt)}
                                   onChange={(e) => {
                                     const next = [...ticketCategories];
                                     next[idx].saleStartAt = e.target.value;
@@ -2017,7 +2055,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                 <label className="text-[10px] font-bold text-neutral-500">Selesai War Tiket</label>
                                 <input
                                   type="datetime-local"
-                                  value={tc.saleEndAt || ''}
+                                  value={toDatetimeLocal(tc.saleEndAt)}
                                   onChange={(e) => {
                                     const next = [...ticketCategories];
                                     next[idx].saleEndAt = e.target.value;
