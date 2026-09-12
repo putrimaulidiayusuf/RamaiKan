@@ -65,7 +65,7 @@ import {
 } from 'lucide-react';
 import { Pagination } from '../../components/common/Pagination';
 import organizerService from '../../api/organizerService';
-import { EventStudioModal, type EventStudioData } from '../../components/organizer/EventStudioModal';
+import { EventStudioModal, type EventStudioData, toDatetimeLocal } from '../../components/organizer/EventStudioModal';
 import { ConfirmActionModal } from '../../components/common/ConfirmActionModal';
 
 const getDefaultStartAt = () => new Date(Date.now() + 86400000).toISOString().slice(0, 16);
@@ -485,8 +485,8 @@ export const OrganizerDashboardPage = () => {
         perks: c.whatsIncluded || c.description || 'Akses Masuk Event',
         whatsIncluded: c.whatsIncluded || c.description || 'Akses Masuk Event',
         isRefundable: c.isRefundable ?? false,
-        saleStartAt: c.saleStartAt || event.startAt,
-        saleEndAt: c.saleEndAt || event.endAt,
+        saleStartAt: toDatetimeLocal(c.saleStartAt || event.startAt),
+        saleEndAt: toDatetimeLocal(c.saleEndAt || event.endAt),
       })),
       schedules: loadedSchedules.map((s: any) => ({
         id: s.id,
@@ -546,24 +546,33 @@ export const OrganizerDashboardPage = () => {
         },
       });
 
-      // Synchronize Categories: Create newly added categories
+      // Synchronize Categories: Update existing and create newly added categories
       try {
         const existingCats = await organizerService.listEventCategories(eventId);
-        const existingCatNames = new Set((existingCats || []).map((c: any) => c.name.toLowerCase()));
         for (const tc of studioData.ticketCategories) {
-          if (!existingCatNames.has(tc.name.toLowerCase())) {
+          const matchedCat = (existingCats || []).find(
+            (c: any) =>
+              ((tc as any).id && c.id === (tc as any).id) ||
+              c.name.trim().toLowerCase() === tc.name.trim().toLowerCase()
+          );
+
+          const catPayload = {
+            name: tc.name,
+            description: `${tc.section || 'General Area'} (${tc.posture || 'DUDUK'}) - Perks: ${tc.perks || 'Akses'}`,
+            price: tc.price,
+            capacity: tc.capacity,
+            isRefundable: tc.isRefundable ?? false,
+            whatsIncluded: tc.whatsIncluded || tc.perks || 'Akses masuk event',
+            saleStartAt: formatIsoDate(tc.saleStartAt) || formatIsoDate(studioData.startAt),
+            saleEndAt: formatIsoDate(tc.saleEndAt) || formatIsoDate(studioData.endAt),
+          };
+
+          if (matchedCat) {
+            await organizerService.updateTicketCategory(eventId, matchedCat.id, catPayload);
+          } else {
             await createCategoryMutation.mutateAsync({
               eventId,
-              payload: {
-                name: tc.name,
-                description: `${tc.section || 'General Area'} (${tc.posture || 'DUDUK'}) - Perks: ${tc.perks || 'Akses'}`,
-                price: tc.price,
-                capacity: tc.capacity,
-                isRefundable: tc.isRefundable ?? false,
-                whatsIncluded: tc.whatsIncluded || tc.perks || 'Akses masuk event',
-                saleStartAt: formatIsoDate(tc.saleStartAt) || formatIsoDate(studioData.startAt),
-                saleEndAt: formatIsoDate(tc.saleEndAt) || formatIsoDate(studioData.endAt),
-              },
+              payload: catPayload,
             });
           }
         }
@@ -619,10 +628,11 @@ export const OrganizerDashboardPage = () => {
         }
       }
 
-      queryClient.invalidateQueries({ queryKey: ['organizer-events'] });
-      queryClient.invalidateQueries({ queryKey: ['event-categories', eventId] });
-      queryClient.invalidateQueries({ queryKey: ['event-schedules', eventId] });
-      queryClient.invalidateQueries({ queryKey: ['event-gates', eventId] });
+      await queryClient.invalidateQueries({ queryKey: ['organizer-events'] });
+      await queryClient.invalidateQueries({ queryKey: ['event-categories', eventId] });
+      await queryClient.invalidateQueries({ queryKey: ['event-schedules', eventId] });
+      await queryClient.invalidateQueries({ queryKey: ['event-gates', eventId] });
+      await refetchEvents();
     } else {
       const newEvent = await createEventMutation.mutateAsync({
         title: studioData.title,
@@ -703,10 +713,11 @@ export const OrganizerDashboardPage = () => {
           }
         }
 
-        queryClient.invalidateQueries({ queryKey: ['organizer-events'] });
-        queryClient.invalidateQueries({ queryKey: ['event-categories', createdEventId] });
-        queryClient.invalidateQueries({ queryKey: ['event-schedules', createdEventId] });
-        queryClient.invalidateQueries({ queryKey: ['event-gates', createdEventId] });
+        await queryClient.invalidateQueries({ queryKey: ['organizer-events'] });
+        await queryClient.invalidateQueries({ queryKey: ['event-categories', createdEventId] });
+        await queryClient.invalidateQueries({ queryKey: ['event-schedules', createdEventId] });
+        await queryClient.invalidateQueries({ queryKey: ['event-gates', createdEventId] });
+        await refetchEvents();
       }
     }
 
@@ -2036,7 +2047,7 @@ export const OrganizerDashboardPage = () => {
                                 Promosi
                               </button>
 
-                              {(event.status === 'DRAFT' || (event.status === 'PUBLISHED' && !event.isVerified)) && (
+                              {event.status === 'DRAFT' && (
                                 <button
                                   type="button"
                                   onClick={() => {
