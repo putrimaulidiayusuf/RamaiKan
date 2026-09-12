@@ -35,6 +35,10 @@ export const useCreateUser = () => {
     mutationFn: (payload: CreateUserPayload) => adminService.createUser(payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-access-codes'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-organizers'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-vendors'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-subscriptions'] });
       queryClient.invalidateQueries({ queryKey: ['admin-dashboard-overview'] });
     },
   });
@@ -47,6 +51,10 @@ export const useUpdateUser = () => {
       adminService.updateUser(id, payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-access-codes'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-organizers'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-vendors'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-subscriptions'] });
       queryClient.invalidateQueries({ queryKey: ['admin-dashboard-overview'] });
     },
   });
@@ -62,6 +70,7 @@ export const useDeleteUser = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-access-codes'] });
       queryClient.invalidateQueries({ queryKey: ['admin-organizers'] });
       queryClient.invalidateQueries({ queryKey: ['admin-vendors'] });
       queryClient.invalidateQueries({ queryKey: ['admin-subscriptions'] });
@@ -76,6 +85,7 @@ export const useRestoreUser = () => {
     mutationFn: (id: string) => adminService.restoreUser(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-access-codes'] });
       queryClient.invalidateQueries({ queryKey: ['admin-organizers'] });
       queryClient.invalidateQueries({ queryKey: ['admin-vendors'] });
       queryClient.invalidateQueries({ queryKey: ['admin-subscriptions'] });
@@ -153,6 +163,8 @@ export const useCreateOrganizer = () => {
   return useMutation({
     mutationFn: (payload: CreateOrganizerPayload) => adminService.createOrganizer(payload),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-access-codes'] });
       queryClient.invalidateQueries({ queryKey: ['admin-organizers'] });
       queryClient.invalidateQueries({ queryKey: ['admin-subscriptions'] });
       queryClient.invalidateQueries({ queryKey: ['admin-dashboard-overview'] });
@@ -171,6 +183,8 @@ export const useCreateVendor = () => {
   return useMutation({
     mutationFn: (payload: CreateVendorPayload) => adminService.createVendor(payload),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-access-codes'] });
       queryClient.invalidateQueries({ queryKey: ['admin-vendors'] });
       queryClient.invalidateQueries({ queryKey: ['admin-subscriptions'] });
       queryClient.invalidateQueries({ queryKey: ['admin-dashboard-overview'] });
@@ -178,11 +192,34 @@ export const useCreateVendor = () => {
   });
 };
 
-export const useAdminVenues = (page = 1, limit = 10, search = '') =>
+export const useAdminVenues = (page = 1, limit = 10, search = '', status = 'ALL') =>
   useQuery({
-    queryKey: ['admin-venues', page, limit, search],
-    queryFn: () => adminService.listVenues(page, limit, search),
+    queryKey: ['admin-venues', page, limit, search, status],
+    queryFn: () => adminService.listVenues(page, limit, search, status),
   });
+
+export const useUpdateVenueStatus = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, status }: { id: string; status: 'ACTIVE' | 'INACTIVE' }) =>
+      adminService.updateVenueStatus(id, status),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-venues'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-dashboard-overview'] });
+    },
+  });
+};
+
+export const useDeleteVenue = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => adminService.deleteVenue(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-venues'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-dashboard-overview'] });
+    },
+  });
+};
 
 export const useAdminSubscriptions = (page = 1, limit = 10, status = 'ALL', accountType = 'ALL', search = '') =>
   useQuery({
@@ -196,6 +233,8 @@ export const useUpdateSubscription = () => {
     mutationFn: ({ id, payload }: { id: string; payload: UpdateSubscriptionPayload }) =>
       adminService.updateSubscription(id, payload),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-users'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-access-codes'] });
       queryClient.invalidateQueries({ queryKey: ['admin-subscriptions'] });
       queryClient.invalidateQueries({ queryKey: ['admin-organizers'] });
       queryClient.invalidateQueries({ queryKey: ['admin-vendors'] });

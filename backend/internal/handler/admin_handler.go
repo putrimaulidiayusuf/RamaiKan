@@ -15,6 +15,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/database"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/model"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/service"
 	"golang.org/x/crypto/bcrypt"
@@ -89,6 +90,7 @@ func calcTotalPages(total int64, limit int) int {
 // GetDashboardOverview returns global real platform statistics from the database.
 // GET /admin/dashboard/overview
 func (h *AdminHandler) GetDashboardOverview(c *gin.Context) {
+	database.ReconcileRoleIntegrity(h.db)
 	var totalVisitors int64
 	var totalOrganizers int64
 	var totalVendors int64
@@ -107,7 +109,7 @@ func (h *AdminHandler) GetDashboardOverview(c *gin.Context) {
 	h.db.Model(&model.User{}).Where("role = ? AND deleted_at IS NULL", model.RoleVisitor).Count(&totalVisitors)
 	h.db.Table("organizers").Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").Where("organizers.status = 'ACTIVE'").Count(&totalOrganizers)
 	h.db.Table("vendors").Joins("JOIN users ON users.id = vendors.owner_id AND users.deleted_at IS NULL").Where("vendors.status = 'ACTIVE'").Count(&totalVendors)
-	h.db.Model(&model.Venue{}).Count(&totalVenues)
+	h.db.Table("venues").Joins("JOIN organizers ON organizers.id = venues.organizer_id").Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").Where("venues.status = 'ACTIVE' AND organizers.status = 'ACTIVE'").Count(&totalVenues)
 	h.db.Table("events").Joins("JOIN organizers ON organizers.id = events.organizer_id").Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").Where("events.status != ?", model.EventStatusCancelled).Count(&totalEvents)
 	h.db.Table("events").Joins("JOIN organizers ON organizers.id = events.organizer_id").Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").Where("events.status = ?", model.EventStatusPublished).Count(&activeEvents)
 	h.db.Table("events").Joins("JOIN organizers ON organizers.id = events.organizer_id").Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").Where("events.status = ?", model.EventStatusPendingReview).Count(&pendingEventReviews)
@@ -187,6 +189,7 @@ type OrganizerWithSubscriptionDTO struct {
 // ListOrganizers returns a paginated list of all organizers with their user and subscription info.
 // GET /admin/organizers
 func (h *AdminHandler) ListOrganizers(c *gin.Context) {
+	database.ReconcileRoleIntegrity(h.db)
 	page, limit := parsePage(c)
 	search := strings.TrimSpace(c.Query("search"))
 	statusFilter := strings.TrimSpace(c.Query("status"))
@@ -252,18 +255,18 @@ func (h *AdminHandler) ListOrganizers(c *gin.Context) {
 
 // CreateOrganizerRequest defines payload for Super Admin creating an Organizer account.
 type CreateOrganizerRequest struct {
-	Name                 string     `json:"name" binding:"required"`
-	CompanyName          string     `json:"companyName" binding:"required"`
-	IDCard               string     `json:"idCard"`
-	Location             string     `json:"location"`
-	Email                string     `json:"email" binding:"required,email"`
-	Phone                string     `json:"phone"`
-	Password             string     `json:"password" binding:"required,min=6"`
-	SubscriptionPlan     string     `json:"subscriptionPlan"`
-	SubscriptionDuration string     `json:"subscriptionDuration"`
-	StartDate            *time.Time `json:"startDate"`
-	EndDate              *time.Time `json:"endDate"`
-	ContractFile         *string    `json:"contractFile"`
+	Name                 string  `json:"name" binding:"required"`
+	CompanyName          string  `json:"companyName" binding:"required"`
+	IDCard               string  `json:"idCard"`
+	Location             string  `json:"location"`
+	Email                string  `json:"email" binding:"required,email"`
+	Phone                string  `json:"phone"`
+	Password             string  `json:"password" binding:"required,min=6"`
+	SubscriptionPlan     string  `json:"subscriptionPlan"`
+	SubscriptionDuration string  `json:"subscriptionDuration"`
+	StartDate            *string `json:"startDate"`
+	EndDate              *string `json:"endDate"`
+	ContractFile         *string `json:"contractFile"`
 }
 
 // CreateOrganizer provisions a new Organizer account with SaaS subscription and contract.
@@ -275,15 +278,19 @@ func (h *AdminHandler) CreateOrganizer(c *gin.Context) {
 		return
 	}
 
-	// Check if email already exists
+	// Check if email already exists (exclude soft-deleted users)
 	var existingCount int64
-	h.db.Model(&model.User{}).Where("email = ?", req.Email).Count(&existingCount)
+	h.db.Model(&model.User{}).Where("email = ? AND deleted_at IS NULL", req.Email).Count(&existingCount)
 	if existingCount > 0 {
 		h.respondError(c, http.StatusConflict, "EMAIL_EXISTS", "Alamat email sudah terdaftar di sistem.")
 		return
 	}
 
-	// Create Tenant for this Organizer
+	// Purge any soft-deleted user with the same email to avoid unique constraint violation
+	var oldDeletedUser model.User
+	if h.db.Where("email = ? AND deleted_at IS NOT NULL", req.Email).First(&oldDeletedUser).Error == nil {
+		_ = service.PermanentlyCascadeDeleteUser(h.db, oldDeletedUser.ID)
+	}
 	subdomainBase := strings.ToLower(strings.ReplaceAll(req.CompanyName, " ", ""))
 	if len(subdomainBase) > 20 {
 		subdomainBase = subdomainBase[:20]
@@ -312,26 +319,30 @@ func (h *AdminHandler) CreateOrganizer(c *gin.Context) {
 
 	// Determine initial subscription and account status
 	now := time.Now()
+	parsedEnd := parseFlexibleDate(req.EndDate)
 	subStatus := model.SubscriptionStatusActive
 	userStatus := model.StatusActive
-	if req.EndDate != nil && req.EndDate.Before(now) {
+	if parsedEnd != nil && parsedEnd.Before(now) {
 		subStatus = model.SubscriptionStatusExpired
 		userStatus = model.StatusInactive
 	}
 
 	// Create User
 	userID := uuid.New().String()
+	code := generateRandomAccessCode()
 	user := model.User{
-		ID:        userID,
-		TenantID:  &tenant.ID,
-		Name:      req.Name,
-		Email:     req.Email,
-		Password:  string(hashedPassword),
-		Phone:     &req.Phone,
-		Role:      model.RoleOrganizer,
-		Status:    userStatus,
-		CreatedAt: now,
-		UpdatedAt: now,
+		ID:         userID,
+		TenantID:   &tenant.ID,
+		Name:       req.Name,
+		Email:      req.Email,
+		Password:   string(hashedPassword),
+		Phone:      &req.Phone,
+		Role:       model.RoleOrganizer,
+		Provider:   "LOCAL",
+		AccessCode: &code,
+		Status:     userStatus,
+		CreatedAt:  now,
+		UpdatedAt:  now,
 	}
 	if err := h.db.Create(&user).Error; err != nil {
 		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal membuat akun user: "+err.Error())
@@ -371,8 +382,8 @@ func (h *AdminHandler) CreateOrganizer(c *gin.Context) {
 		UserID:           &userID,
 		AccountType:      "ORGANIZER",
 		Plan:             plan,
-		StartDate:        req.StartDate,
-		EndDate:          req.EndDate,
+		StartDate:        parseFlexibleDate(req.StartDate),
+		EndDate:          parsedEnd,
 		ContractDuration: &req.SubscriptionDuration,
 		ContractFile:     req.ContractFile,
 		Status:           subStatus,
@@ -415,6 +426,7 @@ type VendorWithSubscriptionDTO struct {
 // ListVendors returns a paginated list of all vendors with owner and subscription info.
 // GET /admin/vendors
 func (h *AdminHandler) ListVendors(c *gin.Context) {
+	database.ReconcileRoleIntegrity(h.db)
 	page, limit := parsePage(c)
 	search := strings.TrimSpace(c.Query("search"))
 	statusFilter := strings.TrimSpace(c.Query("status"))
@@ -489,16 +501,16 @@ type CreateVendorRequest struct {
 	Name                 string     `json:"name" binding:"required"`
 	OwnerName            string     `json:"ownerName" binding:"required"`
 	Type                 string     `json:"type" binding:"required"` // FOOD, MERCHANDISE, OTHERS
-	IDCard               string     `json:"idCard"`
-	Location             string     `json:"location"`
-	Email                string     `json:"email" binding:"required,email"`
-	Phone                string     `json:"phone"`
-	Password             string     `json:"password" binding:"required,min=6"`
-	SubscriptionPlan     string     `json:"subscriptionPlan"`
-	SubscriptionDuration string     `json:"subscriptionDuration"`
-	StartDate            *time.Time `json:"startDate"`
-	EndDate              *time.Time `json:"endDate"`
-	ContractFile         *string    `json:"contractFile"`
+	IDCard               string  `json:"idCard"`
+	Location             string  `json:"location"`
+	Email                string  `json:"email" binding:"required,email"`
+	Phone                string  `json:"phone"`
+	Password             string  `json:"password" binding:"required,min=6"`
+	SubscriptionPlan     string  `json:"subscriptionPlan"`
+	SubscriptionDuration string  `json:"subscriptionDuration"`
+	StartDate            *string `json:"startDate"`
+	EndDate              *string `json:"endDate"`
+	ContractFile         *string `json:"contractFile"`
 }
 
 // CreateVendor provisions a new Vendor account with SaaS subscription and contract.
@@ -510,15 +522,19 @@ func (h *AdminHandler) CreateVendor(c *gin.Context) {
 		return
 	}
 
-	// Check if email already exists
+	// Check if email already exists (exclude soft-deleted users)
 	var existingCount int64
-	h.db.Model(&model.User{}).Where("email = ?", req.Email).Count(&existingCount)
+	h.db.Model(&model.User{}).Where("email = ? AND deleted_at IS NULL", req.Email).Count(&existingCount)
 	if existingCount > 0 {
 		h.respondError(c, http.StatusConflict, "EMAIL_EXISTS", "Alamat email sudah terdaftar di sistem.")
 		return
 	}
 
-	// Find default master tenant and master organizer for vendor association
+	// Purge any soft-deleted user with the same email to avoid unique constraint violation
+	var oldDeletedVendorUser model.User
+	if h.db.Where("email = ? AND deleted_at IS NOT NULL", req.Email).First(&oldDeletedVendorUser).Error == nil {
+		_ = service.PermanentlyCascadeDeleteUser(h.db, oldDeletedVendorUser.ID)
+	}
 	var masterTenant model.Tenant
 	if err := h.db.Order("created_at ASC").First(&masterTenant).Error; err != nil {
 		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Tenant platform belum tersedia.")
@@ -540,26 +556,30 @@ func (h *AdminHandler) CreateVendor(c *gin.Context) {
 
 	// Determine initial subscription and account status
 	now := time.Now()
+	parsedEnd := parseFlexibleDate(req.EndDate)
 	subStatus := model.SubscriptionStatusActive
 	userStatus := model.StatusActive
-	if req.EndDate != nil && req.EndDate.Before(now) {
+	if parsedEnd != nil && parsedEnd.Before(now) {
 		subStatus = model.SubscriptionStatusExpired
 		userStatus = model.StatusInactive
 	}
 
 	// Create User
 	userID := uuid.New().String()
+	code := generateRandomAccessCode()
 	user := model.User{
-		ID:        userID,
-		TenantID:  &masterTenant.ID,
-		Name:      req.OwnerName,
-		Email:     req.Email,
-		Password:  string(hashedPassword),
-		Phone:     &req.Phone,
-		Role:      model.RoleVendor,
-		Status:    userStatus,
-		CreatedAt: now,
-		UpdatedAt: now,
+		ID:         userID,
+		TenantID:   &masterTenant.ID,
+		Name:       req.OwnerName,
+		Email:      req.Email,
+		Password:   string(hashedPassword),
+		Phone:      &req.Phone,
+		Role:       model.RoleVendor,
+		Provider:   "LOCAL",
+		AccessCode: &code,
+		Status:     userStatus,
+		CreatedAt:  now,
+		UpdatedAt:  now,
 	}
 	if err := h.db.Create(&user).Error; err != nil {
 		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal membuat akun user: "+err.Error())
@@ -602,8 +622,8 @@ func (h *AdminHandler) CreateVendor(c *gin.Context) {
 		UserID:           &userID,
 		AccountType:      "VENDOR",
 		Plan:             plan,
-		StartDate:        req.StartDate,
-		EndDate:          req.EndDate,
+		StartDate:        parseFlexibleDate(req.StartDate),
+		EndDate:          parsedEnd,
 		ContractDuration: &req.SubscriptionDuration,
 		ContractFile:     req.ContractFile,
 		Status:           subStatus,
@@ -640,6 +660,7 @@ func (h *AdminHandler) CreateVendor(c *gin.Context) {
 func (h *AdminHandler) ListVenues(c *gin.Context) {
 	page, limit := parsePage(c)
 	search := strings.TrimSpace(c.Query("search"))
+	status := strings.TrimSpace(c.Query("status"))
 
 	var venues []model.Venue
 	var total int64
@@ -650,6 +671,10 @@ func (h *AdminHandler) ListVenues(c *gin.Context) {
 		searchPattern := "%" + search + "%"
 		q = q.Where("venues.name LIKE ? OR venues.city LIKE ? OR venues.address LIKE ?",
 			searchPattern, searchPattern, searchPattern)
+	}
+
+	if status != "" && status != "ALL" {
+		q = q.Where("venues.status = ?", status)
 	}
 
 	if err := q.Count(&total).Error; err != nil {
@@ -675,10 +700,90 @@ func (h *AdminHandler) ListVenues(c *gin.Context) {
 	})
 }
 
+// UpdateVenueStatus allows Super Admin to toggle or update a venue's status.
+// PATCH /admin/venues/:id/status
+func (h *AdminHandler) UpdateVenueStatus(c *gin.Context) {
+	id := c.Param("id")
+
+	var req struct {
+		Status string `json:"status" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", "Field status diperlukan (ACTIVE atau INACTIVE).")
+		return
+	}
+
+	req.Status = strings.ToUpper(strings.TrimSpace(req.Status))
+	if req.Status != "ACTIVE" && req.Status != "INACTIVE" {
+		h.respondError(c, http.StatusBadRequest, "INVALID_STATUS", "Status harus bernilai ACTIVE atau INACTIVE.")
+		return
+	}
+
+	var venue model.Venue
+	if err := h.db.Where("id = ?", id).First(&venue).Error; err != nil {
+		h.respondError(c, http.StatusNotFound, "NOT_FOUND", "Venue tidak ditemukan.")
+		return
+	}
+
+	venue.Status = req.Status
+	venue.UpdatedAt = time.Now()
+	if err := h.db.Save(&venue).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal memperbarui status venue: "+err.Error())
+		return
+	}
+
+	h.recordAuditLog(c, "VENUE_STATUS_UPDATED", "VENUE", &id,
+		fmt.Sprintf("Super Admin mengubah status venue %s (%s) menjadi %s", venue.Name, venue.City, req.Status))
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": fmt.Sprintf("Status venue '%s' berhasil diubah menjadi %s.", venue.Name, req.Status),
+		"data":    venue,
+	})
+}
+
+// DeleteVenue allows Super Admin to delete a venue.
+// DELETE /admin/venues/:id
+func (h *AdminHandler) DeleteVenue(c *gin.Context) {
+	id := c.Param("id")
+
+	var venue model.Venue
+	if err := h.db.Where("id = ?", id).First(&venue).Error; err != nil {
+		h.respondError(c, http.StatusNotFound, "NOT_FOUND", "Venue tidak ditemukan.")
+		return
+	}
+
+	// Check if active events are currently scheduled at this venue
+	var activeEventCount int64
+	h.db.Model(&model.Event{}).Where("venue_id = ? AND status IN (?, ?)", id, model.EventStatusPublished, model.EventStatusDraft).Count(&activeEventCount)
+	if activeEventCount > 0 {
+		h.respondError(c, http.StatusBadRequest, "VENUE_IN_USE",
+			fmt.Sprintf("Venue tidak dapat dihapus karena masih digunakan oleh %d event aktif. Batalkan atau ubah lokasi event terlebih dahulu.", activeEventCount))
+		return
+	}
+
+	// Clean up related gates and seat_maps before deleting venue
+	h.db.Exec("DELETE FROM gates WHERE venue_id = ?", id)
+	h.db.Exec("DELETE FROM seat_maps WHERE venue_id = ?", id)
+
+	if err := h.db.Delete(&venue).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal menghapus venue: "+err.Error())
+		return
+	}
+
+	h.recordAuditLog(c, "VENUE_DELETED", "VENUE", &id,
+		fmt.Sprintf("Super Admin menghapus venue: %s (%s)", venue.Name, venue.City))
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": fmt.Sprintf("Venue '%s' berhasil dihapus.", venue.Name),
+	})
+}
+
 // ListSubscriptions returns a paginated list of all platform subscriptions.
 // GET /admin/subscriptions
 func (h *AdminHandler) ListSubscriptions(c *gin.Context) {
-	h.reconcileMissingSubscriptions()
+	database.ReconcileRoleIntegrity(h.db)
 	page, limit := parsePage(c)
 	statusFilter := strings.TrimSpace(c.Query("status"))
 	typeFilter := strings.TrimSpace(c.Query("accountType"))
@@ -1224,15 +1329,44 @@ func (h *AdminHandler) RejectPromotion(c *gin.Context) {
 // SUPER ADMIN USER MANAGEMENT CRUD (VISITOR, ORGANIZER, GATE_STAFF, VENDOR, SUPER_ADMIN)
 // =========================================================================
 
+// parseFlexibleDate safely parses date strings with multiple standard formats.
+func parseFlexibleDate(s *string) *time.Time {
+	if s == nil || strings.TrimSpace(*s) == "" {
+		return nil
+	}
+	str := strings.TrimSpace(*s)
+	formats := []string{
+		time.RFC3339,
+		"2006-01-02T15:04:05.000Z07:00",
+		"2006-01-02T15:04:05Z07:00",
+		"2006-01-02T15:04:05.000Z",
+		"2006-01-02T15:04:05Z",
+		"2006-01-02 15:04:05",
+		"2006-01-02T15:04:05",
+		"2006-01-02",
+	}
+	for _, f := range formats {
+		if t, err := time.Parse(f, str); err == nil {
+			return &t
+		}
+	}
+	return nil
+}
+
 // CreateUserRequest defines body for creating any user by Super Admin.
 type CreateUserRequest struct {
-	Name       string  `json:"name" binding:"required"`
-	Email      string  `json:"email" binding:"required,email"`
-	Phone      *string `json:"phone"`
-	Password   string  `json:"password" binding:"required,min=6"`
-	Role       string  `json:"role" binding:"required"`
-	Status     *string `json:"status"`
-	AccessCode *string `json:"accessCode"`
+	Name                 string  `json:"name" binding:"required"`
+	Email                string  `json:"email" binding:"required,email"`
+	Phone                *string `json:"phone"`
+	Password             string  `json:"password" binding:"required,min=6"`
+	Role                 string  `json:"role" binding:"required"`
+	Status               *string `json:"status"`
+	AccessCode           *string `json:"accessCode"`
+	SubscriptionPlan     *string `json:"subscriptionPlan"`
+	SubscriptionDuration *string `json:"subscriptionDuration"`
+	StartDate            *string `json:"startDate"`
+	EndDate              *string `json:"endDate"`
+	ContractFile         *string `json:"contractFile"`
 }
 
 // UpdateUserRequest defines body for editing user details or status.
@@ -1250,6 +1384,7 @@ type UpdateUserRequest struct {
 // Super Admin excludes internal operational roles (GATE_STAFF and CASHIER).
 // GET /admin/users
 func (h *AdminHandler) ListUsers(c *gin.Context) {
+	database.ReconcileRoleIntegrity(h.db)
 	page, limit := parsePage(c)
 	search := strings.TrimSpace(c.Query("search"))
 	role := strings.TrimSpace(c.Query("role"))
@@ -1335,12 +1470,18 @@ func (h *AdminHandler) CreateUser(c *gin.Context) {
 		return
 	}
 
-	// Check if email already registered
+	// Check if email already registered (exclude soft-deleted users)
 	var existingCount int64
-	h.db.Model(&model.User{}).Where("email = ?", req.Email).Count(&existingCount)
+	h.db.Model(&model.User{}).Where("email = ? AND deleted_at IS NULL", req.Email).Count(&existingCount)
 	if existingCount > 0 {
 		h.respondError(c, http.StatusConflict, "EMAIL_EXISTS", "Alamat email sudah terdaftar.")
 		return
+	}
+
+	// Purge any soft-deleted user with the same email to avoid unique constraint violation
+	var oldDeletedGenericUser model.User
+	if h.db.Where("email = ? AND deleted_at IS NOT NULL", req.Email).First(&oldDeletedGenericUser).Error == nil {
+		_ = service.PermanentlyCascadeDeleteUser(h.db, oldDeletedGenericUser.ID)
 	}
 
 	hashedPassword, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
@@ -1364,12 +1505,19 @@ func (h *AdminHandler) CreateUser(c *gin.Context) {
 		accessCode = &code
 	}
 
+	// Clean phone
+	var phone *string
+	if req.Phone != nil && strings.TrimSpace(*req.Phone) != "" {
+		p := strings.TrimSpace(*req.Phone)
+		phone = &p
+	}
+
 	newUser := model.User{
 		ID:         uuid.New().String(),
-		Name:       req.Name,
-		Email:      req.Email,
+		Name:       strings.TrimSpace(req.Name),
+		Email:      strings.TrimSpace(req.Email),
 		Password:   string(hashedPassword),
-		Phone:      req.Phone,
+		Phone:      phone,
 		Role:       req.Role,
 		Provider:   "LOCAL",
 		AccessCode: accessCode,
@@ -1400,7 +1548,7 @@ func (h *AdminHandler) CreateUser(c *gin.Context) {
 		newUser.TenantID = &tenant.ID
 	case model.RoleVendor:
 		var masterTenant model.Tenant
-		if err := h.db.Order("created_at ASC").First(&masterTenant).Error; err == nil {
+		if err := h.db.Order("created_at ASC").First(&masterTenant).Error; err == nil && masterTenant.ID != "" {
 			newUser.TenantID = &masterTenant.ID
 		}
 	}
@@ -1412,7 +1560,43 @@ func (h *AdminHandler) CreateUser(c *gin.Context) {
 
 	// Create linked Organizer or Vendor and initial Subscription
 	now := time.Now()
-	dur := "12 Bulan"
+	plan := "PRO"
+	if req.SubscriptionPlan != nil && *req.SubscriptionPlan != "" {
+		plan = strings.ToUpper(strings.TrimSpace(*req.SubscriptionPlan))
+	}
+	dur := "1 Month"
+	if req.SubscriptionDuration != nil && *req.SubscriptionDuration != "" {
+		dur = strings.TrimSpace(*req.SubscriptionDuration)
+	}
+
+	startDate := parseFlexibleDate(req.StartDate)
+	if startDate == nil {
+		startDate = &now
+	}
+	endDate := parseFlexibleDate(req.EndDate)
+	if endDate == nil {
+		var days int
+		switch dur {
+		case "1 Month", "1 Bulan":
+			days = 30
+		case "3 Months", "3 Bulan":
+			days = 90
+		case "6 Months", "6 Bulan":
+			days = 180
+		case "12 Months", "12 Bulan", "1 Year", "1 Tahun":
+			days = 365
+		default:
+			days = 30
+		}
+		calcEnd := startDate.AddDate(0, 0, days)
+		endDate = &calcEnd
+	}
+
+	subStatus := model.SubscriptionStatusActive
+	if endDate != nil && endDate.Before(now) {
+		subStatus = model.SubscriptionStatusExpired
+	}
+
 	if req.Role == model.RoleOrganizer && createdTenant != nil {
 		organizer := model.Organizer{
 			ID:          uuid.New().String(),
@@ -1431,43 +1615,57 @@ func (h *AdminHandler) CreateUser(c *gin.Context) {
 			TenantID:         &createdTenant.ID,
 			UserID:           &newUser.ID,
 			AccountType:      "ORGANIZER",
-			Plan:             "PRO",
+			Plan:             plan,
 			ContractDuration: &dur,
-			Status:           model.SubscriptionStatusActive,
+			StartDate:        startDate,
+			EndDate:          endDate,
+			ContractFile:     req.ContractFile,
+			Status:           subStatus,
 			CreatedAt:        now,
 			UpdatedAt:        now,
 		}).Error
 	} else if req.Role == model.RoleVendor {
+		var masterTenant model.Tenant
+		_ = h.db.Order("created_at ASC").First(&masterTenant).Error
 		var masterOrganizer model.Organizer
 		_ = h.db.Order("created_at ASC").First(&masterOrganizer).Error
 		var tid string
-		if newUser.TenantID != nil {
+		if newUser.TenantID != nil && *newUser.TenantID != "" {
 			tid = *newUser.TenantID
+		} else if masterTenant.ID != "" {
+			tid = masterTenant.ID
+			newUser.TenantID = &masterTenant.ID
+			_ = h.db.Model(&newUser).Update("tenant_id", masterTenant.ID).Error
 		}
 
-		vendor := model.Vendor{
-			ID:          uuid.New().String(),
-			TenantID:    tid,
-			OrganizerID: masterOrganizer.ID,
-			OwnerID:     &newUser.ID,
-			Name:        newUser.Name + " Store",
-			Phone:       newUser.Phone,
-			Email:       &newUser.Email,
-			Type:        "FOOD",
-			Status:      "ACTIVE",
-			CreatedAt:   now,
-			UpdatedAt:   now,
+		if masterOrganizer.ID != "" && tid != "" {
+			vendor := model.Vendor{
+				ID:          uuid.New().String(),
+				TenantID:    tid,
+				OrganizerID: masterOrganizer.ID,
+				OwnerID:     &newUser.ID,
+				Name:        newUser.Name + " Store",
+				Phone:       newUser.Phone,
+				Email:       &newUser.Email,
+				Type:        "FOOD",
+				Status:      "ACTIVE",
+				CreatedAt:   now,
+				UpdatedAt:   now,
+			}
+			_ = h.db.Create(&vendor).Error
 		}
-		_ = h.db.Create(&vendor).Error
 
 		_ = h.db.Create(&model.Subscription{
 			ID:               uuid.New().String(),
 			TenantID:         newUser.TenantID,
 			UserID:           &newUser.ID,
 			AccountType:      "VENDOR",
-			Plan:             "PRO",
+			Plan:             plan,
 			ContractDuration: &dur,
-			Status:           model.SubscriptionStatusActive,
+			StartDate:        startDate,
+			EndDate:          endDate,
+			ContractFile:     req.ContractFile,
+			Status:           subStatus,
 			CreatedAt:        now,
 			UpdatedAt:        now,
 		}).Error
@@ -1726,7 +1924,7 @@ func (h *AdminHandler) DeleteUser(c *gin.Context) {
 	_ = h.db.Model(&model.Vendor{}).Where("owner_id = ?", id).Update("status", "INACTIVE").Error
 	_ = h.db.Model(&model.Subscription{}).Where("user_id = ?", id).Update("status", model.SubscriptionStatusInactive).Error
 
-	// Also cancel events and clear promotion status for this user's organizers so they vanish from active views
+	// Also cancel events, deactive venues, and clear promotion status for this user's organizers so they vanish from active views
 	var userOrgIDs []string
 	h.db.Model(&model.Organizer{}).Where("user_id = ?", id).Pluck("id", &userOrgIDs)
 	if len(userOrgIDs) > 0 {
@@ -1734,6 +1932,7 @@ func (h *AdminHandler) DeleteUser(c *gin.Context) {
 			"status":           model.EventStatusCancelled,
 			"promotion_status": model.PromotionStatusNone,
 		}).Error
+		_ = h.db.Model(&model.Venue{}).Where("organizer_id IN (?)", userOrgIDs).Update("status", "INACTIVE").Error
 	}
 
 	h.recordAuditLog(c, "USER_SOFT_DELETED", "USER", &id,
@@ -1776,12 +1975,13 @@ func (h *AdminHandler) RestoreUser(c *gin.Context) {
 	_ = h.db.Model(&model.Vendor{}).Where("owner_id = ?", id).Update("status", "ACTIVE").Error
 	_ = h.db.Model(&model.Subscription{}).Where("user_id = ? AND (end_date IS NULL OR end_date > ?)", id, now).Update("status", model.SubscriptionStatusActive).Error
 
-	// Reactivate events to DRAFT so organizer can manage them again
+	// Reactivate events to DRAFT and venues to ACTIVE so organizer can manage them again
 	var restoreOrgIDs []string
 	h.db.Model(&model.Organizer{}).Where("user_id = ?", id).Pluck("id", &restoreOrgIDs)
 	if len(restoreOrgIDs) > 0 {
 		_ = h.db.Model(&model.Event{}).Where("organizer_id IN (?) AND status = ?", restoreOrgIDs, model.EventStatusCancelled).
 			Update("status", model.EventStatusDraft).Error
+		_ = h.db.Model(&model.Venue{}).Where("organizer_id IN (?)", restoreOrgIDs).Update("status", "ACTIVE").Error
 	}
 
 	h.recordAuditLog(c, "USER_RESTORED", "USER", &id,
@@ -1898,6 +2098,7 @@ type SetAccessCodeRequest struct {
 // ListAccessCodes returns users with access codes (Visitor, Organizer, Vendor).
 // GET /admin/access-codes
 func (h *AdminHandler) ListAccessCodes(c *gin.Context) {
+	database.ReconcileRoleIntegrity(h.db)
 	page, limit := parsePage(c)
 	search := strings.TrimSpace(c.Query("search"))
 	role := strings.TrimSpace(c.Query("role"))
