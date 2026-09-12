@@ -370,6 +370,9 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 
 			// Venues (Master Lokasi)
 			adminGroup.GET("/venues", adminHandler.ListVenues)
+			adminGroup.POST("/venues", adminHandler.CreateVenue)
+			adminGroup.GET("/venues/:id", adminHandler.GetVenue)
+			adminGroup.PATCH("/venues/:id", adminHandler.UpdateVenue)
 			adminGroup.PATCH("/venues/:id/status", adminHandler.UpdateVenueStatus)
 			adminGroup.DELETE("/venues/:id", adminHandler.DeleteVenue)
 

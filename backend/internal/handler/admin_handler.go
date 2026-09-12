@@ -700,6 +700,210 @@ func (h *AdminHandler) ListVenues(c *gin.Context) {
 	})
 }
 
+// CreateVenueAdminRequest defines payload for Super Admin creating a master venue.
+type CreateVenueAdminRequest struct {
+	OrganizerID string   `json:"organizerId"`
+	Name        string   `json:"name" binding:"required"`
+	Address     string   `json:"address" binding:"required"`
+	City        string   `json:"city" binding:"required"`
+	Capacity    int      `json:"capacity" binding:"required,gt=0"`
+	OpeningTime *string  `json:"openingTime"`
+	ClosingTime *string  `json:"closingTime"`
+	Latitude    *float64 `json:"latitude"`
+	Longitude   *float64 `json:"longitude"`
+	Status      string   `json:"status"`
+}
+
+// UpdateVenueAdminRequest defines payload for Super Admin updating a master venue.
+type UpdateVenueAdminRequest struct {
+	OrganizerID *string  `json:"organizerId"`
+	Name        *string  `json:"name"`
+	Address     *string  `json:"address"`
+	City        *string  `json:"city"`
+	Capacity    *int     `json:"capacity" binding:"omitempty,gt=0"`
+	OpeningTime *string  `json:"openingTime"`
+	ClosingTime *string  `json:"closingTime"`
+	Latitude    *float64 `json:"latitude"`
+	Longitude   *float64 `json:"longitude"`
+	Status      *string  `json:"status" binding:"omitempty,oneof=ACTIVE INACTIVE"`
+}
+
+// CreateVenue allows Super Admin to create a master venue.
+// POST /admin/venues
+func (h *AdminHandler) CreateVenue(c *gin.Context) {
+	var req CreateVenueAdminRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", "Data input venue tidak valid: "+err.Error())
+		return
+	}
+
+	req.Name = strings.TrimSpace(req.Name)
+	req.Address = strings.TrimSpace(req.Address)
+	req.City = strings.TrimSpace(req.City)
+	if req.Name == "" || req.Address == "" || req.City == "" {
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", "Nama venue, alamat, dan kota wajib diisi.")
+		return
+	}
+
+	var org model.Organizer
+	if req.OrganizerID != "" {
+		if err := h.db.Where("id = ?", req.OrganizerID).First(&org).Error; err != nil {
+			h.respondError(c, http.StatusBadRequest, "ORGANIZER_NOT_FOUND", "Organizer yang dipilih tidak ditemukan.")
+			return
+		}
+	} else {
+		// Default to first active organizer or first organizer created
+		if err := h.db.Where("status = 'ACTIVE'").Order("created_at ASC").First(&org).Error; err != nil {
+			if err2 := h.db.Order("created_at ASC").First(&org).Error; err2 != nil {
+				h.respondError(c, http.StatusInternalServerError, "NO_ORGANIZER", "Belum ada Organizer terdaftar untuk mengasosiasikan venue ini.")
+				return
+			}
+		}
+	}
+
+	status := "ACTIVE"
+	if strings.ToUpper(strings.TrimSpace(req.Status)) == "INACTIVE" {
+		status = "INACTIVE"
+	}
+
+	venueID := uuid.New().String()
+	now := time.Now()
+	venue := model.Venue{
+		ID:          venueID,
+		TenantID:    org.TenantID,
+		OrganizerID: org.ID,
+		Name:        req.Name,
+		Address:     req.Address,
+		City:        req.City,
+		Capacity:    req.Capacity,
+		OpeningTime: req.OpeningTime,
+		ClosingTime: req.ClosingTime,
+		Latitude:    req.Latitude,
+		Longitude:   req.Longitude,
+		Status:      status,
+		CreatedAt:   now,
+		UpdatedAt:   now,
+	}
+
+	if err := h.db.Create(&venue).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal menyimpan venue baru: "+err.Error())
+		return
+	}
+
+	_ = h.db.Preload("Organizer").Preload("Organizer.User").First(&venue, "id = ?", venueID)
+
+	h.recordAuditLog(c, "VENUE_CREATED", "VENUE", &venueID,
+		fmt.Sprintf("Super Admin menambahkan master venue baru: %s di kota %s (Kapasitas: %d)", venue.Name, venue.City, venue.Capacity))
+
+	c.JSON(http.StatusCreated, gin.H{
+		"success": true,
+		"message": fmt.Sprintf("Venue '%s' berhasil ditambahkan.", venue.Name),
+		"data":    venue,
+	})
+}
+
+// GetVenue returns a single venue detail for Super Admin.
+// GET /admin/venues/:id
+func (h *AdminHandler) GetVenue(c *gin.Context) {
+	id := c.Param("id")
+
+	var venue model.Venue
+	if err := h.db.Preload("Organizer").Preload("Organizer.User").Where("id = ?", id).First(&venue).Error; err != nil {
+		h.respondError(c, http.StatusNotFound, "NOT_FOUND", "Venue tidak ditemukan.")
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    venue,
+	})
+}
+
+// UpdateVenue allows Super Admin to update venue details.
+// PATCH /admin/venues/:id
+func (h *AdminHandler) UpdateVenue(c *gin.Context) {
+	id := c.Param("id")
+
+	var req UpdateVenueAdminRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", "Data update venue tidak valid: "+err.Error())
+		return
+	}
+
+	var venue model.Venue
+	if err := h.db.Where("id = ?", id).First(&venue).Error; err != nil {
+		h.respondError(c, http.StatusNotFound, "NOT_FOUND", "Venue tidak ditemukan.")
+		return
+	}
+
+	if req.OrganizerID != nil && *req.OrganizerID != "" && *req.OrganizerID != venue.OrganizerID {
+		var org model.Organizer
+		if err := h.db.Where("id = ?", *req.OrganizerID).First(&org).Error; err != nil {
+			h.respondError(c, http.StatusBadRequest, "ORGANIZER_NOT_FOUND", "Organizer yang dipilih tidak ditemukan.")
+			return
+		}
+		venue.OrganizerID = org.ID
+		venue.TenantID = org.TenantID
+	}
+
+	if req.Name != nil {
+		trimmed := strings.TrimSpace(*req.Name)
+		if trimmed != "" {
+			venue.Name = trimmed
+		}
+	}
+	if req.Address != nil {
+		trimmed := strings.TrimSpace(*req.Address)
+		if trimmed != "" {
+			venue.Address = trimmed
+		}
+	}
+	if req.City != nil {
+		trimmed := strings.TrimSpace(*req.City)
+		if trimmed != "" {
+			venue.City = trimmed
+		}
+	}
+	if req.Capacity != nil && *req.Capacity > 0 {
+		venue.Capacity = *req.Capacity
+	}
+	if req.OpeningTime != nil {
+		venue.OpeningTime = req.OpeningTime
+	}
+	if req.ClosingTime != nil {
+		venue.ClosingTime = req.ClosingTime
+	}
+	if req.Latitude != nil {
+		venue.Latitude = req.Latitude
+	}
+	if req.Longitude != nil {
+		venue.Longitude = req.Longitude
+	}
+	if req.Status != nil {
+		statusVal := strings.ToUpper(strings.TrimSpace(*req.Status))
+		if statusVal == "ACTIVE" || statusVal == "INACTIVE" {
+			venue.Status = statusVal
+		}
+	}
+
+	venue.UpdatedAt = time.Now()
+	if err := h.db.Save(&venue).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal memperbarui data venue: "+err.Error())
+		return
+	}
+
+	_ = h.db.Preload("Organizer").Preload("Organizer.User").First(&venue, "id = ?", id)
+
+	h.recordAuditLog(c, "VENUE_UPDATED", "VENUE", &id,
+		fmt.Sprintf("Super Admin memperbarui data venue: %s (%s)", venue.Name, venue.City))
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": fmt.Sprintf("Venue '%s' berhasil diperbarui.", venue.Name),
+		"data":    venue,
+	})
+}
+
 // UpdateVenueStatus allows Super Admin to toggle or update a venue's status.
 // PATCH /admin/venues/:id/status
 func (h *AdminHandler) UpdateVenueStatus(c *gin.Context) {
@@ -759,6 +963,15 @@ func (h *AdminHandler) DeleteVenue(c *gin.Context) {
 	if activeEventCount > 0 {
 		h.respondError(c, http.StatusBadRequest, "VENUE_IN_USE",
 			fmt.Sprintf("Venue tidak dapat dihapus karena masih digunakan oleh %d event aktif. Batalkan atau ubah lokasi event terlebih dahulu.", activeEventCount))
+		return
+	}
+
+	// Check if ANY events reference this venue (even cancelled/completed) to prevent foreign key violation
+	var totalEventCount int64
+	h.db.Model(&model.Event{}).Where("venue_id = ?", id).Count(&totalEventCount)
+	if totalEventCount > 0 {
+		h.respondError(c, http.StatusBadRequest, "VENUE_HISTORICAL_USE",
+			fmt.Sprintf("Venue tidak dapat dihapus permanen karena tercatat dalam riwayat %d event. Silakan ubah status venue menjadi INACTIVE agar tidak digunakan lagi.", totalEventCount))
 		return
 	}
 
