@@ -8,6 +8,8 @@ import type {
   OrganizerAdmin,
   VendorAdmin,
   VenueAdmin,
+  CreateVenueAdminPayload,
+  UpdateVenueAdminPayload,
   SubscriptionAdmin,
   AuditLogAdmin,
   CreateOrganizerPayload,
@@ -132,6 +134,21 @@ export const adminService = {
     const response = await apiClient.get<PaginatedResponse<VenueAdmin>>('/admin/venues', {
       params: { page, limit, search, status },
     });
+    return response.data;
+  },
+
+  createVenue: async (payload: CreateVenueAdminPayload) => {
+    const response = await apiClient.post<ApiResponse<VenueAdmin>>('/admin/venues', payload);
+    return response.data;
+  },
+
+  getVenue: async (id: string) => {
+    const response = await apiClient.get<ApiResponse<VenueAdmin>>(`/admin/venues/${id}`);
+    return response.data.data;
+  },
+
+  updateVenue: async (id: string, payload: UpdateVenueAdminPayload) => {
+    const response = await apiClient.patch<ApiResponse<VenueAdmin>>(`/admin/venues/${id}`, payload);
     return response.data;
   },
 

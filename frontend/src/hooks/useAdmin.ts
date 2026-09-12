@@ -3,6 +3,8 @@ import adminService from '../api/adminService';
 import type {
   CreateOrganizerPayload,
   CreateVendorPayload,
+  CreateVenueAdminPayload,
+  UpdateVenueAdminPayload,
   UpdateSubscriptionPayload,
   CreateUserPayload,
   UpdateUserPayload,
@@ -197,6 +199,29 @@ export const useAdminVenues = (page = 1, limit = 10, search = '', status = 'ALL'
     queryKey: ['admin-venues', page, limit, search, status],
     queryFn: () => adminService.listVenues(page, limit, search, status),
   });
+
+export const useCreateVenue = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: CreateVenueAdminPayload) => adminService.createVenue(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-venues'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-dashboard-overview'] });
+    },
+  });
+};
+
+export const useUpdateVenue = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: UpdateVenueAdminPayload }) =>
+      adminService.updateVenue(id, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-venues'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-dashboard-overview'] });
+    },
+  });
+};
 
 export const useUpdateVenueStatus = () => {
   const queryClient = useQueryClient();

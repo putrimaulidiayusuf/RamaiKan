@@ -87,14 +87,19 @@ export interface VendorAdmin {
 
 export interface VenueAdmin {
   id: string;
+  tenantId?: string;
+  organizerId?: string;
   name: string;
   address: string;
   city: string;
   capacity: number;
   openingTime?: string;
   closingTime?: string;
+  latitude?: number;
+  longitude?: number;
   status: string;
   createdAt: string;
+  updatedAt?: string;
   organizer?: {
     id: string;
     companyName: string;
@@ -103,6 +108,32 @@ export interface VenueAdmin {
       email: string;
     };
   };
+}
+
+export interface CreateVenueAdminPayload {
+  organizerId?: string;
+  name: string;
+  address: string;
+  city: string;
+  capacity: number;
+  openingTime?: string;
+  closingTime?: string;
+  latitude?: number;
+  longitude?: number;
+  status?: string;
+}
+
+export interface UpdateVenueAdminPayload {
+  organizerId?: string;
+  name?: string;
+  address?: string;
+  city?: string;
+  capacity?: number;
+  openingTime?: string;
+  closingTime?: string;
+  latitude?: number;
+  longitude?: number;
+  status?: string;
 }
 
 export interface SubscriptionAdmin {

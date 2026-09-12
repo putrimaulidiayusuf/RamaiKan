@@ -24,11 +24,13 @@ import {
   useBatchGenerateAccessCodes,
   useRestoreUser,
   useAdminVenues,
+  useCreateVenue,
+  useUpdateVenue,
   useUpdateVenueStatus,
   useDeleteVenue,
 } from '../../hooks/useAdmin';
 import adminService from '../../api/adminService';
-import type { SubscriptionAdmin, UserAdmin, AccessCodeUser, CreateUserPayload, VenueAdmin } from '../../types';
+import type { SubscriptionAdmin, UserAdmin, AccessCodeUser, CreateUserPayload, VenueAdmin, CreateVenueAdminPayload, UpdateVenueAdminPayload } from '../../types';
 import useAuthStore from '../../stores/useAuthStore';
 import useThemeStore from '../../stores/useThemeStore';
 import { ConfirmActionModal } from '../../components/common/ConfirmActionModal';
@@ -93,6 +95,50 @@ export const AdminDashboardPage = () => {
   const [selectedVenueDetail, setSelectedVenueDetail] = useState<VenueAdmin | null>(null);
   const [venueToDelete, setVenueToDelete] = useState<VenueAdmin | null>(null);
   const [venueToToggleStatus, setVenueToToggleStatus] = useState<VenueAdmin | null>(null);
+  const [isCreateVenueModalOpen, setIsCreateVenueModalOpen] = useState(false);
+  const [venueToEdit, setVenueToEdit] = useState<VenueAdmin | null>(null);
+
+  const [createVenueForm, setCreateVenueForm] = useState<CreateVenueAdminPayload>({
+    name: '',
+    city: '',
+    address: '',
+    capacity: 1000,
+    openingTime: '08:00',
+    closingTime: '22:00',
+    latitude: undefined,
+    longitude: undefined,
+    organizerId: '',
+    status: 'ACTIVE',
+  });
+
+  const [editVenueForm, setEditVenueForm] = useState<UpdateVenueAdminPayload>({
+    name: '',
+    city: '',
+    address: '',
+    capacity: 1000,
+    openingTime: '08:00',
+    closingTime: '22:00',
+    latitude: undefined,
+    longitude: undefined,
+    organizerId: '',
+    status: 'ACTIVE',
+  });
+
+  const handleOpenEditVenue = (venue: VenueAdmin) => {
+    setVenueToEdit(venue);
+    setEditVenueForm({
+      name: venue.name,
+      city: venue.city,
+      address: venue.address,
+      capacity: venue.capacity,
+      openingTime: venue.openingTime || '08:00',
+      closingTime: venue.closingTime || '22:00',
+      latitude: venue.latitude,
+      longitude: venue.longitude,
+      organizerId: venue.organizer?.id || venue.organizerId || '',
+      status: venue.status || 'ACTIVE',
+    });
+  };
 
   const [subStatus, setSubStatus] = useState('ALL');
   const [subType, setSubType] = useState('ALL');
@@ -136,6 +182,8 @@ export const AdminDashboardPage = () => {
   const { data: promotionsData, isLoading: isPromotionsLoading, refetch: refetchPromotions } = useAdminPromotions();
 
   // Mutations
+  const createVenueMutation = useCreateVenue();
+  const updateVenueMutation = useUpdateVenue();
   const updateVenueStatusMutation = useUpdateVenueStatus();
   const deleteVenueMutation = useDeleteVenue();
 
@@ -516,6 +564,78 @@ export const AdminDashboardPage = () => {
       refetchUsers();
     } catch (err: any) {
       alert(err?.response?.data?.error?.message || err.message || 'Gagal menghapus kode akses');
+    }
+  };
+
+  // Submit Create Master Venue (Admin CRUD)
+  const handleCreateVenue = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!createVenueForm.name.trim() || !createVenueForm.city.trim() || !createVenueForm.address.trim()) {
+      alert('Nama venue, kota, dan alamat lengkap wajib diisi.');
+      return;
+    }
+    if (!createVenueForm.capacity || createVenueForm.capacity <= 0) {
+      alert('Kapasitas penonton harus lebih besar dari 0.');
+      return;
+    }
+
+    try {
+      await createVenueMutation.mutateAsync({
+        name: createVenueForm.name.trim(),
+        city: createVenueForm.city.trim(),
+        address: createVenueForm.address.trim(),
+        capacity: Number(createVenueForm.capacity),
+        openingTime: createVenueForm.openingTime || undefined,
+        closingTime: createVenueForm.closingTime || undefined,
+        latitude: createVenueForm.latitude ? Number(createVenueForm.latitude) : undefined,
+        longitude: createVenueForm.longitude ? Number(createVenueForm.longitude) : undefined,
+        organizerId: createVenueForm.organizerId || undefined,
+        status: createVenueForm.status || 'ACTIVE',
+      });
+      alert(`Master venue "${createVenueForm.name}" berhasil ditambahkan!`);
+      setIsCreateVenueModalOpen(false);
+      refetchVenues();
+      refetchOverview();
+    } catch (err: any) {
+      alert(err?.response?.data?.error?.message || err.message || 'Gagal menambahkan master venue.');
+    }
+  };
+
+  // Submit Update Master Venue (Admin CRUD)
+  const handleUpdateVenue = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!venueToEdit) return;
+    if (!editVenueForm.name?.trim() || !editVenueForm.city?.trim() || !editVenueForm.address?.trim()) {
+      alert('Nama venue, kota, dan alamat lengkap wajib diisi.');
+      return;
+    }
+    if (!editVenueForm.capacity || editVenueForm.capacity <= 0) {
+      alert('Kapasitas penonton harus lebih besar dari 0.');
+      return;
+    }
+
+    try {
+      await updateVenueMutation.mutateAsync({
+        id: venueToEdit.id,
+        payload: {
+          name: editVenueForm.name.trim(),
+          city: editVenueForm.city.trim(),
+          address: editVenueForm.address.trim(),
+          capacity: Number(editVenueForm.capacity),
+          openingTime: editVenueForm.openingTime || undefined,
+          closingTime: editVenueForm.closingTime || undefined,
+          latitude: editVenueForm.latitude ? Number(editVenueForm.latitude) : undefined,
+          longitude: editVenueForm.longitude ? Number(editVenueForm.longitude) : undefined,
+          organizerId: editVenueForm.organizerId || undefined,
+          status: editVenueForm.status,
+        },
+      });
+      alert(`Master venue "${editVenueForm.name}" berhasil diperbarui!`);
+      setVenueToEdit(null);
+      refetchVenues();
+      refetchOverview();
+    } catch (err: any) {
+      alert(err?.response?.data?.error?.message || err.message || 'Gagal memperbarui master venue.');
     }
   };
 
@@ -1847,16 +1967,42 @@ export const AdminDashboardPage = () => {
               </p>
             </div>
 
-            <button
-              onClick={() => {
-                refetchVenues();
-                refetchOverview();
-              }}
-              className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 transition cursor-pointer shadow-xs"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              Segarkan Data
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setCreateVenueForm({
+                    name: '',
+                    city: '',
+                    address: '',
+                    capacity: 1000,
+                    openingTime: '08:00',
+                    closingTime: '22:00',
+                    latitude: undefined,
+                    longitude: undefined,
+                    organizerId: '',
+                    status: 'ACTIVE',
+                  });
+                  setIsCreateVenueModalOpen(true);
+                }}
+                className="flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white shadow-md hover:bg-red-700 transition cursor-pointer"
+              >
+                <Plus className="h-4 w-4" />
+                Tambah Venue Baru
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  refetchVenues();
+                  refetchOverview();
+                }}
+                className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800 transition cursor-pointer shadow-xs"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Segarkan Data
+              </button>
+            </div>
           </div>
 
           {/* Metric Stats Cards */}
@@ -2041,6 +2187,17 @@ export const AdminDashboardPage = () => {
                               >
                                 <Eye className="h-3.5 w-3.5" />
                                 Detail
+                              </button>
+
+                              {/* Edit Button */}
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditVenue(venue)}
+                                className="inline-flex items-center gap-1 rounded-xl border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-300 transition cursor-pointer shadow-2xs"
+                                title="Edit data lengkap venue"
+                              >
+                                <Edit3 className="h-3.5 w-3.5" />
+                                Edit
                               </button>
 
                               {/* Status Toggle Button */}
@@ -4934,6 +5091,412 @@ export const AdminDashboardPage = () => {
         </div>
       )}
       {/* ========================================================================= */}
+      {/* MODAL: TAMBAH MASTER VENUE BARU */}
+      {/* ========================================================================= */}
+      {isCreateVenueModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm overflow-y-auto">
+          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-100 text-red-600 dark:bg-red-950/60 dark:text-red-400">
+                  <MapPin className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-black text-slate-900 dark:text-white">Tambah Master Lokasi / Venue</h3>
+                  <p className="text-xs text-slate-500">Daftarkan lokasi atau venue baru untuk penyelenggaraan event.</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsCreateVenueModalOpen(false)}
+                className="rounded-full p-2 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateVenue} className="mt-5 space-y-4 text-xs">
+              <div className="rounded-2xl bg-slate-50 p-4 dark:bg-slate-800/50 space-y-3">
+                <span className="text-xs font-black uppercase text-slate-500">1. Data Pokok Venue</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Nama Venue / Gedung / Stadion *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Contoh: Gelora Bung Karno - Main Stadium"
+                      value={createVenueForm.name}
+                      onChange={(e) => setCreateVenueForm({ ...createVenueForm, name: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Kota / Wilayah *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="Contoh: Jakarta Pusat"
+                      value={createVenueForm.city}
+                      onChange={(e) => setCreateVenueForm({ ...createVenueForm, city: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Kapasitas Maksimal Penonton *
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      required
+                      placeholder="Contoh: 15000"
+                      value={createVenueForm.capacity || ''}
+                      onChange={(e) => setCreateVenueForm({ ...createVenueForm, capacity: Number(e.target.value) })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Alamat Lengkap *
+                    </label>
+                    <textarea
+                      required
+                      rows={2}
+                      placeholder="Jl. Pintu Satu Senayan, Gelora, Kecamatan Tanah Abang..."
+                      value={createVenueForm.address}
+                      onChange={(e) => setCreateVenueForm({ ...createVenueForm, address: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-slate-50 p-4 dark:bg-slate-800/50 space-y-3">
+                <span className="text-xs font-black uppercase text-slate-500">2. Operasional & Lokasi Koordinat</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Jam Buka Operasional
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="08:00"
+                      value={createVenueForm.openingTime || ''}
+                      onChange={(e) => setCreateVenueForm({ ...createVenueForm, openingTime: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Jam Tutup Operasional
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="22:00"
+                      value={createVenueForm.closingTime || ''}
+                      onChange={(e) => setCreateVenueForm({ ...createVenueForm, closingTime: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Latitude GPS (Opsional)
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      placeholder="-6.2183"
+                      value={createVenueForm.latitude ?? ''}
+                      onChange={(e) => setCreateVenueForm({ ...createVenueForm, latitude: e.target.value ? Number(e.target.value) : undefined })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Longitude GPS (Opsional)
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      placeholder="106.8025"
+                      value={createVenueForm.longitude ?? ''}
+                      onChange={(e) => setCreateVenueForm({ ...createVenueForm, longitude: e.target.value ? Number(e.target.value) : undefined })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-slate-50 p-4 dark:bg-slate-800/50 space-y-3">
+                <span className="text-xs font-black uppercase text-slate-500">3. Penugasan Organizer & Status</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Organizer Pengelola
+                    </label>
+                    <select
+                      value={createVenueForm.organizerId || ''}
+                      onChange={(e) => setCreateVenueForm({ ...createVenueForm, organizerId: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    >
+                      <option value="">Platform Master (Default RamaiKan)</option>
+                      {(organizersData?.data || []).map((org) => (
+                        <option key={org.id} value={org.id}>
+                          {org.companyName} {org.user?.name ? `(${org.user.name})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Status Awal
+                    </label>
+                    <select
+                      value={createVenueForm.status || 'ACTIVE'}
+                      onChange={(e) => setCreateVenueForm({ ...createVenueForm, status: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    >
+                      <option value="ACTIVE">ACTIVE (Langsung Aktif)</option>
+                      <option value="INACTIVE">INACTIVE (Nonaktif / Cadangan)</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2.5 pt-4 border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setIsCreateVenueModalOpen(false)}
+                  className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={createVenueMutation.isPending}
+                  className="rounded-xl bg-red-600 px-6 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 transition cursor-pointer disabled:opacity-50"
+                >
+                  {createVenueMutation.isPending ? 'Menyimpan...' : 'Simpan Venue'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: EDIT MASTER VENUE */}
+      {/* ========================================================================= */}
+      {venueToEdit && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm overflow-y-auto">
+          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-100 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
+                  <Edit3 className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-black text-slate-900 dark:text-white">Edit Master Venue</h3>
+                  <p className="text-xs text-slate-500">ID: {venueToEdit.id}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVenueToEdit(null)}
+                className="rounded-full p-2 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleUpdateVenue} className="mt-5 space-y-4 text-xs">
+              <div className="rounded-2xl bg-slate-50 p-4 dark:bg-slate-800/50 space-y-3">
+                <span className="text-xs font-black uppercase text-slate-500">1. Data Pokok Venue</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Nama Venue / Gedung / Stadion *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={editVenueForm.name || ''}
+                      onChange={(e) => setEditVenueForm({ ...editVenueForm, name: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Kota / Wilayah *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={editVenueForm.city || ''}
+                      onChange={(e) => setEditVenueForm({ ...editVenueForm, city: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Kapasitas Maksimal Penonton *
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      required
+                      value={editVenueForm.capacity || ''}
+                      onChange={(e) => setEditVenueForm({ ...editVenueForm, capacity: Number(e.target.value) })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Alamat Lengkap *
+                    </label>
+                    <textarea
+                      required
+                      rows={2}
+                      value={editVenueForm.address || ''}
+                      onChange={(e) => setEditVenueForm({ ...editVenueForm, address: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-slate-50 p-4 dark:bg-slate-800/50 space-y-3">
+                <span className="text-xs font-black uppercase text-slate-500">2. Operasional & Lokasi Koordinat</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Jam Buka Operasional
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="08:00"
+                      value={editVenueForm.openingTime || ''}
+                      onChange={(e) => setEditVenueForm({ ...editVenueForm, openingTime: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Jam Tutup Operasional
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="22:00"
+                      value={editVenueForm.closingTime || ''}
+                      onChange={(e) => setEditVenueForm({ ...editVenueForm, closingTime: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Latitude GPS (Opsional)
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      placeholder="-6.2183"
+                      value={editVenueForm.latitude ?? ''}
+                      onChange={(e) => setEditVenueForm({ ...editVenueForm, latitude: e.target.value ? Number(e.target.value) : undefined })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Longitude GPS (Opsional)
+                    </label>
+                    <input
+                      type="number"
+                      step="any"
+                      placeholder="106.8025"
+                      value={editVenueForm.longitude ?? ''}
+                      onChange={(e) => setEditVenueForm({ ...editVenueForm, longitude: e.target.value ? Number(e.target.value) : undefined })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="rounded-2xl bg-slate-50 p-4 dark:bg-slate-800/50 space-y-3">
+                <span className="text-xs font-black uppercase text-slate-500">3. Penugasan Organizer & Status</span>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Organizer Pengelola
+                    </label>
+                    <select
+                      value={editVenueForm.organizerId || ''}
+                      onChange={(e) => setEditVenueForm({ ...editVenueForm, organizerId: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    >
+                      <option value="">Platform Master (Default RamaiKan)</option>
+                      {(organizersData?.data || []).map((org) => (
+                        <option key={org.id} value={org.id}>
+                          {org.companyName} {org.user?.name ? `(${org.user.name})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      Status Venue
+                    </label>
+                    <select
+                      value={editVenueForm.status || 'ACTIVE'}
+                      onChange={(e) => setEditVenueForm({ ...editVenueForm, status: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                    >
+                      <option value="ACTIVE">ACTIVE (Aktif)</option>
+                      <option value="INACTIVE">INACTIVE (Nonaktif)</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2.5 pt-4 border-t border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setVenueToEdit(null)}
+                  className="rounded-xl border border-slate-200 px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-300 cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={updateVenueMutation.isPending}
+                  className="rounded-xl bg-blue-600 px-6 py-2.5 text-xs font-bold text-white shadow-md hover:bg-blue-700 transition cursor-pointer disabled:opacity-50"
+                >
+                  {updateVenueMutation.isPending ? 'Menyimpan...' : 'Simpan Perubahan'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
       {/* MODAL: DETAIL MASTER VENUE */}
       {/* ========================================================================= */}
       {selectedVenueDetail && (
@@ -5002,6 +5565,14 @@ export const AdminDashboardPage = () => {
                     {formatDate(selectedVenueDetail.createdAt)}
                   </p>
                 </div>
+                {selectedVenueDetail.latitude != null && selectedVenueDetail.longitude != null && (
+                  <div className="rounded-xl border border-[#ebdcc4] bg-white p-3 dark:border-[#45141b] dark:bg-[#1a0a0d] col-span-2">
+                    <span className="text-[10px] font-bold uppercase text-slate-400">Koordinat Lokasi (GPS)</span>
+                    <p className="text-sm font-bold text-slate-800 dark:text-slate-200 mt-0.5">
+                      {selectedVenueDetail.latitude}, {selectedVenueDetail.longitude}
+                    </p>
+                  </div>
+                )}
               </div>
 
               <div className="rounded-2xl border border-[#ebdcc4] bg-[#fcf9f2] p-4 dark:border-[#45141b] dark:bg-[#240e12] space-y-1.5">
@@ -5022,6 +5593,18 @@ export const AdminDashboardPage = () => {
             </div>
 
             <div className="flex justify-end gap-2.5 pt-3 border-t border-[#ebdcc4] dark:border-[#45141b]">
+              <button
+                type="button"
+                onClick={() => {
+                  const v = selectedVenueDetail;
+                  setSelectedVenueDetail(null);
+                  handleOpenEditVenue(v);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/40 dark:text-blue-300 transition cursor-pointer shadow-2xs"
+              >
+                <Edit3 className="h-3.5 w-3.5" />
+                Edit Venue Ini
+              </button>
               <button
                 type="button"
                 onClick={() => setSelectedVenueDetail(null)}
