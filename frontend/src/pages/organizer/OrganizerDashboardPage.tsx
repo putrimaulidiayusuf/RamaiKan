@@ -61,11 +61,11 @@ import {
   Trash2, Menu, Sparkles, Sun, Moon, LogOut,
   Search, Check, CheckCircle2, XCircle, Send, Inbox, MapPin, Maximize2,
   QrCode, Phone, FileText, Megaphone, Image as ImageIcon,
-  Smartphone, Copy, UserPlus, Eye, EyeOff, Settings,
+  Smartphone, Copy, UserPlus, Eye, EyeOff, Settings, Edit3,
 } from 'lucide-react';
 import { Pagination } from '../../components/common/Pagination';
 import organizerService from '../../api/organizerService';
-import { EventStudioModal, type EventStudioData, toDatetimeLocal } from '../../components/organizer/EventStudioModal';
+import { EventStudioModal, type EventStudioData, toDatetimeLocal, toTimeInputString } from '../../components/organizer/EventStudioModal';
 import { ConfirmActionModal } from '../../components/common/ConfirmActionModal';
 
 const getDefaultStartAt = () => new Date(Date.now() + 86400000).toISOString().slice(0, 16);
@@ -190,6 +190,15 @@ export const OrganizerDashboardPage = () => {
   const activeEventId = selectedEventId || (eventsSortedRecent.length > 0 ? eventsSortedRecent[0].id : '');
   const activeEvent = eventsSortedRecent.find((e) => e.id === activeEventId) || (eventsSortedRecent.length > 0 ? eventsSortedRecent[0] : null);
   const activeEventVenue = activeEvent?.venue || venues.find((v) => v.id === activeEvent?.venueId);
+  const activeEventSeatingConfig = useMemo(() => {
+    if (!activeEvent?.complianceChecklist) return null;
+    try {
+      const parsed = JSON.parse(activeEvent.complianceChecklist);
+      return parsed?.seating || null;
+    } catch {
+      return null;
+    }
+  }, [activeEvent?.complianceChecklist]);
 
   const { data: salesReport } = useEventSalesReport(activeEventId);
   const { data: analytics } = useEventAnalytics(activeEventId);
@@ -422,13 +431,19 @@ export const OrganizerDashboardPage = () => {
     setSelectedEventId(event.id);
     let complianceMap: Record<string, boolean> = {};
     let complianceUploadsMap: Record<string, any> = {};
+    let loadedSeatRows = 10;
+    let loadedSeatCols = 20;
+    let loadedSeatLayoutUrl = event.seatLayoutUrl || '/layouts/seating_blueprint_3_4.jpg';
     if (event.complianceChecklist) {
       try {
         const parsed = JSON.parse(event.complianceChecklist);
         if (parsed && typeof parsed === 'object') {
-          if (parsed.checklist || parsed.uploads) {
+          if (parsed.checklist || parsed.uploads || parsed.seating) {
             complianceMap = parsed.checklist || {};
             complianceUploadsMap = parsed.uploads || {};
+            if (parsed.seating?.seatRows) loadedSeatRows = Number(parsed.seating.seatRows);
+            if (parsed.seating?.seatCols) loadedSeatCols = Number(parsed.seating.seatCols);
+            if (parsed.seating?.seatLayoutUrl) loadedSeatLayoutUrl = parsed.seating.seatLayoutUrl;
           } else {
             complianceMap = parsed;
           }
@@ -466,7 +481,9 @@ export const OrganizerDashboardPage = () => {
       title: event.title,
       description: event.description || '',
       bannerUrl: event.bannerUrl || '',
-      seatLayoutUrl: event.seatLayoutUrl || '/layouts/seating_blueprint_3_4.jpg',
+      seatLayoutUrl: loadedSeatLayoutUrl,
+      seatRows: loadedSeatRows,
+      seatCols: loadedSeatCols,
       scale: event.scale || 'LARGE',
       category: event.category || 'CONCERT',
       complianceChecklist: complianceMap,
@@ -475,24 +492,39 @@ export const OrganizerDashboardPage = () => {
       startAt: event.startAt,
       endAt: event.endAt,
       status: event.status,
-      ticketCategories: loadedCategories.map((c: any) => ({
-        id: c.id,
-        name: c.name,
-        price: Number(c.price) || 0,
-        capacity: Number(c.capacity) || 0,
-        section: c.section || 'General Area',
-        posture: c.posture || (c.description?.includes('BERDIRI') ? 'BERDIRI' : 'DUDUK'),
-        perks: c.whatsIncluded || c.description || 'Akses Masuk Event',
-        whatsIncluded: c.whatsIncluded || c.description || 'Akses Masuk Event',
-        isRefundable: c.isRefundable ?? false,
-        saleStartAt: toDatetimeLocal(c.saleStartAt || event.startAt),
-        saleEndAt: toDatetimeLocal(c.saleEndAt || event.endAt),
-      })),
+      ticketCategories: loadedCategories.map((c: any) => {
+        let section = c.section || 'General Area';
+        let posture: 'DUDUK' | 'BERDIRI' = 'DUDUK';
+        let perks = c.whatsIncluded || 'Akses Masuk Event';
+        if (c.description) {
+          const descMatch = c.description.match(/^(.*?)\s*\((DUDUK|BERDIRI)\)(?:\s*-\s*Perks:\s*(.*))?$/i);
+          if (descMatch) {
+            section = descMatch[1]?.trim() || section;
+            posture = descMatch[2]?.toUpperCase() === 'BERDIRI' ? 'BERDIRI' : 'DUDUK';
+            if (descMatch[3]?.trim()) perks = descMatch[3].trim();
+          } else if (c.description.includes('BERDIRI')) {
+            posture = 'BERDIRI';
+          }
+        }
+        return {
+          id: c.id,
+          name: c.name,
+          price: Number(c.price) || 0,
+          capacity: Number(c.capacity) || 0,
+          section,
+          posture,
+          perks: c.whatsIncluded || perks,
+          whatsIncluded: c.whatsIncluded || perks,
+          isRefundable: c.isRefundable ?? false,
+          saleStartAt: toDatetimeLocal(c.saleStartAt || event.startAt),
+          saleEndAt: toDatetimeLocal(c.saleEndAt || event.endAt),
+        };
+      }),
       schedules: loadedSchedules.map((s: any) => ({
         id: s.id,
         name: s.name,
-        startTime: s.startTime || event.startAt,
-        endTime: s.endTime || event.endAt,
+        startTime: toTimeInputString(s.startTime, '18:00'),
+        endTime: toTimeInputString(s.endTime, '21:00'),
       })),
       gates: loadedGates.map((g: any) => ({
         id: g.id,
@@ -514,6 +546,11 @@ export const OrganizerDashboardPage = () => {
     const compliancePayload = JSON.stringify({
       checklist: studioData.complianceChecklist || {},
       uploads: studioData.complianceUploads || {},
+      seating: {
+        seatRows: studioData.seatRows || 10,
+        seatCols: studioData.seatCols || 20,
+        seatLayoutUrl: studioData.seatLayoutUrl || '/layouts/seating_blueprint_3_4.jpg',
+      },
     });
 
     const formatIsoDate = (val?: string) => {
@@ -523,6 +560,29 @@ export const OrganizerDashboardPage = () => {
       } catch {
         return undefined;
       }
+    };
+
+    const toFullIsoTime = (timeStr?: string, baseDateStr?: string) => {
+      if (!timeStr) return baseDateStr || new Date().toISOString();
+      if (timeStr.includes('T')) {
+        try {
+          const parsed = new Date(timeStr);
+          if (!isNaN(parsed.getTime())) return parsed.toISOString();
+        } catch {}
+      }
+      const timeMatch = timeStr.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+      if (timeMatch) {
+        const hours = timeMatch[1].padStart(2, '0');
+        const minutes = timeMatch[2];
+        const baseDate = (baseDateStr || new Date().toISOString()).split('T')[0];
+        try {
+          const combined = new Date(`${baseDate}T${hours}:${minutes}:00`);
+          if (!isNaN(combined.getTime())) {
+            return combined.toISOString();
+          }
+        } catch {}
+      }
+      return baseDateStr || new Date().toISOString();
     };
 
     if (studioData.id) {
@@ -546,67 +606,133 @@ export const OrganizerDashboardPage = () => {
         },
       });
 
-      // Synchronize Categories: Update existing and create newly added categories
+      // Synchronize Categories: Update existing, create new, and delete removed categories
       try {
-        const existingCats = await organizerService.listEventCategories(eventId);
+        const existingCats = (await organizerService.listEventCategories(eventId)) || [];
+        const keptCategoryIds = new Set<string>();
+
         for (const tc of studioData.ticketCategories) {
-          const matchedCat = (existingCats || []).find(
+          const tcId = (tc as any).id;
+          const matchedCat = existingCats.find(
             (c: any) =>
-              ((tc as any).id && c.id === (tc as any).id) ||
+              (tcId && c.id === tcId) ||
               c.name.trim().toLowerCase() === tc.name.trim().toLowerCase()
           );
 
+          let saleStart = formatIsoDate(tc.saleStartAt) || formatIsoDate(studioData.startAt) || new Date().toISOString();
+          let saleEnd = formatIsoDate(tc.saleEndAt) || formatIsoDate(studioData.endAt) || new Date(Date.now() + 86400000 * 30).toISOString();
+          if (new Date(saleStart).getTime() >= new Date(saleEnd).getTime()) {
+            saleEnd = new Date(new Date(saleStart).getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();
+          }
+
           const catPayload = {
-            name: tc.name,
-            description: `${tc.section || 'General Area'} (${tc.posture || 'DUDUK'}) - Perks: ${tc.perks || 'Akses'}`,
-            price: tc.price,
-            capacity: tc.capacity,
+            name: tc.name.trim(),
+            description: `${tc.section || 'General Area'} (${tc.posture || 'DUDUK'}) - Perks: ${tc.perks || tc.whatsIncluded || 'Akses'}`,
+            price: Math.max(0, Number(tc.price) || 0),
+            capacity: Math.max(1, Number(tc.capacity) || 1),
             isRefundable: tc.isRefundable ?? false,
             whatsIncluded: tc.whatsIncluded || tc.perks || 'Akses masuk event',
-            saleStartAt: formatIsoDate(tc.saleStartAt) || formatIsoDate(studioData.startAt),
-            saleEndAt: formatIsoDate(tc.saleEndAt) || formatIsoDate(studioData.endAt),
+            saleStartAt: saleStart,
+            saleEndAt: saleEnd,
           };
 
           if (matchedCat) {
+            keptCategoryIds.add(matchedCat.id);
             await organizerService.updateTicketCategory(eventId, matchedCat.id, catPayload);
           } else {
-            await createCategoryMutation.mutateAsync({
+            const created = await createCategoryMutation.mutateAsync({
               eventId,
               payload: catPayload,
             });
+            if ((created as any)?.id) {
+              keptCategoryIds.add((created as any).id);
+            }
+          }
+        }
+
+        // Delete removed categories
+        for (const oldCat of existingCats) {
+          if (!keptCategoryIds.has(oldCat.id)) {
+            try {
+              await organizerService.deleteTicketCategory(eventId, oldCat.id);
+            } catch (delErr) {
+              console.warn(`Could not delete removed category ${oldCat.id}:`, delErr);
+            }
           }
         }
       } catch (e) {
-        console.warn('Sync categories note:', e);
+        console.error('Error synchronizing categories:', e);
       }
 
-      // Synchronize Schedules: Create newly added schedules
+      // Synchronize Schedules: Update existing, create new, and delete removed schedules
       try {
-        const existingScheds = await organizerService.listEventSchedules(eventId);
-        const existingSchedNames = new Set((existingScheds || []).map((s: any) => s.name.toLowerCase()));
+        const existingScheds = (await organizerService.listEventSchedules(eventId)) || [];
+        const keptScheduleIds = new Set<string>();
+        const baseDate = studioData.startAt ? studioData.startAt.split('T')[0] : new Date().toISOString().split('T')[0];
+
         for (const sc of studioData.schedules) {
-          if (!existingSchedNames.has(sc.name.toLowerCase())) {
-            await createScheduleMutation.mutateAsync({
-              eventId,
-              payload: {
-                name: sc.name,
-                startTime: sc.startTime || studioData.startAt,
-                endTime: sc.endTime || studioData.endAt,
-              },
-            });
+          const scId = (sc as any).id;
+          const matchedSched = existingScheds.find(
+            (s: any) =>
+              (scId && s.id === scId) ||
+              s.name.trim().toLowerCase() === sc.name.trim().toLowerCase()
+          );
+
+          const schedStartIso = toFullIsoTime(sc.startTime, `${baseDate}T18:00:00.000Z`);
+          let schedEndIso = toFullIsoTime(sc.endTime, `${baseDate}T21:00:00.000Z`);
+          if (new Date(schedEndIso).getTime() <= new Date(schedStartIso).getTime()) {
+            schedEndIso = new Date(new Date(schedStartIso).getTime() + 60 * 60 * 1000).toISOString();
+          }
+
+          const schedPayload = {
+            name: sc.name.trim() || 'Sesi Acara',
+            startTime: schedStartIso,
+            endTime: schedEndIso,
+          };
+
+          if (matchedSched) {
+            keptScheduleIds.add(matchedSched.id);
+            await organizerService.updateEventSchedule(eventId, matchedSched.id, schedPayload);
+          } else {
+            const created = await organizerService.createEventSchedule(eventId, schedPayload);
+            if ((created as any)?.id) {
+              keptScheduleIds.add((created as any).id);
+            }
+          }
+        }
+
+        // Delete removed schedules
+        for (const oldSched of existingScheds) {
+          if (!keptScheduleIds.has(oldSched.id)) {
+            try {
+              await organizerService.deleteEventSchedule(eventId, oldSched.id);
+            } catch (delErr) {
+              console.warn(`Could not delete removed schedule ${oldSched.id}:`, delErr);
+            }
           }
         }
       } catch (e) {
-        console.warn('Sync schedules note:', e);
+        console.error('Error synchronizing schedules:', e);
       }
 
-      // Synchronize Gates: Register newly added gates
+      // Synchronize Gates: Register newly added gates and clean up removed gates
       try {
-        const existingGates = await organizerService.listEventGates(eventId);
-        const existingGateNames = new Set((existingGates || []).map((g: any) => g.name.toLowerCase()));
+        const existingGates = (await organizerService.listEventGates(eventId)) || [];
+        const existingGateNames = new Set(existingGates.map((g: any) => g.name.toLowerCase()));
+        const keptGateIds = new Set<string>();
+
         for (const gt of studioData.gates) {
-          if (!existingGateNames.has(gt.name.toLowerCase())) {
-            await registerGateMutation.mutateAsync({
+          const gtId = (gt as any).id;
+          const matchedGate = existingGates.find(
+            (g: any) =>
+              (gtId && g.id === gtId) ||
+              g.name.trim().toLowerCase() === gt.name.trim().toLowerCase()
+          );
+
+          if (matchedGate) {
+            keptGateIds.add(matchedGate.id);
+          } else if (!existingGateNames.has(gt.name.toLowerCase())) {
+            const registered = await registerGateMutation.mutateAsync({
               eventId,
               name: gt.name,
               location: gt.location,
@@ -614,6 +740,19 @@ export const OrganizerDashboardPage = () => {
               scanStartTime: gt.scanStartTime,
               scanEndTime: gt.scanEndTime,
             });
+            if ((registered as any)?.id) {
+              keptGateIds.add((registered as any).id);
+            }
+          }
+        }
+
+        for (const oldGate of existingGates) {
+          if (!keptGateIds.has(oldGate.id) && oldGate.id) {
+            try {
+              await organizerService.deleteGate(oldGate.id);
+            } catch (delErr) {
+              console.warn(`Could not delete gate ${oldGate.id}:`, delErr);
+            }
           }
         }
       } catch (e) {
@@ -629,9 +768,12 @@ export const OrganizerDashboardPage = () => {
       }
 
       await queryClient.invalidateQueries({ queryKey: ['organizer-events'] });
+      await queryClient.invalidateQueries({ queryKey: ['organizer-event', eventId] });
+      await queryClient.invalidateQueries({ queryKey: ['events'] });
       await queryClient.invalidateQueries({ queryKey: ['event-categories', eventId] });
       await queryClient.invalidateQueries({ queryKey: ['event-schedules', eventId] });
       await queryClient.invalidateQueries({ queryKey: ['event-gates', eventId] });
+      await queryClient.invalidateQueries({ queryKey: ['event-seats'] });
       await refetchEvents();
     } else {
       const newEvent = await createEventMutation.mutateAsync({
@@ -655,17 +797,23 @@ export const OrganizerDashboardPage = () => {
         // Batch create ticket categories
         for (const tc of studioData.ticketCategories) {
           try {
+            let saleStart = formatIsoDate(tc.saleStartAt) || formatIsoDate(studioData.startAt) || new Date().toISOString();
+            let saleEnd = formatIsoDate(tc.saleEndAt) || formatIsoDate(studioData.endAt) || new Date(Date.now() + 86400000 * 30).toISOString();
+            if (new Date(saleStart).getTime() >= new Date(saleEnd).getTime()) {
+              saleEnd = new Date(new Date(saleStart).getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();
+            }
+
             await createCategoryMutation.mutateAsync({
               eventId: createdEventId,
               payload: {
-                name: tc.name,
-                description: `${tc.section || 'General Area'} (${tc.posture || 'DUDUK'}) - Perks: ${tc.perks || 'Akses'}`,
-                price: tc.price,
-                capacity: tc.capacity,
+                name: tc.name.trim(),
+                description: `${tc.section || 'General Area'} (${tc.posture || 'DUDUK'}) - Perks: ${tc.perks || tc.whatsIncluded || 'Akses'}`,
+                price: Math.max(0, Number(tc.price) || 0),
+                capacity: Math.max(1, Number(tc.capacity) || 1),
                 isRefundable: tc.isRefundable ?? false,
                 whatsIncluded: tc.whatsIncluded || tc.perks || 'Akses masuk event',
-                saleStartAt: formatIsoDate(tc.saleStartAt) || formatIsoDate(studioData.startAt),
-                saleEndAt: formatIsoDate(tc.saleEndAt) || formatIsoDate(studioData.endAt),
+                saleStartAt: saleStart,
+                saleEndAt: saleEnd,
               },
             });
           } catch (e) {
@@ -674,14 +822,21 @@ export const OrganizerDashboardPage = () => {
         }
 
         // Batch create schedules
+        const baseDate = studioData.startAt ? studioData.startAt.split('T')[0] : new Date().toISOString().split('T')[0];
         for (const sc of studioData.schedules) {
           try {
+            const schedStartIso = toFullIsoTime(sc.startTime, `${baseDate}T18:00:00.000Z`);
+            let schedEndIso = toFullIsoTime(sc.endTime, `${baseDate}T21:00:00.000Z`);
+            if (new Date(schedEndIso).getTime() <= new Date(schedStartIso).getTime()) {
+              schedEndIso = new Date(new Date(schedStartIso).getTime() + 60 * 60 * 1000).toISOString();
+            }
+
             await createScheduleMutation.mutateAsync({
               eventId: createdEventId,
               payload: {
-                name: sc.name,
-                startTime: sc.startTime || studioData.startAt,
-                endTime: sc.endTime || studioData.endAt,
+                name: sc.name.trim() || 'Sesi Acara',
+                startTime: schedStartIso,
+                endTime: schedEndIso,
               },
             });
           } catch (e) {
@@ -714,9 +869,12 @@ export const OrganizerDashboardPage = () => {
         }
 
         await queryClient.invalidateQueries({ queryKey: ['organizer-events'] });
+        await queryClient.invalidateQueries({ queryKey: ['organizer-event', createdEventId] });
+        await queryClient.invalidateQueries({ queryKey: ['events'] });
         await queryClient.invalidateQueries({ queryKey: ['event-categories', createdEventId] });
         await queryClient.invalidateQueries({ queryKey: ['event-schedules', createdEventId] });
         await queryClient.invalidateQueries({ queryKey: ['event-gates', createdEventId] });
+        await queryClient.invalidateQueries({ queryKey: ['event-seats'] });
         await refetchEvents();
       }
     }
@@ -2169,13 +2327,27 @@ export const OrganizerDashboardPage = () => {
                   Atur nama tier (VIP, Regular, Festival), harga jual, kuota tiket, dan periode Sesi War Tiket.
                 </p>
               </div>
-              <button
-                onClick={() => setShowCreateCategoryModal(true)}
-                className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 cursor-pointer"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Tambah Kategori Tiket</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activeEvent) handleOpenEditStudio(activeEvent);
+                  }}
+                  className="flex items-center space-x-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-bold text-amber-800 shadow-xs hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 cursor-pointer transition"
+                  title="Buka Event Studio untuk mengedit tiket, denah, dan jadwal lengkap"
+                >
+                  <Edit3 className="h-4 w-4" />
+                  <span>Edit di Event Studio</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowCreateCategoryModal(true)}
+                  className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 cursor-pointer transition"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Tambah Kategori Tiket</span>
+                </button>
+              </div>
             </div>
 
             {/* Event Selector Sorted by Recent */}
@@ -2230,17 +2402,30 @@ export const OrganizerDashboardPage = () => {
                       <div className="flex-1 space-y-2">
                         <div className="flex items-center justify-between">
                           <h4 className="font-black text-base text-[#2c1710] dark:text-[#fff8eb]">{cat.name}</h4>
-                          <button
-                            onClick={() => {
-                              if (confirm(`Hapus kategori tiket "${cat.name}"?`)) {
-                                deleteCategoryMutation.mutate({ eventId: activeEventId, categoryId: cat.id });
-                              }
-                            }}
-                            title="Hapus Kategori"
-                            className="text-red-500 hover:text-red-700 p-1 cursor-pointer"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (activeEvent) handleOpenEditStudio(activeEvent);
+                              }}
+                              title="Edit Kategori di Event Studio"
+                              className="rounded-lg p-1 text-amber-600 hover:bg-amber-100 hover:text-amber-800 dark:text-amber-400 dark:hover:bg-amber-950/50 cursor-pointer transition"
+                            >
+                              <Edit3 className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (confirm(`Hapus kategori tiket "${cat.name}"?`)) {
+                                  deleteCategoryMutation.mutate({ eventId: activeEventId, categoryId: cat.id });
+                                }
+                              }}
+                              title="Hapus Kategori"
+                              className="rounded-lg p-1 text-red-500 hover:bg-red-100 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950/50 cursor-pointer transition"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
                         </div>
                         <div className="flex items-center justify-between">
                           <p className="text-lg font-black text-emerald-600 dark:text-emerald-400">
@@ -2337,12 +2522,28 @@ export const OrganizerDashboardPage = () => {
                 <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] mt-1">
                   Event: <span className="font-bold text-[#2c1710] dark:text-white">{activeEvent?.title || 'Pilih Event'}</span> • Bangun kursi terhubung ke tier tiket pengunjung dengan visualisasi layout rasio 3:4.
                 </p>
+                {activeEventSeatingConfig && (
+                  <p className="text-[11px] font-mono text-amber-700 dark:text-amber-400 mt-1 font-bold">
+                    📐 Estimasi Denah: {activeEventSeatingConfig.seatRows || 10} Baris × {activeEventSeatingConfig.seatCols || 20} Kolom ({(activeEventSeatingConfig.seatRows || 10) * (activeEventSeatingConfig.seatCols || 20)} Kursi)
+                  </p>
+                )}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activeEvent) handleOpenEditStudio(activeEvent);
+                  }}
+                  className="flex items-center space-x-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-bold text-amber-800 shadow-xs hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 cursor-pointer transition"
+                  title="Ubah denah blueprint dan dimensi kursi di Event Studio"
+                >
+                  <Edit3 className="h-4 w-4" />
+                  <span>Ubah Denah di Studio</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setShowLayoutImageModal(true)}
-                  className="flex items-center space-x-1.5 rounded-xl border border-[#ebdcc4] bg-white px-3.5 py-2.5 text-xs font-bold text-[#5a3825] shadow-xs hover:bg-amber-50 dark:border-[#381015] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:bg-[#2a1015]"
+                  className="flex items-center space-x-1.5 rounded-xl border border-[#ebdcc4] bg-white px-3.5 py-2.5 text-xs font-bold text-[#5a3825] shadow-xs hover:bg-amber-50 dark:border-[#381015] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:bg-[#2a1015] cursor-pointer"
                 >
                   <Maximize2 className="h-4 w-4 text-amber-600" />
                   <span>Lihat Full Blueprint (3:4)</span>
@@ -2350,7 +2551,7 @@ export const OrganizerDashboardPage = () => {
                 <button
                   type="button"
                   onClick={() => setShowBulkSeatsModal(true)}
-                  className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 transition"
+                  className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 transition cursor-pointer"
                 >
                   <Plus className="h-4 w-4" />
                   <span>Bulk Generate Kursi</span>
@@ -2384,7 +2585,7 @@ export const OrganizerDashboardPage = () => {
                   title="Klik untuk memperbesar denah layout 3:4"
                 >
                   <img
-                    src="/images/seating_layout_3_4.jpg"
+                    src={activeEvent?.seatLayoutUrl || '/layouts/seating_blueprint_3_4.jpg'}
                     alt="Gambaran Layout Kursi Arena Rasio 3:4"
                     className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                   />
@@ -2614,13 +2815,27 @@ export const OrganizerDashboardPage = () => {
                   Atur sesi penampilan panggung konser / multi-session rundown untuk pengunjung.
                 </p>
               </div>
-              <button
-                onClick={() => setShowCreateScheduleModal(true)}
-                className="flex items-center space-x-1.5 rounded-xl bg-amber-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-amber-700"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Tambah Sesi Rundown</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activeEvent) handleOpenEditStudio(activeEvent);
+                  }}
+                  className="flex items-center space-x-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-bold text-amber-800 shadow-xs hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 cursor-pointer transition"
+                  title="Buka Event Studio untuk mengedit rundown jadwal sesi acara"
+                >
+                  <Edit3 className="h-4 w-4" />
+                  <span>Edit Jadwal di Studio</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowCreateScheduleModal(true)}
+                  className="flex items-center space-x-1.5 rounded-xl bg-amber-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-amber-700 cursor-pointer transition"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Tambah Sesi Rundown</span>
+                </button>
+              </div>
             </div>
 
             {isSchedulesLoading ? (
@@ -2648,16 +2863,29 @@ export const OrganizerDashboardPage = () => {
                           </p>
                         </div>
                       </div>
-                      <button
-                        onClick={() => {
-                          if (confirm(`Hapus jadwal "${sched.name}"?`)) {
-                            deleteScheduleMutation.mutate({ eventId: activeEventId, scheduleId: sched.id });
-                          }
-                        }}
-                        className="text-red-500 hover:text-red-700 p-1 shrink-0 cursor-pointer"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (activeEvent) handleOpenEditStudio(activeEvent);
+                          }}
+                          title="Edit Jadwal di Event Studio"
+                          className="rounded-lg p-1 text-amber-600 hover:bg-amber-100 hover:text-amber-800 dark:text-amber-400 dark:hover:bg-amber-950/50 cursor-pointer transition"
+                        >
+                          <Edit3 className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (confirm(`Hapus jadwal "${sched.name}"?`)) {
+                              deleteScheduleMutation.mutate({ eventId: activeEventId, scheduleId: sched.id });
+                            }
+                          }}
+                          className="rounded-lg p-1 text-red-500 hover:bg-red-100 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950/50 shrink-0 cursor-pointer transition"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -4398,7 +4626,7 @@ export const OrganizerDashboardPage = () => {
 
             <div className="relative aspect-[3/4] w-full overflow-hidden rounded-2xl border-2 border-red-500/30 bg-black/90 shadow-lg">
               <img
-                src="/images/seating_layout_3_4.jpg"
+                src={activeEvent?.seatLayoutUrl || '/layouts/seating_blueprint_3_4.jpg'}
                 alt="Full Seating Layout 3:4"
                 className="h-full w-full object-contain"
               />

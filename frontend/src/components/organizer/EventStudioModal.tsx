@@ -54,6 +54,7 @@ export interface EventStudioData {
   endAt: string;
   status: 'DRAFT' | 'PENDING_REVIEW' | 'PUBLISHED' | 'COMPLETED' | 'CANCELLED';
   ticketCategories: Array<{
+    id?: string;
     name: string;
     section: string;
     posture: 'DUDUK' | 'BERDIRI';
@@ -69,11 +70,13 @@ export interface EventStudioData {
   seatCols: number;
   seatLayoutUrl: string;
   schedules: Array<{
+    id?: string;
     name: string;
     startTime: string;
     endTime: string;
   }>;
   gates: Array<{
+    id?: string;
     name: string;
     location: string;
     accessCode: string;
@@ -141,6 +144,21 @@ export const toDatetimeLocal = (dateStr?: string | null): string => {
   } catch {
     return '';
   }
+};
+
+export const toTimeInputString = (val?: string | null, fallback = '18:00'): string => {
+  if (!val) return fallback;
+  if (/^\d{2}:\d{2}$/.test(val)) return val;
+  if (/^\d{2}:\d{2}:\d{2}$/.test(val)) return val.slice(0, 5);
+  try {
+    const d = new Date(val);
+    if (!isNaN(d.getTime())) {
+      const hours = String(d.getHours()).padStart(2, '0');
+      const minutes = String(d.getMinutes()).padStart(2, '0');
+      return `${hours}:${minutes}`;
+    }
+  } catch {}
+  return fallback;
 };
 
 export const EventStudioModal: React.FC<EventStudioModalProps> = ({
@@ -212,6 +230,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
   // Ticket Categories & Seating (Starts EMPTY for new event - no dummy data)
   const [ticketCategories, setTicketCategories] = useState<
     Array<{
+      id?: string;
       name: string;
       section: string;
       posture: 'DUDUK' | 'BERDIRI';
@@ -235,12 +254,14 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
 
   // Draft Persistence States & Refs
   const isInitializedRef = useRef(false);
+  const lastInitEventIdRef = useRef<string | null | undefined>(undefined);
   const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
   const [hasSavedDraft, setHasSavedDraft] = useState(false);
 
   // Rundown Schedules (Starts EMPTY for new event - no dummy data)
   const [schedules, setSchedules] = useState<
     Array<{
+      id?: string;
       name: string;
       startTime: string;
       endTime: string;
@@ -250,6 +271,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
   // Gates (Starts EMPTY for new event - no dummy data)
   const [gates, setGates] = useState<
     Array<{
+      id?: string;
       name: string;
       location: string;
       accessCode: string;
@@ -361,11 +383,13 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
     setVendors([]);
   }, [venues]);
 
-  // Initialize or reset form when modal opens (guarded by isInitializedRef so external updates don't wipe data)
+  // Initialize or reset form when modal opens (guarded by isInitializedRef and event ID)
   useEffect(() => {
     if (isOpen) {
-      if (!isInitializedRef.current) {
+      const isNewEventOrIdChanged = (initialData?.id ?? null) !== (lastInitEventIdRef.current ?? null);
+      if (!isInitializedRef.current || isNewEventOrIdChanged) {
         isInitializedRef.current = true;
+        lastInitEventIdRef.current = initialData?.id ?? null;
         if (initialData) {
           setCurrentEventId(initialData.id);
           setTitle(initialData.title || '');
@@ -395,14 +419,22 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
           setTicketCategories(
             (initialData.ticketCategories || []).map((tc) => ({
               ...tc,
+              id: tc.id,
               saleStartAt: toDatetimeLocal(tc.saleStartAt),
               saleEndAt: toDatetimeLocal(tc.saleEndAt),
             }))
           );
-          if (initialData.seatRows) setSeatRows(initialData.seatRows);
-          if (initialData.seatCols) setSeatCols(initialData.seatCols);
+          if (initialData.seatRows) setSeatRows(Number(initialData.seatRows));
+          if (initialData.seatCols) setSeatCols(Number(initialData.seatCols));
           if (initialData.seatLayoutUrl) setSeatLayoutUrl(initialData.seatLayoutUrl);
-          setSchedules(initialData.schedules || []);
+          setSchedules(
+            (initialData.schedules || []).map((sc: any) => ({
+              id: sc.id,
+              name: sc.name,
+              startTime: toTimeInputString(sc.startTime, '18:00'),
+              endTime: toTimeInputString(sc.endTime, '21:00'),
+            }))
+          );
           setGates(initialData.gates || []);
           setVendors(initialData.vendors || []);
         } else {
@@ -445,10 +477,17 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                   saleEndAt: toDatetimeLocal(tc.saleEndAt),
                 }))
               );
-              if (draft.seatRows) setSeatRows(draft.seatRows);
-              if (draft.seatCols) setSeatCols(draft.seatCols);
+              if (draft.seatRows) setSeatRows(Number(draft.seatRows));
+              if (draft.seatCols) setSeatCols(Number(draft.seatCols));
               if (draft.seatLayoutUrl) setSeatLayoutUrl(draft.seatLayoutUrl);
-              setSchedules(draft.schedules || []);
+              setSchedules(
+                (draft.schedules || []).map((sc: any) => ({
+                  id: sc.id,
+                  name: sc.name,
+                  startTime: toTimeInputString(sc.startTime, '18:00'),
+                  endTime: toTimeInputString(sc.endTime, '21:00'),
+                }))
+              );
               setGates(draft.gates || []);
               setVendors(draft.vendors || []);
               setHasSavedDraft(true);
@@ -463,6 +502,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
       }
     } else {
       isInitializedRef.current = false;
+      lastInitEventIdRef.current = undefined;
     }
   }, [isOpen, initialData, initCleanForm, draftKey, venues]);
 
