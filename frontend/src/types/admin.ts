@@ -13,13 +13,18 @@ export interface SystemHealth {
 
 export interface PlatformOverviewStats {
   totalVisitors: number;
+  totalUsers?: number;
   totalOrganizers: number;
+  activeOrganizers?: number;
   totalVendors: number;
+  activeVendors?: number;
   totalVenues: number;
+  activeVenues?: number;
   totalEvents: number;
   activeEvents: number;
   pendingEventReviews: number;
   pendingPromotionRequests: number;
+  totalSubscriptions?: number;
   activeSubscriptions: number;
   expiredSubscriptions: number;
   expiringSoonSubscriptions: number;

@@ -782,7 +782,7 @@ export const AdminDashboardPage = () => {
       id: 'users',
       label: 'Kelola Pengguna',
       icon: Users,
-      badge: usersData?.pagination?.totalItems,
+      badge: usersData?.pagination?.totalItems ?? overview?.totalUsers,
     },
     {
       id: 'access-codes',
@@ -794,13 +794,13 @@ export const AdminDashboardPage = () => {
       id: 'organizers',
       label: 'Organizers',
       icon: Store,
-      badge: overview?.totalOrganizers,
+      badge: organizersData?.pagination?.totalItems ?? overview?.totalOrganizers,
     },
     {
       id: 'vendors',
       label: 'Vendors',
       icon: Store,
-      badge: overview?.totalVendors,
+      badge: vendorsData?.pagination?.totalItems ?? overview?.totalVendors,
     },
     {
       id: 'venues',
@@ -1131,7 +1131,9 @@ export const AdminDashboardPage = () => {
                 <p className="mt-2 text-2xl font-black text-slate-900 dark:text-white">
                   {isOverviewLoading ? '...' : (overview?.totalOrganizers ?? 0).toLocaleString()}
                 </p>
-                <span className="text-[11px] text-emerald-600 font-medium">SaaS Mitras</span>
+                <span className="text-[11px] text-emerald-600 font-medium">
+                  {overview?.activeOrganizers != null ? `${overview.activeOrganizers} Aktif` : 'SaaS Mitras'}
+                </span>
               </div>
 
               <div
@@ -1146,7 +1148,9 @@ export const AdminDashboardPage = () => {
                 <p className="mt-2 text-2xl font-black text-slate-900 dark:text-white">
                   {isOverviewLoading ? '...' : (overview?.totalVendors ?? 0).toLocaleString()}
                 </p>
-                <span className="text-[11px] text-indigo-600 font-medium">F&B / Merch</span>
+                <span className="text-[11px] text-indigo-600 font-medium">
+                  {overview?.activeVendors != null ? `${overview.activeVendors} Aktif` : 'F&B / Merch'}
+                </span>
               </div>
 
               <div
@@ -1162,7 +1166,9 @@ export const AdminDashboardPage = () => {
                   {isOverviewLoading ? '...' : (overview?.totalVenues ?? 0).toLocaleString()}
                 </p>
                 <div className="flex items-center justify-between mt-1">
-                  <span className="text-[11px] text-slate-500">Master Lokasi</span>
+                  <span className="text-[11px] text-slate-500">
+                    {overview?.activeVenues != null ? `${overview.activeVenues} Aktif` : 'Master Lokasi'}
+                  </span>
                   <span className="text-[10px] font-bold text-red-600 dark:text-red-400">Buka &rarr;</span>
                 </div>
               </div>

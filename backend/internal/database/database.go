@@ -479,23 +479,4 @@ func ReconcileRoleIntegrity(db *gorm.DB) {
 		code := GenerateRandomAccessCode()
 		_ = db.Model(&model.User{}).Where("id = ?", u.ID).Update("access_code", code).Error
 	}
-
-	// 9. Synchronize soft-deleted users: deactivate their linked records and cancel pending events/promotions
-	var deletedUserIDs []string
-	db.Table("users").Where("deleted_at IS NOT NULL").Pluck("id", &deletedUserIDs)
-	if len(deletedUserIDs) > 0 {
-		db.Table("organizers").Where("user_id IN (?)", deletedUserIDs).Update("status", "INACTIVE")
-		db.Table("vendors").Where("owner_id IN (?)", deletedUserIDs).Update("status", "INACTIVE")
-		db.Table("subscriptions").Where("user_id IN (?)", deletedUserIDs).Update("status", model.SubscriptionStatusInactive)
-
-		var deletedOrgIDs []string
-		db.Table("organizers").Where("user_id IN (?)", deletedUserIDs).Pluck("id", &deletedOrgIDs)
-		if len(deletedOrgIDs) > 0 {
-			db.Table("events").Where("organizer_id IN (?)", deletedOrgIDs).Updates(map[string]interface{}{
-				"status":           model.EventStatusCancelled,
-				"promotion_status": model.PromotionStatusNone,
-			})
-			db.Table("venues").Where("organizer_id IN (?)", deletedOrgIDs).Update("status", "INACTIVE")
-		}
-	}
 }
