@@ -1990,27 +1990,37 @@ export const OrganizerDashboardPage = () => {
                                 : event.status}
                             </span>
                           </td>
-                          <td className="p-4 text-right" onClick={(e) => e.stopPropagation()}>
-                            <div className="flex items-center justify-end gap-1.5 flex-wrap">
-                              <button
-                                type="button"
-                                onClick={() => setSelectedEventId(event.id)}
-                                className={`rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer ${
-                                  isSelected
-                                    ? 'bg-red-600 text-white font-black shadow-xs'
-                                    : 'border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] hover:bg-red-50 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa]'
-                                }`}
-                              >
-                                {isSelected ? '✓ Aktif' : 'Pilih'}
-                              </button>
+                          <td className="p-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
+                            <div className="inline-flex items-center justify-end gap-1.5 p-1 rounded-xl bg-[#f7f2e8]/80 dark:bg-[#200c10]/70 border border-[#ebdcc4]/70 dark:border-[#45141b]/70 shadow-2xs">
+                              {isSelected ? (
+                                <span
+                                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-1 text-[11px] font-bold text-emerald-800 dark:text-emerald-300"
+                                  title="Event ini sedang aktif dikelola"
+                                >
+                                  <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400 stroke-[2.5]" />
+                                  Aktif
+                                </span>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedEventId(event.id)}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-[#ebdcc4] bg-[#fffdf8] px-2.5 py-1 text-[11px] font-semibold text-[#5a3825] hover:bg-red-50 hover:border-red-300 hover:text-red-700 dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#decbaa] dark:hover:bg-red-950/40 dark:hover:text-red-300 transition cursor-pointer shadow-2xs"
+                                  title="Pilih event ini untuk dikelola"
+                                >
+                                  Pilih
+                                </button>
+                              )}
+
                               <button
                                 type="button"
                                 onClick={() => handleOpenEditStudio(event)}
-                                className="rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 px-2.5 py-1.5 text-[11px] font-bold text-amber-900 dark:text-amber-300 transition cursor-pointer"
-                                title="Edit Event Studio"
+                                className="inline-flex items-center gap-1 rounded-lg border border-[#ebdcc4] bg-[#fffdf8] px-2.5 py-1 text-[11px] font-semibold text-[#2c1710] hover:bg-amber-50 hover:border-amber-300 hover:text-amber-800 dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#fff8eb] dark:hover:bg-amber-950/40 dark:hover:text-amber-300 transition cursor-pointer shadow-2xs"
+                                title="Buka Event Studio untuk mengedit detail acara"
                               >
-                                ⚙️ Edit
+                                <Settings className="h-3 w-3 text-amber-600 dark:text-amber-400" />
+                                Edit
                               </button>
+
                               <button
                                 type="button"
                                 onClick={() => {
@@ -2019,11 +2029,13 @@ export const OrganizerDashboardPage = () => {
                                   setPromotionBannerUrl(event.promotionBannerUrl || event.bannerUrl || '');
                                   setPromotionDescription(event.promotionDescription || '');
                                 }}
-                                className="rounded-xl border border-purple-500/30 bg-purple-500/10 hover:bg-purple-500/20 px-2.5 py-1.5 text-[11px] font-bold text-purple-900 dark:text-purple-300 transition cursor-pointer"
-                                title="Materi Promosi"
+                                className="inline-flex items-center gap-1 rounded-lg border border-[#ebdcc4] bg-[#fffdf8] px-2.5 py-1 text-[11px] font-semibold text-[#2c1710] hover:bg-purple-50 hover:border-purple-300 hover:text-purple-800 dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#fff8eb] dark:hover:bg-purple-950/40 dark:hover:text-purple-300 transition cursor-pointer shadow-2xs"
+                                title="Pengaturan Materi Promosi"
                               >
+                                <Megaphone className="h-3 w-3 text-purple-600 dark:text-purple-400" />
                                 Promosi
                               </button>
+
                               {(event.status === 'DRAFT' || (event.status === 'PUBLISHED' && !event.isVerified)) && (
                                 <button
                                   type="button"
@@ -2048,11 +2060,14 @@ export const OrganizerDashboardPage = () => {
                                       },
                                     });
                                   }}
-                                  className="rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1.5 text-[11px] font-black transition cursor-pointer"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-blue-300/80 bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-100 hover:border-blue-400 dark:border-blue-800/60 dark:bg-blue-950/50 dark:text-blue-300 dark:hover:bg-blue-900/50 transition cursor-pointer shadow-2xs"
+                                  title="Ajukan verifikasi event ke Superadmin"
                                 >
+                                  <Shield className="h-3 w-3 text-blue-600 dark:text-blue-400" />
                                   Verifikasi
                                 </button>
                               )}
+
                               {event.status === 'PUBLISHED' && (
                                 <button
                                   type="button"
@@ -2071,11 +2086,14 @@ export const OrganizerDashboardPage = () => {
                                       },
                                     });
                                   }}
-                                  className="rounded-xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100 dark:border-blue-900/60 dark:bg-blue-950/30 px-2 py-1.5 text-[11px] font-bold text-blue-700 dark:text-blue-300 transition cursor-pointer"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-300/80 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:bg-emerald-100 hover:border-emerald-400 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-300 transition cursor-pointer shadow-2xs"
+                                  title="Tandai Event Selesai"
                                 >
+                                  <CheckCircle2 className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
                                   Selesai
                                 </button>
                               )}
+
                               {(event.status as any) !== 'CANCELLED' && (event.status as any) !== 'COMPLETED' && (
                                 <button
                                   type="button"
@@ -2094,8 +2112,10 @@ export const OrganizerDashboardPage = () => {
                                       },
                                     });
                                   }}
-                                  className="rounded-xl border border-red-200 bg-red-50/70 hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/30 px-2 py-1.5 text-[11px] font-bold text-red-600 dark:text-red-400 transition cursor-pointer"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-red-200/80 bg-red-50/60 px-2.5 py-1 text-[11px] font-semibold text-red-600 hover:bg-red-100 hover:border-red-300 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-400 dark:hover:bg-red-900/40 transition cursor-pointer shadow-2xs"
+                                  title="Batalkan Event"
                                 >
+                                  <XCircle className="h-3 w-3 text-red-500 dark:text-red-400" />
                                   Batalkan
                                 </button>
                               )}
