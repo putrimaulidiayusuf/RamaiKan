@@ -15,7 +15,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/database"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/model"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/service"
 	"golang.org/x/crypto/bcrypt"
@@ -90,31 +89,52 @@ func calcTotalPages(total int64, limit int) int {
 // GetDashboardOverview returns global real platform statistics from the database.
 // GET /admin/dashboard/overview
 func (h *AdminHandler) GetDashboardOverview(c *gin.Context) {
-	database.ReconcileRoleIntegrity(h.db)
 	var totalVisitors int64
+	var totalUsers int64
 	var totalOrganizers int64
+	var activeOrganizers int64
 	var totalVendors int64
+	var activeVendors int64
 	var totalVenues int64
+	var activeVenues int64
 	var totalEvents int64
 	var activeEvents int64
 	var pendingEventReviews int64
 	var pendingPromotionRequests int64
+	var totalSubscriptions int64
 	var activeSubscriptions int64
 	var expiredSubscriptions int64
 	var expiringSoonSubscriptions int64
 	var totalOrganizerSubscriptions int64
 	var totalVendorSubscriptions int64
 
-	// Real DB counts filtered by active non-deleted users
+	// Real DB counts matching frontend modules and tables
+	// 1. Visitors: active non-deleted users with role VISITOR
 	h.db.Model(&model.User{}).Where("role = ? AND deleted_at IS NULL", model.RoleVisitor).Count(&totalVisitors)
-	h.db.Table("organizers").Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").Where("organizers.status = 'ACTIVE'").Count(&totalOrganizers)
-	h.db.Table("vendors").Joins("JOIN users ON users.id = vendors.owner_id AND users.deleted_at IS NULL").Where("vendors.status = 'ACTIVE'").Count(&totalVendors)
-	h.db.Table("venues").Joins("JOIN organizers ON organizers.id = venues.organizer_id").Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").Where("venues.status = 'ACTIVE' AND organizers.status = 'ACTIVE'").Count(&totalVenues)
-	h.db.Table("events").Joins("JOIN organizers ON organizers.id = events.organizer_id").Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").Where("events.status != ?", model.EventStatusCancelled).Count(&totalEvents)
-	h.db.Table("events").Joins("JOIN organizers ON organizers.id = events.organizer_id").Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").Where("events.status = ?", model.EventStatusPublished).Count(&activeEvents)
-	h.db.Table("events").Joins("JOIN organizers ON organizers.id = events.organizer_id").Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").Where("events.status = ?", model.EventStatusPendingReview).Count(&pendingEventReviews)
-	h.db.Table("events").Joins("JOIN organizers ON organizers.id = events.organizer_id").Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").Where("events.promotion_status = ?", model.PromotionStatusRequested).Count(&pendingPromotionRequests)
 
+	// 2. Total Users: non-deleted users managed in Kelola Pengguna (excluding internal operational roles)
+	h.db.Model(&model.User{}).Where("role NOT IN (?, ?) AND deleted_at IS NULL", model.RoleGateStaff, model.RoleCashier).Count(&totalUsers)
+
+	// 3. Organizers: total organizers matching ListOrganizers (user not deleted) and active organizers
+	h.db.Table("organizers").Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").Count(&totalOrganizers)
+	h.db.Table("organizers").Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").Where("organizers.status = 'ACTIVE'").Count(&activeOrganizers)
+
+	// 4. Vendors: total vendors matching ListVendors (owner not deleted) and active vendors
+	h.db.Table("vendors").Joins("JOIN users ON users.id = vendors.owner_id AND users.deleted_at IS NULL").Count(&totalVendors)
+	h.db.Table("vendors").Joins("JOIN users ON users.id = vendors.owner_id AND users.deleted_at IS NULL").Where("vendors.status = 'ACTIVE'").Count(&activeVendors)
+
+	// 5. Venues: total venues in Master Lokasi and active venues
+	h.db.Model(&model.Venue{}).Count(&totalVenues)
+	h.db.Model(&model.Venue{}).Where("status = 'ACTIVE'").Count(&activeVenues)
+
+	// 6. Events: all non-deleted events, published, pending review, and requested promotions
+	h.db.Table("events").Joins("JOIN organizers ON organizers.id = events.organizer_id").Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").Where("events.deleted_at IS NULL").Count(&totalEvents)
+	h.db.Table("events").Joins("JOIN organizers ON organizers.id = events.organizer_id").Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").Where("events.status = ? AND events.deleted_at IS NULL", model.EventStatusPublished).Count(&activeEvents)
+	h.db.Table("events").Joins("JOIN organizers ON organizers.id = events.organizer_id").Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").Where("events.status = ? AND events.deleted_at IS NULL", model.EventStatusPendingReview).Count(&pendingEventReviews)
+	h.db.Table("events").Joins("JOIN organizers ON organizers.id = events.organizer_id").Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").Where("events.promotion_status = ? AND events.deleted_at IS NULL", model.PromotionStatusRequested).Count(&pendingPromotionRequests)
+
+	// 7. Subscriptions: total, active, expired, expiring soon
+	h.db.Table("subscriptions").Joins("JOIN users ON users.id = subscriptions.user_id AND users.deleted_at IS NULL").Count(&totalSubscriptions)
 	h.db.Table("subscriptions").Joins("JOIN users ON users.id = subscriptions.user_id AND users.deleted_at IS NULL").Where("subscriptions.status = ?", model.SubscriptionStatusActive).Count(&activeSubscriptions)
 	h.db.Table("subscriptions").Joins("JOIN users ON users.id = subscriptions.user_id AND users.deleted_at IS NULL").Where("subscriptions.status = ?", model.SubscriptionStatusExpired).Count(&expiredSubscriptions)
 
@@ -131,13 +151,18 @@ func (h *AdminHandler) GetDashboardOverview(c *gin.Context) {
 		"success": true,
 		"data": gin.H{
 			"totalVisitors":               totalVisitors,
+			"totalUsers":                  totalUsers,
 			"totalOrganizers":             totalOrganizers,
+			"activeOrganizers":            activeOrganizers,
 			"totalVendors":                totalVendors,
+			"activeVendors":               activeVendors,
 			"totalVenues":                 totalVenues,
+			"activeVenues":                activeVenues,
 			"totalEvents":                 totalEvents,
 			"activeEvents":                activeEvents,
 			"pendingEventReviews":         pendingEventReviews,
 			"pendingPromotionRequests":    pendingPromotionRequests,
+			"totalSubscriptions":          totalSubscriptions,
 			"activeSubscriptions":         activeSubscriptions,
 			"expiredSubscriptions":        expiredSubscriptions,
 			"expiringSoonSubscriptions":   expiringSoonSubscriptions,
@@ -189,7 +214,6 @@ type OrganizerWithSubscriptionDTO struct {
 // ListOrganizers returns a paginated list of all organizers with their user and subscription info.
 // GET /admin/organizers
 func (h *AdminHandler) ListOrganizers(c *gin.Context) {
-	database.ReconcileRoleIntegrity(h.db)
 	page, limit := parsePage(c)
 	search := strings.TrimSpace(c.Query("search"))
 	statusFilter := strings.TrimSpace(c.Query("status"))
@@ -426,7 +450,6 @@ type VendorWithSubscriptionDTO struct {
 // ListVendors returns a paginated list of all vendors with owner and subscription info.
 // GET /admin/vendors
 func (h *AdminHandler) ListVendors(c *gin.Context) {
-	database.ReconcileRoleIntegrity(h.db)
 	page, limit := parsePage(c)
 	search := strings.TrimSpace(c.Query("search"))
 	statusFilter := strings.TrimSpace(c.Query("status"))
@@ -996,7 +1019,6 @@ func (h *AdminHandler) DeleteVenue(c *gin.Context) {
 // ListSubscriptions returns a paginated list of all platform subscriptions.
 // GET /admin/subscriptions
 func (h *AdminHandler) ListSubscriptions(c *gin.Context) {
-	database.ReconcileRoleIntegrity(h.db)
 	page, limit := parsePage(c)
 	statusFilter := strings.TrimSpace(c.Query("status"))
 	typeFilter := strings.TrimSpace(c.Query("accountType"))
@@ -1266,8 +1288,8 @@ func (h *AdminHandler) SystemHealth(c *gin.Context) {
 	var eventCount int64
 
 	h.db.Model(&model.Tenant{}).Count(&tenantCount)
-	h.db.Model(&model.User{}).Count(&userCount)
-	h.db.Model(&model.Event{}).Count(&eventCount)
+	h.db.Model(&model.User{}).Where("deleted_at IS NULL").Count(&userCount)
+	h.db.Model(&model.Event{}).Where("deleted_at IS NULL").Count(&eventCount)
 
 	// Probe DB connectivity
 	sqlDB, err := h.db.DB()
@@ -1597,7 +1619,6 @@ type UpdateUserRequest struct {
 // Super Admin excludes internal operational roles (GATE_STAFF and CASHIER).
 // GET /admin/users
 func (h *AdminHandler) ListUsers(c *gin.Context) {
-	database.ReconcileRoleIntegrity(h.db)
 	page, limit := parsePage(c)
 	search := strings.TrimSpace(c.Query("search"))
 	role := strings.TrimSpace(c.Query("role"))
@@ -2311,7 +2332,6 @@ type SetAccessCodeRequest struct {
 // ListAccessCodes returns users with access codes (Visitor, Organizer, Vendor).
 // GET /admin/access-codes
 func (h *AdminHandler) ListAccessCodes(c *gin.Context) {
-	database.ReconcileRoleIntegrity(h.db)
 	page, limit := parsePage(c)
 	search := strings.TrimSpace(c.Query("search"))
 	role := strings.TrimSpace(c.Query("role"))
