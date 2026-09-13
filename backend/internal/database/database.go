@@ -85,6 +85,9 @@ func Connect(cfg *config.Config) (*gorm.DB, error) {
 	// Ensure CASHIER role is present in users table enum
 	_ = db.Exec("ALTER TABLE `users` MODIFY COLUMN `role` ENUM('VISITOR','ORGANIZER','GATE_STAFF','VENDOR','CASHIER','SUPER_ADMIN') NOT NULL").Error
 
+	// Ensure image_url column in products table is LONGTEXT to support device photo uploads and long URLs
+	_ = db.Exec("ALTER TABLE `products` MODIFY COLUMN `image_url` LONGTEXT NULL").Error
+
 	// Run automigrations for domain models
 	if err := db.AutoMigrate(
 		&model.Tenant{},

@@ -435,7 +435,37 @@ export const VendorDashboardPage = () => {
     }
     const reader = new FileReader();
     reader.onload = () => {
-      setProdFormImageUrl(reader.result as string);
+      const rawDataUrl = reader.result as string;
+      const img = new Image();
+      img.onload = () => {
+        // Optimize and downscale image to max 800px on the longest side
+        const maxDim = 800;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          if (width > height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, width, height);
+          const optimizedDataUrl = canvas.toDataURL('image/jpeg', 0.82);
+          setProdFormImageUrl(optimizedDataUrl);
+        } else {
+          setProdFormImageUrl(rawDataUrl);
+        }
+      };
+      img.onerror = () => {
+        setProdFormImageUrl(rawDataUrl);
+      };
+      img.src = rawDataUrl;
     };
     reader.readAsDataURL(file);
   };
@@ -583,7 +613,12 @@ export const VendorDashboardPage = () => {
           refetchProducts();
         },
         onError: (err: any) => {
-          alert(err?.response?.data?.message || err?.message || 'Gagal menambahkan produk ke katalog.');
+          const errMsg =
+            err?.response?.data?.error?.message ||
+            err?.response?.data?.message ||
+            err?.message ||
+            'Gagal menambahkan produk ke katalog.';
+          alert(`Gagal menambahkan produk: ${errMsg}`);
         },
       }
     );
@@ -615,7 +650,12 @@ export const VendorDashboardPage = () => {
           refetchProducts();
         },
         onError: (err: any) => {
-          alert(err?.response?.data?.message || err?.message || 'Gagal memperbarui produk.');
+          const errMsg =
+            err?.response?.data?.error?.message ||
+            err?.response?.data?.message ||
+            err?.message ||
+            'Gagal memperbarui produk.';
+          alert(`Gagal memperbarui produk: ${errMsg}`);
         },
       }
     );
@@ -643,7 +683,12 @@ export const VendorDashboardPage = () => {
           refetchProducts();
         },
         onError: (err: any) => {
-          alert(err?.response?.data?.message || err?.message || 'Gagal menyesuaikan stok produk.');
+          const errMsg =
+            err?.response?.data?.error?.message ||
+            err?.response?.data?.message ||
+            err?.message ||
+            'Gagal menyesuaikan stok produk.';
+          alert(`Gagal menyesuaikan stok: ${errMsg}`);
         },
       }
     );
@@ -657,7 +702,12 @@ export const VendorDashboardPage = () => {
         refetchProducts();
       },
       onError: (err: any) => {
-        alert(err?.response?.data?.message || err?.message || 'Gagal menghapus produk.');
+        const errMsg =
+          err?.response?.data?.error?.message ||
+          err?.response?.data?.message ||
+          err?.message ||
+          'Gagal menghapus produk.';
+        alert(`Gagal menghapus produk: ${errMsg}`);
       },
     });
   };
