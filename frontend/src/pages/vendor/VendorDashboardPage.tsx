@@ -486,6 +486,9 @@ export const VendorDashboardPage = () => {
   const [assignSuccessMsg, setAssignSuccessMsg] = useState<string | null>(null);
   const [assignErrorMsg, setAssignErrorMsg] = useState<string | null>(null);
 
+  const currentAssignMasterProduct = assignFromMasterProduct || productsList.find((p) => p.id === assignMasterProductId);
+  const currentAssignMaxStock = currentAssignMasterProduct?.stock ?? 0;
+
   // Event Detail Modal State
   const [selectedEventForDetail, setSelectedEventForDetail] = useState<any | null>(null);
 
@@ -509,6 +512,8 @@ export const VendorDashboardPage = () => {
     e.preventDefault();
     const targetBooth = assignBoothTarget || activeBooths.find((b) => b.id === selectedBoothIdForAssign);
     const targetMasterProductId = assignFromMasterProduct ? assignFromMasterProduct.id : assignMasterProductId;
+    const targetProduct = assignFromMasterProduct || productsList.find((p) => p.id === targetMasterProductId);
+    const maxAvailable = targetProduct?.stock ?? 0;
 
     if (!targetBooth) {
       setAssignErrorMsg('Pilih booth tujuan yang valid terlebih dahulu.');
@@ -516,6 +521,10 @@ export const VendorDashboardPage = () => {
     }
     if (!targetMasterProductId || Number(assignStock) <= 0) {
       setAssignErrorMsg('Pilih produk master dan masukkan alokasi stok minimal 1.');
+      return;
+    }
+    if (Number(assignStock) > maxAvailable) {
+      setAssignErrorMsg(`Stok yang dialokasikan (${assignStock} unit) melebihi stok master yang tersedia (${maxAvailable} unit).`);
       return;
     }
 
@@ -544,7 +553,12 @@ export const VendorDashboardPage = () => {
           }, 1200);
         },
         onError: (err: any) => {
-          setAssignErrorMsg(err?.response?.data?.message || err?.message || 'Gagal mengalokasikan produk ke booth');
+          const errMsg =
+            err?.response?.data?.error?.message ||
+            err?.response?.data?.message ||
+            err?.message ||
+            'Gagal mengalokasikan produk ke booth';
+          setAssignErrorMsg(errMsg);
         },
       }
     );
@@ -4396,6 +4410,9 @@ export const VendorDashboardPage = () => {
                     const chosen = productsList.find((p) => p.id === pid);
                     if (chosen) {
                       setAssignPrice(chosen.price);
+                      if (assignStock > chosen.stock) {
+                        setAssignStock(Math.max(1, chosen.stock));
+                      }
                     }
                   }}
                   required
@@ -4422,14 +4439,31 @@ export const VendorDashboardPage = () => {
                 <input
                   type="number"
                   min="1"
+                  max={currentAssignMaxStock > 0 ? currentAssignMaxStock : undefined}
                   value={assignStock}
-                  onChange={(e) => setAssignStock(Number(e.target.value))}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    if (currentAssignMaxStock > 0 && val > currentAssignMaxStock) {
+                      setAssignStock(currentAssignMaxStock);
+                      setAssignErrorMsg(`Maksimal alokasi adalah ${currentAssignMaxStock} unit sesuai stok master yang tersedia.`);
+                    } else {
+                      setAssignStock(val);
+                      setAssignErrorMsg(null);
+                    }
+                  }}
                   required
                   className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs font-mono font-black text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
                 />
-                <span className="text-[10px] text-[#7a5c48] dark:text-[#decbaa]">
-                  Unit fisik yang dibawa ke booth ini
-                </span>
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="text-[#7a5c48] dark:text-[#decbaa]">
+                    Unit fisik yang dibawa ke booth ini
+                  </span>
+                  {currentAssignMasterProduct && (
+                    <span className={`font-bold ${assignStock > currentAssignMaxStock ? 'text-rose-600' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                      Maksimal: {currentAssignMaxStock} unit
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div className="space-y-1">
@@ -4471,7 +4505,9 @@ export const VendorDashboardPage = () => {
                 disabled={
                   assignProductMutation.isPending ||
                   (!assignBoothTarget && !selectedBoothIdForAssign) ||
-                  (!assignMasterProductId && !assignFromMasterProduct)
+                  (!assignMasterProductId && !assignFromMasterProduct) ||
+                  assignStock <= 0 ||
+                  (currentAssignMaxStock > 0 && assignStock > currentAssignMaxStock)
                 }
                 className="w-2/3 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 py-3 text-xs font-black text-white shadow-md hover:brightness-105 transition active:scale-95 disabled:opacity-50 flex items-center justify-center space-x-2 cursor-pointer"
               >

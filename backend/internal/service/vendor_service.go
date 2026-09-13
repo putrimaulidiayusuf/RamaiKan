@@ -81,7 +81,7 @@ type UpdateBoothRequest struct {
 
 type AssignProductToBoothRequest struct {
 	MasterProductID string   `json:"masterProductId" binding:"required"`
-	BoothID         string   `json:"boothId" binding:"required"`
+	BoothID         string   `json:"boothId"`
 	Stock           int      `json:"stock" binding:"required,gt=0"`
 	Price           *float64 `json:"price"`
 }
@@ -1418,6 +1418,10 @@ func (s *vendorService) AssignProductToBooth(vendorUserID string, req *AssignPro
 		return nil, errors.New("master produk tidak ditemukan")
 	}
 
+	if req.Stock > masterProduct.Stock {
+		return nil, fmt.Errorf("stok yang dialokasikan (%d unit) melebihi stok yang tersedia di master katalog (%d unit)", req.Stock, masterProduct.Stock)
+	}
+
 	booth, err := s.vendorRepo.FindBoothByID(req.BoothID)
 	if err != nil {
 		return nil, err
@@ -1429,6 +1433,15 @@ func (s *vendorService) AssignProductToBooth(vendorUserID string, req *AssignPro
 	price := masterProduct.Price
 	if req.Price != nil && *req.Price >= 0 {
 		price = *req.Price
+	}
+
+	// Deduct distributed stock from master catalog
+	masterProduct.Stock -= req.Stock
+	if masterProduct.Stock <= 0 {
+		masterProduct.Status = model.ProductStatusOutOfStock
+	}
+	if err := s.vendorRepo.UpdateProduct(masterProduct); err != nil {
+		return nil, err
 	}
 
 	products, err := s.vendorRepo.FindProductsByVendorID(vendor.ID, "", "")
