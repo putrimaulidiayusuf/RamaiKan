@@ -300,6 +300,30 @@ func (h *GateHandler) DeleteOrganizerStaff(c *gin.Context) {
 	})
 }
 
+// UpdateGate handles PATCH /api/v1/organizer/gates/:id
+func (h *GateHandler) UpdateGate(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	gateID := c.Param("id")
+
+	var req service.UpdateGateRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	gate, err := h.gateSvc.UpdateGate(userID, gateID, &req)
+	if err != nil {
+		h.respondError(c, http.StatusBadRequest, "UPDATE_FAILED", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    gate,
+	})
+}
+
 // DeleteGate handles DELETE /api/v1/organizer/gates/:id
 func (h *GateHandler) DeleteGate(c *gin.Context) {
 	userIDVal, _ := c.Get("userId")

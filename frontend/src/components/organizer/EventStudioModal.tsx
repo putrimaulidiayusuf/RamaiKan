@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   X,
   CheckCircle2,
@@ -103,7 +103,7 @@ interface EventStudioModalProps {
   onNavigateToVenues?: () => void;
   confirmedVendors?: Array<{ id: string; name: string; category?: string; picName?: string; picPhone?: string }>;
   registeredGates?: Array<{
-    id: string;
+    id?: string;
     name: string;
     location?: string;
     accessCode?: string;
@@ -435,7 +435,15 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
               endTime: toTimeInputString(sc.endTime, '21:00'),
             }))
           );
-          setGates(initialData.gates || []);
+          setGates(
+            (initialData.gates || []).map((g: any) => ({
+              ...g,
+              id: g.id,
+              scanStartTime: toTimeInputString(g.scanStartTime, '16:00'),
+              scanEndTime: toTimeInputString(g.scanEndTime, '23:00'),
+            }))
+          );
+          setCustomGates([]);
           setVendors(initialData.vendors || []);
         } else {
           // Check if there is an active draft in localStorage
@@ -543,11 +551,35 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
   // Derive registered gates from props or venue defaults
   // Derive registered gates from props, custom gates added, or defaults
   const selectedVenue = venues.find((v) => v.id === venueId);
-  const baseGates = registeredGates && registeredGates.length > 0 ? registeredGates : [];
-  const availableGates = [
-    ...customGates,
-    ...baseGates,
-  ];
+  const availableGates = useMemo(() => {
+    const map = new Map<string, any>();
+    // 1. Registered gates from props
+    (registeredGates || []).forEach((g) => {
+      if (g?.name) map.set(g.name.trim().toLowerCase(), g);
+    });
+    // 2. Gates from initialData
+    (initialData?.gates || []).forEach((g) => {
+      if (g?.name) {
+        const key = g.name.trim().toLowerCase();
+        if (!map.has(key)) map.set(key, g);
+      }
+    });
+    // 3. Gates currently configured in state
+    (gates || []).forEach((g) => {
+      if (g?.name) {
+        const key = g.name.trim().toLowerCase();
+        if (!map.has(key)) map.set(key, g);
+      }
+    });
+    // 4. Custom gates added in modal
+    (customGates || []).forEach((g) => {
+      if (g?.name) {
+        const key = g.name.trim().toLowerCase();
+        map.set(key, g);
+      }
+    });
+    return Array.from(map.values());
+  }, [registeredGates, initialData?.gates, gates, customGates]);
 
   // Presets for Event Banner (Concerts, Festivals, Exhibitions)
   const BANNER_PRESETS = [
@@ -2531,6 +2563,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                         } else {
                           setGates(
                             availableGates.map((gt) => ({
+                              id: gt.id,
                               name: gt.name,
                               location: gt.location || 'Area Entrance Acara',
                               accessCode: gt.accessCode || `GATE-${(gt.name || '01').toUpperCase().replace(/\s+/g, '-')}`,
@@ -2753,6 +2786,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                             setGates([
                               ...gates,
                               {
+                                id: gt.id,
                                 name: gt.name,
                                 location: gt.location || 'Area Entrance Acara',
                                 accessCode: gt.accessCode || `GATE-${(gt.name || '01').toUpperCase().replace(/\s+/g, '-')}`,

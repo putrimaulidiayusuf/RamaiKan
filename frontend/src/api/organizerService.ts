@@ -132,7 +132,12 @@ export const organizerService = {
 
   // Gate & Vendor Registration & Listing
   registerGate: async (payload: RegisterGatePayload) => {
-    const response = await apiClient.post<ApiResponse<{ id: string; name: string }>>('/organizer/gates', payload);
+    const response = await apiClient.post<ApiResponse<any>>('/organizer/gates', payload);
+    return response.data.data;
+  },
+
+  updateGate: async (gateId: string, payload: any) => {
+    const response = await apiClient.patch<ApiResponse<any>>(`/organizer/gates/${gateId}`, payload);
     return response.data.data;
   },
 

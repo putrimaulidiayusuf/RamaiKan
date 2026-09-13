@@ -715,40 +715,89 @@ export const OrganizerDashboardPage = () => {
         console.error('Error synchronizing schedules:', e);
       }
 
-      // Synchronize Gates: Register newly added gates and clean up removed gates
+      // Synchronize Gates & Staff: Update existing gates, register new gates, auto-create gate staff accounts, and clean up removed gates
       try {
         const existingGates = (await organizerService.listEventGates(eventId)) || [];
-        const existingGateNames = new Set(existingGates.map((g: any) => g.name.toLowerCase()));
+        const existingStaffs = (await organizerService.listOrganizerStaffs()) || [];
         const keptGateIds = new Set<string>();
 
         for (const gt of studioData.gates) {
           const gtId = (gt as any).id;
           const matchedGate = existingGates.find(
             (g: any) =>
-              (gtId && g.id === gtId) ||
+              (gtId && !String(gtId).startsWith('gate-custom-') && g.id === gtId) ||
               g.name.trim().toLowerCase() === gt.name.trim().toLowerCase()
           );
 
+          let currentGateId: string | undefined;
+          const gatePayload = {
+            name: gt.name.trim(),
+            location: gt.location || 'Area Entrance Acara',
+            accessCode: gt.accessCode || `GATE-${gt.name.trim().toUpperCase().replace(/[^A-Z0-9]/g, '-').slice(0, 10)}-${Math.floor(100 + Math.random() * 900)}`,
+            currentStaffName: gt.staffName || 'Staff Scanner Gate',
+            staffPhone: gt.staffPhone || '08123456789',
+            scanStartTime: gt.scanStartTime || '16:00',
+            scanEndTime: gt.scanEndTime || '23:00',
+          };
+
           if (matchedGate) {
+            currentGateId = matchedGate.id;
             keptGateIds.add(matchedGate.id);
-          } else if (!existingGateNames.has(gt.name.toLowerCase())) {
-            const registered = await registerGateMutation.mutateAsync({
+            try {
+              await organizerService.updateGate(matchedGate.id, gatePayload);
+            } catch (upErr) {
+              console.warn(`Could not update gate ${matchedGate.id}:`, upErr);
+            }
+          } else {
+            const registered = await organizerService.registerGate({
               eventId,
-              name: gt.name,
-              location: gt.location,
-              accessCode: gt.accessCode,
-              scanStartTime: gt.scanStartTime,
-              scanEndTime: gt.scanEndTime,
+              ...gatePayload,
             });
             if ((registered as any)?.id) {
-              keptGateIds.add((registered as any).id);
+              const regId = String((registered as any).id);
+              currentGateId = regId;
+              keptGateIds.add(regId);
+            }
+          }
+
+          // Ensure Staff Account for this Gate exists
+          if (currentGateId) {
+            const staffName = (gt.staffName || '').trim();
+            if (staffName) {
+              const existingStaff = (existingStaffs || []).find((s: any) => s.gateId === currentGateId);
+              if (!existingStaff) {
+                const sanitizedName = staffName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'staff';
+                const staffCode = `STF-${Math.floor(1000 + Math.random() * 9000)}`;
+                const staffEmail = `${sanitizedName}.${currentGateId.slice(0, 6)}@ramaikan.com`;
+                try {
+                  await organizerService.createOrganizerStaff({
+                    name: staffName,
+                    email: staffEmail,
+                    password: 'password123',
+                    staffCode: staffCode,
+                    position: 'Petugas Scanner Gate',
+                    gateId: currentGateId,
+                  });
+                } catch (staffErr) {
+                  console.warn('Could not auto-create staff for gate:', staffErr);
+                }
+              }
             }
           }
         }
 
+        // Delete removed gates and their associated staff
         for (const oldGate of existingGates) {
           if (!keptGateIds.has(oldGate.id) && oldGate.id) {
             try {
+              const assignedStaff = (existingStaffs || []).find((s: any) => s.gateId === oldGate.id);
+              if (assignedStaff) {
+                try {
+                  await organizerService.deleteOrganizerStaff(assignedStaff.id);
+                } catch {
+                  // ignore
+                }
+              }
               await organizerService.deleteGate(oldGate.id);
             } catch (delErr) {
               console.warn(`Could not delete gate ${oldGate.id}:`, delErr);
@@ -772,7 +821,9 @@ export const OrganizerDashboardPage = () => {
       await queryClient.invalidateQueries({ queryKey: ['events'] });
       await queryClient.invalidateQueries({ queryKey: ['event-categories', eventId] });
       await queryClient.invalidateQueries({ queryKey: ['event-schedules', eventId] });
+      await queryClient.invalidateQueries({ queryKey: ['event-gates'] });
       await queryClient.invalidateQueries({ queryKey: ['event-gates', eventId] });
+      await queryClient.invalidateQueries({ queryKey: ['organizer-staffs'] });
       await queryClient.invalidateQueries({ queryKey: ['event-seats'] });
       await refetchEvents();
     } else {
@@ -844,17 +895,37 @@ export const OrganizerDashboardPage = () => {
           }
         }
 
-        // Batch register gates
+        // Batch register gates and staff
         for (const gt of studioData.gates) {
           try {
-            await registerGateMutation.mutateAsync({
+            const createdGate = await organizerService.registerGate({
               eventId: createdEventId,
-              name: gt.name,
-              location: gt.location,
-              accessCode: gt.accessCode,
-              scanStartTime: gt.scanStartTime,
-              scanEndTime: gt.scanEndTime,
+              name: gt.name.trim(),
+              location: gt.location || 'Area Entrance Acara',
+              accessCode: gt.accessCode || `GATE-${gt.name.trim().toUpperCase().replace(/[^A-Z0-9]/g, '-').slice(0, 10)}-${Math.floor(100 + Math.random() * 900)}`,
+              currentStaffName: gt.staffName || 'Staff Scanner Gate',
+              staffPhone: gt.staffPhone || '08123456789',
+              scanStartTime: gt.scanStartTime || '16:00',
+              scanEndTime: gt.scanEndTime || '23:00',
             });
+            const newGateId = (createdGate as any)?.id;
+            if (newGateId && gt.staffName && gt.staffName.trim()) {
+              const sanitizedName = gt.staffName.trim().toLowerCase().replace(/[^a-z0-9]/g, '') || 'staff';
+              const staffCode = `STF-${Math.floor(1000 + Math.random() * 9000)}`;
+              const staffEmail = `${sanitizedName}.${newGateId.slice(0, 6)}@ramaikan.com`;
+              try {
+                await organizerService.createOrganizerStaff({
+                  name: gt.staffName.trim(),
+                  email: staffEmail,
+                  password: 'password123',
+                  staffCode: staffCode,
+                  position: 'Petugas Scanner Gate',
+                  gateId: newGateId,
+                });
+              } catch (staffErr) {
+                console.warn('Error creating staff for new event gate:', staffErr);
+              }
+            }
           } catch (e) {
             console.error('Error creating gate:', e);
           }
@@ -873,7 +944,9 @@ export const OrganizerDashboardPage = () => {
         await queryClient.invalidateQueries({ queryKey: ['events'] });
         await queryClient.invalidateQueries({ queryKey: ['event-categories', createdEventId] });
         await queryClient.invalidateQueries({ queryKey: ['event-schedules', createdEventId] });
+        await queryClient.invalidateQueries({ queryKey: ['event-gates'] });
         await queryClient.invalidateQueries({ queryKey: ['event-gates', createdEventId] });
+        await queryClient.invalidateQueries({ queryKey: ['organizer-staffs'] });
         await queryClient.invalidateQueries({ queryKey: ['event-seats'] });
         await refetchEvents();
       }
@@ -1020,6 +1093,7 @@ export const OrganizerDashboardPage = () => {
         eventId: activeEventId,
         name: gateName.trim(),
         location: gateLocation.trim() || 'Pintu Masuk Utama',
+        currentStaffName: gateStaffName.trim() || undefined,
         scanStartTime: gateScanStartTime,
         scanEndTime: gateScanEndTime,
       });
@@ -3014,22 +3088,78 @@ export const OrganizerDashboardPage = () => {
                 Event: <strong className="text-[#2c1710] dark:text-[#fff8eb]">{activeEvent?.title || 'Belum dipilih'}</strong> · Daftarkan pintu gerbang fisik scanner tiket beserta akun petugas scanner Flutter Mobile dalam satu kesatuan.
               </p>
             </div>
-            <button
-              onClick={() => {
-                const randCode = `STF-${Math.floor(1000 + Math.random() * 9000)}`;
-                setGateName(`Gate ${(gatesData || []).length + 1} - Pintu Utama`);
-                setGateLocation('Pintu Masuk Utama');
-                setGateStaffCode(randCode);
-                setGateStaffName('');
-                setGateStaffEmail('');
-                setGateStaffPassword('');
-                setShowGateModal(true);
-              }}
-              className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 cursor-pointer self-start sm:self-auto"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Daftarkan Gate & Petugas Scanner</span>
-            </button>
+          </div>
+
+          {/* Event Selector & Actions */}
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 rounded-3xl bg-[#fffdfa] dark:bg-[#1a0a0d] border border-[#ebdcc4] dark:border-[#381015] shadow-xs">
+            <div className="space-y-1">
+              <span className="text-[10px] font-black text-[#7a5c48] dark:text-[#decbaa] uppercase tracking-wider">
+                Kelola Pintu Gate untuk Event:
+              </span>
+              <div className="flex items-center gap-2">
+                <select
+                  value={activeEventId}
+                  onChange={(e) => setSelectedEventId(e.target.value)}
+                  className="font-bold text-xs rounded-xl border border-[#ebdcc4] bg-[#fffdf8] px-3 py-2 text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                >
+                  {eventsSortedRecent.map((ev) => (
+                    <option key={ev.id} value={ev.id}>
+                      {ev.title} ({ev.status})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeEvent) handleOpenEditStudio(activeEvent);
+                }}
+                className="flex items-center space-x-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-bold text-amber-800 shadow-xs hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 cursor-pointer transition"
+                title="Buka Event Studio untuk konfigurasi gate dan legalitas"
+              >
+                <Edit3 className="h-4 w-4" />
+                <span>Edit di Event Studio</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNewStaffForm({
+                    name: '',
+                    email: '',
+                    password: '',
+                    staffCode: `STF-${Math.floor(1000 + Math.random() * 9000)}`,
+                    position: 'Petugas Scanner Gate',
+                    gateId: '',
+                  });
+                  setShowStaffModal(true);
+                }}
+                className="flex items-center space-x-1.5 rounded-xl border border-orange-300 bg-orange-50 px-3.5 py-2.5 text-xs font-bold text-orange-800 shadow-xs hover:bg-orange-100 dark:border-orange-800 dark:bg-orange-950/40 dark:text-orange-200 cursor-pointer transition"
+                title="Daftarkan akun petugas gate staff secara mandiri"
+              >
+                <UserPlus className="h-4 w-4" />
+                <span>+ Akun Staff Baru</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const randCode = `STF-${Math.floor(1000 + Math.random() * 9000)}`;
+                  setGateName(`Gate ${(gatesData || []).length + 1} - Pintu Utama`);
+                  setGateLocation('Pintu Masuk Utama');
+                  setGateStaffCode(randCode);
+                  setGateStaffName('');
+                  setGateStaffEmail('');
+                  setGateStaffPassword('');
+                  setShowGateModal(true);
+                }}
+                className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 cursor-pointer transition"
+              >
+                <Plus className="h-4 w-4" />
+                <span>+ Daftarkan Gate & Petugas</span>
+              </button>
+            </div>
           </div>
 
           {isGatesLoading ? (
@@ -3052,9 +3182,9 @@ export const OrganizerDashboardPage = () => {
                   
                   // Find staff assigned to this gate
                   const assignedStaff = (staffsData || []).find((s: any) => s.gateId === gate.id);
-                  const staffName = assignedStaff?.name || gate.currentStaffName || 'Petugas Scanner Lapangan';
+                  const staffName = assignedStaff?.user?.name || assignedStaff?.name || gate.currentStaffName || 'Petugas Scanner Lapangan';
                   const staffCode = assignedStaff?.staffCode || '-';
-                  const staffEmail = assignedStaff?.email || '-';
+                  const staffEmail = assignedStaff?.user?.email || assignedStaff?.email || '-';
 
                   return (
                     <div key={gate.id} className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3">
@@ -3178,6 +3308,138 @@ export const OrganizerDashboardPage = () => {
               )}
             </div>
           )}
+
+          {/* Section: Daftar Akun Petugas Scanner Lapangan (Mobile Staff) */}
+          <div className="space-y-4 border-t border-[#ebdcc4] dark:border-[#381015] pt-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h4 className="text-base font-black text-[#2c1710] dark:text-[#fff8eb] flex items-center gap-2">
+                  <Users className="h-5 w-5 text-orange-600" />
+                  <span>Daftar Akun Petugas Scanner Lapangan ({(staffsData || []).length} Petugas)</span>
+                </h4>
+                <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                  Akun staf ini digunakan untuk masuk ke Aplikasi Flutter Scanner Mobile dengan kode staff masing-masing.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setNewStaffForm({
+                    name: '',
+                    email: '',
+                    password: '',
+                    staffCode: `STF-${Math.floor(1000 + Math.random() * 9000)}`,
+                    position: 'Petugas Scanner Gate',
+                    gateId: '',
+                  });
+                  setShowStaffModal(true);
+                }}
+                className="flex items-center space-x-1.5 rounded-xl bg-orange-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-orange-700 cursor-pointer self-start sm:self-auto transition"
+              >
+                <UserPlus className="h-4 w-4" />
+                <span>Tambah Akun Petugas Scanner</span>
+              </button>
+            </div>
+
+            {(!staffsData || staffsData.length === 0) ? (
+              <div className="rounded-2xl border border-dashed border-[#ebdcc4] dark:border-[#381015] p-6 text-center text-xs text-[#7a5c48] dark:text-[#decbaa] space-y-1">
+                <Users className="mx-auto h-7 w-7 opacity-40 text-orange-500" />
+                <p className="font-bold">Belum ada akun petugas staff scanner yang terdaftar.</p>
+                <p className="text-[11px] text-neutral-500">
+                  Daftarkan gate di atas atau klik "+ Tambah Akun Petugas Scanner" untuk membuat akun scanner.
+                </p>
+              </div>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {staffsData.map((staff: any) => {
+                  const assignedGate = (gatesData || []).find((g: any) => g.id === staff.gateId) || staff.gate;
+                  return (
+                    <div
+                      key={staff.id}
+                      className="flex flex-col justify-between gap-3 rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-start justify-between">
+                          <div className="flex items-center gap-2.5">
+                            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-orange-500 to-amber-500 text-white font-bold text-xs shadow-xs">
+                              <Users className="h-4 w-4" />
+                            </div>
+                            <div>
+                              <h5 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
+                                {staff.name || staff.user?.name || 'Petugas Scanner'}
+                              </h5>
+                              <p className="text-[11px] text-neutral-500 font-mono">
+                                {staff.user?.email || staff.email || '-'}
+                              </p>
+                            </div>
+                          </div>
+                          <span className="rounded-full bg-emerald-100 dark:bg-emerald-950 px-2 py-0.5 text-[9px] font-black text-emerald-800 dark:text-emerald-300">
+                            {staff.status || 'ACTIVE'}
+                          </span>
+                        </div>
+
+                        <div className="rounded-xl bg-neutral-100/70 dark:bg-neutral-900/60 p-2.5 text-[11px] space-y-1">
+                          <div className="flex items-center justify-between">
+                            <span className="text-neutral-500">Kode Login Scanner:</span>
+                            <div className="flex items-center gap-1">
+                              <span className="font-mono font-black text-red-600 dark:text-red-400">
+                                {staff.staffCode || '-'}
+                              </span>
+                              {staff.staffCode && (
+                                <button
+                                  type="button"
+                                  title="Salin Kode Staff"
+                                  onClick={() => {
+                                    navigator.clipboard.writeText(staff.staffCode);
+                                    alert(`Kode staff ${staff.staffCode} disalin!`);
+                                  }}
+                                  className="p-0.5 text-amber-600 hover:text-amber-800 cursor-pointer"
+                                >
+                                  <Copy className="h-3 w-3" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between">
+                            <span className="text-neutral-500">Pintu Gate:</span>
+                            <span className="font-bold text-[#2c1710] dark:text-[#fff8eb]">
+                              {assignedGate?.name || (staff.gateId ? `Gate ID: ${staff.gateId.slice(0, 8)}` : 'Semua Gate')}
+                            </span>
+                          </div>
+                          {staff.position && (
+                            <div className="flex items-center justify-between">
+                              <span className="text-neutral-500">Posisi:</span>
+                              <span className="font-medium text-neutral-700 dark:text-neutral-300">{staff.position}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex justify-end pt-1 border-t border-neutral-100 dark:border-neutral-800">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (confirm(`Hapus akun staff "${staff.name || staff.user?.name || staff.staffCode}"?`)) {
+                              try {
+                                await deleteStaffMutation.mutateAsync(staff.id);
+                                alert('Akun staff berhasil dihapus!');
+                              } catch (e: any) {
+                                alert(e?.response?.data?.message || e.message || 'Gagal menghapus staff');
+                              }
+                            }
+                          }}
+                          className="flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg transition cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Hapus Akun</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -4057,16 +4319,7 @@ export const OrganizerDashboardPage = () => {
             picName: ev.vendor?.user?.name || ev.picName || 'PIC Vendor',
             picPhone: ev.vendor?.phone || ev.picPhone || '628123456789',
           }))}
-        registeredGates={editingEventStudioData ? (gatesData || []).map((gt: any) => ({
-          id: gt.id,
-          name: gt.name,
-          location: gt.location || 'Area Entrance Acara',
-          accessCode: gt.accessCode || `GATE-${(gt.name || '01').toUpperCase().replace(/\s+/g, '-')}`,
-          staffName: gt.currentStaffName || gt.staffName || 'Staff Scanner Gate',
-          staffPhone: gt.staffPhone || '08123456789',
-          scanStartTime: gt.scanStartTime || '16:00',
-          scanEndTime: gt.scanEndTime || '23:00',
-        })) : []}
+        registeredGates={editingEventStudioData?.gates || []}
       />
 
       {/* GitHub-style Type to Confirm Action Modal */}

@@ -29,12 +29,25 @@ var (
 // Request/Response DTOs
 
 type RegisterGateRequest struct {
-	EventID       string  `json:"eventId" binding:"required,uuid"`
-	Name          string  `json:"name" binding:"required"`
-	Location      *string `json:"location"`
-	AccessCode    *string `json:"accessCode"`
-	ScanStartTime *string `json:"scanStartTime"`
-	ScanEndTime   *string `json:"scanEndTime"`
+	EventID          string  `json:"eventId" binding:"required,uuid"`
+	Name             string  `json:"name" binding:"required"`
+	Location         *string `json:"location"`
+	AccessCode       *string `json:"accessCode"`
+	CurrentStaffName *string `json:"currentStaffName"`
+	StaffPhone       *string `json:"staffPhone"`
+	ScanStartTime    *string `json:"scanStartTime"`
+	ScanEndTime      *string `json:"scanEndTime"`
+}
+
+type UpdateGateRequest struct {
+	Name             *string `json:"name"`
+	Location         *string `json:"location"`
+	AccessCode       *string `json:"accessCode"`
+	CurrentStaffName *string `json:"currentStaffName"`
+	StaffPhone       *string `json:"staffPhone"`
+	ScanStartTime    *string `json:"scanStartTime"`
+	ScanEndTime      *string `json:"scanEndTime"`
+	Status           *string `json:"status" binding:"omitempty,oneof=ACTIVE INACTIVE"`
 }
 
 type CreateOrganizerStaffRequest struct {
@@ -122,6 +135,7 @@ type GateService interface {
 	CreateOrganizerStaff(organizerUserID string, req *CreateOrganizerStaffRequest) (*model.OrganizerStaff, error)
 	ListOrganizerStaffs(organizerUserID string) ([]model.OrganizerStaff, error)
 	DeleteOrganizerStaff(organizerUserID string, staffID string) error
+	UpdateGate(organizerUserID string, gateID string, req *UpdateGateRequest) (*model.Gate, error)
 	DeleteGate(organizerUserID string, gateID string) error
 	GetGateReport(organizerUserID string, eventID string) (*repository.GateScanReportData, error)
 }
@@ -187,16 +201,18 @@ func (s *gateService) RegisterGate(userID string, req *RegisterGateRequest) (*mo
 	barcodeToken := fmt.Sprintf("GATE_AUTH_%s_%s", evPrefix, uuid.NewString()[:8])
 
 	gate := &model.Gate{
-		ID:            uuid.NewString(),
-		VenueID:       &event.VenueID,
-		EventID:       &req.EventID,
-		Name:          req.Name,
-		Location:      req.Location,
-		AccessCode:    accessCode,
-		BarcodeToken:  &barcodeToken,
-		ScanStartTime: req.ScanStartTime,
-		ScanEndTime:   req.ScanEndTime,
-		Status:        model.GateStatusActive,
+		ID:               uuid.NewString(),
+		VenueID:          &event.VenueID,
+		EventID:          &req.EventID,
+		Name:             req.Name,
+		Location:         req.Location,
+		AccessCode:       accessCode,
+		BarcodeToken:     &barcodeToken,
+		CurrentStaffName: req.CurrentStaffName,
+		StaffPhone:       req.StaffPhone,
+		ScanStartTime:    req.ScanStartTime,
+		ScanEndTime:      req.ScanEndTime,
+		Status:           model.GateStatusActive,
 	}
 
 	if err := s.gateRepo.CreateGate(gate); err != nil {
@@ -889,6 +905,66 @@ func (s *gateService) DeleteGate(organizerUserID string, gateID string) error {
 	}
 
 	return s.gateRepo.DeleteGate(gateID)
+}
+
+func (s *gateService) UpdateGate(organizerUserID string, gateID string, req *UpdateGateRequest) (*model.Gate, error) {
+	gate, err := s.gateRepo.FindGateByID(gateID)
+	if err != nil {
+		return nil, err
+	}
+	if gate == nil {
+		return nil, errors.New("gate not found")
+	}
+
+	if gate.EventID == nil {
+		return nil, errors.New("event not associated with gate")
+	}
+
+	event, err := s.gateRepo.FindEventByID(*gate.EventID)
+	if err != nil {
+		return nil, err
+	}
+	if event == nil {
+		return nil, errors.New("event not found")
+	}
+
+	org, err := s.organizerRepo.FindContextByUserID(organizerUserID)
+	if err != nil {
+		return nil, err
+	}
+	if org == nil || event.OrganizerID != org.ID {
+		return nil, errors.New("access denied")
+	}
+
+	if req.Name != nil && *req.Name != "" {
+		gate.Name = *req.Name
+	}
+	if req.Location != nil {
+		gate.Location = req.Location
+	}
+	if req.AccessCode != nil && *req.AccessCode != "" {
+		gate.AccessCode = *req.AccessCode
+	}
+	if req.CurrentStaffName != nil {
+		gate.CurrentStaffName = req.CurrentStaffName
+	}
+	if req.StaffPhone != nil {
+		gate.StaffPhone = req.StaffPhone
+	}
+	if req.ScanStartTime != nil {
+		gate.ScanStartTime = req.ScanStartTime
+	}
+	if req.ScanEndTime != nil {
+		gate.ScanEndTime = req.ScanEndTime
+	}
+	if req.Status != nil && *req.Status != "" {
+		gate.Status = *req.Status
+	}
+
+	if err := s.gateRepo.UpdateGate(gate); err != nil {
+		return nil, err
+	}
+	return gate, nil
 }
 
 func (s *gateService) GetGateReport(organizerUserID string, eventID string) (*repository.GateScanReportData, error) {

@@ -245,6 +245,7 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 
 			// Gates (organizer creates gates for their events)
 			orgGroup.POST("/gates", gateHandler.RegisterGate)
+			orgGroup.PATCH("/gates/:id", gateHandler.UpdateGate)
 			orgGroup.DELETE("/gates/:id", gateHandler.DeleteGate)
 			orgGroup.GET("/staffs", gateHandler.ListOrganizerStaffs)
 			orgGroup.POST("/staffs", gateHandler.CreateOrganizerStaff)
