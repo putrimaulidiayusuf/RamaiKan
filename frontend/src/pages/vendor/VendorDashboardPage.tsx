@@ -205,7 +205,6 @@ export const VendorDashboardPage = () => {
   const [gateToDelete, setGateToDelete] = useState<any | null>(null);
 
   const [gateFormName, setGateFormName] = useState('');
-  const [gateFormEventId, setGateFormEventId] = useState('');
   const [gateFormLocation, setGateFormLocation] = useState('');
   const [gateFormAccessCode, setGateFormAccessCode] = useState('');
   const [gateFormStaffName, setGateFormStaffName] = useState('');
@@ -226,7 +225,7 @@ export const VendorDashboardPage = () => {
     createGateMutation.mutate(
       {
         name: gateFormName.trim(),
-        eventId: gateFormEventId || undefined,
+        eventId: undefined,
         location: gateFormLocation.trim() || undefined,
         accessCode: gateFormAccessCode.trim() || undefined,
         currentStaffName: gateFormStaffName.trim() || undefined,
@@ -237,7 +236,6 @@ export const VendorDashboardPage = () => {
         onSuccess: () => {
           setShowCreateGateModal(false);
           setGateFormName('');
-          setGateFormEventId('');
           setGateFormLocation('');
           setGateFormAccessCode('');
           setGateFormStaffName('');
@@ -3472,20 +3470,12 @@ export const VendorDashboardPage = () => {
               />
             </div>
 
-            <div className="space-y-1">
-              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Hubungkan ke Event / Booth</label>
-              <select
-                value={gateFormEventId}
-                onChange={(e) => setGateFormEventId(e.target.value)}
-                className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-              >
-                <option value="">Gate Mandiri (Seluruh Event / Booth)</option>
-                {activeBooths.map((b) => (
-                  <option key={b.id} value={b.eventId}>
-                    {b.event?.title ? `Event: ${b.event.title} (${b.boothName})` : b.boothName}
-                  </option>
-                ))}
-              </select>
+            {/* Informasi Penautan ke Event dilakukan di Booth */}
+            <div className="rounded-2xl bg-amber-500/10 border border-amber-500/20 p-3 text-[11px] text-[#7a5c48] dark:text-[#decbaa] flex items-start space-x-2">
+              <Info className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+              <span>
+                Gate kasir ini adalah counter mandiri merchant. Penautan ke <strong>Event</strong> dilakukan di menu <strong>Booth Saya</strong> saat Anda membuat atau mengalokasikan booth.
+              </span>
             </div>
 
             <div className="space-y-1">
