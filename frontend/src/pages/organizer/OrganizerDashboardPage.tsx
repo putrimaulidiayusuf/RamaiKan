@@ -1198,6 +1198,17 @@ export const OrganizerDashboardPage = () => {
   const totalEventsCount = eventsData?.pagination?.totalItems ?? events.length;
   const totalVenuesCount = venuesData?.pagination?.totalItems ?? venues.length;
 
+  const pendingVendorApplicationsCount = useMemo(() => {
+    return (eventVendorsData || []).filter((ev: any) => ev.type === 'APPLICATION' && ev.status === 'PENDING').length;
+  }, [eventVendorsData]);
+
+  const totalVendorsCount = useMemo(() => {
+    if (pendingVendorApplicationsCount > 0) return pendingVendorApplicationsCount;
+    return (eventVendorsData && eventVendorsData.length > 0)
+      ? eventVendorsData.length
+      : ((vendorsData || []).length || 0);
+  }, [pendingVendorApplicationsCount, eventVendorsData, vendorsData]);
+
   // Navigation Items for the unified Organizer Sidebar
   const organizerNavItems = [
     { id: 'overview', label: 'Ringkasan', icon: LayoutDashboard, count: attendeesData?.pagination?.totalItems ?? (attendeesData?.data || []).length },
@@ -1205,7 +1216,13 @@ export const OrganizerDashboardPage = () => {
     { id: 'tickets', label: 'Tiket, Kursi & Jadwal', icon: Ticket, count: (categoriesData || []).length },
     { id: 'venues', label: 'Venue & Denah', icon: Building2, count: totalVenuesCount },
     { id: 'gates', label: 'Pintu & Staff Gate', icon: Shield, count: (gatesData || []).length + (staffsData || []).length },
-    { id: 'vendors', label: 'Tenant Vendor', icon: Store, count: (vendorsData || []).length },
+    {
+      id: 'vendors',
+      label: 'Tenant Vendor',
+      icon: Store,
+      count: totalVendorsCount,
+      isPendingAlert: pendingVendorApplicationsCount > 0,
+    },
     { id: 'payouts', label: 'Pencairan Dana', icon: DollarSign, count: payoutsData?.pagination?.totalItems ?? (payoutsData?.data || []).length },
   ];
 
@@ -1286,7 +1303,11 @@ export const OrganizerDashboardPage = () => {
                     <div className="relative shrink-0 flex items-center justify-center">
                       <Icon className={`h-4.5 w-4.5 shrink-0 transition-transform ${isActive ? 'scale-110' : 'group-hover:scale-110'}`} />
                       {!isSidebarExpanded && item.count !== undefined && item.count > 0 && (
-                        <span className="absolute -top-1.5 -right-2 flex h-4 min-w-4 px-1 items-center justify-center rounded-full bg-gradient-to-r from-red-600 to-amber-500 text-[9px] font-black text-white shadow-xs">
+                        <span className={`absolute -top-1.5 -right-2 flex h-4 min-w-4 px-1 items-center justify-center rounded-full ${
+                          item.isPendingAlert
+                            ? 'bg-red-600 animate-pulse ring-2 ring-red-400'
+                            : 'bg-gradient-to-r from-red-600 to-amber-500'
+                        } text-[9px] font-black text-white shadow-xs`}>
                           {item.count > 99 ? '99+' : item.count}
                         </span>
                       )}
@@ -1299,11 +1320,13 @@ export const OrganizerDashboardPage = () => {
                   {/* Badge */}
                   {isSidebarExpanded && item.count !== undefined && item.count > 0 && (
                     <span className={`rounded-full px-2 py-0.5 text-[10px] font-black shrink-0 ${
-                      isActive
-                        ? 'bg-white/20 text-white'
-                        : 'bg-[#ebdcc4]/60 text-[#5a3825] dark:bg-[#381015] dark:text-[#decbaa]'
+                      item.isPendingAlert
+                        ? 'bg-red-600 text-white animate-pulse shadow-xs shadow-red-500/50 ring-2 ring-red-400 dark:ring-red-900'
+                        : isActive
+                          ? 'bg-white/20 text-white'
+                          : 'bg-[#ebdcc4]/60 text-[#5a3825] dark:bg-[#381015] dark:text-[#decbaa]'
                     }`}>
-                      {item.count}
+                      {item.isPendingAlert ? `🔴 ${item.count} Baru` : item.count}
                     </span>
                   )}
 
@@ -1447,11 +1470,13 @@ export const OrganizerDashboardPage = () => {
                   </div>
                   {item.count !== undefined && item.count > 0 && (
                     <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
-                      isActive
-                        ? 'bg-white/20 text-white'
-                        : 'bg-[#ebdcc4]/60 text-[#5a3825] dark:bg-[#381015] dark:text-[#decbaa]'
+                      item.isPendingAlert
+                        ? 'bg-red-600 text-white animate-pulse ring-2 ring-red-400'
+                        : isActive
+                          ? 'bg-white/20 text-white'
+                          : 'bg-[#ebdcc4]/60 text-[#5a3825] dark:bg-[#381015] dark:text-[#decbaa]'
                     }`}>
-                      {item.count}
+                      {item.isPendingAlert ? `🔴 ${item.count} Baru` : item.count}
                     </span>
                   )}
                 </button>
@@ -1504,15 +1529,20 @@ export const OrganizerDashboardPage = () => {
         <header className="sticky top-0 z-20 h-16 border-b border-[#ebdcc4]/80 bg-[#fffdfa]/85 dark:border-[#381015]/80 dark:bg-[#1a0a0d]/85 backdrop-blur-xl flex items-center justify-between px-4 sm:px-6 lg:px-8">
           <div className="flex items-center space-x-3 truncate">
             {/* Mobile Hamburger to trigger Drawer */}
-            <button
-              type="button"
-              onClick={() => setIsSidebarExpanded(true)}
-              title="Buka Menu Operasional"
-              aria-label="Buka Menu"
-              className="lg:hidden flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] shadow-xs hover:bg-[#f7edd9] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] transition active:scale-95 cursor-pointer"
-            >
-              <Menu className="h-4.5 w-4.5" />
-            </button>
+            <div className="relative lg:hidden">
+              <button
+                type="button"
+                onClick={() => setIsSidebarExpanded(true)}
+                title="Buka Menu Operasional"
+                aria-label="Buka Menu"
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] shadow-xs hover:bg-[#f7edd9] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] transition active:scale-95 cursor-pointer"
+              >
+                <Menu className="h-4.5 w-4.5" />
+              </button>
+              {pendingVendorApplicationsCount > 0 && (
+                <span className="absolute -top-1 -right-1 flex h-3 w-3 rounded-full bg-red-600 ring-2 ring-white dark:ring-[#1a0a0d] animate-pulse" />
+              )}
+            </div>
             <div className="flex items-center space-x-2 truncate">
               <span className="hidden sm:inline-flex rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-black text-amber-800 dark:text-amber-300">
                 🏢 Portal Organizer

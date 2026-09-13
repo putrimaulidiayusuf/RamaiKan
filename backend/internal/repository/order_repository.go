@@ -12,6 +12,8 @@ type OrderRepository interface {
 	CreateWithHolds(order *model.Order, items []model.OrderItem, holds []model.TicketHold) error
 	FindByID(id string, userID string) (*model.Order, error)
 	FindByIDWithoutUser(id string) (*model.Order, error)
+	FindEventOrganizerUserID(eventID string) (organizerUserID string, eventTitle string, err error)
+	FindAdminUserID() (string, error)
 }
 
 type orderRepository struct {
@@ -72,3 +74,29 @@ func (r *orderRepository) FindByIDWithoutUser(id string) (*model.Order, error) {
 	}
 	return &order, nil
 }
+
+func (r *orderRepository) FindEventOrganizerUserID(eventID string) (string, string, error) {
+	var res struct {
+		UserID string
+		Title  string
+	}
+	err := r.db.Table("events").
+		Select("organizers.user_id, events.title").
+		Joins("JOIN organizers ON organizers.id = events.organizer_id").
+		Where("events.id = ?", eventID).
+		Scan(&res).Error
+	if err != nil {
+		return "", "", err
+	}
+	return res.UserID, res.Title, nil
+}
+
+func (r *orderRepository) FindAdminUserID() (string, error) {
+	var adminUser model.User
+	err := r.db.Where("role = ? AND deleted_at IS NULL", model.RoleSuperAdmin).Order("created_at ASC").First(&adminUser).Error
+	if err != nil {
+		return "", err
+	}
+	return adminUser.ID, nil
+}
+

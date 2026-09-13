@@ -12,12 +12,23 @@ import {
 
 const CATEGORIES = [
   { id: 'ALL', label: 'Semua Acara', icon: Sparkles },
-  { id: 'MUSIC', label: 'Konser & Musik', icon: Music, keyword: 'musik|concert|festival|band' },
-  { id: 'CULINARY', label: 'Kuliner & F&B', icon: UtensilsCrossed, keyword: 'kuliner|food|bazaar' },
-  { id: 'WORKSHOP', label: 'Workshop & Seminar', icon: BookOpen, keyword: 'workshop|seminar|talkshow' },
-  { id: 'EXHIBITION', label: 'Pameran & Ekspo', icon: Palette, keyword: 'pameran|art|expo' },
-  { id: 'SPORTS', label: 'Olahraga & Turnamen', icon: Trophy, keyword: 'sport|lari|turnamen' },
+  { id: 'CONCERT', label: 'Konser & Musik', icon: Music },
+  { id: 'CULINARY', label: 'Kuliner & F&B', icon: UtensilsCrossed },
+  { id: 'WORKSHOP', label: 'Workshop & Seminar', icon: BookOpen },
+  { id: 'EXHIBITION', label: 'Pameran & Ekspo', icon: Palette },
+  { id: 'SPORTS', label: 'Olahraga & Turnamen', icon: Trophy },
 ];
+
+export const normalizeCategory = (cat?: string): string => {
+  if (!cat) return 'CONCERT';
+  const c = cat.toUpperCase();
+  if (c === 'MUSIC' || c === 'CONCERT' || c.includes('MUSIK') || c.includes('KONSER')) return 'CONCERT';
+  if (c === 'CULINARY' || c.includes('KULINER') || c.includes('FOOD') || c.includes('F&B')) return 'CULINARY';
+  if (c === 'WORKSHOP' || c.includes('SEMINAR') || c.includes('TRAINING')) return 'WORKSHOP';
+  if (c === 'EXHIBITION' || c.includes('PAMERAN') || c.includes('EXPO')) return 'EXHIBITION';
+  if (c === 'SPORTS' || c.includes('OLAHRAGA') || c.includes('SPORT')) return 'SPORTS';
+  return c;
+};
 
 const formatDate = (iso: string) =>
   new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -87,14 +98,10 @@ export const EventsPage = () => {
         }
       }
 
-      // 2. Category Tab Filter
+      // 2. Category Tab Filter (Exact matching, no keyword collision)
       if (selectedCategory !== 'ALL') {
-        const catObj = CATEGORIES.find((c) => c.id === selectedCategory);
-        if (catObj?.keyword) {
-          const regex = new RegExp(catObj.keyword, 'i');
-          const isCatMatch = regex.test(ev.title) || (ev.description && regex.test(ev.description));
-          if (!isCatMatch) return false;
-        }
+        const evCat = normalizeCategory(ev.category);
+        if (evCat !== selectedCategory) return false;
       }
 
       // 3. Date Range / Specific Date Filter
@@ -450,14 +457,14 @@ export const EventsPage = () => {
                 <div className="pt-2 sm:pt-3 border-t border-[#f0e4cf] dark:border-[#381015]/80 flex items-center justify-between gap-1">
                   {!is2x ? (
                     <div>
-                      <span className="text-[10px] font-bold text-[#a88d7b] block">Kategori Tiket</span>
+                      <span className="text-[10px] font-bold text-[#a88d7b] block">Kategori Acara</span>
                       <span className="text-xs font-black text-red-600 dark:text-amber-400 truncate block">
-                        VIP Skybox & Seated / Standing
+                        {CATEGORIES.find((c) => c.id === normalizeCategory(event.category))?.label || 'Konser & Musik'}
                       </span>
                     </div>
                   ) : (
                     <span className="text-[9px] font-black text-red-600 dark:text-amber-400 truncate">
-                      Tiket Resmi
+                      {CATEGORIES.find((c) => c.id === normalizeCategory(event.category))?.label || 'Tiket Resmi'}
                     </span>
                   )}
 

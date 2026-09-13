@@ -22,6 +22,7 @@ type WalletService interface {
 	SettleTopUp(txID string, amount float64, gatewayTxID string, status string) error
 	ListTransactions(userID string, page, limit int) ([]model.WalletTransaction, int64, error)
 	RequestRefund(userID string, amount float64, bankCode, account string) (*model.WalletTransaction, error)
+	CreditBalance(userID string, amount float64, txType string, refType string, refID string, desc string) (*model.WalletTransaction, error)
 }
 
 type walletService struct {
@@ -129,3 +130,17 @@ func (s *walletService) RequestRefund(userID string, amount float64, bankCode, a
 	tx, err := s.walletRepo.UpdateWalletBalanceWithTx(wallet.ID, -amount, model.TxTypeRefund, model.RefTypeRefund, uuid.NewString(), desc, model.TxStatusCompleted)
 	return tx, err
 }
+
+func (s *walletService) CreditBalance(userID string, amount float64, txType string, refType string, refID string, desc string) (*model.WalletTransaction, error) {
+	if amount <= 0 {
+		return nil, errors.New("amount to credit must be greater than zero")
+	}
+
+	wallet, err := s.walletRepo.GetOrCreateWallet(userID)
+	if err != nil {
+		return nil, err
+	}
+
+	return s.walletRepo.UpdateWalletBalanceWithTx(wallet.ID, amount, txType, refType, refID, desc, model.TxStatusCompleted)
+}
+

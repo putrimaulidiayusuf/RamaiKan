@@ -27,6 +27,14 @@ export const useReleaseHold = () => {
   });
 };
 
+export const useHoldDetails = (holdId: string) => {
+  return useQuery({
+    queryKey: ['hold-details', holdId],
+    queryFn: () => ticketingService.getHoldDetails(holdId),
+    enabled: !!holdId,
+  });
+};
+
 export const useCreateOrder = () => {
   return useMutation({
     mutationFn: ({ payload, idempotencyKey }: { payload: CreateOrderPayload; idempotencyKey: string }) =>

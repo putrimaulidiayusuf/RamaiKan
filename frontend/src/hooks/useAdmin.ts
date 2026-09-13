@@ -285,3 +285,15 @@ export const useAdminPromotions = () =>
     queryKey: ['admin-promotions'],
     queryFn: () => adminService.listPromotions(),
   });
+
+export const useAdminWallet = () =>
+  useQuery({
+    queryKey: ['admin-wallet'],
+    queryFn: () => adminService.getAdminWallet(),
+  });
+
+export const useAdminRevenue = (page = 1, limit = 20, category = 'ALL') =>
+  useQuery({
+    queryKey: ['admin-revenue', page, limit, category],
+    queryFn: () => adminService.listAdminRevenue(page, limit, category),
+  });

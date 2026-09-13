@@ -17,6 +17,7 @@ type Order struct {
 	EventID        string      `gorm:"column:event_id;type:varchar(36);not null" json:"eventId"`
 	Status         string      `gorm:"type:enum('PENDING_PAYMENT','PAID','EXPIRED','CANCELLED');default:'PENDING_PAYMENT';not null" json:"status"`
 	Subtotal       float64     `gorm:"column:subtotal;type:decimal(15,2);not null" json:"subtotal"`
+	TaxAmount      float64     `gorm:"column:tax_amount;type:decimal(15,2);default:0.00;not null" json:"taxAmount"`
 	DiscountAmount float64     `gorm:"column:discount_amount;type:decimal(15,2);default:0.00;not null" json:"discountAmount"`
 	TotalAmount    float64     `gorm:"column:total_amount;type:decimal(15,2);not null" json:"totalAmount"`
 	ExpiresAt      time.Time   `gorm:"column:expires_at;type:datetime;not null" json:"expiresAt"`

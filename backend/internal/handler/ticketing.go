@@ -71,6 +71,34 @@ func (h *TicketingHandler) CreateHold(c *gin.Context) {
 	})
 }
 
+// GetHoldDetails retrieves full summary and financial breakdown for a reservation hold.
+// GET /api/v1/ticket-holds/:holdId
+func (h *TicketingHandler) GetHoldDetails(c *gin.Context) {
+	userIDVal, exists := c.Get("userId")
+	if !exists {
+		h.respondError(c, http.StatusUnauthorized, "UNAUTHORIZED", "Sesi tidak valid.")
+		return
+	}
+	userID := userIDVal.(string)
+	holdID := c.Param("holdId")
+
+	details, err := h.ticketingSvc.GetHoldDetails(userID, holdID)
+	if err != nil {
+		if errors.Is(err, service.ErrHoldNotFound) {
+			h.respondError(c, http.StatusNotFound, "NOT_FOUND", "Reservasi tiket tidak ditemukan atau telah berakhir.")
+			return
+		}
+		h.respondError(c, http.StatusBadRequest, "HOLD_INVALID", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    details,
+	})
+}
+
+
 // ReleaseHold explicitly releases a temporary hold.
 // DELETE /api/v1/ticket-holds/:holdId
 func (h *TicketingHandler) ReleaseHold(c *gin.Context) {

@@ -2512,9 +2512,7 @@ func (h *AdminHandler) DeleteAccessCode(c *gin.Context) {
 		return
 	}
 
-	user.AccessCode = nil
-	user.UpdatedAt = time.Now()
-	if err := h.db.Save(&user).Error; err != nil {
+	if err := h.db.Model(&model.User{}).Where("id = ?", user.ID).Update("access_code", nil).Error; err != nil {
 		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal menghapus kode akses: "+err.Error())
 		return
 	}
@@ -2557,5 +2555,227 @@ func (h *AdminHandler) BatchGenerateAccessCodes(c *gin.Context) {
 		"message":      fmt.Sprintf("Berhasil men-generate kode akses otomatis untuk %d pengguna.", updatedCount),
 	})
 }
+
+// AdminRevenueItem represents a detailed income item in the Admin wallet.
+type AdminRevenueItem struct {
+	ID            string    `json:"id"`
+	TransactionID string    `json:"transactionId"`
+	AccountID     string    `json:"accountId"`
+	AccountName   string    `json:"accountName"`
+	AccountEmail  string    `json:"accountEmail"`
+	Category      string    `json:"category"` // "ORGANIZER" or "VENDOR"
+	Source        string    `json:"source"`   // e.g. "Fee 5% Tiket: Konser Coldplay" or "Fee Vendor: Booth Kopi Kenangan"
+	Amount        float64   `json:"amount"`
+	FeePercent    float64   `json:"feePercent"`
+	GrossAmount   float64   `json:"grossAmount"`
+	ReferenceID   string    `json:"referenceId"`
+	Status        string    `json:"status"`
+	CreatedAt     time.Time `json:"createdAt"`
+}
+
+// GetAdminWallet returns the Super Admin platform wallet and revenue breakdown.
+// GET /admin/wallet
+func (h *AdminHandler) GetAdminWallet(c *gin.Context) {
+	var adminUser model.User
+	if err := h.db.Where("role = ? AND deleted_at IS NULL", model.RoleSuperAdmin).Order("created_at ASC").First(&adminUser).Error; err != nil {
+		// Fallback to currently logged in admin user
+		if uid, ok := c.Get("userId"); ok {
+			_ = h.db.Where("id = ?", uid.(string)).First(&adminUser).Error
+		}
+	}
+
+	if adminUser.ID == "" {
+		h.respondError(c, http.StatusNotFound, "NOT_FOUND", "Akun Super Admin tidak ditemukan.")
+		return
+	}
+
+	var wallet model.Wallet
+	if err := h.db.Where("user_id = ?", adminUser.ID).First(&wallet).Error; err != nil {
+		wallet = model.Wallet{
+			ID:        uuid.New().String(),
+			UserID:    adminUser.ID,
+			Balance:   0.00,
+			Status:    model.WalletStatusActive,
+			CreatedAt: time.Now(),
+			UpdatedAt: time.Now(),
+		}
+		_ = h.db.Create(&wallet).Error
+	}
+
+	var totalRevenue float64
+	var organizerRevenue float64
+	var vendorRevenue float64
+
+	// Calculate revenue totals
+	_ = h.db.Model(&model.WalletTransaction{}).
+		Where("wallet_id = ? AND status = 'COMPLETED' AND amount > 0", wallet.ID).
+		Select("COALESCE(SUM(amount), 0)").
+		Scan(&totalRevenue).Error
+
+	_ = h.db.Model(&model.WalletTransaction{}).
+		Where("wallet_id = ? AND status = 'COMPLETED' AND (reference_type = 'ORDER' OR description LIKE '%tiket%' OR description LIKE '%organizer%')", wallet.ID).
+		Select("COALESCE(SUM(amount), 0)").
+		Scan(&organizerRevenue).Error
+
+	_ = h.db.Model(&model.WalletTransaction{}).
+		Where("wallet_id = ? AND status = 'COMPLETED' AND (reference_type = 'BOOTH_TRANSACTION' OR description LIKE '%vendor%' OR description LIKE '%booth%')", wallet.ID).
+		Select("COALESCE(SUM(amount), 0)").
+		Scan(&vendorRevenue).Error
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data": gin.H{
+			"walletId":         wallet.ID,
+			"balance":          wallet.Balance,
+			"totalRevenue":     totalRevenue,
+			"organizerRevenue": organizerRevenue,
+			"vendorRevenue":    vendorRevenue,
+			"updatedAt":        wallet.UpdatedAt,
+		},
+	})
+}
+
+// ListAdminRevenue returns paginated list of fee revenue transactions with category filter.
+// GET /admin/wallet/revenue
+func (h *AdminHandler) ListAdminRevenue(c *gin.Context) {
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	if page < 1 {
+		page = 1
+	}
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "10"))
+	if limit < 1 || limit > 100 {
+		limit = 10
+	}
+	category := strings.ToUpper(c.DefaultQuery("category", "ALL"))
+	search := strings.TrimSpace(c.Query("search"))
+
+	var adminUser model.User
+	if err := h.db.Where("role = ? AND deleted_at IS NULL", model.RoleSuperAdmin).Order("created_at ASC").First(&adminUser).Error; err != nil {
+		if uid, ok := c.Get("userId"); ok {
+			_ = h.db.Where("id = ?", uid.(string)).First(&adminUser).Error
+		}
+	}
+
+	var wallet model.Wallet
+	if err := h.db.Where("user_id = ?", adminUser.ID).First(&wallet).Error; err != nil {
+		c.JSON(http.StatusOK, gin.H{
+			"success": true,
+			"data":    []AdminRevenueItem{},
+			"pagination": gin.H{
+				"totalItems": 0, "totalPages": 0, "currentPage": page, "pageSize": limit,
+			},
+		})
+		return
+	}
+
+	query := h.db.Model(&model.WalletTransaction{}).Where("wallet_id = ?", wallet.ID)
+
+	if category == "ORGANIZER" {
+		query = query.Where("reference_type = 'ORDER' OR description LIKE '%tiket%' OR description LIKE '%organizer%'")
+	} else if category == "VENDOR" {
+		query = query.Where("reference_type = 'BOOTH_TRANSACTION' OR description LIKE '%vendor%' OR description LIKE '%booth%'")
+	}
+
+	if search != "" {
+		s := "%" + search + "%"
+		query = query.Where("description LIKE ? OR reference_id LIKE ?", s, s)
+	}
+
+	var totalItems int64
+	query.Count(&totalItems)
+
+	var txs []model.WalletTransaction
+	offset := (page - 1) * limit
+	if err := query.Order("created_at DESC").Offset(offset).Limit(limit).Find(&txs).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	var items []AdminRevenueItem
+	for _, tx := range txs {
+		cat := "ORGANIZER"
+		sourceText := "Biaya Penanganan Platform 5% Tiket"
+		if tx.Description != nil && strings.Contains(strings.ToLower(*tx.Description), "vendor") {
+			cat = "VENDOR"
+			sourceText = "Bagi Hasil Platform Tenant Vendor"
+		} else if tx.ReferenceType == model.RefTypeBoothTransaction {
+			cat = "VENDOR"
+			sourceText = "Bagi Hasil Transaksi Tenant Booth"
+		}
+
+		if tx.Description != nil && *tx.Description != "" {
+			sourceText = *tx.Description
+		}
+
+		// Calculate estimated gross amount from 5% fee (gross = amount / 0.05 = amount * 20)
+		gross := tx.Amount * 20
+		if cat == "VENDOR" {
+			gross = tx.Amount * 10 // e.g. 10% or similar for vendor
+		}
+
+		accName := "Penyelenggara Acara"
+		accEmail := "organizer@ramaikan.com"
+		accID := tx.ReferenceID
+
+		// Try to lookup organizer or vendor user details
+		if cat == "ORGANIZER" && tx.ReferenceID != "" {
+			var ord model.Order
+			if err := h.db.Where("id = ?", tx.ReferenceID).First(&ord).Error; err == nil && ord.EventID != "" {
+				var ev model.Event
+				if err := h.db.Where("id = ?", ord.EventID).First(&ev).Error; err == nil && ev.OrganizerID != "" {
+					var org model.Organizer
+					if err := h.db.Where("id = ?", ev.OrganizerID).First(&org).Error; err == nil {
+						var u model.User
+						if err := h.db.Where("id = ?", org.UserID).First(&u).Error; err == nil {
+							accName = org.CompanyName
+							accEmail = u.Email
+							accID = u.ID
+						}
+					}
+				}
+			}
+		} else if cat == "VENDOR" && tx.ReferenceID != "" {
+			var ven model.Vendor
+			if err := h.db.Where("id = ?", tx.ReferenceID).First(&ven).Error; err == nil && ven.OwnerID != nil {
+				var u model.User
+				if err := h.db.Where("id = ?", *ven.OwnerID).First(&u).Error; err == nil {
+					accName = ven.Name
+					accEmail = u.Email
+					accID = u.ID
+				}
+			}
+		}
+
+		items = append(items, AdminRevenueItem{
+			ID:            tx.ID,
+			TransactionID: tx.ID,
+			AccountID:     accID,
+			AccountName:   accName,
+			AccountEmail:  accEmail,
+			Category:      cat,
+			Source:        sourceText,
+			Amount:        tx.Amount,
+			FeePercent:    5.0,
+			GrossAmount:   gross,
+			ReferenceID:   tx.ReferenceID,
+			Status:        tx.Status,
+			CreatedAt:     tx.CreatedAt,
+		})
+	}
+
+	totalPages := int(math.Ceil(float64(totalItems) / float64(limit)))
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    items,
+		"pagination": gin.H{
+			"totalItems":  totalItems,
+			"totalPages":  totalPages,
+			"currentPage": page,
+			"pageSize":    limit,
+		},
+	})
+}
+
 
 

@@ -110,6 +110,7 @@ const AccessCodeGuard: React.FC<{ onUnlock: () => void }> = ({ onUnlock }) => {
 type SettingsTab = 'profile' | 'security';
 
 const SettingsContent: React.FC<{ user: any; onLock: () => void }> = ({ user, onLock }) => {
+  const { updateUser } = useAuthStore();
   const [activeTab, setActiveTab] = useState<SettingsTab>('profile');
   const [successMsg, setSuccessMsg] = useState('');
   const { data: settings, isLoading } = useUserSettings();
@@ -144,21 +145,32 @@ const SettingsContent: React.FC<{ user: any; onLock: () => void }> = ({ user, on
 
   const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
-    try { await updateSettingsMutation.mutateAsync(profileForm); showSuccess('Profil berhasil diperbarui!'); }
+    try {
+      await updateSettingsMutation.mutateAsync(profileForm);
+      if (profileForm.name || profileForm.phone) {
+        updateUser({
+          name: profileForm.name || undefined,
+          phone: profileForm.phone || undefined,
+        });
+      }
+      showSuccess('Profil berhasil diperbarui!');
+    }
     catch (err: any) { alert(err?.response?.data?.error?.message || 'Gagal menyimpan profil'); }
   };
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault(); setPwError('');
+    if (!pwForm.currentPassword.trim()) {
+      setPwError('Password saat ini wajib diisi.');
+      return;
+    }
     if (pwForm.newPassword !== pwForm.confirmPassword) { setPwError('Password baru dan konfirmasi tidak cocok.'); return; }
     if (pwForm.newPassword.length < 6) { setPwError('Password baru minimal 6 karakter.'); return; }
     try {
-      const savedAccessCode = sessionStorage.getItem('settings_access_code') || undefined;
       await changePasswordMutation.mutateAsync({
-        currentPassword: pwForm.currentPassword || undefined,
+        currentPassword: pwForm.currentPassword,
         newPassword: pwForm.newPassword,
         confirmPassword: pwForm.confirmPassword,
-        accessCode: savedAccessCode,
       });
       showSuccess('Password berhasil diubah!');
       setPwForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
@@ -327,9 +339,9 @@ const SettingsContent: React.FC<{ user: any; onLock: () => void }> = ({ user, on
           </div>
           <form onSubmit={handleChangePassword} className="space-y-4 p-6">
             <div>
-              <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Password Saat Ini</label>
+              <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Password Saat Ini *</label>
               <div className="relative mt-1.5">
-                <input type={showCurrentPw ? 'text' : 'password'} placeholder="Masukkan password lama Anda" value={pwForm.currentPassword} onChange={(e) => setPwForm({ ...pwForm, currentPassword: e.target.value })} className="w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 pr-10 text-sm text-[#2c1710] focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white" />
+                <input type={showCurrentPw ? 'text' : 'password'} required placeholder="Masukkan password lama Anda" value={pwForm.currentPassword} onChange={(e) => setPwForm({ ...pwForm, currentPassword: e.target.value })} className="w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 pr-10 text-sm text-[#2c1710] focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white" />
                 <button type="button" onClick={() => setShowCurrentPw(!showCurrentPw)} className="absolute inset-y-0 right-0 flex items-center pr-3 text-[#7a5c48] cursor-pointer">{showCurrentPw ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button>
               </div>
             </div>
@@ -368,7 +380,7 @@ const SettingsContent: React.FC<{ user: any; onLock: () => void }> = ({ user, on
               </ul>
             </div>
             <div className="flex justify-end border-t border-[#ebdcc4] pt-4 dark:border-[#45141b]">
-              <button type="submit" disabled={changePasswordMutation.isPending || !pwForm.newPassword || pwForm.newPassword !== pwForm.confirmPassword} className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 px-6 py-2.5 text-sm font-bold text-white shadow-md hover:brightness-105 active:scale-[0.98] disabled:opacity-50 transition-all cursor-pointer">
+              <button type="submit" disabled={changePasswordMutation.isPending || !pwForm.currentPassword || !pwForm.newPassword || pwForm.newPassword !== pwForm.confirmPassword} className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 px-6 py-2.5 text-sm font-bold text-white shadow-md hover:brightness-105 active:scale-[0.98] disabled:opacity-50 transition-all cursor-pointer">
                 {changePasswordMutation.isPending ? <RefreshCw className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
                 {changePasswordMutation.isPending ? 'Menyimpan...' : 'Ubah Password'}
               </button>

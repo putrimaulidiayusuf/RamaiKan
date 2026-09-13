@@ -98,6 +98,7 @@ export const EventBuyTicketPage = () => {
   const [showAntiBotModal, setShowAntiBotModal] = useState<boolean>(false);
   const [botSliderValue, setBotSliderValue] = useState<number>(0);
   const [isBotVerified, setIsBotVerified] = useState<boolean>(false);
+  const [isSubmittingHold, setIsSubmittingHold] = useState<boolean>(false);
 
   const createHoldMutation = useCreateHold();
 
@@ -175,6 +176,7 @@ export const EventBuyTicketPage = () => {
 
     const [primaryCategoryId, primaryQty] = selectedEntries[0];
 
+    setIsSubmittingHold(true);
     setShowAntiBotModal(false);
 
     try {
@@ -186,6 +188,7 @@ export const EventBuyTicketPage = () => {
 
       navigate(`/checkout/${hold.id}`);
     } catch (err: unknown) {
+      setIsSubmittingHold(false);
       const errorObj = err as { response?: { data?: { error?: { message?: string } } } };
       alert(errorObj?.response?.data?.error?.message || 'Gagal membuat reservasi tiket. Silakan coba lagi.');
     }
@@ -464,10 +467,10 @@ export const EventBuyTicketPage = () => {
               <button
                 type="button"
                 onClick={handleProceedClick}
-                disabled={totalSelectedTickets === 0 || createHoldMutation.isPending}
+                disabled={totalSelectedTickets === 0 || isSubmittingHold || createHoldMutation.isPending}
                 className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 py-3.5 text-sm font-black text-white shadow-lg shadow-red-500/25 transition hover:opacity-95 active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed"
               >
-                {createHoldMutation.isPending ? (
+                {isSubmittingHold || createHoldMutation.isPending ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
                     <span>Menyiapkan Reservasi Kursi...</span>
@@ -555,10 +558,17 @@ export const EventBuyTicketPage = () => {
               <button
                 type="button"
                 onClick={handleConfirmBotVerification}
-                disabled={!isBotVerified}
-                className="flex-1 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 py-2.5 text-xs font-bold text-white shadow-md shadow-red-500/25 hover:opacity-95 disabled:opacity-40 disabled:cursor-not-allowed transition"
+                disabled={!isBotVerified || isSubmittingHold || createHoldMutation.isPending}
+                className="flex-1 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 py-2.5 text-xs font-bold text-white shadow-md shadow-red-500/25 hover:opacity-95 disabled:opacity-40 disabled:cursor-not-allowed transition flex items-center justify-center space-x-1.5"
               >
-                Konfirmasi & Pesan
+                {isSubmittingHold || createHoldMutation.isPending ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Memproses...</span>
+                  </>
+                ) : (
+                  <span>Konfirmasi & Pesan</span>
+                )}
               </button>
             </div>
           </div>

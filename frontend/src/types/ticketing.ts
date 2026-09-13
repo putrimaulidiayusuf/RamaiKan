@@ -20,6 +20,21 @@ export interface CreateHoldPayload {
   quantity?: number;
 }
 
+export interface HoldDetailsResponse {
+  holdId: string;
+  eventId: string;
+  categoryId: string;
+  categoryName: string;
+  eventTitle: string;
+  seatCount: number;
+  seatNumbers: string[];
+  pricePerSeat: number;
+  subtotal: number;
+  taxAmount: number;
+  totalAmount: number;
+  expiresAt: string;
+}
+
 export interface OrderItem {
   id: string;
   orderId: string;
