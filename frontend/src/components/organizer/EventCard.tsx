@@ -9,6 +9,7 @@ interface EventCardProps {
   onEdit: (event: Event) => void;
   onPromote: (event: Event) => void;
   onVerify: (event: Event) => void;
+  onPublish?: (event: Event) => void;
   onComplete: (event: Event) => void;
   onCancel: (event: Event) => void;
 }
@@ -20,6 +21,7 @@ export const EventCard: React.FC<EventCardProps> = ({
   onEdit,
   onPromote,
   onVerify,
+  onPublish,
   onComplete,
   onCancel,
 }) => {
@@ -35,7 +37,7 @@ export const EventCard: React.FC<EventCardProps> = ({
       bg = event.isVerified
         ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300/40'
         : 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300 border border-amber-400';
-      label = event.isVerified ? '🛡️ Terverifikasi' : '⚡ Terbit';
+      label = event.isVerified ? '🛡️ Terverifikasi' : '⚡ Terbit (Belum Verif)';
     } else if (event.status === 'PENDING_REVIEW') {
       bg = 'bg-amber-100 text-amber-900 border border-amber-400 dark:bg-amber-950 dark:text-amber-300';
       label = '⏳ Menunggu Review';
@@ -101,14 +103,29 @@ export const EventCard: React.FC<EventCardProps> = ({
           >
             Promosi
           </button>
-          {event.status === 'DRAFT' ? (
+          {(event.status === 'DRAFT' || event.status === 'PENDING_REVIEW') && onPublish && (
+            <button
+              onClick={() => onPublish(event)}
+              className="rounded-xl bg-amber-500 hover:bg-amber-600 text-white px-2.5 py-1.5 text-[11px] font-black transition cursor-pointer"
+              title="Publikasikan event ke publik langsung"
+            >
+              ⚡ Terbitkan
+            </button>
+          )}
+          {!event.isVerified && event.status !== 'PENDING_REVIEW' && (
             <button
               onClick={() => onVerify(event)}
               className="rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1.5 text-[11px] font-black transition cursor-pointer"
+              title="Ajukan verifikasi ke Superadmin"
             >
-              Verifikasi
+              🛡️ Verifikasi
             </button>
-          ) : null}
+          )}
+          {event.status === 'PENDING_REVIEW' && (
+            <span className="rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/40 px-2 py-1.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
+              ⏳ Menunggu ACC
+            </span>
+          )}
           {event.status === 'PUBLISHED' && (
             <button
               onClick={() => onComplete(event)}

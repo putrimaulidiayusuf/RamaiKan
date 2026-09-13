@@ -61,7 +61,7 @@ import {
   Trash2, Menu, Sparkles, Sun, Moon, LogOut,
   Search, Check, CheckCircle2, XCircle, Send, Inbox, MapPin, Maximize2,
   QrCode, Phone, FileText, Megaphone, Image as ImageIcon,
-  Smartphone, Copy, UserPlus, Eye, EyeOff, Settings, Edit3,
+  Smartphone, Copy, UserPlus, Eye, EyeOff, Settings, Edit3, Zap,
 } from 'lucide-react';
 import { Pagination } from '../../components/common/Pagination';
 import organizerService from '../../api/organizerService';
@@ -1682,16 +1682,26 @@ export const OrganizerDashboardPage = () => {
                   <span className="text-[10px] font-black uppercase tracking-wider text-red-600 dark:text-rose-400 bg-red-500/10 px-2 py-0.5 rounded-md">
                     Event yang Sedang Dikelola
                   </span>
-                  <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
+                  <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider border ${
                     activeEvent.status === 'PUBLISHED'
-                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/90 dark:text-emerald-300'
+                      ? (activeEvent.isVerified
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/90 dark:text-emerald-300 border-emerald-300/40'
+                          : 'bg-amber-100 text-amber-900 dark:bg-amber-950/90 dark:text-amber-300 border-amber-400')
+                      : activeEvent.status === 'PENDING_REVIEW'
+                      ? 'bg-amber-100 text-amber-900 border border-amber-400 dark:bg-amber-950/90 dark:text-amber-300'
                       : activeEvent.status === 'COMPLETED'
-                      ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/90 dark:text-blue-300'
+                      ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/90 dark:text-blue-300 border-blue-300/40'
                       : activeEvent.status === 'CANCELLED'
-                      ? 'bg-red-100 text-red-800 dark:bg-red-950/90 dark:text-red-300'
-                      : 'bg-amber-100 text-amber-800 dark:bg-amber-950/90 dark:text-amber-300'
+                      ? 'bg-red-100 text-red-800 dark:bg-red-950/90 dark:text-red-300 border-red-300/40'
+                      : 'bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300 border-neutral-300'
                   }`}>
-                    {activeEvent.status}
+                    {activeEvent.status === 'PUBLISHED'
+                      ? (activeEvent.isVerified ? '🛡️ Terverifikasi Resmi' : '⚡ Terbit (Belum Terverifikasi)')
+                      : activeEvent.status === 'PENDING_REVIEW'
+                      ? '⏳ Menunggu Review Admin (PENDING)'
+                      : activeEvent.status === 'DRAFT'
+                      ? '💾 DRAFT'
+                      : activeEvent.status}
                   </span>
                 </div>
                 <h3 className="text-base sm:text-lg font-black text-[#2c1710] dark:text-[#fff8eb] truncate">
@@ -1728,13 +1738,78 @@ export const OrganizerDashboardPage = () => {
                 >
                   {events.map((e) => (
                     <option key={e.id} value={e.id}>
-                      {e.title} ({e.status})
+                      {e.title} ({e.status === 'PUBLISHED' ? (e.isVerified ? 'Terverifikasi' : 'Terbit-Unverified') : e.status})
                     </option>
                   ))}
                 </select>
               </div>
 
-              <div className="flex items-center gap-1.5 pt-3 sm:pt-4">
+              <div className="flex flex-wrap items-center gap-1.5 pt-3 sm:pt-4">
+                {(activeEvent.status === 'DRAFT' || activeEvent.status === 'PENDING_REVIEW') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmModalConfig({
+                        isOpen: true,
+                        title: 'Publikasikan Event ke Publik',
+                        description: `Event "${activeEvent.title}" akan langsung DITERBITKAN ke publik tanpa menunggu ACC Superadmin. Status event akan menjadi "Terbit (Belum Terverifikasi)". Anda tetap dapat mengajukan verifikasi ke Superadmin kapan saja.`,
+                        expectedPhrase: `saya yakin publikasikan event "${activeEvent.title}"`,
+                        confirmButtonLabel: '⚡ Publikasikan Sekarang',
+                        variant: 'warning',
+                        onConfirm: async () => {
+                          try {
+                            await updateEventMutation.mutateAsync({
+                              eventId: activeEvent.id,
+                              payload: { status: 'PUBLISHED' },
+                            });
+                            setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
+                            refetchEvents();
+                            alert(`⚡ Event "${activeEvent.title}" berhasil dipublikasikan langsung!`);
+                          } catch (err: any) {
+                            alert(err?.response?.data?.error?.message || err.message || 'Gagal mempublikasikan event');
+                          }
+                        },
+                      });
+                    }}
+                    className="flex items-center gap-1 rounded-xl bg-amber-500 hover:bg-amber-600 px-3 py-2 text-xs font-black text-white shadow-xs transition cursor-pointer"
+                    title="Publikasikan event langsung ke publik tanpa menunggu ACC admin"
+                  >
+                    <Zap className="h-3.5 w-3.5 fill-white" />
+                    <span>⚡ Publikasikan</span>
+                  </button>
+                )}
+
+                {!activeEvent.isVerified && activeEvent.status !== 'PENDING_REVIEW' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmModalConfig({
+                        isOpen: true,
+                        title: 'Ajukan Verifikasi ke Superadmin',
+                        description: `Event "${activeEvent.title}" akan diajukan ke Superadmin untuk verifikasi resmi. Setelah di-ACC, event Anda akan mendapatkan status "Terverifikasi Resmi" (Verified).`,
+                        expectedPhrase: `saya yakin ajukan review event "${activeEvent.title}"`,
+                        confirmButtonLabel: '🛡️ Ajukan Verifikasi',
+                        variant: 'primary',
+                        onConfirm: async () => {
+                          try {
+                            await organizerService.requestEventReview(activeEvent.id);
+                            refetchEvents();
+                            setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
+                            alert(`Event "${activeEvent.title}" berhasil diajukan ke Superadmin untuk verifikasi resmi!`);
+                          } catch (err: any) {
+                            alert(err?.response?.data?.error?.message || err.message || 'Gagal mengajukan review');
+                          }
+                        },
+                      });
+                    }}
+                    className="flex items-center gap-1 rounded-xl border border-blue-300/80 bg-blue-50 hover:bg-blue-100 text-blue-700 dark:border-blue-800/60 dark:bg-blue-950/50 dark:text-blue-300 px-3 py-2 text-xs font-bold shadow-xs transition cursor-pointer"
+                    title="Ajukan ke Superadmin agar mendapatkan status Verified"
+                  >
+                    <Shield className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                    <span>🛡️ Ajukan Verifikasi</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => setActiveTab('tickets')}
@@ -2209,29 +2284,41 @@ export const OrganizerDashboardPage = () => {
                             </p>
                           </td>
                           <td className="p-4">
-                            <span
-                              className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider ${
-                                event.status === 'PUBLISHED'
-                                  ? (event.isVerified
-                                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300/40'
-                                      : 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300 border border-amber-400')
-                                  : event.status === 'PENDING_REVIEW'
-                                  ? 'bg-amber-100 text-amber-900 border border-amber-400 dark:bg-amber-950 dark:text-amber-300'
-                                  : event.status === 'COMPLETED'
-                                  ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 border border-blue-300/40'
-                                  : event.status === 'CANCELLED'
-                                  ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 border border-red-300/40'
-                                  : 'bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300'
-                              }`}
-                            >
-                              {event.status === 'PENDING_REVIEW'
-                                ? '⏳ Menunggu Review'
-                                : event.status === 'PUBLISHED'
-                                ? (event.isVerified ? '🛡️ Terverifikasi' : '⚡ Terbit')
-                                : event.status === 'DRAFT'
-                                ? '💾 DRAFT'
-                                : event.status}
-                            </span>
+                            <div className="space-y-1">
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider border ${
+                                  event.status === 'PUBLISHED'
+                                    ? (event.isVerified
+                                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-300/40'
+                                        : 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300 border-amber-400')
+                                    : event.status === 'PENDING_REVIEW'
+                                    ? 'bg-amber-100 text-amber-900 border-amber-400 dark:bg-amber-950 dark:text-amber-300'
+                                    : event.status === 'COMPLETED'
+                                    ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 border-blue-300/40'
+                                    : event.status === 'CANCELLED'
+                                    ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 border-red-300/40'
+                                    : 'bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300 border-neutral-300'
+                                }`}
+                              >
+                                {event.status === 'PENDING_REVIEW'
+                                  ? '⏳ Menunggu Review'
+                                  : event.status === 'PUBLISHED'
+                                  ? (event.isVerified ? '🛡️ Terverifikasi' : '⚡ Terbit (Belum Verif)')
+                                  : event.status === 'DRAFT'
+                                  ? '💾 DRAFT'
+                                  : event.status}
+                              </span>
+                              {event.status === 'PUBLISHED' && !event.isVerified && (
+                                <p className="text-[10px] text-amber-700 dark:text-amber-400 font-semibold">
+                                  Belum di-ACC Admin
+                                </p>
+                              )}
+                              {event.status === 'PENDING_REVIEW' && (
+                                <p className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">
+                                  Menunggu Review Admin
+                                </p>
+                              )}
+                            </div>
                           </td>
                           <td className="p-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                             <div className="inline-flex items-center justify-end gap-1.5 p-1 rounded-xl bg-[#f7f2e8]/80 dark:bg-[#200c10]/70 border border-[#ebdcc4]/70 dark:border-[#45141b]/70 shadow-2xs">
@@ -2279,7 +2366,44 @@ export const OrganizerDashboardPage = () => {
                                 Promosi
                               </button>
 
-                              {event.status === 'DRAFT' && (
+                              {/* Button 1: Publikasikan Langsung (Tersedia jika DRAFT atau PENDING_REVIEW) */}
+                              {(event.status === 'DRAFT' || event.status === 'PENDING_REVIEW') && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedEventId(event.id);
+                                    setConfirmModalConfig({
+                                      isOpen: true,
+                                      title: 'Publikasikan Event ke Publik',
+                                      description: `Event "${event.title}" akan langsung DITERBITKAN ke publik tanpa menunggu ACC Superadmin. Status event akan menjadi "Terbit (Belum Terverifikasi)". Anda tetap dapat mengajukan verifikasi ke Superadmin kapan saja.`,
+                                      expectedPhrase: `saya yakin publikasikan event "${event.title}"`,
+                                      confirmButtonLabel: '⚡ Publikasikan',
+                                      variant: 'warning',
+                                      onConfirm: async () => {
+                                        try {
+                                          await updateEventMutation.mutateAsync({
+                                            eventId: event.id,
+                                            payload: { status: 'PUBLISHED' },
+                                          });
+                                          setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
+                                          refetchEvents();
+                                          alert(`⚡ Event "${event.title}" berhasil dipublikasikan langsung!`);
+                                        } catch (err: any) {
+                                          alert(err?.response?.data?.error?.message || err.message || 'Gagal mempublikasikan event');
+                                        }
+                                      },
+                                    });
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-amber-400 bg-amber-500 hover:bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white transition cursor-pointer shadow-2xs"
+                                  title="Publikasikan event ke publik langsung tanpa menunggu verifikasi admin"
+                                >
+                                  <Zap className="h-3 w-3 fill-white" />
+                                  Publikasikan
+                                </button>
+                              )}
+
+                              {/* Button 2: Ajukan Verifikasi ke Superadmin (Tersedia jika belum verified dan tidak sedang pending) */}
+                              {!event.isVerified && event.status !== 'PENDING_REVIEW' && (
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -2287,9 +2411,9 @@ export const OrganizerDashboardPage = () => {
                                     setConfirmModalConfig({
                                       isOpen: true,
                                       title: 'Ajukan Verifikasi ke Superadmin',
-                                      description: `Event "${event.title}" akan diajukan ke Superadmin untuk verifikasi dokumen dan kelayakan publikasi.`,
+                                      description: `Event "${event.title}" akan diajukan ke Superadmin untuk verifikasi kelayakan. Setelah di-ACC, event Anda akan mendapatkan status "Terverifikasi Resmi".`,
                                       expectedPhrase: `saya yakin ajukan review event "${event.title}"`,
-                                      confirmButtonLabel: 'Ajukan Verifikasi',
+                                      confirmButtonLabel: '🛡️ Ajukan Verifikasi',
                                       variant: 'primary',
                                       onConfirm: async () => {
                                         try {
@@ -2304,11 +2428,33 @@ export const OrganizerDashboardPage = () => {
                                     });
                                   }}
                                   className="inline-flex items-center gap-1 rounded-lg border border-blue-300/80 bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-100 hover:border-blue-400 dark:border-blue-800/60 dark:bg-blue-950/50 dark:text-blue-300 dark:hover:bg-blue-900/50 transition cursor-pointer shadow-2xs"
-                                  title="Ajukan verifikasi event ke Superadmin"
+                                  title="Ajukan verifikasi event ke Superadmin agar status event menjadi Verified"
                                 >
                                   <Shield className="h-3 w-3 text-blue-600 dark:text-blue-400" />
                                   Verifikasi
                                 </button>
+                              )}
+
+                              {/* Status Info: Menunggu ACC Superadmin */}
+                              {event.status === 'PENDING_REVIEW' && (
+                                <span
+                                  className="inline-flex items-center gap-1 rounded-lg border border-amber-300/80 bg-amber-50 dark:bg-amber-950/40 px-2 py-1 text-[10px] font-bold text-amber-700 dark:text-amber-300"
+                                  title="Event ini sedang menunggu proses review/ACC dari Superadmin"
+                                >
+                                  <Clock className="h-3 w-3 text-amber-600" />
+                                  Menunggu ACC
+                                </span>
+                              )}
+
+                              {/* Status Info: Terverifikasi */}
+                              {event.isVerified && (
+                                <span
+                                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-300/80 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300"
+                                  title="Event ini telah diverifikasi resmi oleh Superadmin"
+                                >
+                                  <Check className="h-3 w-3 text-emerald-600 stroke-[2.5]" />
+                                  Terverifikasi
+                                </span>
                               )}
 
                               {event.status === 'PUBLISHED' && (
