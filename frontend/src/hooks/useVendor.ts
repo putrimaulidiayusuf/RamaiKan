@@ -325,9 +325,22 @@ export const useAssignCashierToBooth = () => {
       vendorService.assignCashierToBooth(cashierId, boothId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['vendor', 'cashiers'] });
+      queryClient.invalidateQueries({ queryKey: ['vendor', 'booths'] });
     },
   });
 };
+
+export const useUnassignCashier = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (cashierId: string) => vendorService.unassignCashier(cashierId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['vendor', 'cashiers'] });
+      queryClient.invalidateQueries({ queryKey: ['vendor', 'booths'] });
+    },
+  });
+};
+
 
 
 
