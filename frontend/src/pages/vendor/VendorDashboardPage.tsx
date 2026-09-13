@@ -510,6 +510,14 @@ export const VendorDashboardPage = () => {
   // Event Detail Modal State
   const [selectedEventForDetail, setSelectedEventForDetail] = useState<any | null>(null);
 
+  // Active Event Participation Lookup
+  const activeEventParticipation = selectedEventForDetail
+    ? (selectedEventForDetail.participation ||
+       (availableEventsData || []).find((item: any) => item.event?.id === selectedEventForDetail?.id)?.participation ||
+       (applicationsData || []).find((app: any) => app.eventId === selectedEventForDetail?.id || app.event?.id === selectedEventForDetail?.id) ||
+       null)
+    : null;
+
   const handleOpenAssignFromMasterProduct = (p: Product) => {
     setAssignFromMasterProduct(p);
     setAssignMasterProductId(p.id);
@@ -2833,26 +2841,76 @@ export const VendorDashboardPage = () => {
 
                           {participation ? (
                             <div className="space-y-2">
-                              <div className="rounded-2xl bg-[#ebdcc4]/30 p-3 text-center space-y-1 dark:bg-[#250d11]/60">
-                                <span className="text-[10px] font-bold text-[#7a5c48] dark:text-[#decbaa]">Status Partisipasi:</span>
-                                <div className="font-black text-xs text-amber-800 dark:text-amber-300">
-                                  {participation.status} ({participation.type})
-                                </div>
+                              {/* Status Partisipasi Indicator */}
+                              <div className={`rounded-2xl p-2.5 text-xs border flex items-center justify-between ${
+                                participation.status === 'APPROVED'
+                                  ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-800 dark:text-emerald-300'
+                                  : participation.status === 'REJECTED'
+                                  ? 'bg-rose-500/10 border-rose-500/25 text-rose-800 dark:text-rose-300'
+                                  : 'bg-amber-500/10 border-amber-500/25 text-amber-800 dark:text-amber-300'
+                              }`}>
+                                <span className="text-[10px] font-bold">Status Partisipasi:</span>
+                                <span className="font-black text-xs uppercase flex items-center space-x-1">
+                                  {participation.status === 'APPROVED' ? (
+                                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                                  ) : participation.status === 'REJECTED' ? (
+                                    <XCircle className="h-3.5 w-3.5 text-rose-600" />
+                                  ) : (
+                                    <Clock className="h-3.5 w-3.5 text-amber-600" />
+                                  )}
+                                  <span>{participation.status === 'APPROVED' ? 'Disetujui' : participation.status === 'REJECTED' ? 'Ditolak' : 'Pending'}</span>
+                                </span>
                               </div>
-                              <button
-                                type="button"
-                                onClick={() => setSelectedEventForDetail(event)}
-                                className="w-full rounded-2xl border border-[#ebdcc4] dark:border-[#381015] bg-[#fffdfa] dark:bg-[#1a0a0d] py-2.5 text-xs font-bold text-[#5a3825] dark:text-[#decbaa] hover:bg-amber-500/10 transition active:scale-95 cursor-pointer flex items-center justify-center space-x-1.5 shadow-2xs"
-                              >
-                                <Eye className="h-3.5 w-3.5 text-red-600" />
-                                <span>Lihat Detail Event Lengkap</span>
-                              </button>
+
+                              {/* 2 Tombol Aksi Simetris */}
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedEventForDetail({ ...event, participation })}
+                                  className="flex-1 rounded-2xl border border-[#ebdcc4] dark:border-[#381015] bg-[#fffdfa] dark:bg-[#1a0a0d] py-2.5 text-xs font-bold text-[#5a3825] dark:text-[#decbaa] hover:bg-amber-500/10 transition active:scale-95 cursor-pointer flex items-center justify-center space-x-1.5 shadow-2xs"
+                                >
+                                  <Eye className="h-3.5 w-3.5 text-red-600" />
+                                  <span>Detail Event</span>
+                                </button>
+
+                                {participation.status === 'APPROVED' ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setActiveTab('booths')}
+                                    className="flex-1 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 py-2.5 text-xs font-black text-white shadow-md hover:from-emerald-700 hover:to-teal-700 transition active:scale-95 cursor-pointer flex items-center justify-center space-x-1"
+                                    title="Pengajuan disetujui! Kelola booth di menu Booth Saya"
+                                  >
+                                    <CheckCircle2 className="h-3.5 w-3.5" />
+                                    <span>Kelola Booth →</span>
+                                  </button>
+                                ) : participation.status === 'REJECTED' ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setEventsSubTab('applications')}
+                                    className="flex-1 rounded-2xl border border-rose-500/30 bg-rose-500/15 py-2.5 text-xs font-black text-rose-700 dark:text-rose-400 hover:bg-rose-500/25 transition active:scale-95 cursor-pointer flex items-center justify-center space-x-1 shadow-2xs"
+                                    title="Lihat riwayat pengajuan"
+                                  >
+                                    <XCircle className="h-3.5 w-3.5" />
+                                    <span>Status: Ditolak</span>
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setEventsSubTab('applications')}
+                                    className="flex-1 rounded-2xl border border-amber-500/30 bg-amber-500/15 py-2.5 text-xs font-black text-amber-800 dark:text-amber-300 hover:bg-amber-500/25 transition active:scale-95 cursor-pointer flex items-center justify-center space-x-1 shadow-2xs"
+                                    title="Pengajuan sedang menunggu verifikasi organizer. Klik untuk melihat di Pengajuan Saya"
+                                  >
+                                    <Clock className="h-3.5 w-3.5" />
+                                    <span>Status: Pending</span>
+                                  </button>
+                                )}
+                              </div>
                             </div>
                           ) : (
                             <div className="flex items-center gap-2">
                               <button
                                 type="button"
-                                onClick={() => setSelectedEventForDetail(event)}
+                                onClick={() => setSelectedEventForDetail({ ...event, participation: null })}
                                 className="flex-1 rounded-2xl border border-[#ebdcc4] dark:border-[#381015] bg-[#fffdfa] dark:bg-[#1a0a0d] py-2.5 text-xs font-bold text-[#5a3825] dark:text-[#decbaa] hover:bg-amber-500/10 transition active:scale-95 cursor-pointer flex items-center justify-center space-x-1.5 shadow-2xs"
                               >
                                 <Eye className="h-3.5 w-3.5 text-red-600" />
@@ -2968,6 +3026,15 @@ export const VendorDashboardPage = () => {
                               Booth Terpilih: {app.booth.boothName}
                             </div>
                           )}
+
+                          <button
+                            type="button"
+                            onClick={() => setSelectedEventForDetail({ ...app.event, participation: app })}
+                            className="w-full rounded-2xl border border-[#ebdcc4] dark:border-[#381015] bg-[#fffdfa] dark:bg-[#1a0a0d] py-2 text-xs font-bold text-[#5a3825] dark:text-[#decbaa] hover:bg-amber-500/10 transition active:scale-95 cursor-pointer flex items-center justify-center space-x-1.5 shadow-2xs mt-2"
+                          >
+                            <Eye className="h-3.5 w-3.5 text-red-600" />
+                            <span>Lihat Detail Event</span>
+                          </button>
                         </div>
                       ))}
                     </div>
@@ -4723,6 +4790,17 @@ export const VendorDashboardPage = () => {
                     <span className="rounded-full bg-emerald-500/20 border border-emerald-400/30 px-2.5 py-0.5 text-[10px] font-black text-emerald-300">
                       STATUS: {selectedEventForDetail.status}
                     </span>
+                    {activeEventParticipation && (
+                      <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-black uppercase ${
+                        activeEventParticipation.status === 'APPROVED'
+                          ? 'bg-emerald-500/30 border-emerald-400/50 text-emerald-200'
+                          : activeEventParticipation.status === 'REJECTED'
+                          ? 'bg-rose-500/30 border-rose-400/50 text-rose-200'
+                          : 'bg-amber-500/30 border-amber-400/50 text-amber-200'
+                      }`}>
+                        PENGAJUAN: {activeEventParticipation.status === 'APPROVED' ? 'DISETUJUI' : activeEventParticipation.status === 'REJECTED' ? 'DITOLAK' : 'PENDING'}
+                      </span>
+                    )}
                   </div>
                   <h2 className="text-xl sm:text-2xl font-black text-white leading-tight">
                     {selectedEventForDetail.title}
@@ -4730,6 +4808,45 @@ export const VendorDashboardPage = () => {
                 </div>
               </div>
             </div>
+
+            {/* Status Pengajuan Partisipasi Alert */}
+            {activeEventParticipation && (
+              <div className={`rounded-2xl p-4 border flex items-start space-x-3 ${
+                activeEventParticipation.status === 'APPROVED'
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-900 dark:text-emerald-200'
+                  : activeEventParticipation.status === 'REJECTED'
+                  ? 'bg-rose-500/10 border-rose-500/30 text-rose-900 dark:text-rose-200'
+                  : 'bg-amber-500/10 border-amber-500/30 text-amber-900 dark:text-amber-200'
+              }`}>
+                {activeEventParticipation.status === 'APPROVED' ? (
+                  <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />
+                ) : activeEventParticipation.status === 'REJECTED' ? (
+                  <XCircle className="h-5 w-5 text-rose-600 shrink-0 mt-0.5" />
+                ) : (
+                  <Clock className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+                )}
+                <div className="space-y-1 text-xs">
+                  <div className="flex items-center space-x-2">
+                    <span className="font-black text-sm">
+                      Status Pengajuan: {activeEventParticipation.status === 'APPROVED' ? 'Disetujui' : activeEventParticipation.status === 'REJECTED' ? 'Ditolak' : 'PENDING (Menunggu Persetujuan Organizer)'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] opacity-90 leading-relaxed">
+                    {activeEventParticipation.status === 'APPROVED'
+                      ? 'Selamat! Pengajuan tenant Anda telah disetujui pihak organizer. Anda sekarang dapat mulai mengelola booth kasir dan alokasi produk di menu Booth Saya.'
+                      : activeEventParticipation.status === 'REJECTED'
+                      ? 'Mohon maaf, pengajuan tenant Anda untuk event ini belum dapat diterima oleh pihak penyelenggara.'
+                      : 'Pengajuan partisipasi Anda sudah berhasil dikirimkan dan tercatat di sistem. Saat ini pengajuan berstatus PENDING dan sedang menunggu review serta verifikasi dari pihak penyelenggara acara (organizer).'}
+                  </p>
+                  {activeEventParticipation.notes && (
+                    <div className="text-[11px] bg-black/5 dark:bg-white/5 p-2 rounded-xl mt-1.5 space-y-0.5">
+                      <span className="font-bold">Catatan Pengajuan Anda:</span>
+                      <p className="italic">"{activeEventParticipation.notes}"</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Window Pendaftaran Tenant Highlight Alert */}
             <div className="rounded-2xl bg-amber-500/10 border border-amber-500/25 p-4 text-xs text-[#5a3825] dark:text-[#decbaa] space-y-2">
@@ -4839,26 +4956,61 @@ export const VendorDashboardPage = () => {
             )}
 
             {/* Action Footer */}
-            <div className="flex items-center justify-end space-x-3 pt-3 border-t border-[#ebdcc4]/60 dark:border-[#381015]/60">
-              <button
-                type="button"
-                onClick={() => setSelectedEventForDetail(null)}
-                className="rounded-2xl border border-[#ebdcc4] px-5 py-2.5 text-xs font-bold text-[#7a5c48] hover:bg-[#ebdcc4]/30 dark:border-[#45141b] dark:text-[#decbaa] cursor-pointer"
-              >
-                Tutup
-              </button>
+            <div className="flex items-center justify-between pt-3 border-t border-[#ebdcc4]/60 dark:border-[#381015]/60">
+              <div>
+                {activeEventParticipation ? (
+                  <span className={`inline-flex items-center space-x-1.5 text-xs font-bold ${
+                    activeEventParticipation.status === 'APPROVED'
+                      ? 'text-emerald-700 dark:text-emerald-300'
+                      : activeEventParticipation.status === 'REJECTED'
+                      ? 'text-rose-700 dark:text-rose-300'
+                      : 'text-amber-700 dark:text-amber-300'
+                  }`}>
+                    {activeEventParticipation.status === 'APPROVED' ? (
+                      <CheckCircle2 className="h-4 w-4" />
+                    ) : activeEventParticipation.status === 'REJECTED' ? (
+                      <XCircle className="h-4 w-4" />
+                    ) : (
+                      <Clock className="h-4 w-4" />
+                    )}
+                    <span>
+                      {activeEventParticipation.status === 'APPROVED'
+                        ? 'Pengajuan Disetujui (APPROVED)'
+                        : activeEventParticipation.status === 'REJECTED'
+                        ? 'Pengajuan Ditolak (REJECTED)'
+                        : 'Pengajuan Terkirim (Status: PENDING)'}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                    Pendaftaran tenant terbuka untuk event ini
+                  </span>
+                )}
+              </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  const evt = selectedEventForDetail;
-                  setSelectedEventForDetail(null);
-                  setApplyModalEvent({ id: evt.id, title: evt.title });
-                }}
-                className="rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 px-6 py-2.5 text-xs font-black text-white shadow-md hover:from-red-700 hover:to-rose-700 transition active:scale-95 cursor-pointer flex items-center space-x-1.5"
-              >
-                <span>Ajukan Sebagai Vendor Sekarang →</span>
-              </button>
+              <div className="flex items-center space-x-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedEventForDetail(null)}
+                  className="rounded-2xl border border-[#ebdcc4] px-5 py-2.5 text-xs font-bold text-[#7a5c48] hover:bg-[#ebdcc4]/30 dark:border-[#45141b] dark:text-[#decbaa] cursor-pointer"
+                >
+                  Tutup
+                </button>
+
+                {!activeEventParticipation && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const evt = selectedEventForDetail;
+                      setSelectedEventForDetail(null);
+                      setApplyModalEvent({ id: evt.id, title: evt.title });
+                    }}
+                    className="rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 px-6 py-2.5 text-xs font-black text-white shadow-md hover:from-red-700 hover:to-rose-700 transition active:scale-95 cursor-pointer flex items-center space-x-1.5"
+                  >
+                    <span>Ajukan Sebagai Vendor Sekarang →</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
