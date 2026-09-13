@@ -811,7 +811,7 @@ export const AdminDashboardPage = () => {
       id: 'subscriptions',
       label: 'SaaS Subscriptions',
       icon: CreditCard,
-      badge: subsData?.pagination?.totalItems ?? overview?.totalSubscriptions,
+      badge: subsData?.pagination?.totalItems ?? overview?.totalSubscriptions ?? overview?.activeSubscriptions,
     },
     { id: 'health', label: 'System Health', icon: Database },
     { id: 'audit', label: 'Audit Logs', icon: FileText },
@@ -898,7 +898,7 @@ export const AdminDashboardPage = () => {
                     {isSidebarExpanded && <span>{item.label}</span>}
                   </div>
                   {isSidebarExpanded && item.badge !== undefined && (
-                    <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                    <span className={`inline-flex min-w-[20px] h-5 items-center justify-center rounded-full px-1.5 text-[10px] font-black leading-none ${
                       isActive ? 'bg-white/20 text-white' : 'bg-[#ebdcc4]/60 text-[#5a3825] dark:bg-[#381015] dark:text-[#decbaa]'
                     }`}>
                       {item.badge}
@@ -982,7 +982,7 @@ export const AdminDashboardPage = () => {
                         <span>{item.label}</span>
                       </div>
                       {item.badge !== undefined && (
-                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
+                        <span className={`inline-flex min-w-[20px] h-5 items-center justify-center rounded-full px-1.5 text-[10px] font-black leading-none ${
                           isActive ? 'bg-white/20 text-white' : 'bg-[#ebdcc4]/60 text-[#5a3825] dark:bg-[#381015] dark:text-[#decbaa]'
                         }`}>
                           {item.badge}
