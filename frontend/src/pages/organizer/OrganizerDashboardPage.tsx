@@ -508,6 +508,65 @@ export const OrganizerDashboardPage = () => {
     setShowEventStudioModal(true);
   };
 
+  const handleVerifyDraftEvent = async (event: any) => {
+    const missing: string[] = [];
+    if (!event.venueId) missing.push('Master Venue belum dipilih');
+    if (!event.bannerUrl) missing.push('Banner / poster acara belum diunggah');
+    if (!event.description?.trim()) missing.push('Deskripsi acara belum diisi');
+
+    try {
+      const [cats, gates, scheds] = await Promise.all([
+        organizerService.listEventCategories(event.id),
+        organizerService.listEventGates(event.id),
+        organizerService.listEventSchedules(event.id),
+      ]);
+
+      if (!cats || cats.length === 0) {
+        missing.push('Belum ada kategori tiket (minimal 1 kategori tiket)');
+      } else if (cats.some((c: any) => !c.capacity || Number(c.capacity) <= 0)) {
+        missing.push('Setiap kategori tiket harus memiliki kuota kapasitas > 0 kursi/pax');
+      }
+      if (!gates || gates.length === 0) {
+        missing.push('Pintu akses masuk (Gate Scanner) belum didaftarkan (minimal 1 gate)');
+      }
+      if (!scheds || scheds.length === 0) {
+        missing.push('Jadwal rundown panggung belum dibuat (minimal 1 sesi acara)');
+      }
+    } catch (err) {
+      console.warn('Pre-check review error:', err);
+    }
+
+    if (!event.complianceChecklist || event.complianceChecklist === '{}') {
+      missing.push('Dokumen kepatuhan & legalitas regulasi acara belum dilengkapi');
+    }
+
+    if (missing.length > 0) {
+      alert(`Event "${event.title}" belum dapat diajukan verifikasi karena data belum lengkap:\n\n• ${missing.join('\n• ')}\n\nSilakan lengkapi data melalui Studio Pengaturan Event terlebih dahulu.`);
+      handleOpenEditStudio(event);
+      return;
+    }
+
+    setSelectedEventId(event.id);
+    setConfirmModalConfig({
+      isOpen: true,
+      title: 'Ajukan Verifikasi ke Superadmin',
+      description: `Event "${event.title}" akan diajukan ke Superadmin untuk verifikasi dokumen dan kelayakan publikasi.`,
+      expectedPhrase: `saya yakin ajukan review event "${event.title}"`,
+      confirmButtonLabel: 'Ajukan Verifikasi',
+      variant: 'primary',
+      onConfirm: async () => {
+        try {
+          await organizerService.requestEventReview(event.id);
+          await refetchEvents();
+          setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
+          alert(`🚀 Berhasil! Event "${event.title}" telah diajukan ke Superadmin untuk direview. Status event kini MENUNGGU REVIEW.`);
+        } catch (err: any) {
+          alert(err?.response?.data?.error?.message || err.message || 'Gagal mengajukan review');
+        }
+      },
+    });
+  };
+
   const handleStudioSave = async (studioData: EventStudioData, isPublish: boolean) => {
     const targetStatus = studioData.status || (isPublish ? 'PENDING_REVIEW' : 'DRAFT');
 
@@ -2050,27 +2109,7 @@ export const OrganizerDashboardPage = () => {
                               {event.status === 'DRAFT' && (
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    setSelectedEventId(event.id);
-                                    setConfirmModalConfig({
-                                      isOpen: true,
-                                      title: 'Ajukan Verifikasi ke Superadmin',
-                                      description: `Event "${event.title}" akan diajukan ke Superadmin untuk verifikasi dokumen dan kelayakan publikasi.`,
-                                      expectedPhrase: `saya yakin ajukan review event "${event.title}"`,
-                                      confirmButtonLabel: 'Ajukan Verifikasi',
-                                      variant: 'primary',
-                                      onConfirm: async () => {
-                                        try {
-                                          await organizerService.requestEventReview(event.id);
-                                          refetchEvents();
-                                          setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
-                                          alert(`Event "${event.title}" berhasil diajukan ke Superadmin!`);
-                                        } catch (err: any) {
-                                          alert(err?.response?.data?.error?.message || err.message || 'Gagal mengajukan review');
-                                        }
-                                      },
-                                    });
-                                  }}
+                                  onClick={() => handleVerifyDraftEvent(event)}
                                   className="inline-flex items-center gap-1 rounded-lg border border-blue-300/80 bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-100 hover:border-blue-400 dark:border-blue-800/60 dark:bg-blue-950/50 dark:text-blue-300 dark:hover:bg-blue-900/50 transition cursor-pointer shadow-2xs"
                                   title="Ajukan verifikasi event ke Superadmin"
                                 >
