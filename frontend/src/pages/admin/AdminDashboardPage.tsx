@@ -33,6 +33,8 @@ import {
 } from '../../hooks/useAdmin';
 import adminService from '../../api/adminService';
 import type { SubscriptionAdmin, UserAdmin, AccessCodeUser, CreateUserPayload, VenueAdmin, CreateVenueAdminPayload, UpdateVenueAdminPayload } from '../../types';
+import { COMPLIANCE_RULES, type ComplianceRequirement } from '../../constants/eventCompliance';
+import type { EventScale, EventCategoryType } from '../../types/event';
 import useAuthStore from '../../stores/useAuthStore';
 import useThemeStore from '../../stores/useThemeStore';
 import { ConfirmActionModal } from '../../components/common/ConfirmActionModal';
@@ -4128,7 +4130,7 @@ export const AdminDashboardPage = () => {
               {/* 4. Live Capacity Sync: Pax Venue vs Alokasi Tiket */}
               {(() => {
                 const venueCap = eventDetailsData?.event?.venue?.capacity || selectedReviewEvent.venue?.capacity || 0;
-                const totalAllocated = (eventDetailsData?.tickets || []).reduce((acc: number, t: any) => acc + (t.totalSeats || 0), 0);
+                const totalAllocated = (eventDetailsData?.tickets || []).reduce((acc: number, t: any) => acc + (t.capacity ?? t.totalSeats ?? 0), 0);
                 const isOver = venueCap > 0 && totalAllocated > venueCap;
 
                 return (
@@ -4266,13 +4268,19 @@ export const AdminDashboardPage = () => {
                   }
                 }
 
-                const complianceRequirements = [
-                  { key: 'police_permit', label: 'Surat Izin Keramaian Kepolisian (Polda / Polres)', desc: 'Izin resmi operasional keramaian dan mitigasi keamanan dari kepolisian.' },
-                  { key: 'venue_contract', label: 'Kontrak Sewa & Izin Resmi Penggunaan Venue', desc: 'Perjanjian sewa lokasi dan konfirmasi jadwal panggung.' },
-                  { key: 'k3_medical', label: 'Protokol Medis, Tim Ambulans, & Jalur Evakuasi K3', desc: 'Denah evakuasi darurat, posko medis, dan tim pertolongan pertama.' },
-                  { key: 'crowd_gate_scanner', label: 'Kesiapan Scanner Tiket & Pengamanan Pintu Gate', desc: 'Petugas scanner QR barcode terdistribusi dan sistem buka-tutup gate.' },
-                  { key: 'local_tax_compliance', label: 'Kepatuhan Pajak Hiburan Daerah & NIB Usaha', desc: 'Pajak tontonan daerah dan izin usaha penyelenggara terdaftar.' },
+                const evCategory = (eventDetailsData?.event?.category || selectedReviewEvent.category) as EventCategoryType;
+                const evScale = (eventDetailsData?.event?.scale || selectedReviewEvent.scale || 'LARGE') as EventScale;
+                const dynamicRules = COMPLIANCE_RULES[evCategory]?.[evScale] || [];
+
+                const fallbackRequirements: ComplianceRequirement[] = [
+                  { id: 'police_permit', label: 'Surat Izin Keramaian Kepolisian (Polda / Polres)', description: 'Izin resmi operasional keramaian dan mitigasi keamanan dari kepolisian.', mandatory: true },
+                  { id: 'venue_contract', label: 'Kontrak Sewa & Izin Resmi Penggunaan Venue', description: 'Perjanjian sewa lokasi dan konfirmasi jadwal panggung.', mandatory: true },
+                  { id: 'k3_medical', label: 'Protokol Medis, Tim Ambulans, & Jalur Evakuasi K3', description: 'Denah evakuasi darurat, posko medis, dan tim pertolongan pertama.', mandatory: true },
+                  { id: 'crowd_gate_scanner', label: 'Kesiapan Scanner Tiket & Pengamanan Pintu Gate', description: 'Petugas scanner QR barcode terdistribusi dan sistem buka-tutup gate.', mandatory: true },
+                  { id: 'local_tax_compliance', label: 'Kepatuhan Pajak Hiburan Daerah & NIB Usaha', description: 'Pajak tontonan daerah dan izin usaha penyelenggara terdaftar.', mandatory: true },
                 ];
+
+                const complianceRequirements = dynamicRules.length > 0 ? dynamicRules : fallbackRequirements;
 
                 return (
                   <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#45141b] dark:bg-[#200c10] space-y-3">
@@ -4284,46 +4292,53 @@ export const AdminDashboardPage = () => {
                         </h5>
                       </div>
                       <span className="rounded-md bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
-                        5 Poin Kepatuhan
+                        {complianceRequirements.length} Poin Regulasi
                       </span>
                     </div>
 
                     <div className="space-y-2">
                       {complianceRequirements.map((req) => {
-                        const isChecked = Boolean(complianceMap[req.key]);
-                        const upload = complianceUploadsMap[req.key];
+                        const reqKey = req.id || (req as any).key;
+                        const isChecked = Boolean(complianceMap[reqKey] || complianceMap[req.id]);
+                        const upload = complianceUploadsMap[reqKey] || complianceUploadsMap[req.id];
+                        const fileUrl = upload?.value || upload?.url || upload?.previewUrl;
+                        const fileName = upload?.fileName || upload?.name || 'Lihat Berkas';
 
                         return (
                           <div
-                            key={req.key}
+                            key={reqKey}
                             className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-xl border border-[#ebdcc4]/60 bg-[#fffdf8] dark:border-[#45141b]/60 dark:bg-[#250d11]/40 text-xs"
                           >
                             <div className="space-y-0.5 flex-1 min-w-0">
                               <div className="flex items-center gap-2">
                                 <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${
-                                  isChecked ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300'
+                                  (fileUrl || isChecked) ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300'
                                 }`}>
-                                  {isChecked ? '✓' : '✗'}
+                                  {(fileUrl || isChecked) ? '✓' : '✗'}
                                 </span>
                                 <p className="font-bold text-[#2c1710] dark:text-[#fceddd] truncate">{req.label}</p>
                               </div>
-                              <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa] pl-6">{req.desc}</p>
+                              <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa] pl-6">{req.description || (req as any).desc}</p>
                             </div>
 
                             <div className="flex items-center gap-2 shrink-0 pl-6 sm:pl-0">
-                              {upload && upload.url ? (
+                              {fileUrl ? (
                                 <a
-                                  href={upload.url}
+                                  href={fileUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 shadow-xs transition"
                                 >
                                   <Download className="h-3 w-3" />
-                                  <span className="truncate max-w-[140px]">{upload.name || 'Lihat Berkas'}</span>
+                                  <span className="truncate max-w-[150px]">{fileName}</span>
                                 </a>
+                              ) : isChecked ? (
+                                <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                  ✓ Terverifikasi Mandiri
+                                </span>
                               ) : (
                                 <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
-                                  {isChecked ? 'Tersertifikasi (Tanpa Berkas Tambahan)' : '⚠️ Belum Ada Berkas'}
+                                  ⚠️ Belum Ada Berkas
                                 </span>
                               )}
                             </div>
@@ -4414,7 +4429,7 @@ export const AdminDashboardPage = () => {
                                 Rp {t.price?.toLocaleString('id-ID') || 0}
                               </td>
                               <td className="py-2 pl-2 text-right font-mono">
-                                {t.totalSeats?.toLocaleString('id-ID') || 0} Kursi
+                                {(t.capacity ?? t.totalSeats ?? 0).toLocaleString('id-ID')} Kursi
                               </td>
                             </tr>
                           ))}
