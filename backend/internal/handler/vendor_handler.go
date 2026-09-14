@@ -939,7 +939,9 @@ func (h *VendorHandler) AssignProductToBooth(c *gin.Context) {
 		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
-	req.BoothID = boothID
+	if req.BoothID == "" {
+		req.BoothID = boothID
+	}
 
 	product, err := h.vendorSvc.AssignProductToBooth(userID, &req)
 	if err != nil {

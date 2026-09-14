@@ -103,41 +103,40 @@ export const EventDetailPage = () => {
   const [activeCategoryIndex, setActiveCategoryIndex] = useState<number>(0);
   const [activeTab, setActiveTab] = useState<'TICKETS' | 'VENUE_MAP' | 'MAPS'>('TICKETS');
 
-  // Countdown timer state
-  const [timeLeft, setTimeLeft] = useState<{ days: number; hours: number; minutes: number; seconds: number; isLive: boolean }>({
-    days: 0,
-    hours: 0,
-    minutes: 0,
-    seconds: 0,
-    isLive: true,
-  });
-
   const catList = useMemo(() => categories || [], [categories]);
+  const activeCategory = catList[activeCategoryIndex] || null;
+
+  const calcTimeLeft = (targetIso?: string | null) => {
+    if (!targetIso) return { days: 0, hours: 0, minutes: 0, seconds: 0, isLive: true };
+    const now = Date.now();
+    const target = new Date(targetIso).getTime();
+    const diff = target - now;
+    if (diff <= 0) {
+      return { days: 0, hours: 0, minutes: 0, seconds: 0, isLive: true };
+    }
+    const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+    const hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+    const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
+    const seconds = Math.floor((diff % (1000 * 60)) / 1000);
+    return { days, hours, minutes, seconds, isLive: false };
+  };
+
+  const targetWarTime = activeCategory?.saleStartAt || event?.startAt;
+
+  // Countdown timer state initialized synchronously to avoid 1-second delay flash
+  const [timeLeft, setTimeLeft] = useState<{ days: number; hours: number; minutes: number; seconds: number; isLive: boolean }>(() =>
+    calcTimeLeft(targetWarTime)
+  );
 
   // Dynamic ticket war countdown timer
   useEffect(() => {
-    if (!event) return;
-
+    setTimeLeft(calcTimeLeft(targetWarTime));
     const timer = setInterval(() => {
-      const now = new Date().getTime();
-      const targetTime = event.startAt ? new Date(event.startAt).getTime() : now;
-      const difference = targetTime - now;
-
-      if (difference <= 0) {
-        setTimeLeft({ days: 0, hours: 0, minutes: 0, seconds: 0, isLive: true });
-      } else {
-        const days = Math.floor(difference / (1000 * 60 * 60 * 24));
-        const hours = Math.floor((difference % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
-        const minutes = Math.floor((difference % (1000 * 60 * 60)) / (1000 * 60));
-        const seconds = Math.floor((difference % (1000 * 60)) / 1000);
-        setTimeLeft({ days, hours, minutes, seconds, isLive: false });
-      }
+      setTimeLeft(calcTimeLeft(targetWarTime));
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [event]);
-
-  const activeCategory = catList[activeCategoryIndex] || null;
+  }, [targetWarTime]);
 
   const leftIndex = (activeCategoryIndex - 1 + catList.length) % (catList.length || 1);
   const rightIndex = (activeCategoryIndex + 1) % (catList.length || 1);

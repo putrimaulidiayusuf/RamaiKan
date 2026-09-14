@@ -237,6 +237,14 @@ func (m *MockOrderRepository) FindByIDWithoutUser(id string) (*model.Order, erro
 	return m.orders[id], nil
 }
 
+func (m *MockOrderRepository) FindEventOrganizerUserID(eventID string) (string, string, error) {
+	return "test-organizer-user-id", "Test Concert Event", nil
+}
+
+func (m *MockOrderRepository) FindAdminUserID() (string, error) {
+	return "test-superadmin-user-id", nil
+}
+
 type MockTicketRepository struct {
 	tickets map[string]*model.Ticket
 	orders  *MockOrderRepository
@@ -505,8 +513,14 @@ func TestTicketingService_CreateOrderAndPayment(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Expected order created, got error: %v", err)
 	}
-	if order.TotalAmount != 150000 {
-		t.Errorf("Expected order total 150000, got %f", order.TotalAmount)
+	if order.Subtotal != 150000 {
+		t.Errorf("Expected order subtotal 150000, got %f", order.Subtotal)
+	}
+	if order.TaxAmount != 7500 {
+		t.Errorf("Expected order 5%% admin fee 7500, got %f", order.TaxAmount)
+	}
+	if order.TotalAmount != 157500 {
+		t.Errorf("Expected order total 157500, got %f", order.TotalAmount)
 	}
 
 	// Test Idempotency key (must return the exact same order)
@@ -528,8 +542,8 @@ func TestTicketingService_CreateOrderAndPayment(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Expected payment initiated, got %v", err)
 	}
-	if payment.Amount != 150000 {
-		t.Errorf("Expected payment amount 150000, got %f", payment.Amount)
+	if payment.Amount != 157500 {
+		t.Errorf("Expected payment amount 157500, got %f", payment.Amount)
 	}
 
 	// Test Payment Callback webhook (SETTLED)

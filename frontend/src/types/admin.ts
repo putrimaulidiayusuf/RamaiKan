@@ -277,3 +277,20 @@ export interface AccessCodeUser {
   updatedAt: string;
 }
 
+export interface AdminWallet {
+  adminUserId: string;
+  balance: number;
+  totalRevenue: number;
+  organizerFeeRevenue: number;
+  vendorFeeRevenue: number;
+}
+
+export interface AdminRevenueRecord {
+  id: string;
+  sourceType: string;
+  amount: number;
+  description: string;
+  referenceId: string;
+  createdAt: string;
+}
+

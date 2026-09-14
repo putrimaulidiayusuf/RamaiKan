@@ -382,27 +382,14 @@ func (h *UserHandler) ChangePassword(c *gin.Context) {
 		return
 	}
 
-	// Verify either current password OR verified access code
-	authenticated := false
-
-	// Check current password if provided
-	if req.CurrentPassword != nil && *req.CurrentPassword != "" {
-		if err := bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(*req.CurrentPassword)); err == nil {
-			authenticated = true
-		}
+	// Wajibkan dan verifikasi kata sandi saat ini (password lama)
+	if req.CurrentPassword == nil || strings.TrimSpace(*req.CurrentPassword) == "" {
+		h.respondError(c, http.StatusBadRequest, "CURRENT_PASSWORD_REQUIRED", "Kata sandi saat ini wajib diisi untuk verifikasi keamanan.")
+		return
 	}
 
-	// Or check access code if provided
-	if !authenticated && req.AccessCode != nil && user.AccessCode != nil {
-		inputCode := strings.ToUpper(strings.TrimSpace(*req.AccessCode))
-		actualCode := strings.ToUpper(strings.TrimSpace(*user.AccessCode))
-		if inputCode == actualCode {
-			authenticated = true
-		}
-	}
-
-	if !authenticated {
-		h.respondError(c, http.StatusUnauthorized, "AUTH_FAILED", "Kata sandi saat ini atau kode akses pengaturan tidak valid.")
+	if err := bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(*req.CurrentPassword)); err != nil {
+		h.respondError(c, http.StatusUnauthorized, "INVALID_CURRENT_PASSWORD", "Kata sandi saat ini salah. Pastikan Anda memasukkan kata sandi lama yang benar.")
 		return
 	}
 

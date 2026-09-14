@@ -61,11 +61,11 @@ import {
   Trash2, Menu, Sparkles, Sun, Moon, LogOut,
   Search, Check, CheckCircle2, XCircle, Send, Inbox, MapPin, Maximize2,
   QrCode, Phone, FileText, Megaphone, Image as ImageIcon,
-  Smartphone, Copy, UserPlus, Eye, EyeOff, Settings,
+  Smartphone, Copy, UserPlus, Eye, EyeOff, Settings, Edit3, Zap,
 } from 'lucide-react';
 import { Pagination } from '../../components/common/Pagination';
 import organizerService from '../../api/organizerService';
-import { EventStudioModal, type EventStudioData, toDatetimeLocal } from '../../components/organizer/EventStudioModal';
+import { EventStudioModal, type EventStudioData, toDatetimeLocal, toTimeInputString } from '../../components/organizer/EventStudioModal';
 import { ConfirmActionModal } from '../../components/common/ConfirmActionModal';
 
 const getDefaultStartAt = () => new Date(Date.now() + 86400000).toISOString().slice(0, 16);
@@ -190,6 +190,15 @@ export const OrganizerDashboardPage = () => {
   const activeEventId = selectedEventId || (eventsSortedRecent.length > 0 ? eventsSortedRecent[0].id : '');
   const activeEvent = eventsSortedRecent.find((e) => e.id === activeEventId) || (eventsSortedRecent.length > 0 ? eventsSortedRecent[0] : null);
   const activeEventVenue = activeEvent?.venue || venues.find((v) => v.id === activeEvent?.venueId);
+  const activeEventSeatingConfig = useMemo(() => {
+    if (!activeEvent?.complianceChecklist) return null;
+    try {
+      const parsed = JSON.parse(activeEvent.complianceChecklist);
+      return parsed?.seating || null;
+    } catch {
+      return null;
+    }
+  }, [activeEvent?.complianceChecklist]);
 
   const { data: salesReport } = useEventSalesReport(activeEventId);
   const { data: analytics } = useEventAnalytics(activeEventId);
@@ -422,13 +431,19 @@ export const OrganizerDashboardPage = () => {
     setSelectedEventId(event.id);
     let complianceMap: Record<string, boolean> = {};
     let complianceUploadsMap: Record<string, any> = {};
+    let loadedSeatRows = 10;
+    let loadedSeatCols = 20;
+    let loadedSeatLayoutUrl = event.seatLayoutUrl || '/layouts/seating_blueprint_3_4.jpg';
     if (event.complianceChecklist) {
       try {
         const parsed = JSON.parse(event.complianceChecklist);
         if (parsed && typeof parsed === 'object') {
-          if (parsed.checklist || parsed.uploads) {
+          if (parsed.checklist || parsed.uploads || parsed.seating) {
             complianceMap = parsed.checklist || {};
             complianceUploadsMap = parsed.uploads || {};
+            if (parsed.seating?.seatRows) loadedSeatRows = Number(parsed.seating.seatRows);
+            if (parsed.seating?.seatCols) loadedSeatCols = Number(parsed.seating.seatCols);
+            if (parsed.seating?.seatLayoutUrl) loadedSeatLayoutUrl = parsed.seating.seatLayoutUrl;
           } else {
             complianceMap = parsed;
           }
@@ -466,7 +481,9 @@ export const OrganizerDashboardPage = () => {
       title: event.title,
       description: event.description || '',
       bannerUrl: event.bannerUrl || '',
-      seatLayoutUrl: event.seatLayoutUrl || '/layouts/seating_blueprint_3_4.jpg',
+      seatLayoutUrl: loadedSeatLayoutUrl,
+      seatRows: loadedSeatRows,
+      seatCols: loadedSeatCols,
       scale: event.scale || 'LARGE',
       category: event.category || 'CONCERT',
       complianceChecklist: complianceMap,
@@ -475,24 +492,39 @@ export const OrganizerDashboardPage = () => {
       startAt: event.startAt,
       endAt: event.endAt,
       status: event.status,
-      ticketCategories: loadedCategories.map((c: any) => ({
-        id: c.id,
-        name: c.name,
-        price: Number(c.price) || 0,
-        capacity: Number(c.capacity) || 0,
-        section: c.section || 'General Area',
-        posture: c.posture || (c.description?.includes('BERDIRI') ? 'BERDIRI' : 'DUDUK'),
-        perks: c.whatsIncluded || c.description || 'Akses Masuk Event',
-        whatsIncluded: c.whatsIncluded || c.description || 'Akses Masuk Event',
-        isRefundable: c.isRefundable ?? false,
-        saleStartAt: toDatetimeLocal(c.saleStartAt || event.startAt),
-        saleEndAt: toDatetimeLocal(c.saleEndAt || event.endAt),
-      })),
+      ticketCategories: loadedCategories.map((c: any) => {
+        let section = c.section || 'General Area';
+        let posture: 'DUDUK' | 'BERDIRI' = 'DUDUK';
+        let perks = c.whatsIncluded || 'Akses Masuk Event';
+        if (c.description) {
+          const descMatch = c.description.match(/^(.*?)\s*\((DUDUK|BERDIRI)\)(?:\s*-\s*Perks:\s*(.*))?$/i);
+          if (descMatch) {
+            section = descMatch[1]?.trim() || section;
+            posture = descMatch[2]?.toUpperCase() === 'BERDIRI' ? 'BERDIRI' : 'DUDUK';
+            if (descMatch[3]?.trim()) perks = descMatch[3].trim();
+          } else if (c.description.includes('BERDIRI')) {
+            posture = 'BERDIRI';
+          }
+        }
+        return {
+          id: c.id,
+          name: c.name,
+          price: Number(c.price) || 0,
+          capacity: Number(c.capacity) || 0,
+          section,
+          posture,
+          perks: c.whatsIncluded || perks,
+          whatsIncluded: c.whatsIncluded || perks,
+          isRefundable: c.isRefundable ?? false,
+          saleStartAt: toDatetimeLocal(c.saleStartAt || event.startAt),
+          saleEndAt: toDatetimeLocal(c.saleEndAt || event.endAt),
+        };
+      }),
       schedules: loadedSchedules.map((s: any) => ({
         id: s.id,
         name: s.name,
-        startTime: s.startTime || event.startAt,
-        endTime: s.endTime || event.endAt,
+        startTime: toTimeInputString(s.startTime, '18:00'),
+        endTime: toTimeInputString(s.endTime, '21:00'),
       })),
       gates: loadedGates.map((g: any) => ({
         id: g.id,
@@ -573,6 +605,11 @@ export const OrganizerDashboardPage = () => {
     const compliancePayload = JSON.stringify({
       checklist: studioData.complianceChecklist || {},
       uploads: studioData.complianceUploads || {},
+      seating: {
+        seatRows: studioData.seatRows || 10,
+        seatCols: studioData.seatCols || 20,
+        seatLayoutUrl: studioData.seatLayoutUrl || '/layouts/seating_blueprint_3_4.jpg',
+      },
     });
 
     const formatIsoDate = (val?: string) => {
@@ -582,6 +619,29 @@ export const OrganizerDashboardPage = () => {
       } catch {
         return undefined;
       }
+    };
+
+    const toFullIsoTime = (timeStr?: string, baseDateStr?: string) => {
+      if (!timeStr) return baseDateStr || new Date().toISOString();
+      if (timeStr.includes('T')) {
+        try {
+          const parsed = new Date(timeStr);
+          if (!isNaN(parsed.getTime())) return parsed.toISOString();
+        } catch {}
+      }
+      const timeMatch = timeStr.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+      if (timeMatch) {
+        const hours = timeMatch[1].padStart(2, '0');
+        const minutes = timeMatch[2];
+        const baseDate = (baseDateStr || new Date().toISOString()).split('T')[0];
+        try {
+          const combined = new Date(`${baseDate}T${hours}:${minutes}:00`);
+          if (!isNaN(combined.getTime())) {
+            return combined.toISOString();
+          }
+        } catch {}
+      }
+      return baseDateStr || new Date().toISOString();
     };
 
     if (studioData.id) {
@@ -605,74 +665,202 @@ export const OrganizerDashboardPage = () => {
         },
       });
 
-      // Synchronize Categories: Update existing and create newly added categories
+      // Synchronize Categories: Update existing, create new, and delete removed categories
       try {
-        const existingCats = await organizerService.listEventCategories(eventId);
+        const existingCats = (await organizerService.listEventCategories(eventId)) || [];
+        const keptCategoryIds = new Set<string>();
+
         for (const tc of studioData.ticketCategories) {
-          const matchedCat = (existingCats || []).find(
+          const tcId = (tc as any).id;
+          const matchedCat = existingCats.find(
             (c: any) =>
-              ((tc as any).id && c.id === (tc as any).id) ||
+              (tcId && c.id === tcId) ||
               c.name.trim().toLowerCase() === tc.name.trim().toLowerCase()
           );
 
+          let saleStart = formatIsoDate(tc.saleStartAt) || formatIsoDate(studioData.startAt) || new Date().toISOString();
+          let saleEnd = formatIsoDate(tc.saleEndAt) || formatIsoDate(studioData.endAt) || new Date(Date.now() + 86400000 * 30).toISOString();
+          if (new Date(saleStart).getTime() >= new Date(saleEnd).getTime()) {
+            saleEnd = new Date(new Date(saleStart).getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();
+          }
+
           const catPayload = {
-            name: tc.name,
-            description: `${tc.section || 'General Area'} (${tc.posture || 'DUDUK'}) - Perks: ${tc.perks || 'Akses'}`,
-            price: tc.price,
-            capacity: tc.capacity,
+            name: tc.name.trim(),
+            description: `${tc.section || 'General Area'} (${tc.posture || 'DUDUK'}) - Perks: ${tc.perks || tc.whatsIncluded || 'Akses'}`,
+            price: Math.max(0, Number(tc.price) || 0),
+            capacity: Math.max(1, Number(tc.capacity) || 1),
             isRefundable: tc.isRefundable ?? false,
             whatsIncluded: tc.whatsIncluded || tc.perks || 'Akses masuk event',
-            saleStartAt: formatIsoDate(tc.saleStartAt) || formatIsoDate(studioData.startAt),
-            saleEndAt: formatIsoDate(tc.saleEndAt) || formatIsoDate(studioData.endAt),
+            saleStartAt: saleStart,
+            saleEndAt: saleEnd,
           };
 
           if (matchedCat) {
+            keptCategoryIds.add(matchedCat.id);
             await organizerService.updateTicketCategory(eventId, matchedCat.id, catPayload);
           } else {
-            await createCategoryMutation.mutateAsync({
+            const created = await createCategoryMutation.mutateAsync({
               eventId,
               payload: catPayload,
             });
+            if ((created as any)?.id) {
+              keptCategoryIds.add((created as any).id);
+            }
+          }
+        }
+
+        // Delete removed categories
+        for (const oldCat of existingCats) {
+          if (!keptCategoryIds.has(oldCat.id)) {
+            try {
+              await organizerService.deleteTicketCategory(eventId, oldCat.id);
+            } catch (delErr) {
+              console.warn(`Could not delete removed category ${oldCat.id}:`, delErr);
+            }
           }
         }
       } catch (e) {
-        console.warn('Sync categories note:', e);
+        console.error('Error synchronizing categories:', e);
       }
 
-      // Synchronize Schedules: Create newly added schedules
+      // Synchronize Schedules: Update existing, create new, and delete removed schedules
       try {
-        const existingScheds = await organizerService.listEventSchedules(eventId);
-        const existingSchedNames = new Set((existingScheds || []).map((s: any) => s.name.toLowerCase()));
+        const existingScheds = (await organizerService.listEventSchedules(eventId)) || [];
+        const keptScheduleIds = new Set<string>();
+        const baseDate = studioData.startAt ? studioData.startAt.split('T')[0] : new Date().toISOString().split('T')[0];
+
         for (const sc of studioData.schedules) {
-          if (!existingSchedNames.has(sc.name.toLowerCase())) {
-            await createScheduleMutation.mutateAsync({
-              eventId,
-              payload: {
-                name: sc.name,
-                startTime: sc.startTime || studioData.startAt,
-                endTime: sc.endTime || studioData.endAt,
-              },
-            });
+          const scId = (sc as any).id;
+          const matchedSched = existingScheds.find(
+            (s: any) =>
+              (scId && s.id === scId) ||
+              s.name.trim().toLowerCase() === sc.name.trim().toLowerCase()
+          );
+
+          const schedStartIso = toFullIsoTime(sc.startTime, `${baseDate}T18:00:00.000Z`);
+          let schedEndIso = toFullIsoTime(sc.endTime, `${baseDate}T21:00:00.000Z`);
+          if (new Date(schedEndIso).getTime() <= new Date(schedStartIso).getTime()) {
+            schedEndIso = new Date(new Date(schedStartIso).getTime() + 60 * 60 * 1000).toISOString();
+          }
+
+          const schedPayload = {
+            name: sc.name.trim() || 'Sesi Acara',
+            startTime: schedStartIso,
+            endTime: schedEndIso,
+          };
+
+          if (matchedSched) {
+            keptScheduleIds.add(matchedSched.id);
+            await organizerService.updateEventSchedule(eventId, matchedSched.id, schedPayload);
+          } else {
+            const created = await organizerService.createEventSchedule(eventId, schedPayload);
+            if ((created as any)?.id) {
+              keptScheduleIds.add((created as any).id);
+            }
+          }
+        }
+
+        // Delete removed schedules
+        for (const oldSched of existingScheds) {
+          if (!keptScheduleIds.has(oldSched.id)) {
+            try {
+              await organizerService.deleteEventSchedule(eventId, oldSched.id);
+            } catch (delErr) {
+              console.warn(`Could not delete removed schedule ${oldSched.id}:`, delErr);
+            }
           }
         }
       } catch (e) {
-        console.warn('Sync schedules note:', e);
+        console.error('Error synchronizing schedules:', e);
       }
 
-      // Synchronize Gates: Register newly added gates
+      // Synchronize Gates & Staff: Update existing gates, register new gates, auto-create gate staff accounts, and clean up removed gates
       try {
-        const existingGates = await organizerService.listEventGates(eventId);
-        const existingGateNames = new Set((existingGates || []).map((g: any) => g.name.toLowerCase()));
+        const existingGates = (await organizerService.listEventGates(eventId)) || [];
+        const existingStaffs = (await organizerService.listOrganizerStaffs()) || [];
+        const keptGateIds = new Set<string>();
+
         for (const gt of studioData.gates) {
-          if (!existingGateNames.has(gt.name.toLowerCase())) {
-            await registerGateMutation.mutateAsync({
+          const gtId = (gt as any).id;
+          const matchedGate = existingGates.find(
+            (g: any) =>
+              (gtId && !String(gtId).startsWith('gate-custom-') && g.id === gtId) ||
+              g.name.trim().toLowerCase() === gt.name.trim().toLowerCase()
+          );
+
+          let currentGateId: string | undefined;
+          const gatePayload = {
+            name: gt.name.trim(),
+            location: gt.location || 'Area Entrance Acara',
+            accessCode: gt.accessCode || `GATE-${gt.name.trim().toUpperCase().replace(/[^A-Z0-9]/g, '-').slice(0, 10)}-${Math.floor(100 + Math.random() * 900)}`,
+            currentStaffName: gt.staffName || 'Staff Scanner Gate',
+            staffPhone: gt.staffPhone || '08123456789',
+            scanStartTime: gt.scanStartTime || '16:00',
+            scanEndTime: gt.scanEndTime || '23:00',
+          };
+
+          if (matchedGate) {
+            currentGateId = matchedGate.id;
+            keptGateIds.add(matchedGate.id);
+            try {
+              await organizerService.updateGate(matchedGate.id, gatePayload);
+            } catch (upErr) {
+              console.warn(`Could not update gate ${matchedGate.id}:`, upErr);
+            }
+          } else {
+            const registered = await organizerService.registerGate({
               eventId,
-              name: gt.name,
-              location: gt.location,
-              accessCode: gt.accessCode,
-              scanStartTime: gt.scanStartTime,
-              scanEndTime: gt.scanEndTime,
+              ...gatePayload,
             });
+            if ((registered as any)?.id) {
+              const regId = String((registered as any).id);
+              currentGateId = regId;
+              keptGateIds.add(regId);
+            }
+          }
+
+          // Ensure Staff Account for this Gate exists
+          if (currentGateId) {
+            const staffName = (gt.staffName || '').trim();
+            if (staffName) {
+              const existingStaff = (existingStaffs || []).find((s: any) => s.gateId === currentGateId);
+              if (!existingStaff) {
+                const sanitizedName = staffName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'staff';
+                const staffCode = `STF-${Math.floor(1000 + Math.random() * 9000)}`;
+                const staffEmail = `${sanitizedName}.${currentGateId.slice(0, 6)}@ramaikan.com`;
+                try {
+                  await organizerService.createOrganizerStaff({
+                    name: staffName,
+                    email: staffEmail,
+                    password: 'password123',
+                    staffCode: staffCode,
+                    position: 'Petugas Scanner Gate',
+                    gateId: currentGateId,
+                  });
+                } catch (staffErr) {
+                  console.warn('Could not auto-create staff for gate:', staffErr);
+                }
+              }
+            }
+          }
+        }
+
+        // Delete removed gates and their associated staff
+        for (const oldGate of existingGates) {
+          if (!keptGateIds.has(oldGate.id) && oldGate.id) {
+            try {
+              const assignedStaff = (existingStaffs || []).find((s: any) => s.gateId === oldGate.id);
+              if (assignedStaff) {
+                try {
+                  await organizerService.deleteOrganizerStaff(assignedStaff.id);
+                } catch {
+                  // ignore
+                }
+              }
+              await organizerService.deleteGate(oldGate.id);
+            } catch (delErr) {
+              console.warn(`Could not delete gate ${oldGate.id}:`, delErr);
+            }
           }
         }
       } catch (e) {
@@ -688,9 +876,14 @@ export const OrganizerDashboardPage = () => {
       }
 
       await queryClient.invalidateQueries({ queryKey: ['organizer-events'] });
+      await queryClient.invalidateQueries({ queryKey: ['organizer-event', eventId] });
+      await queryClient.invalidateQueries({ queryKey: ['events'] });
       await queryClient.invalidateQueries({ queryKey: ['event-categories', eventId] });
       await queryClient.invalidateQueries({ queryKey: ['event-schedules', eventId] });
+      await queryClient.invalidateQueries({ queryKey: ['event-gates'] });
       await queryClient.invalidateQueries({ queryKey: ['event-gates', eventId] });
+      await queryClient.invalidateQueries({ queryKey: ['organizer-staffs'] });
+      await queryClient.invalidateQueries({ queryKey: ['event-seats'] });
       await refetchEvents();
     } else {
       const newEvent = await createEventMutation.mutateAsync({
@@ -714,17 +907,23 @@ export const OrganizerDashboardPage = () => {
         // Batch create ticket categories
         for (const tc of studioData.ticketCategories) {
           try {
+            let saleStart = formatIsoDate(tc.saleStartAt) || formatIsoDate(studioData.startAt) || new Date().toISOString();
+            let saleEnd = formatIsoDate(tc.saleEndAt) || formatIsoDate(studioData.endAt) || new Date(Date.now() + 86400000 * 30).toISOString();
+            if (new Date(saleStart).getTime() >= new Date(saleEnd).getTime()) {
+              saleEnd = new Date(new Date(saleStart).getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();
+            }
+
             await createCategoryMutation.mutateAsync({
               eventId: createdEventId,
               payload: {
-                name: tc.name,
-                description: `${tc.section || 'General Area'} (${tc.posture || 'DUDUK'}) - Perks: ${tc.perks || 'Akses'}`,
-                price: tc.price,
-                capacity: tc.capacity,
+                name: tc.name.trim(),
+                description: `${tc.section || 'General Area'} (${tc.posture || 'DUDUK'}) - Perks: ${tc.perks || tc.whatsIncluded || 'Akses'}`,
+                price: Math.max(0, Number(tc.price) || 0),
+                capacity: Math.max(1, Number(tc.capacity) || 1),
                 isRefundable: tc.isRefundable ?? false,
                 whatsIncluded: tc.whatsIncluded || tc.perks || 'Akses masuk event',
-                saleStartAt: formatIsoDate(tc.saleStartAt) || formatIsoDate(studioData.startAt),
-                saleEndAt: formatIsoDate(tc.saleEndAt) || formatIsoDate(studioData.endAt),
+                saleStartAt: saleStart,
+                saleEndAt: saleEnd,
               },
             });
           } catch (e) {
@@ -733,14 +932,21 @@ export const OrganizerDashboardPage = () => {
         }
 
         // Batch create schedules
+        const baseDate = studioData.startAt ? studioData.startAt.split('T')[0] : new Date().toISOString().split('T')[0];
         for (const sc of studioData.schedules) {
           try {
+            const schedStartIso = toFullIsoTime(sc.startTime, `${baseDate}T18:00:00.000Z`);
+            let schedEndIso = toFullIsoTime(sc.endTime, `${baseDate}T21:00:00.000Z`);
+            if (new Date(schedEndIso).getTime() <= new Date(schedStartIso).getTime()) {
+              schedEndIso = new Date(new Date(schedStartIso).getTime() + 60 * 60 * 1000).toISOString();
+            }
+
             await createScheduleMutation.mutateAsync({
               eventId: createdEventId,
               payload: {
-                name: sc.name,
-                startTime: sc.startTime || studioData.startAt,
-                endTime: sc.endTime || studioData.endAt,
+                name: sc.name.trim() || 'Sesi Acara',
+                startTime: schedStartIso,
+                endTime: schedEndIso,
               },
             });
           } catch (e) {
@@ -748,17 +954,37 @@ export const OrganizerDashboardPage = () => {
           }
         }
 
-        // Batch register gates
+        // Batch register gates and staff
         for (const gt of studioData.gates) {
           try {
-            await registerGateMutation.mutateAsync({
+            const createdGate = await organizerService.registerGate({
               eventId: createdEventId,
-              name: gt.name,
-              location: gt.location,
-              accessCode: gt.accessCode,
-              scanStartTime: gt.scanStartTime,
-              scanEndTime: gt.scanEndTime,
+              name: gt.name.trim(),
+              location: gt.location || 'Area Entrance Acara',
+              accessCode: gt.accessCode || `GATE-${gt.name.trim().toUpperCase().replace(/[^A-Z0-9]/g, '-').slice(0, 10)}-${Math.floor(100 + Math.random() * 900)}`,
+              currentStaffName: gt.staffName || 'Staff Scanner Gate',
+              staffPhone: gt.staffPhone || '08123456789',
+              scanStartTime: gt.scanStartTime || '16:00',
+              scanEndTime: gt.scanEndTime || '23:00',
             });
+            const newGateId = (createdGate as any)?.id;
+            if (newGateId && gt.staffName && gt.staffName.trim()) {
+              const sanitizedName = gt.staffName.trim().toLowerCase().replace(/[^a-z0-9]/g, '') || 'staff';
+              const staffCode = `STF-${Math.floor(1000 + Math.random() * 9000)}`;
+              const staffEmail = `${sanitizedName}.${newGateId.slice(0, 6)}@ramaikan.com`;
+              try {
+                await organizerService.createOrganizerStaff({
+                  name: gt.staffName.trim(),
+                  email: staffEmail,
+                  password: 'password123',
+                  staffCode: staffCode,
+                  position: 'Petugas Scanner Gate',
+                  gateId: newGateId,
+                });
+              } catch (staffErr) {
+                console.warn('Error creating staff for new event gate:', staffErr);
+              }
+            }
           } catch (e) {
             console.error('Error creating gate:', e);
           }
@@ -773,9 +999,14 @@ export const OrganizerDashboardPage = () => {
         }
 
         await queryClient.invalidateQueries({ queryKey: ['organizer-events'] });
+        await queryClient.invalidateQueries({ queryKey: ['organizer-event', createdEventId] });
+        await queryClient.invalidateQueries({ queryKey: ['events'] });
         await queryClient.invalidateQueries({ queryKey: ['event-categories', createdEventId] });
         await queryClient.invalidateQueries({ queryKey: ['event-schedules', createdEventId] });
+        await queryClient.invalidateQueries({ queryKey: ['event-gates'] });
         await queryClient.invalidateQueries({ queryKey: ['event-gates', createdEventId] });
+        await queryClient.invalidateQueries({ queryKey: ['organizer-staffs'] });
+        await queryClient.invalidateQueries({ queryKey: ['event-seats'] });
         await refetchEvents();
       }
     }
@@ -921,6 +1152,7 @@ export const OrganizerDashboardPage = () => {
         eventId: activeEventId,
         name: gateName.trim(),
         location: gateLocation.trim() || 'Pintu Masuk Utama',
+        currentStaffName: gateStaffName.trim() || undefined,
         scanStartTime: gateScanStartTime,
         scanEndTime: gateScanEndTime,
       });
@@ -1025,6 +1257,17 @@ export const OrganizerDashboardPage = () => {
   const totalEventsCount = eventsData?.pagination?.totalItems ?? events.length;
   const totalVenuesCount = venuesData?.pagination?.totalItems ?? venues.length;
 
+  const pendingVendorApplicationsCount = useMemo(() => {
+    return (eventVendorsData || []).filter((ev: any) => ev.type === 'APPLICATION' && ev.status === 'PENDING').length;
+  }, [eventVendorsData]);
+
+  const totalVendorsCount = useMemo(() => {
+    if (pendingVendorApplicationsCount > 0) return pendingVendorApplicationsCount;
+    return (eventVendorsData && eventVendorsData.length > 0)
+      ? eventVendorsData.length
+      : ((vendorsData || []).length || 0);
+  }, [pendingVendorApplicationsCount, eventVendorsData, vendorsData]);
+
   // Navigation Items for the unified Organizer Sidebar
   const organizerNavItems = [
     { id: 'overview', label: 'Ringkasan', icon: LayoutDashboard, count: attendeesData?.pagination?.totalItems ?? (attendeesData?.data || []).length },
@@ -1032,7 +1275,13 @@ export const OrganizerDashboardPage = () => {
     { id: 'tickets', label: 'Tiket, Kursi & Jadwal', icon: Ticket, count: (categoriesData || []).length },
     { id: 'venues', label: 'Venue & Denah', icon: Building2, count: totalVenuesCount },
     { id: 'gates', label: 'Pintu & Staff Gate', icon: Shield, count: (gatesData || []).length + (staffsData || []).length },
-    { id: 'vendors', label: 'Tenant Vendor', icon: Store, count: (vendorsData || []).length },
+    {
+      id: 'vendors',
+      label: 'Tenant Vendor',
+      icon: Store,
+      count: totalVendorsCount,
+      isPendingAlert: pendingVendorApplicationsCount > 0,
+    },
     { id: 'payouts', label: 'Pencairan Dana', icon: DollarSign, count: payoutsData?.pagination?.totalItems ?? (payoutsData?.data || []).length },
   ];
 
@@ -1113,7 +1362,11 @@ export const OrganizerDashboardPage = () => {
                     <div className="relative shrink-0 flex items-center justify-center">
                       <Icon className={`h-4.5 w-4.5 shrink-0 transition-transform ${isActive ? 'scale-110' : 'group-hover:scale-110'}`} />
                       {!isSidebarExpanded && item.count !== undefined && item.count > 0 && (
-                        <span className="absolute -top-1.5 -right-2 flex h-4 min-w-4 px-1 items-center justify-center rounded-full bg-gradient-to-r from-red-600 to-amber-500 text-[9px] font-black text-white shadow-xs">
+                        <span className={`absolute -top-1.5 -right-2 flex h-4 min-w-4 px-1 items-center justify-center rounded-full ${
+                          item.isPendingAlert
+                            ? 'bg-red-600 animate-pulse ring-2 ring-red-400'
+                            : 'bg-gradient-to-r from-red-600 to-amber-500'
+                        } text-[9px] font-black text-white shadow-xs`}>
                           {item.count > 99 ? '99+' : item.count}
                         </span>
                       )}
@@ -1126,11 +1379,13 @@ export const OrganizerDashboardPage = () => {
                   {/* Badge */}
                   {isSidebarExpanded && item.count !== undefined && item.count > 0 && (
                     <span className={`rounded-full px-2 py-0.5 text-[10px] font-black shrink-0 ${
-                      isActive
-                        ? 'bg-white/20 text-white'
-                        : 'bg-[#ebdcc4]/60 text-[#5a3825] dark:bg-[#381015] dark:text-[#decbaa]'
+                      item.isPendingAlert
+                        ? 'bg-red-600 text-white animate-pulse shadow-xs shadow-red-500/50 ring-2 ring-red-400 dark:ring-red-900'
+                        : isActive
+                          ? 'bg-white/20 text-white'
+                          : 'bg-[#ebdcc4]/60 text-[#5a3825] dark:bg-[#381015] dark:text-[#decbaa]'
                     }`}>
-                      {item.count}
+                      {item.isPendingAlert ? `🔴 ${item.count} Baru` : item.count}
                     </span>
                   )}
 
@@ -1274,11 +1529,13 @@ export const OrganizerDashboardPage = () => {
                   </div>
                   {item.count !== undefined && item.count > 0 && (
                     <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
-                      isActive
-                        ? 'bg-white/20 text-white'
-                        : 'bg-[#ebdcc4]/60 text-[#5a3825] dark:bg-[#381015] dark:text-[#decbaa]'
+                      item.isPendingAlert
+                        ? 'bg-red-600 text-white animate-pulse ring-2 ring-red-400'
+                        : isActive
+                          ? 'bg-white/20 text-white'
+                          : 'bg-[#ebdcc4]/60 text-[#5a3825] dark:bg-[#381015] dark:text-[#decbaa]'
                     }`}>
-                      {item.count}
+                      {item.isPendingAlert ? `🔴 ${item.count} Baru` : item.count}
                     </span>
                   )}
                 </button>
@@ -1331,15 +1588,20 @@ export const OrganizerDashboardPage = () => {
         <header className="sticky top-0 z-20 h-16 border-b border-[#ebdcc4]/80 bg-[#fffdfa]/85 dark:border-[#381015]/80 dark:bg-[#1a0a0d]/85 backdrop-blur-xl flex items-center justify-between px-4 sm:px-6 lg:px-8">
           <div className="flex items-center space-x-3 truncate">
             {/* Mobile Hamburger to trigger Drawer */}
-            <button
-              type="button"
-              onClick={() => setIsSidebarExpanded(true)}
-              title="Buka Menu Operasional"
-              aria-label="Buka Menu"
-              className="lg:hidden flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] shadow-xs hover:bg-[#f7edd9] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] transition active:scale-95 cursor-pointer"
-            >
-              <Menu className="h-4.5 w-4.5" />
-            </button>
+            <div className="relative lg:hidden">
+              <button
+                type="button"
+                onClick={() => setIsSidebarExpanded(true)}
+                title="Buka Menu Operasional"
+                aria-label="Buka Menu"
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] shadow-xs hover:bg-[#f7edd9] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] transition active:scale-95 cursor-pointer"
+              >
+                <Menu className="h-4.5 w-4.5" />
+              </button>
+              {pendingVendorApplicationsCount > 0 && (
+                <span className="absolute -top-1 -right-1 flex h-3 w-3 rounded-full bg-red-600 ring-2 ring-white dark:ring-[#1a0a0d] animate-pulse" />
+              )}
+            </div>
             <div className="flex items-center space-x-2 truncate">
               <span className="hidden sm:inline-flex rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-black text-amber-800 dark:text-amber-300">
                 🏢 Portal Organizer
@@ -1509,16 +1771,26 @@ export const OrganizerDashboardPage = () => {
                   <span className="text-[10px] font-black uppercase tracking-wider text-red-600 dark:text-rose-400 bg-red-500/10 px-2 py-0.5 rounded-md">
                     Event yang Sedang Dikelola
                   </span>
-                  <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
+                  <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider border ${
                     activeEvent.status === 'PUBLISHED'
-                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/90 dark:text-emerald-300'
+                      ? (activeEvent.isVerified
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/90 dark:text-emerald-300 border-emerald-300/40'
+                          : 'bg-amber-100 text-amber-900 dark:bg-amber-950/90 dark:text-amber-300 border-amber-400')
+                      : activeEvent.status === 'PENDING_REVIEW'
+                      ? 'bg-amber-100 text-amber-900 border border-amber-400 dark:bg-amber-950/90 dark:text-amber-300'
                       : activeEvent.status === 'COMPLETED'
-                      ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/90 dark:text-blue-300'
+                      ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/90 dark:text-blue-300 border-blue-300/40'
                       : activeEvent.status === 'CANCELLED'
-                      ? 'bg-red-100 text-red-800 dark:bg-red-950/90 dark:text-red-300'
-                      : 'bg-amber-100 text-amber-800 dark:bg-amber-950/90 dark:text-amber-300'
+                      ? 'bg-red-100 text-red-800 dark:bg-red-950/90 dark:text-red-300 border-red-300/40'
+                      : 'bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300 border-neutral-300'
                   }`}>
-                    {activeEvent.status}
+                    {activeEvent.status === 'PUBLISHED'
+                      ? (activeEvent.isVerified ? '🛡️ Terverifikasi Resmi' : '⚡ Terbit (Belum Terverifikasi)')
+                      : activeEvent.status === 'PENDING_REVIEW'
+                      ? '⏳ Menunggu Review Admin (PENDING)'
+                      : activeEvent.status === 'DRAFT'
+                      ? '💾 DRAFT'
+                      : activeEvent.status}
                   </span>
                 </div>
                 <h3 className="text-base sm:text-lg font-black text-[#2c1710] dark:text-[#fff8eb] truncate">
@@ -1555,13 +1827,78 @@ export const OrganizerDashboardPage = () => {
                 >
                   {events.map((e) => (
                     <option key={e.id} value={e.id}>
-                      {e.title} ({e.status})
+                      {e.title} ({e.status === 'PUBLISHED' ? (e.isVerified ? 'Terverifikasi' : 'Terbit-Unverified') : e.status})
                     </option>
                   ))}
                 </select>
               </div>
 
-              <div className="flex items-center gap-1.5 pt-3 sm:pt-4">
+              <div className="flex flex-wrap items-center gap-1.5 pt-3 sm:pt-4">
+                {(activeEvent.status === 'DRAFT' || activeEvent.status === 'PENDING_REVIEW') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmModalConfig({
+                        isOpen: true,
+                        title: 'Publikasikan Event ke Publik',
+                        description: `Event "${activeEvent.title}" akan langsung DITERBITKAN ke publik tanpa menunggu ACC Superadmin. Status event akan menjadi "Terbit (Belum Terverifikasi)". Anda tetap dapat mengajukan verifikasi ke Superadmin kapan saja.`,
+                        expectedPhrase: `saya yakin publikasikan event "${activeEvent.title}"`,
+                        confirmButtonLabel: '⚡ Publikasikan Sekarang',
+                        variant: 'warning',
+                        onConfirm: async () => {
+                          try {
+                            await updateEventMutation.mutateAsync({
+                              eventId: activeEvent.id,
+                              payload: { status: 'PUBLISHED' },
+                            });
+                            setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
+                            refetchEvents();
+                            alert(`⚡ Event "${activeEvent.title}" berhasil dipublikasikan langsung!`);
+                          } catch (err: any) {
+                            alert(err?.response?.data?.error?.message || err.message || 'Gagal mempublikasikan event');
+                          }
+                        },
+                      });
+                    }}
+                    className="flex items-center gap-1 rounded-xl bg-amber-500 hover:bg-amber-600 px-3 py-2 text-xs font-black text-white shadow-xs transition cursor-pointer"
+                    title="Publikasikan event langsung ke publik tanpa menunggu ACC admin"
+                  >
+                    <Zap className="h-3.5 w-3.5 fill-white" />
+                    <span>⚡ Publikasikan</span>
+                  </button>
+                )}
+
+                {!activeEvent.isVerified && activeEvent.status !== 'PENDING_REVIEW' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmModalConfig({
+                        isOpen: true,
+                        title: 'Ajukan Verifikasi ke Superadmin',
+                        description: `Event "${activeEvent.title}" akan diajukan ke Superadmin untuk verifikasi resmi. Setelah di-ACC, event Anda akan mendapatkan status "Terverifikasi Resmi" (Verified).`,
+                        expectedPhrase: `saya yakin ajukan review event "${activeEvent.title}"`,
+                        confirmButtonLabel: '🛡️ Ajukan Verifikasi',
+                        variant: 'primary',
+                        onConfirm: async () => {
+                          try {
+                            await organizerService.requestEventReview(activeEvent.id);
+                            refetchEvents();
+                            setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
+                            alert(`Event "${activeEvent.title}" berhasil diajukan ke Superadmin untuk verifikasi resmi!`);
+                          } catch (err: any) {
+                            alert(err?.response?.data?.error?.message || err.message || 'Gagal mengajukan review');
+                          }
+                        },
+                      });
+                    }}
+                    className="flex items-center gap-1 rounded-xl border border-blue-300/80 bg-blue-50 hover:bg-blue-100 text-blue-700 dark:border-blue-800/60 dark:bg-blue-950/50 dark:text-blue-300 px-3 py-2 text-xs font-bold shadow-xs transition cursor-pointer"
+                    title="Ajukan ke Superadmin agar mendapatkan status Verified"
+                  >
+                    <Shield className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                    <span>🛡️ Ajukan Verifikasi</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => setActiveTab('tickets')}
@@ -2036,29 +2373,41 @@ export const OrganizerDashboardPage = () => {
                             </p>
                           </td>
                           <td className="p-4">
-                            <span
-                              className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider ${
-                                event.status === 'PUBLISHED'
-                                  ? (event.isVerified
-                                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300/40'
-                                      : 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300 border border-amber-400')
-                                  : event.status === 'PENDING_REVIEW'
-                                  ? 'bg-amber-100 text-amber-900 border border-amber-400 dark:bg-amber-950 dark:text-amber-300'
-                                  : event.status === 'COMPLETED'
-                                  ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 border border-blue-300/40'
-                                  : event.status === 'CANCELLED'
-                                  ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 border border-red-300/40'
-                                  : 'bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300'
-                              }`}
-                            >
-                              {event.status === 'PENDING_REVIEW'
-                                ? '⏳ Menunggu Review'
-                                : event.status === 'PUBLISHED'
-                                ? (event.isVerified ? '🛡️ Terverifikasi' : '⚡ Terbit')
-                                : event.status === 'DRAFT'
-                                ? '💾 DRAFT'
-                                : event.status}
-                            </span>
+                            <div className="space-y-1">
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider border ${
+                                  event.status === 'PUBLISHED'
+                                    ? (event.isVerified
+                                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-300/40'
+                                        : 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300 border-amber-400')
+                                    : event.status === 'PENDING_REVIEW'
+                                    ? 'bg-amber-100 text-amber-900 border-amber-400 dark:bg-amber-950 dark:text-amber-300'
+                                    : event.status === 'COMPLETED'
+                                    ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 border-blue-300/40'
+                                    : event.status === 'CANCELLED'
+                                    ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 border-red-300/40'
+                                    : 'bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300 border-neutral-300'
+                                }`}
+                              >
+                                {event.status === 'PENDING_REVIEW'
+                                  ? '⏳ Menunggu Review'
+                                  : event.status === 'PUBLISHED'
+                                  ? (event.isVerified ? '🛡️ Terverifikasi' : '⚡ Terbit (Belum Verif)')
+                                  : event.status === 'DRAFT'
+                                  ? '💾 DRAFT'
+                                  : event.status}
+                              </span>
+                              {event.status === 'PUBLISHED' && !event.isVerified && (
+                                <p className="text-[10px] text-amber-700 dark:text-amber-400 font-semibold">
+                                  Belum di-ACC Admin
+                                </p>
+                              )}
+                              {event.status === 'PENDING_REVIEW' && (
+                                <p className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">
+                                  Menunggu Review Admin
+                                </p>
+                              )}
+                            </div>
                           </td>
                           <td className="p-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                             <div className="inline-flex items-center justify-end gap-1.5 p-1 rounded-xl bg-[#f7f2e8]/80 dark:bg-[#200c10]/70 border border-[#ebdcc4]/70 dark:border-[#45141b]/70 shadow-2xs">
@@ -2106,16 +2455,95 @@ export const OrganizerDashboardPage = () => {
                                 Promosi
                               </button>
 
-                              {event.status === 'DRAFT' && (
+                              {/* Button 1: Publikasikan Langsung (Tersedia jika DRAFT atau PENDING_REVIEW) */}
+                              {(event.status === 'DRAFT' || event.status === 'PENDING_REVIEW') && (
                                 <button
                                   type="button"
-                                  onClick={() => handleVerifyDraftEvent(event)}
+                                  onClick={() => {
+                                    setSelectedEventId(event.id);
+                                    setConfirmModalConfig({
+                                      isOpen: true,
+                                      title: 'Publikasikan Event ke Publik',
+                                      description: `Event "${event.title}" akan langsung DITERBITKAN ke publik tanpa menunggu ACC Superadmin. Status event akan menjadi "Terbit (Belum Terverifikasi)". Anda tetap dapat mengajukan verifikasi ke Superadmin kapan saja.`,
+                                      expectedPhrase: `saya yakin publikasikan event "${event.title}"`,
+                                      confirmButtonLabel: '⚡ Publikasikan',
+                                      variant: 'warning',
+                                      onConfirm: async () => {
+                                        try {
+                                          await updateEventMutation.mutateAsync({
+                                            eventId: event.id,
+                                            payload: { status: 'PUBLISHED' },
+                                          });
+                                          setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
+                                          refetchEvents();
+                                          alert(`⚡ Event "${event.title}" berhasil dipublikasikan langsung!`);
+                                        } catch (err: any) {
+                                          alert(err?.response?.data?.error?.message || err.message || 'Gagal mempublikasikan event');
+                                        }
+                                      },
+                                    });
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-amber-400 bg-amber-500 hover:bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white transition cursor-pointer shadow-2xs"
+                                  title="Publikasikan event ke publik langsung tanpa menunggu verifikasi admin"
+                                >
+                                  <Zap className="h-3 w-3 fill-white" />
+                                  Publikasikan
+                                </button>
+                              )}
+
+                              {/* Button 2: Ajukan Verifikasi ke Superadmin (Tersedia jika belum verified dan tidak sedang pending) */}
+                              {!event.isVerified && event.status !== 'PENDING_REVIEW' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedEventId(event.id);
+                                    setConfirmModalConfig({
+                                      isOpen: true,
+                                      title: 'Ajukan Verifikasi ke Superadmin',
+                                      description: `Event "${event.title}" akan diajukan ke Superadmin untuk verifikasi kelayakan. Setelah di-ACC, event Anda akan mendapatkan status "Terverifikasi Resmi".`,
+                                      expectedPhrase: `saya yakin ajukan review event "${event.title}"`,
+                                      confirmButtonLabel: '🛡️ Ajukan Verifikasi',
+                                      variant: 'primary',
+                                      onConfirm: async () => {
+                                        try {
+                                          await organizerService.requestEventReview(event.id);
+                                          refetchEvents();
+                                          setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
+                                          alert(`Event "${event.title}" berhasil diajukan ke Superadmin!`);
+                                        } catch (err: any) {
+                                          alert(err?.response?.data?.error?.message || err.message || 'Gagal mengajukan review');
+                                        }
+                                      },
+                                    });
+                                  }}
                                   className="inline-flex items-center gap-1 rounded-lg border border-blue-300/80 bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-100 hover:border-blue-400 dark:border-blue-800/60 dark:bg-blue-950/50 dark:text-blue-300 dark:hover:bg-blue-900/50 transition cursor-pointer shadow-2xs"
-                                  title="Ajukan verifikasi event ke Superadmin"
+                                  title="Ajukan verifikasi event ke Superadmin agar status event menjadi Verified"
                                 >
                                   <Shield className="h-3 w-3 text-blue-600 dark:text-blue-400" />
                                   Verifikasi
                                 </button>
+                              )}
+
+                              {/* Status Info: Menunggu ACC Superadmin */}
+                              {event.status === 'PENDING_REVIEW' && (
+                                <span
+                                  className="inline-flex items-center gap-1 rounded-lg border border-amber-300/80 bg-amber-50 dark:bg-amber-950/40 px-2 py-1 text-[10px] font-bold text-amber-700 dark:text-amber-300"
+                                  title="Event ini sedang menunggu proses review/ACC dari Superadmin"
+                                >
+                                  <Clock className="h-3 w-3 text-amber-600" />
+                                  Menunggu ACC
+                                </span>
+                              )}
+
+                              {/* Status Info: Terverifikasi */}
+                              {event.isVerified && (
+                                <span
+                                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-300/80 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300"
+                                  title="Event ini telah diverifikasi resmi oleh Superadmin"
+                                >
+                                  <Check className="h-3 w-3 text-emerald-600 stroke-[2.5]" />
+                                  Terverifikasi
+                                </span>
                               )}
 
                               {event.status === 'PUBLISHED' && (
@@ -2208,13 +2636,27 @@ export const OrganizerDashboardPage = () => {
                   Atur nama tier (VIP, Regular, Festival), harga jual, kuota tiket, dan periode Sesi War Tiket.
                 </p>
               </div>
-              <button
-                onClick={() => setShowCreateCategoryModal(true)}
-                className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 cursor-pointer"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Tambah Kategori Tiket</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activeEvent) handleOpenEditStudio(activeEvent);
+                  }}
+                  className="flex items-center space-x-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-bold text-amber-800 shadow-xs hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 cursor-pointer transition"
+                  title="Buka Event Studio untuk mengedit tiket, denah, dan jadwal lengkap"
+                >
+                  <Edit3 className="h-4 w-4" />
+                  <span>Edit di Event Studio</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowCreateCategoryModal(true)}
+                  className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 cursor-pointer transition"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Tambah Kategori Tiket</span>
+                </button>
+              </div>
             </div>
 
             {/* Event Selector Sorted by Recent */}
@@ -2269,17 +2711,30 @@ export const OrganizerDashboardPage = () => {
                       <div className="flex-1 space-y-2">
                         <div className="flex items-center justify-between">
                           <h4 className="font-black text-base text-[#2c1710] dark:text-[#fff8eb]">{cat.name}</h4>
-                          <button
-                            onClick={() => {
-                              if (confirm(`Hapus kategori tiket "${cat.name}"?`)) {
-                                deleteCategoryMutation.mutate({ eventId: activeEventId, categoryId: cat.id });
-                              }
-                            }}
-                            title="Hapus Kategori"
-                            className="text-red-500 hover:text-red-700 p-1 cursor-pointer"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (activeEvent) handleOpenEditStudio(activeEvent);
+                              }}
+                              title="Edit Kategori di Event Studio"
+                              className="rounded-lg p-1 text-amber-600 hover:bg-amber-100 hover:text-amber-800 dark:text-amber-400 dark:hover:bg-amber-950/50 cursor-pointer transition"
+                            >
+                              <Edit3 className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (confirm(`Hapus kategori tiket "${cat.name}"?`)) {
+                                  deleteCategoryMutation.mutate({ eventId: activeEventId, categoryId: cat.id });
+                                }
+                              }}
+                              title="Hapus Kategori"
+                              className="rounded-lg p-1 text-red-500 hover:bg-red-100 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950/50 cursor-pointer transition"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
                         </div>
                         <div className="flex items-center justify-between">
                           <p className="text-lg font-black text-emerald-600 dark:text-emerald-400">
@@ -2376,12 +2831,28 @@ export const OrganizerDashboardPage = () => {
                 <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] mt-1">
                   Event: <span className="font-bold text-[#2c1710] dark:text-white">{activeEvent?.title || 'Pilih Event'}</span> • Bangun kursi terhubung ke tier tiket pengunjung dengan visualisasi layout rasio 3:4.
                 </p>
+                {activeEventSeatingConfig && (
+                  <p className="text-[11px] font-mono text-amber-700 dark:text-amber-400 mt-1 font-bold">
+                    📐 Estimasi Denah: {activeEventSeatingConfig.seatRows || 10} Baris × {activeEventSeatingConfig.seatCols || 20} Kolom ({(activeEventSeatingConfig.seatRows || 10) * (activeEventSeatingConfig.seatCols || 20)} Kursi)
+                  </p>
+                )}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activeEvent) handleOpenEditStudio(activeEvent);
+                  }}
+                  className="flex items-center space-x-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-bold text-amber-800 shadow-xs hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 cursor-pointer transition"
+                  title="Ubah denah blueprint dan dimensi kursi di Event Studio"
+                >
+                  <Edit3 className="h-4 w-4" />
+                  <span>Ubah Denah di Studio</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setShowLayoutImageModal(true)}
-                  className="flex items-center space-x-1.5 rounded-xl border border-[#ebdcc4] bg-white px-3.5 py-2.5 text-xs font-bold text-[#5a3825] shadow-xs hover:bg-amber-50 dark:border-[#381015] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:bg-[#2a1015]"
+                  className="flex items-center space-x-1.5 rounded-xl border border-[#ebdcc4] bg-white px-3.5 py-2.5 text-xs font-bold text-[#5a3825] shadow-xs hover:bg-amber-50 dark:border-[#381015] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:bg-[#2a1015] cursor-pointer"
                 >
                   <Maximize2 className="h-4 w-4 text-amber-600" />
                   <span>Lihat Full Blueprint (3:4)</span>
@@ -2389,7 +2860,7 @@ export const OrganizerDashboardPage = () => {
                 <button
                   type="button"
                   onClick={() => setShowBulkSeatsModal(true)}
-                  className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 transition"
+                  className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 transition cursor-pointer"
                 >
                   <Plus className="h-4 w-4" />
                   <span>Bulk Generate Kursi</span>
@@ -2423,7 +2894,7 @@ export const OrganizerDashboardPage = () => {
                   title="Klik untuk memperbesar denah layout 3:4"
                 >
                   <img
-                    src="/images/seating_layout_3_4.jpg"
+                    src={activeEvent?.seatLayoutUrl || '/layouts/seating_blueprint_3_4.jpg'}
                     alt="Gambaran Layout Kursi Arena Rasio 3:4"
                     className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                   />
@@ -2653,13 +3124,27 @@ export const OrganizerDashboardPage = () => {
                   Atur sesi penampilan panggung konser / multi-session rundown untuk pengunjung.
                 </p>
               </div>
-              <button
-                onClick={() => setShowCreateScheduleModal(true)}
-                className="flex items-center space-x-1.5 rounded-xl bg-amber-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-amber-700"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Tambah Sesi Rundown</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activeEvent) handleOpenEditStudio(activeEvent);
+                  }}
+                  className="flex items-center space-x-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-bold text-amber-800 shadow-xs hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 cursor-pointer transition"
+                  title="Buka Event Studio untuk mengedit rundown jadwal sesi acara"
+                >
+                  <Edit3 className="h-4 w-4" />
+                  <span>Edit Jadwal di Studio</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowCreateScheduleModal(true)}
+                  className="flex items-center space-x-1.5 rounded-xl bg-amber-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-amber-700 cursor-pointer transition"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Tambah Sesi Rundown</span>
+                </button>
+              </div>
             </div>
 
             {isSchedulesLoading ? (
@@ -2687,16 +3172,29 @@ export const OrganizerDashboardPage = () => {
                           </p>
                         </div>
                       </div>
-                      <button
-                        onClick={() => {
-                          if (confirm(`Hapus jadwal "${sched.name}"?`)) {
-                            deleteScheduleMutation.mutate({ eventId: activeEventId, scheduleId: sched.id });
-                          }
-                        }}
-                        className="text-red-500 hover:text-red-700 p-1 shrink-0 cursor-pointer"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (activeEvent) handleOpenEditStudio(activeEvent);
+                          }}
+                          title="Edit Jadwal di Event Studio"
+                          className="rounded-lg p-1 text-amber-600 hover:bg-amber-100 hover:text-amber-800 dark:text-amber-400 dark:hover:bg-amber-950/50 cursor-pointer transition"
+                        >
+                          <Edit3 className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (confirm(`Hapus jadwal "${sched.name}"?`)) {
+                              deleteScheduleMutation.mutate({ eventId: activeEventId, scheduleId: sched.id });
+                            }
+                          }}
+                          className="rounded-lg p-1 text-red-500 hover:bg-red-100 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950/50 shrink-0 cursor-pointer transition"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -2825,22 +3323,78 @@ export const OrganizerDashboardPage = () => {
                 Event: <strong className="text-[#2c1710] dark:text-[#fff8eb]">{activeEvent?.title || 'Belum dipilih'}</strong> · Daftarkan pintu gerbang fisik scanner tiket beserta akun petugas scanner Flutter Mobile dalam satu kesatuan.
               </p>
             </div>
-            <button
-              onClick={() => {
-                const randCode = `STF-${Math.floor(1000 + Math.random() * 9000)}`;
-                setGateName(`Gate ${(gatesData || []).length + 1} - Pintu Utama`);
-                setGateLocation('Pintu Masuk Utama');
-                setGateStaffCode(randCode);
-                setGateStaffName('');
-                setGateStaffEmail('');
-                setGateStaffPassword('');
-                setShowGateModal(true);
-              }}
-              className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 cursor-pointer self-start sm:self-auto"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Daftarkan Gate & Petugas Scanner</span>
-            </button>
+          </div>
+
+          {/* Event Selector & Actions */}
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 rounded-3xl bg-[#fffdfa] dark:bg-[#1a0a0d] border border-[#ebdcc4] dark:border-[#381015] shadow-xs">
+            <div className="space-y-1">
+              <span className="text-[10px] font-black text-[#7a5c48] dark:text-[#decbaa] uppercase tracking-wider">
+                Kelola Pintu Gate untuk Event:
+              </span>
+              <div className="flex items-center gap-2">
+                <select
+                  value={activeEventId}
+                  onChange={(e) => setSelectedEventId(e.target.value)}
+                  className="font-bold text-xs rounded-xl border border-[#ebdcc4] bg-[#fffdf8] px-3 py-2 text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                >
+                  {eventsSortedRecent.map((ev) => (
+                    <option key={ev.id} value={ev.id}>
+                      {ev.title} ({ev.status})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeEvent) handleOpenEditStudio(activeEvent);
+                }}
+                className="flex items-center space-x-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-bold text-amber-800 shadow-xs hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 cursor-pointer transition"
+                title="Buka Event Studio untuk konfigurasi gate dan legalitas"
+              >
+                <Edit3 className="h-4 w-4" />
+                <span>Edit di Event Studio</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNewStaffForm({
+                    name: '',
+                    email: '',
+                    password: '',
+                    staffCode: `STF-${Math.floor(1000 + Math.random() * 9000)}`,
+                    position: 'Petugas Scanner Gate',
+                    gateId: '',
+                  });
+                  setShowStaffModal(true);
+                }}
+                className="flex items-center space-x-1.5 rounded-xl border border-orange-300 bg-orange-50 px-3.5 py-2.5 text-xs font-bold text-orange-800 shadow-xs hover:bg-orange-100 dark:border-orange-800 dark:bg-orange-950/40 dark:text-orange-200 cursor-pointer transition"
+                title="Daftarkan akun petugas gate staff secara mandiri"
+              >
+                <UserPlus className="h-4 w-4" />
+                <span>+ Akun Staff Baru</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const randCode = `STF-${Math.floor(1000 + Math.random() * 9000)}`;
+                  setGateName(`Gate ${(gatesData || []).length + 1} - Pintu Utama`);
+                  setGateLocation('Pintu Masuk Utama');
+                  setGateStaffCode(randCode);
+                  setGateStaffName('');
+                  setGateStaffEmail('');
+                  setGateStaffPassword('');
+                  setShowGateModal(true);
+                }}
+                className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 cursor-pointer transition"
+              >
+                <Plus className="h-4 w-4" />
+                <span>+ Daftarkan Gate & Petugas</span>
+              </button>
+            </div>
           </div>
 
           {isGatesLoading ? (
@@ -2863,9 +3417,9 @@ export const OrganizerDashboardPage = () => {
                   
                   // Find staff assigned to this gate
                   const assignedStaff = (staffsData || []).find((s: any) => s.gateId === gate.id);
-                  const staffName = assignedStaff?.name || gate.currentStaffName || 'Petugas Scanner Lapangan';
+                  const staffName = assignedStaff?.user?.name || assignedStaff?.name || gate.currentStaffName || 'Petugas Scanner Lapangan';
                   const staffCode = assignedStaff?.staffCode || '-';
-                  const staffEmail = assignedStaff?.email || '-';
+                  const staffEmail = assignedStaff?.user?.email || assignedStaff?.email || '-';
 
                   return (
                     <div key={gate.id} className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3">
@@ -2989,6 +3543,138 @@ export const OrganizerDashboardPage = () => {
               )}
             </div>
           )}
+
+          {/* Section: Daftar Akun Petugas Scanner Lapangan (Mobile Staff) */}
+          <div className="space-y-4 border-t border-[#ebdcc4] dark:border-[#381015] pt-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h4 className="text-base font-black text-[#2c1710] dark:text-[#fff8eb] flex items-center gap-2">
+                  <Users className="h-5 w-5 text-orange-600" />
+                  <span>Daftar Akun Petugas Scanner Lapangan ({(staffsData || []).length} Petugas)</span>
+                </h4>
+                <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                  Akun staf ini digunakan untuk masuk ke Aplikasi Flutter Scanner Mobile dengan kode staff masing-masing.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setNewStaffForm({
+                    name: '',
+                    email: '',
+                    password: '',
+                    staffCode: `STF-${Math.floor(1000 + Math.random() * 9000)}`,
+                    position: 'Petugas Scanner Gate',
+                    gateId: '',
+                  });
+                  setShowStaffModal(true);
+                }}
+                className="flex items-center space-x-1.5 rounded-xl bg-orange-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-orange-700 cursor-pointer self-start sm:self-auto transition"
+              >
+                <UserPlus className="h-4 w-4" />
+                <span>Tambah Akun Petugas Scanner</span>
+              </button>
+            </div>
+
+            {(!staffsData || staffsData.length === 0) ? (
+              <div className="rounded-2xl border border-dashed border-[#ebdcc4] dark:border-[#381015] p-6 text-center text-xs text-[#7a5c48] dark:text-[#decbaa] space-y-1">
+                <Users className="mx-auto h-7 w-7 opacity-40 text-orange-500" />
+                <p className="font-bold">Belum ada akun petugas staff scanner yang terdaftar.</p>
+                <p className="text-[11px] text-neutral-500">
+                  Daftarkan gate di atas atau klik "+ Tambah Akun Petugas Scanner" untuk membuat akun scanner.
+                </p>
+              </div>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {staffsData.map((staff: any) => {
+                  const assignedGate = (gatesData || []).find((g: any) => g.id === staff.gateId) || staff.gate;
+                  return (
+                    <div
+                      key={staff.id}
+                      className="flex flex-col justify-between gap-3 rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-start justify-between">
+                          <div className="flex items-center gap-2.5">
+                            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-orange-500 to-amber-500 text-white font-bold text-xs shadow-xs">
+                              <Users className="h-4 w-4" />
+                            </div>
+                            <div>
+                              <h5 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
+                                {staff.name || staff.user?.name || 'Petugas Scanner'}
+                              </h5>
+                              <p className="text-[11px] text-neutral-500 font-mono">
+                                {staff.user?.email || staff.email || '-'}
+                              </p>
+                            </div>
+                          </div>
+                          <span className="rounded-full bg-emerald-100 dark:bg-emerald-950 px-2 py-0.5 text-[9px] font-black text-emerald-800 dark:text-emerald-300">
+                            {staff.status || 'ACTIVE'}
+                          </span>
+                        </div>
+
+                        <div className="rounded-xl bg-neutral-100/70 dark:bg-neutral-900/60 p-2.5 text-[11px] space-y-1">
+                          <div className="flex items-center justify-between">
+                            <span className="text-neutral-500">Kode Login Scanner:</span>
+                            <div className="flex items-center gap-1">
+                              <span className="font-mono font-black text-red-600 dark:text-red-400">
+                                {staff.staffCode || '-'}
+                              </span>
+                              {staff.staffCode && (
+                                <button
+                                  type="button"
+                                  title="Salin Kode Staff"
+                                  onClick={() => {
+                                    navigator.clipboard.writeText(staff.staffCode);
+                                    alert(`Kode staff ${staff.staffCode} disalin!`);
+                                  }}
+                                  className="p-0.5 text-amber-600 hover:text-amber-800 cursor-pointer"
+                                >
+                                  <Copy className="h-3 w-3" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between">
+                            <span className="text-neutral-500">Pintu Gate:</span>
+                            <span className="font-bold text-[#2c1710] dark:text-[#fff8eb]">
+                              {assignedGate?.name || (staff.gateId ? `Gate ID: ${staff.gateId.slice(0, 8)}` : 'Semua Gate')}
+                            </span>
+                          </div>
+                          {staff.position && (
+                            <div className="flex items-center justify-between">
+                              <span className="text-neutral-500">Posisi:</span>
+                              <span className="font-medium text-neutral-700 dark:text-neutral-300">{staff.position}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex justify-end pt-1 border-t border-neutral-100 dark:border-neutral-800">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (confirm(`Hapus akun staff "${staff.name || staff.user?.name || staff.staffCode}"?`)) {
+                              try {
+                                await deleteStaffMutation.mutateAsync(staff.id);
+                                alert('Akun staff berhasil dihapus!');
+                              } catch (e: any) {
+                                alert(e?.response?.data?.message || e.message || 'Gagal menghapus staff');
+                              }
+                            }
+                          }}
+                          className="flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg transition cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Hapus Akun</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -3868,16 +4554,7 @@ export const OrganizerDashboardPage = () => {
             picName: ev.vendor?.user?.name || ev.picName || 'PIC Vendor',
             picPhone: ev.vendor?.phone || ev.picPhone || '628123456789',
           }))}
-        registeredGates={editingEventStudioData ? (gatesData || []).map((gt: any) => ({
-          id: gt.id,
-          name: gt.name,
-          location: gt.location || 'Area Entrance Acara',
-          accessCode: gt.accessCode || `GATE-${(gt.name || '01').toUpperCase().replace(/\s+/g, '-')}`,
-          staffName: gt.currentStaffName || gt.staffName || 'Staff Scanner Gate',
-          staffPhone: gt.staffPhone || '08123456789',
-          scanStartTime: gt.scanStartTime || '16:00',
-          scanEndTime: gt.scanEndTime || '23:00',
-        })) : []}
+        registeredGates={editingEventStudioData?.gates || []}
       />
 
       {/* GitHub-style Type to Confirm Action Modal */}
@@ -4437,7 +5114,7 @@ export const OrganizerDashboardPage = () => {
 
             <div className="relative aspect-[3/4] w-full overflow-hidden rounded-2xl border-2 border-red-500/30 bg-black/90 shadow-lg">
               <img
-                src="/images/seating_layout_3_4.jpg"
+                src={activeEvent?.seatLayoutUrl || '/layouts/seating_blueprint_3_4.jpg'}
                 alt="Full Seating Layout 3:4"
                 className="h-full w-full object-contain"
               />

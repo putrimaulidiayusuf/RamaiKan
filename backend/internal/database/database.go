@@ -85,6 +85,16 @@ func Connect(cfg *config.Config) (*gorm.DB, error) {
 	// Ensure CASHIER role is present in users table enum
 	_ = db.Exec("ALTER TABLE `users` MODIFY COLUMN `role` ENUM('VISITOR','ORGANIZER','GATE_STAFF','VENDOR','CASHIER','SUPER_ADMIN') NOT NULL").Error
 
+	// Ensure image_url column in products table is LONGTEXT to support device photo uploads and long URLs
+	_ = db.Exec("ALTER TABLE `products` MODIFY COLUMN `image_url` LONGTEXT NULL").Error
+
+	// Ensure tax_amount column exists in orders table
+	var orderTaxColCount int64
+	_ = db.Raw("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'orders' AND COLUMN_NAME = 'tax_amount'").Scan(&orderTaxColCount)
+	if orderTaxColCount == 0 {
+		_ = db.Exec("ALTER TABLE `orders` ADD COLUMN `tax_amount` DECIMAL(15,2) NOT NULL DEFAULT 0.00 AFTER `subtotal`").Error
+	}
+
 	// Run automigrations for domain models
 	if err := db.AutoMigrate(
 		&model.Tenant{},
@@ -104,6 +114,8 @@ func Connect(cfg *config.Config) (*gorm.DB, error) {
 		&model.Product{},
 		&model.PosOrder{},
 		&model.PosOrderItem{},
+		&model.Order{},
+		&model.OrderItem{},
 	); err != nil {
 		log.Printf("[DB] AutoMigrate warning (tables may already exist): %v", err)
 	}

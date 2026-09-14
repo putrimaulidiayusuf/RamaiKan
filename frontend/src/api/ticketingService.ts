@@ -4,6 +4,7 @@ import type {
   PaginatedResponse,
   TicketHold,
   CreateHoldPayload,
+  HoldDetailsResponse,
   Order,
   CreateOrderPayload,
   Payment,
@@ -16,6 +17,11 @@ export const ticketingService = {
   // Seat Holds
   createHold: async (payload: CreateHoldPayload) => {
     const response = await apiClient.post<ApiResponse<TicketHold>>('/ticket-holds', payload);
+    return response.data.data;
+  },
+
+  getHoldDetails: async (holdId: string) => {
+    const response = await apiClient.get<ApiResponse<HoldDetailsResponse>>(`/ticket-holds/${holdId}`);
     return response.data.data;
   },
 

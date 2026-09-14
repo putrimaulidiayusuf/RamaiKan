@@ -40,6 +40,7 @@ export interface Event {
   promotionStatus?: 'NONE' | 'REQUESTED' | 'APPROVED' | 'REJECTED';
   adminReviewChecklist?: string | null;
   isVerified?: boolean;
+  verificationStatus?: 'UNVERIFIED' | 'PENDING' | 'VERIFIED' | 'REJECTED' | 'DRAFT';
   organizerId?: string;
   organizer?: {
     id?: string;

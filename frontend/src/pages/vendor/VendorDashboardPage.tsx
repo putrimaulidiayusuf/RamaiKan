@@ -30,6 +30,8 @@ import {
   useCreateVendorCashier,
   useDeleteVendorCashier,
   useResetCashierCode,
+  useAssignCashierToBooth,
+  useUnassignCashier,
 } from '../../hooks/useVendor';
 import type { Booth } from '../../types/vendor';
 import { ConfirmActionModal } from '../../components/common/ConfirmActionModal';
@@ -132,6 +134,8 @@ export const VendorDashboardPage = () => {
   const createCashierMutation = useCreateVendorCashier();
   const deleteCashierMutation = useDeleteVendorCashier();
   const resetCodeMutation = useResetCashierCode();
+  const assignCashierMutation = useAssignCashierToBooth();
+  const unassignCashierMutation = useUnassignCashier();
 
   // Booth Selection & Product Distribution Filter State
   const [selectedBoothFilter, setSelectedBoothFilter] = useState<string>('ALL');
@@ -201,7 +205,6 @@ export const VendorDashboardPage = () => {
   const [gateToDelete, setGateToDelete] = useState<any | null>(null);
 
   const [gateFormName, setGateFormName] = useState('');
-  const [gateFormEventId, setGateFormEventId] = useState('');
   const [gateFormLocation, setGateFormLocation] = useState('');
   const [gateFormAccessCode, setGateFormAccessCode] = useState('');
   const [gateFormStaffName, setGateFormStaffName] = useState('');
@@ -222,7 +225,7 @@ export const VendorDashboardPage = () => {
     createGateMutation.mutate(
       {
         name: gateFormName.trim(),
-        eventId: gateFormEventId || undefined,
+        eventId: undefined,
         location: gateFormLocation.trim() || undefined,
         accessCode: gateFormAccessCode.trim() || undefined,
         currentStaffName: gateFormStaffName.trim() || undefined,
@@ -233,7 +236,6 @@ export const VendorDashboardPage = () => {
         onSuccess: () => {
           setShowCreateGateModal(false);
           setGateFormName('');
-          setGateFormEventId('');
           setGateFormLocation('');
           setGateFormAccessCode('');
           setGateFormStaffName('');
@@ -269,6 +271,7 @@ export const VendorDashboardPage = () => {
   const [boothFormName, setBoothFormName] = useState('');
   const [boothFormLocation, setBoothFormLocation] = useState('');
   const [boothFormGateId, setBoothFormGateId] = useState('');
+  const [boothFormCashierId, setBoothFormCashierId] = useState('');
   const [boothFormStatus, setBoothFormStatus] = useState<'ACTIVE' | 'INACTIVE'>('ACTIVE');
 
   const activeBooths = boothsData || [];
@@ -278,6 +281,7 @@ export const VendorDashboardPage = () => {
     setBoothFormName('');
     setBoothFormLocation('');
     setBoothFormGateId('');
+    setBoothFormCashierId('');
     setBoothFormStatus('ACTIVE');
     setShowCreateBoothModal(true);
   };
@@ -288,6 +292,8 @@ export const VendorDashboardPage = () => {
     setBoothFormName(b.boothName);
     setBoothFormLocation(b.boothLocation || '');
     setBoothFormGateId(b.gateId || '');
+    const currC = (cashiersData || []).find((c: any) => c.currentBoothId === b.id || c.activeAssignment?.boothId === b.id);
+    setBoothFormCashierId(currC?.id || '');
     setBoothFormStatus(b.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE');
   };
 
@@ -305,11 +311,15 @@ export const VendorDashboardPage = () => {
         gateId: boothFormGateId ? boothFormGateId : undefined,
       },
       {
-        onSuccess: () => {
+        onSuccess: (newBooth: any) => {
+          if (boothFormCashierId && newBooth?.id) {
+            assignCashierMutation.mutate({ cashierId: boothFormCashierId, boothId: newBooth.id });
+          }
           setShowCreateBoothModal(false);
           setBoothFormName('');
           setBoothFormLocation('');
           setBoothFormGateId('');
+          setBoothFormCashierId('');
         },
         onError: (err: any) => {
           alert(err?.response?.data?.message || err?.message || 'Gagal membuat booth baru.');
@@ -333,6 +343,12 @@ export const VendorDashboardPage = () => {
       },
       {
         onSuccess: () => {
+          const prevCashier = (cashiersData || []).find((c: any) => c.currentBoothId === editingBooth.id || c.activeAssignment?.boothId === editingBooth.id);
+          if (boothFormCashierId && boothFormCashierId !== prevCashier?.id) {
+            assignCashierMutation.mutate({ cashierId: boothFormCashierId, boothId: editingBooth.id });
+          } else if (!boothFormCashierId && prevCashier) {
+            unassignCashierMutation.mutate(prevCashier.id);
+          }
           setEditingBooth(null);
         },
         onError: (err: any) => {
@@ -435,7 +451,37 @@ export const VendorDashboardPage = () => {
     }
     const reader = new FileReader();
     reader.onload = () => {
-      setProdFormImageUrl(reader.result as string);
+      const rawDataUrl = reader.result as string;
+      const img = new Image();
+      img.onload = () => {
+        // Optimize and downscale image to max 800px on the longest side
+        const maxDim = 800;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          if (width > height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, width, height);
+          const optimizedDataUrl = canvas.toDataURL('image/jpeg', 0.82);
+          setProdFormImageUrl(optimizedDataUrl);
+        } else {
+          setProdFormImageUrl(rawDataUrl);
+        }
+      };
+      img.onerror = () => {
+        setProdFormImageUrl(rawDataUrl);
+      };
+      img.src = rawDataUrl;
     };
     reader.readAsDataURL(file);
   };
@@ -453,11 +499,24 @@ export const VendorDashboardPage = () => {
   const [assignMasterProductId, setAssignMasterProductId] = useState<string>('');
   const [assignStock, setAssignStock] = useState<number>(10);
   const [assignPrice, setAssignPrice] = useState<number | ''>('');
+  const [assignCashierId, setAssignCashierId] = useState<string>('');
+  const [assignGateId, setAssignGateId] = useState<string>('');
   const [assignSuccessMsg, setAssignSuccessMsg] = useState<string | null>(null);
   const [assignErrorMsg, setAssignErrorMsg] = useState<string | null>(null);
 
+  const currentAssignMasterProduct = assignFromMasterProduct || productsList.find((p) => p.id === assignMasterProductId);
+  const currentAssignMaxStock = currentAssignMasterProduct?.stock ?? 0;
+
   // Event Detail Modal State
   const [selectedEventForDetail, setSelectedEventForDetail] = useState<any | null>(null);
+
+  // Active Event Participation Lookup
+  const activeEventParticipation = selectedEventForDetail
+    ? (selectedEventForDetail.participation ||
+       (availableEventsData || []).find((item: any) => item.event?.id === selectedEventForDetail?.id)?.participation ||
+       (applicationsData || []).find((app: any) => app.eventId === selectedEventForDetail?.id || app.event?.id === selectedEventForDetail?.id) ||
+       null)
+    : null;
 
   const handleOpenAssignFromMasterProduct = (p: Product) => {
     setAssignFromMasterProduct(p);
@@ -467,9 +526,14 @@ export const VendorDashboardPage = () => {
     if (activeBooths.length > 0) {
       setAssignBoothTarget(activeBooths[0]);
       setSelectedBoothIdForAssign(activeBooths[0].id);
+      const currC = (cashiersData || []).find((c: any) => c.currentBoothId === activeBooths[0].id || c.activeAssignment?.boothId === activeBooths[0].id);
+      setAssignCashierId(currC?.id || '');
+      setAssignGateId(activeBooths[0].gateId || '');
     } else {
       setAssignBoothTarget(null);
       setSelectedBoothIdForAssign('');
+      setAssignCashierId('');
+      setAssignGateId('');
     }
     setAssignErrorMsg(null);
     setAssignSuccessMsg(null);
@@ -479,6 +543,8 @@ export const VendorDashboardPage = () => {
     e.preventDefault();
     const targetBooth = assignBoothTarget || activeBooths.find((b) => b.id === selectedBoothIdForAssign);
     const targetMasterProductId = assignFromMasterProduct ? assignFromMasterProduct.id : assignMasterProductId;
+    const targetProduct = assignFromMasterProduct || productsList.find((p) => p.id === targetMasterProductId);
+    const maxAvailable = targetProduct?.stock ?? 0;
 
     if (!targetBooth) {
       setAssignErrorMsg('Pilih booth tujuan yang valid terlebih dahulu.');
@@ -488,8 +554,27 @@ export const VendorDashboardPage = () => {
       setAssignErrorMsg('Pilih produk master dan masukkan alokasi stok minimal 1.');
       return;
     }
+    if (Number(assignStock) > maxAvailable) {
+      setAssignErrorMsg(`Stok yang dialokasikan (${assignStock} unit) melebihi stok master yang tersedia (${maxAvailable} unit).`);
+      return;
+    }
 
     setAssignErrorMsg(null);
+
+    // Also update cashier and gate assignment for this booth if selected
+    if (assignCashierId) {
+      const prevC = (cashiersData || []).find((c: any) => c.currentBoothId === targetBooth.id || c.activeAssignment?.boothId === targetBooth.id);
+      if (assignCashierId !== prevC?.id) {
+        assignCashierMutation.mutate({ cashierId: assignCashierId, boothId: targetBooth.id });
+      }
+    }
+    if (assignGateId !== (targetBooth.gateId || '')) {
+      updateBoothMutation.mutate({
+        boothId: targetBooth.id,
+        payload: { gateId: assignGateId ? assignGateId : undefined },
+      });
+    }
+
     assignProductMutation.mutate(
       {
         boothId: targetBooth.id,
@@ -501,7 +586,7 @@ export const VendorDashboardPage = () => {
       },
       {
         onSuccess: () => {
-          setAssignSuccessMsg('Produk dari Master Katalog berhasil dialokasikan ke booth!');
+          setAssignSuccessMsg('Produk berhasil dialokasikan dan konfigurasi booth/kasir diperbarui!');
           refetchProducts();
           setTimeout(() => {
             setAssignSuccessMsg(null);
@@ -511,10 +596,17 @@ export const VendorDashboardPage = () => {
             setAssignMasterProductId('');
             setAssignStock(10);
             setAssignPrice('');
+            setAssignCashierId('');
+            setAssignGateId('');
           }, 1200);
         },
         onError: (err: any) => {
-          setAssignErrorMsg(err?.response?.data?.message || err?.message || 'Gagal mengalokasikan produk ke booth');
+          const errMsg =
+            err?.response?.data?.error?.message ||
+            err?.response?.data?.message ||
+            err?.message ||
+            'Gagal mengalokasikan produk ke booth';
+          setAssignErrorMsg(errMsg);
         },
       }
     );
@@ -583,7 +675,12 @@ export const VendorDashboardPage = () => {
           refetchProducts();
         },
         onError: (err: any) => {
-          alert(err?.response?.data?.message || err?.message || 'Gagal menambahkan produk ke katalog.');
+          const errMsg =
+            err?.response?.data?.error?.message ||
+            err?.response?.data?.message ||
+            err?.message ||
+            'Gagal menambahkan produk ke katalog.';
+          alert(`Gagal menambahkan produk: ${errMsg}`);
         },
       }
     );
@@ -615,7 +712,12 @@ export const VendorDashboardPage = () => {
           refetchProducts();
         },
         onError: (err: any) => {
-          alert(err?.response?.data?.message || err?.message || 'Gagal memperbarui produk.');
+          const errMsg =
+            err?.response?.data?.error?.message ||
+            err?.response?.data?.message ||
+            err?.message ||
+            'Gagal memperbarui produk.';
+          alert(`Gagal memperbarui produk: ${errMsg}`);
         },
       }
     );
@@ -643,7 +745,12 @@ export const VendorDashboardPage = () => {
           refetchProducts();
         },
         onError: (err: any) => {
-          alert(err?.response?.data?.message || err?.message || 'Gagal menyesuaikan stok produk.');
+          const errMsg =
+            err?.response?.data?.error?.message ||
+            err?.response?.data?.message ||
+            err?.message ||
+            'Gagal menyesuaikan stok produk.';
+          alert(`Gagal menyesuaikan stok: ${errMsg}`);
         },
       }
     );
@@ -657,7 +764,12 @@ export const VendorDashboardPage = () => {
         refetchProducts();
       },
       onError: (err: any) => {
-        alert(err?.response?.data?.message || err?.message || 'Gagal menghapus produk.');
+        const errMsg =
+          err?.response?.data?.error?.message ||
+          err?.response?.data?.message ||
+          err?.message ||
+          'Gagal menghapus produk.';
+        alert(`Gagal menghapus produk: ${errMsg}`);
       },
     });
   };
@@ -722,7 +834,7 @@ export const VendorDashboardPage = () => {
     { id: 'overview', label: 'Ringkasan Dashboard', icon: Sparkles },
     { id: 'products', label: 'Katalog & Stok', icon: Package, count: productsList.length, badge: lowStockCount > 0 ? `${lowStockCount} Menipis` : undefined },
     { id: 'booths', label: 'Booth Saya', icon: MapPin, count: activeBooths.length },
-    { id: 'gates', label: 'Pintu Gate Booth', icon: Shield, count: (vendorGatesData || []).length },
+    { id: 'gates', label: 'Gate Kasir Booth', icon: Shield, count: (vendorGatesData || []).length },
     { id: 'cashiers', label: 'Kasir POS', icon: KeyRound, count: (cashiersData || []).length },
     { id: 'sales', label: 'Penjualan & Refund', icon: Receipt, count: effectiveTotalTransactions },
     { id: 'events', label: 'Partisipasi Event', icon: Calendar, count: (applicationsData || []).length, badge: pendingInvitesCount > 0 ? `${pendingInvitesCount} Undangan` : undefined },
@@ -1883,9 +1995,27 @@ export const VendorDashboardPage = () => {
                           <span className="text-neutral-500">Email:</span>
                           <span className="font-mono text-[11px] truncate max-w-[160px]">{c.email || '-'}</span>
                         </div>
-                        <div className="flex justify-between">
-                          <span className="text-neutral-500">Booth Aktif:</span>
-                          <span className="font-bold">{c.currentBoothName || 'Belum ditugaskan'}</span>
+                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#ebdcc4]/40 dark:border-[#381015]/40">
+                          <span className="text-neutral-500 shrink-0">Booth Bertugas:</span>
+                          <select
+                            value={c.currentBoothId || ''}
+                            onChange={(e) => {
+                              const bId = e.target.value;
+                              if (!bId) {
+                                unassignCashierMutation.mutate(c.id);
+                              } else {
+                                assignCashierMutation.mutate({ cashierId: c.id, boothId: bId });
+                              }
+                            }}
+                            className="rounded-xl border border-[#ebdcc4] bg-[#fffdfa] px-2 py-1 text-[11px] font-bold text-[#2c1710] dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#decbaa] max-w-[160px] truncate cursor-pointer focus:ring-1 focus:ring-red-500"
+                          >
+                            <option value="">-- Belum Ditugaskan --</option>
+                            {activeBooths.map((b) => (
+                              <option key={b.id} value={b.id}>
+                                {b.boothName}
+                              </option>
+                            ))}
+                          </select>
                         </div>
                         <div className="flex justify-between">
                           <span className="text-neutral-500">Transaksi Hari Ini:</span>
@@ -2065,7 +2195,7 @@ export const VendorDashboardPage = () => {
                 <div>
                   <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Daftar Booth Saya</h3>
                   <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                    Kelola booth kasir operasional secara mandiri, hubungkan pintu gate antrean, dan alokasikan stok produk.
+                    Kelola booth kasir operasional secara mandiri, hubungkan titik gate kasir / POS, dan alokasikan stok produk.
                   </p>
                 </div>
 
@@ -2082,11 +2212,15 @@ export const VendorDashboardPage = () => {
                   <button
                     type="button"
                     onClick={() => setBoothGridCols((prev) => (prev === 1 ? 2 : 1))}
-                    className="flex items-center space-x-1.5 rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] px-3.5 py-2 text-xs font-bold text-[#5a3825] hover:bg-[#ebdcc4]/30 dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#decbaa] transition active:scale-95 cursor-pointer shadow-xs"
-                    title="Ubah Tampilan Grid Card"
+                    className={`flex h-10 w-10 sm:h-[42px] sm:w-[42px] items-center justify-center rounded-2xl border transition-all duration-300 active:scale-95 shrink-0 cursor-pointer ${
+                      boothGridCols === 2
+                        ? 'bg-gradient-to-r from-red-600 to-amber-500 text-white border-red-500/40 shadow-md shadow-red-500/25'
+                        : 'bg-white text-[#5a3825] border-[#ebdcc4] shadow-xs hover:border-red-400 hover:text-red-600 dark:bg-[#200c10] dark:text-[#decbaa] dark:border-[#45141b] dark:hover:border-red-500/60'
+                    }`}
+                    aria-label={boothGridCols === 2 ? 'Grid 2 Kolom' : 'Grid 1 Kolom'}
+                    title={boothGridCols === 2 ? 'Grid 2 Kolom Aktif (Klik untuk 1 Kolom)' : 'Grid 1 Kolom Aktif (Klik untuk 2 Kolom)'}
                   >
-                    <LayoutGrid className="h-4 w-4 text-red-600" />
-                    <span>Grid: {boothGridCols} Kolom</span>
+                    <LayoutGrid className="h-5 w-5" />
                   </button>
                 </div>
               </div>
@@ -2099,7 +2233,7 @@ export const VendorDashboardPage = () => {
                   <div>
                     <p className="font-bold text-sm text-[#2c1710] dark:text-[#fff8eb]">Belum ada booth yang terdaftar untuk merchant Anda.</p>
                     <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa] mt-1">
-                      Anda dapat membuat booth baru mandiri untuk arena event yang Anda ikuti dan menautkan gate scanner antrean.
+                      Anda dapat membuat booth baru mandiri untuk arena event yang Anda ikuti dan menautkan gate kasir antrean.
                     </p>
                   </div>
                   <button
@@ -2116,6 +2250,9 @@ export const VendorDashboardPage = () => {
                   <div className={`grid gap-4 ${boothGridCols === 1 ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'}`}>
                     {paginatedBooths.map((b) => {
                       const servedGate = getGateDisplayName(b.gateId || b.gate?.id);
+                      const assignedCashier = (cashiersData || []).find(
+                        (c: any) => c.currentBoothId === b.id || c.activeAssignment?.boothId === b.id
+                      );
                       return (
                         <div
                           key={b.id}
@@ -2152,10 +2289,25 @@ export const VendorDashboardPage = () => {
                               <span className="truncate">{b.boothLocation || 'Lokasi Area Event Utama'}</span>
                             </div>
                             <div className="flex items-center space-x-2 text-[#5a3825] dark:text-[#decbaa] pt-1 border-t border-[#ebdcc4]/60 dark:border-[#381015]/60">
-                              <KeyRound className="h-4 w-4 text-purple-600 shrink-0" />
+                              <Shield className="h-4 w-4 text-purple-600 shrink-0" />
                               <span className="font-semibold truncate">
-                                {servedGate ? `${servedGate}` : 'Semua Pintu Gate / Umum'}
+                                Gate Kasir: {servedGate ? `${servedGate}` : 'Semua Gate Kasir / Standar'}
                               </span>
+                            </div>
+                            <div className="flex items-center justify-between text-[#5a3825] dark:text-[#decbaa] pt-1 border-t border-[#ebdcc4]/60 dark:border-[#381015]/60">
+                              <div className="flex items-center space-x-2 truncate">
+                                <KeyRound className="h-4 w-4 text-emerald-600 shrink-0" />
+                                <span className="font-semibold truncate">
+                                  Kasir: {assignedCashier ? `${assignedCashier.name} (${assignedCashier.cashierCode})` : 'Belum Ditugaskan'}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditBoothModal(b)}
+                                className="text-[10px] font-bold text-red-600 hover:underline cursor-pointer shrink-0 ml-1"
+                              >
+                                {assignedCashier ? 'Ganti' : '+ Tugaskan'}
+                              </button>
                             </div>
                           </div>
 
@@ -2211,6 +2363,8 @@ export const VendorDashboardPage = () => {
                                 setAssignMasterProductId('');
                                 setAssignStock(10);
                                 setAssignPrice('');
+                                setAssignCashierId(assignedCashier?.id || '');
+                                setAssignGateId(b.gateId || '');
                                 setAssignErrorMsg(null);
                                 setAssignSuccessMsg(null);
                               }}
@@ -2240,7 +2394,7 @@ export const VendorDashboardPage = () => {
                                 className="flex-1 rounded-xl border border-[#ebdcc4] bg-[#fffdfa] hover:bg-[#ebdcc4]/40 dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#decbaa] py-2 text-xs font-bold text-[#5a3825] transition active:scale-95 cursor-pointer flex items-center justify-center space-x-1.5 shadow-2xs"
                               >
                                 <Edit3 className="h-3.5 w-3.5 text-amber-600" />
-                                <span>Edit Booth & Gate</span>
+                                <span>Edit Booth & Gate Kasir</span>
                               </button>
 
                               <button
@@ -2273,7 +2427,7 @@ export const VendorDashboardPage = () => {
           )}
 
           {/* =========================================================
-              TAB: PINTU GATE BOOTH (ACCESS CONTROL & SCANNER)
+              TAB: GATE KASIR BOOTH (ACCESS CONTROL & SCANNER)
              ========================================================= */}
           {activeTab === 'gates' && (
             <div className="space-y-6 animate-fadeIn">
@@ -2283,11 +2437,11 @@ export const VendorDashboardPage = () => {
                   <div className="flex items-center space-x-2">
                     <Shield className="h-6 w-6 text-red-600" />
                     <h3 className="text-xl font-black text-[#2c1710] dark:text-[#fff8eb]">
-                      Manajemen Pintu Masuk & Gate Booth (Access Control)
+                      Manajemen Gate Kasir & POS Booth
                     </h3>
                   </div>
                   <p className="mt-1 text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                    Vendor dapat membuat pintu gate antrean sendiri untuk booth atau terhubung dengan gate resmi event.
+                    Vendor dapat membuat titik gate kasir / counter POS mandiri untuk antrean booth atau terhubung dengan gate kasir event (bukan pintu masuk acara).
                   </p>
                 </div>
 
@@ -2298,7 +2452,7 @@ export const VendorDashboardPage = () => {
                     className="flex items-center space-x-2 rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 px-4 py-2.5 text-xs font-black text-white shadow-md shadow-red-500/20 hover:from-red-700 hover:to-rose-700 transition active:scale-95 cursor-pointer"
                   >
                     <Plus className="h-4 w-4" />
-                    <span>Daftarkan Gate Baru</span>
+                    <span>+ Daftarkan Gate Kasir Baru</span>
                   </button>
                 </div>
               </div>
@@ -2315,7 +2469,7 @@ export const VendorDashboardPage = () => {
                   }`}
                 >
                   <Shield className="h-4 w-4" />
-                  <span>Gate Milik Booth Saya ({(vendorGatesData || []).length})</span>
+                  <span>Gate Kasir Mandiri Booth ({(vendorGatesData || []).length})</span>
                 </button>
 
                 <button
@@ -2328,7 +2482,7 @@ export const VendorDashboardPage = () => {
                   }`}
                 >
                   <Store className="h-4 w-4" />
-                  <span>Gate Terhubung dari Event ({(connectedGatesData || []).length})</span>
+                  <span>Gate Kasir Resmi Event ({(connectedGatesData || []).length})</span>
                 </button>
               </div>
 
@@ -2341,10 +2495,10 @@ export const VendorDashboardPage = () => {
                     <div className="glass-card rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] space-y-3 shadow-md">
                       <Shield className="mx-auto h-10 w-10 text-[#ebdcc4] dark:text-[#45141b]" />
                       <p className="font-bold text-sm text-[#2c1710] dark:text-[#fff8eb]">
-                        Belum ada pintu gate yang didaftarkan untuk booth Anda.
+                        Belum ada gate kasir yang didaftarkan untuk booth Anda.
                       </p>
                       <p className="text-[11px] max-w-md mx-auto">
-                        Buat gate khusus untuk mengatur antrean booth, validasi barcode tiket pengunjung, atau jalur VIP merchandise.
+                        Buat gate kasir khusus untuk mengatur antrean booth, counter transaksi POS, atau scanner tiket pesanan.
                       </p>
                       <button
                         type="button"
@@ -2352,7 +2506,7 @@ export const VendorDashboardPage = () => {
                         className="inline-flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white shadow-md hover:bg-red-700 cursor-pointer"
                       >
                         <Plus className="h-4 w-4" />
-                        <span>Daftarkan Gate Booth Pertama</span>
+                        <span>Daftarkan Gate Kasir Pertama</span>
                       </button>
                     </div>
                   ) : (
@@ -2629,11 +2783,15 @@ export const VendorDashboardPage = () => {
                   <button
                     type="button"
                     onClick={() => setEventGridCols((prev) => (prev === 1 ? 2 : 1))}
-                    className="flex items-center space-x-1.5 rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] px-3.5 py-2 text-xs font-bold text-[#5a3825] hover:bg-[#ebdcc4]/30 dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#decbaa] transition active:scale-95 cursor-pointer shadow-xs"
-                    title="Ubah Tampilan Grid Card"
+                    className={`flex h-10 w-10 sm:h-[42px] sm:w-[42px] items-center justify-center rounded-2xl border transition-all duration-300 active:scale-95 shrink-0 cursor-pointer ${
+                      eventGridCols === 2
+                        ? 'bg-gradient-to-r from-red-600 to-amber-500 text-white border-red-500/40 shadow-md shadow-red-500/25'
+                        : 'bg-white text-[#5a3825] border-[#ebdcc4] shadow-xs hover:border-red-400 hover:text-red-600 dark:bg-[#200c10] dark:text-[#decbaa] dark:border-[#45141b] dark:hover:border-red-500/60'
+                    }`}
+                    aria-label={eventGridCols === 2 ? 'Grid 2 Kolom' : 'Grid 1 Kolom'}
+                    title={eventGridCols === 2 ? 'Grid 2 Kolom Aktif (Klik untuk 1 Kolom)' : 'Grid 1 Kolom Aktif (Klik untuk 2 Kolom)'}
                   >
-                    <LayoutGrid className="h-4 w-4 text-red-600" />
-                    <span>Grid: {eventGridCols} Kolom</span>
+                    <LayoutGrid className="h-5 w-5" />
                   </button>
                 </div>
               </div>
@@ -2691,26 +2849,76 @@ export const VendorDashboardPage = () => {
 
                           {participation ? (
                             <div className="space-y-2">
-                              <div className="rounded-2xl bg-[#ebdcc4]/30 p-3 text-center space-y-1 dark:bg-[#250d11]/60">
-                                <span className="text-[10px] font-bold text-[#7a5c48] dark:text-[#decbaa]">Status Partisipasi:</span>
-                                <div className="font-black text-xs text-amber-800 dark:text-amber-300">
-                                  {participation.status} ({participation.type})
-                                </div>
+                              {/* Status Partisipasi Indicator */}
+                              <div className={`rounded-2xl p-2.5 text-xs border flex items-center justify-between ${
+                                participation.status === 'APPROVED'
+                                  ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-800 dark:text-emerald-300'
+                                  : participation.status === 'REJECTED'
+                                  ? 'bg-rose-500/10 border-rose-500/25 text-rose-800 dark:text-rose-300'
+                                  : 'bg-amber-500/10 border-amber-500/25 text-amber-800 dark:text-amber-300'
+                              }`}>
+                                <span className="text-[10px] font-bold">Status Partisipasi:</span>
+                                <span className="font-black text-xs uppercase flex items-center space-x-1">
+                                  {participation.status === 'APPROVED' ? (
+                                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                                  ) : participation.status === 'REJECTED' ? (
+                                    <XCircle className="h-3.5 w-3.5 text-rose-600" />
+                                  ) : (
+                                    <Clock className="h-3.5 w-3.5 text-amber-600" />
+                                  )}
+                                  <span>{participation.status === 'APPROVED' ? 'Disetujui' : participation.status === 'REJECTED' ? 'Ditolak' : 'Pending'}</span>
+                                </span>
                               </div>
-                              <button
-                                type="button"
-                                onClick={() => setSelectedEventForDetail(event)}
-                                className="w-full rounded-2xl border border-[#ebdcc4] dark:border-[#381015] bg-[#fffdfa] dark:bg-[#1a0a0d] py-2.5 text-xs font-bold text-[#5a3825] dark:text-[#decbaa] hover:bg-amber-500/10 transition active:scale-95 cursor-pointer flex items-center justify-center space-x-1.5 shadow-2xs"
-                              >
-                                <Eye className="h-3.5 w-3.5 text-red-600" />
-                                <span>Lihat Detail Event Lengkap</span>
-                              </button>
+
+                              {/* 2 Tombol Aksi Simetris */}
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedEventForDetail({ ...event, participation })}
+                                  className="flex-1 rounded-2xl border border-[#ebdcc4] dark:border-[#381015] bg-[#fffdfa] dark:bg-[#1a0a0d] py-2.5 text-xs font-bold text-[#5a3825] dark:text-[#decbaa] hover:bg-amber-500/10 transition active:scale-95 cursor-pointer flex items-center justify-center space-x-1.5 shadow-2xs"
+                                >
+                                  <Eye className="h-3.5 w-3.5 text-red-600" />
+                                  <span>Detail Event</span>
+                                </button>
+
+                                {participation.status === 'APPROVED' ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setActiveTab('booths')}
+                                    className="flex-1 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 py-2.5 text-xs font-black text-white shadow-md hover:from-emerald-700 hover:to-teal-700 transition active:scale-95 cursor-pointer flex items-center justify-center space-x-1"
+                                    title="Pengajuan disetujui! Kelola booth di menu Booth Saya"
+                                  >
+                                    <CheckCircle2 className="h-3.5 w-3.5" />
+                                    <span>Kelola Booth →</span>
+                                  </button>
+                                ) : participation.status === 'REJECTED' ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setEventsSubTab('applications')}
+                                    className="flex-1 rounded-2xl border border-rose-500/30 bg-rose-500/15 py-2.5 text-xs font-black text-rose-700 dark:text-rose-400 hover:bg-rose-500/25 transition active:scale-95 cursor-pointer flex items-center justify-center space-x-1 shadow-2xs"
+                                    title="Lihat riwayat pengajuan"
+                                  >
+                                    <XCircle className="h-3.5 w-3.5" />
+                                    <span>Status: Ditolak</span>
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setEventsSubTab('applications')}
+                                    className="flex-1 rounded-2xl border border-amber-500/30 bg-amber-500/15 py-2.5 text-xs font-black text-amber-800 dark:text-amber-300 hover:bg-amber-500/25 transition active:scale-95 cursor-pointer flex items-center justify-center space-x-1 shadow-2xs"
+                                    title="Pengajuan sedang menunggu verifikasi organizer. Klik untuk melihat di Pengajuan Saya"
+                                  >
+                                    <Clock className="h-3.5 w-3.5" />
+                                    <span>Status: Pending</span>
+                                  </button>
+                                )}
+                              </div>
                             </div>
                           ) : (
                             <div className="flex items-center gap-2">
                               <button
                                 type="button"
-                                onClick={() => setSelectedEventForDetail(event)}
+                                onClick={() => setSelectedEventForDetail({ ...event, participation: null })}
                                 className="flex-1 rounded-2xl border border-[#ebdcc4] dark:border-[#381015] bg-[#fffdfa] dark:bg-[#1a0a0d] py-2.5 text-xs font-bold text-[#5a3825] dark:text-[#decbaa] hover:bg-amber-500/10 transition active:scale-95 cursor-pointer flex items-center justify-center space-x-1.5 shadow-2xs"
                               >
                                 <Eye className="h-3.5 w-3.5 text-red-600" />
@@ -2826,6 +3034,15 @@ export const VendorDashboardPage = () => {
                               Booth Terpilih: {app.booth.boothName}
                             </div>
                           )}
+
+                          <button
+                            type="button"
+                            onClick={() => setSelectedEventForDetail({ ...app.event, participation: app })}
+                            className="w-full rounded-2xl border border-[#ebdcc4] dark:border-[#381015] bg-[#fffdfa] dark:bg-[#1a0a0d] py-2 text-xs font-bold text-[#5a3825] dark:text-[#decbaa] hover:bg-amber-500/10 transition active:scale-95 cursor-pointer flex items-center justify-center space-x-1.5 shadow-2xs mt-2"
+                          >
+                            <Eye className="h-3.5 w-3.5 text-red-600" />
+                            <span>Lihat Detail Event</span>
+                          </button>
                         </div>
                       ))}
                     </div>
@@ -3309,18 +3526,18 @@ export const VendorDashboardPage = () => {
                 <Shield className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="text-base font-black text-[#2c1710] dark:text-[#fff8eb]">Registrasi Pintu Gate Booth</h3>
+                <h3 className="text-base font-black text-[#2c1710] dark:text-[#fff8eb]">Registrasi Gate Kasir Booth</h3>
                 <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                  Atur pintu gerbang antrean scanner tiket mandiri untuk booth Anda
+                  Atur titik gate kasir / antrean scanner tiket & pesanan mandiri untuk booth Anda (bukan pintu masuk venue)
                 </p>
               </div>
             </div>
 
             <div className="space-y-1">
-              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Nama Pintu Gate *</label>
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Nama Gate Kasir / Counter POS *</label>
               <input
                 type="text"
-                placeholder="Contoh: Gate 1 - Antrean Booth Minuman"
+                placeholder="Contoh: Gate Kasir 1 - Antrean Booth Minuman"
                 value={gateFormName}
                 onChange={(e) => setGateFormName(e.target.value)}
                 required
@@ -3328,20 +3545,12 @@ export const VendorDashboardPage = () => {
               />
             </div>
 
-            <div className="space-y-1">
-              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Hubungkan ke Event / Booth</label>
-              <select
-                value={gateFormEventId}
-                onChange={(e) => setGateFormEventId(e.target.value)}
-                className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-              >
-                <option value="">Gate Mandiri (Seluruh Event / Booth)</option>
-                {activeBooths.map((b) => (
-                  <option key={b.id} value={b.eventId}>
-                    {b.event?.title ? `Event: ${b.event.title} (${b.boothName})` : b.boothName}
-                  </option>
-                ))}
-              </select>
+            {/* Informasi Penautan ke Event dilakukan di Booth */}
+            <div className="rounded-2xl bg-amber-500/10 border border-amber-500/20 p-3 text-[11px] text-[#7a5c48] dark:text-[#decbaa] flex items-start space-x-2">
+              <Info className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+              <span>
+                Gate kasir ini adalah counter mandiri merchant. Penautan ke <strong>Event</strong> dilakukan di menu <strong>Booth Saya</strong> saat Anda membuat atau mengalokasikan booth.
+              </span>
             </div>
 
             <div className="space-y-1">
@@ -3398,7 +3607,7 @@ export const VendorDashboardPage = () => {
               className="w-full rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 py-3.5 text-xs font-black text-white shadow-md hover:from-red-700 hover:to-rose-700 transition active:scale-95 disabled:opacity-50 flex items-center justify-center space-x-2 cursor-pointer"
             >
               <Shield className="h-4 w-4" />
-              <span>{createGateMutation.isPending ? 'Mendaftarkan Gate...' : 'Registrasi Pintu Gate Booth →'}</span>
+              <span>{createGateMutation.isPending ? 'Mendaftarkan Gate...' : 'Registrasi Gate Kasir Booth →'}</span>
             </button>
           </form>
         </div>
@@ -3427,7 +3636,7 @@ export const VendorDashboardPage = () => {
                 {selectedGateForQR.name}
               </h3>
               <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                Akses Khusus Login Petugas Scanner Pintu Gerbang Booth
+                Akses Khusus Login Petugas Scanner & Kasir Booth (Gate Cashier)
               </p>
             </div>
 
@@ -3486,7 +3695,7 @@ export const VendorDashboardPage = () => {
           isOpen={!!gateToDelete}
           onClose={() => setGateToDelete(null)}
           onConfirm={handleConfirmDeleteGate}
-          title="Hapus Pintu Gate Booth?"
+          title="Hapus Gate Kasir Booth?"
           description={`Tindakan ini akan menonaktifkan gate '${gateToDelete.name}'. Petugas scanner di gate ini tidak akan dapat login lagi.`}
           expectedPhrase="HAPUS GATE"
           confirmButtonLabel="Hapus Gate Sekarang"
@@ -4293,9 +4502,13 @@ export const VendorDashboardPage = () => {
                   <select
                     value={selectedBoothIdForAssign || assignBoothTarget?.id || ''}
                     onChange={(e) => {
-                      setSelectedBoothIdForAssign(e.target.value);
-                      const b = activeBooths.find((ab) => ab.id === e.target.value);
+                      const bId = e.target.value;
+                      setSelectedBoothIdForAssign(bId);
+                      const b = activeBooths.find((ab) => ab.id === bId);
                       setAssignBoothTarget(b || null);
+                      const currC = (cashiersData || []).find((c: any) => c.currentBoothId === bId || c.activeAssignment?.boothId === bId);
+                      setAssignCashierId(currC?.id || '');
+                      setAssignGateId(b?.gateId || '');
                     }}
                     required
                     className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs font-bold text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
@@ -4313,6 +4526,91 @@ export const VendorDashboardPage = () => {
                   <span className="text-[11px] text-[#7a5c48] dark:text-[#decbaa] font-normal">{assignBoothTarget?.boothLocation || 'Lokasi Aktif'}</span>
                 </div>
               )}
+            </div>
+
+            {/* Konfigurasi Gate Kasir & Petugas Kasir Booth */}
+            <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3.5 space-y-3 dark:border-[#45141b] dark:bg-[#200c10]">
+              <div className="flex items-center justify-between border-b border-[#ebdcc4]/60 pb-2 dark:border-[#381015]/60">
+                <div className="flex items-center space-x-2">
+                  <KeyRound className="h-4 w-4 text-emerald-600" />
+                  <span className="text-xs font-black text-[#2c1710] dark:text-[#fff8eb]">
+                    Gate Kasir & Petugas Cashier
+                  </span>
+                </div>
+                <span className="text-[10px] text-[#7a5c48] dark:text-[#decbaa]">
+                  Poin kasir booth (bukan pintu masuk acara)
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* Petugas Kasir Bertugas */}
+                <div className="space-y-1">
+                  <label className="block text-[11px] font-bold text-[#5a3825] dark:text-[#decbaa]">
+                    Petugas Kasir / Gate Cashier
+                  </label>
+                  {(!cashiersData || cashiersData.length === 0) ? (
+                    <div className="text-[11px] text-[#7a5c48] dark:text-[#decbaa] bg-amber-500/5 p-2 rounded-xl border border-amber-500/20">
+                      Belum ada kasir.{' '}
+                      <button
+                        type="button"
+                        onClick={() => setShowCreateCashierModal(true)}
+                        className="text-red-600 font-bold underline cursor-pointer"
+                      >
+                        + Buat Kasir
+                      </button>
+                    </div>
+                  ) : (
+                    <select
+                      value={assignCashierId}
+                      onChange={(e) => setAssignCashierId(e.target.value)}
+                      className="w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs font-bold text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-white"
+                    >
+                      <option value="">-- Belum Ditugaskan --</option>
+                      {cashiersData.map((c: any) => {
+                        const targetB = assignBoothTarget || activeBooths.find((b) => b.id === selectedBoothIdForAssign);
+                        const isCurrentBooth = c.currentBoothId === targetB?.id || c.activeAssignment?.boothId === targetB?.id;
+                        return (
+                          <option key={c.id} value={c.id}>
+                            {c.name} ({c.cashierCode}) {isCurrentBooth ? '✓ Sedang di Booth Ini' : c.currentBoothName ? `(di ${c.currentBoothName})` : ''}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  )}
+                </div>
+
+                {/* Gate Kasir / Poin Layanan */}
+                <div className="space-y-1">
+                  <label className="block text-[11px] font-bold text-[#5a3825] dark:text-[#decbaa]">
+                    Titik Gate Kasir / Access Point
+                  </label>
+                  <select
+                    value={assignGateId}
+                    onChange={(e) => setAssignGateId(e.target.value)}
+                    className="w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs font-bold text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-white"
+                  >
+                    <option value="">-- Bebas / Semua Gate Kasir --</option>
+                    {connectedGatesData && connectedGatesData.length > 0 && (
+                      <optgroup label="Gate Kasir Event">
+                        {connectedGatesData.map((g: any) => (
+                          <option key={g.id} value={g.id}>
+                            Gate Event: {g.name} ({g.location || 'Utama'})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {vendorGatesData && vendorGatesData.length > 0 && (
+                      <optgroup label="Gate Kasir Mandiri Booth">
+                        {vendorGatesData.map((g: any) => (
+                          <option key={g.id} value={g.id}>
+                            Gate Kasir: {g.name} ({g.location || 'Booth'})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                  </select>
+                </div>
+              </div>
             </div>
 
             {/* Produk dari Master Katalog */}
@@ -4346,6 +4644,9 @@ export const VendorDashboardPage = () => {
                     const chosen = productsList.find((p) => p.id === pid);
                     if (chosen) {
                       setAssignPrice(chosen.price);
+                      if (assignStock > chosen.stock) {
+                        setAssignStock(Math.max(1, chosen.stock));
+                      }
                     }
                   }}
                   required
@@ -4372,14 +4673,31 @@ export const VendorDashboardPage = () => {
                 <input
                   type="number"
                   min="1"
+                  max={currentAssignMaxStock > 0 ? currentAssignMaxStock : undefined}
                   value={assignStock}
-                  onChange={(e) => setAssignStock(Number(e.target.value))}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    if (currentAssignMaxStock > 0 && val > currentAssignMaxStock) {
+                      setAssignStock(currentAssignMaxStock);
+                      setAssignErrorMsg(`Maksimal alokasi adalah ${currentAssignMaxStock} unit sesuai stok master yang tersedia.`);
+                    } else {
+                      setAssignStock(val);
+                      setAssignErrorMsg(null);
+                    }
+                  }}
                   required
                   className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs font-mono font-black text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
                 />
-                <span className="text-[10px] text-[#7a5c48] dark:text-[#decbaa]">
-                  Unit fisik yang dibawa ke booth ini
-                </span>
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="text-[#7a5c48] dark:text-[#decbaa]">
+                    Unit fisik yang dibawa ke booth ini
+                  </span>
+                  {currentAssignMasterProduct && (
+                    <span className={`font-bold ${assignStock > currentAssignMaxStock ? 'text-rose-600' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                      Maksimal: {currentAssignMaxStock} unit
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div className="space-y-1">
@@ -4421,7 +4739,9 @@ export const VendorDashboardPage = () => {
                 disabled={
                   assignProductMutation.isPending ||
                   (!assignBoothTarget && !selectedBoothIdForAssign) ||
-                  (!assignMasterProductId && !assignFromMasterProduct)
+                  (!assignMasterProductId && !assignFromMasterProduct) ||
+                  assignStock <= 0 ||
+                  (currentAssignMaxStock > 0 && assignStock > currentAssignMaxStock)
                 }
                 className="w-2/3 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 py-3 text-xs font-black text-white shadow-md hover:brightness-105 transition active:scale-95 disabled:opacity-50 flex items-center justify-center space-x-2 cursor-pointer"
               >
@@ -4478,6 +4798,17 @@ export const VendorDashboardPage = () => {
                     <span className="rounded-full bg-emerald-500/20 border border-emerald-400/30 px-2.5 py-0.5 text-[10px] font-black text-emerald-300">
                       STATUS: {selectedEventForDetail.status}
                     </span>
+                    {activeEventParticipation && (
+                      <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-black uppercase ${
+                        activeEventParticipation.status === 'APPROVED'
+                          ? 'bg-emerald-500/30 border-emerald-400/50 text-emerald-200'
+                          : activeEventParticipation.status === 'REJECTED'
+                          ? 'bg-rose-500/30 border-rose-400/50 text-rose-200'
+                          : 'bg-amber-500/30 border-amber-400/50 text-amber-200'
+                      }`}>
+                        PENGAJUAN: {activeEventParticipation.status === 'APPROVED' ? 'DISETUJUI' : activeEventParticipation.status === 'REJECTED' ? 'DITOLAK' : 'PENDING'}
+                      </span>
+                    )}
                   </div>
                   <h2 className="text-xl sm:text-2xl font-black text-white leading-tight">
                     {selectedEventForDetail.title}
@@ -4485,6 +4816,45 @@ export const VendorDashboardPage = () => {
                 </div>
               </div>
             </div>
+
+            {/* Status Pengajuan Partisipasi Alert */}
+            {activeEventParticipation && (
+              <div className={`rounded-2xl p-4 border flex items-start space-x-3 ${
+                activeEventParticipation.status === 'APPROVED'
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-900 dark:text-emerald-200'
+                  : activeEventParticipation.status === 'REJECTED'
+                  ? 'bg-rose-500/10 border-rose-500/30 text-rose-900 dark:text-rose-200'
+                  : 'bg-amber-500/10 border-amber-500/30 text-amber-900 dark:text-amber-200'
+              }`}>
+                {activeEventParticipation.status === 'APPROVED' ? (
+                  <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />
+                ) : activeEventParticipation.status === 'REJECTED' ? (
+                  <XCircle className="h-5 w-5 text-rose-600 shrink-0 mt-0.5" />
+                ) : (
+                  <Clock className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+                )}
+                <div className="space-y-1 text-xs">
+                  <div className="flex items-center space-x-2">
+                    <span className="font-black text-sm">
+                      Status Pengajuan: {activeEventParticipation.status === 'APPROVED' ? 'Disetujui' : activeEventParticipation.status === 'REJECTED' ? 'Ditolak' : 'PENDING (Menunggu Persetujuan Organizer)'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] opacity-90 leading-relaxed">
+                    {activeEventParticipation.status === 'APPROVED'
+                      ? 'Selamat! Pengajuan tenant Anda telah disetujui pihak organizer. Anda sekarang dapat mulai mengelola booth kasir dan alokasi produk di menu Booth Saya.'
+                      : activeEventParticipation.status === 'REJECTED'
+                      ? 'Mohon maaf, pengajuan tenant Anda untuk event ini belum dapat diterima oleh pihak penyelenggara.'
+                      : 'Pengajuan partisipasi Anda sudah berhasil dikirimkan dan tercatat di sistem. Saat ini pengajuan berstatus PENDING dan sedang menunggu review serta verifikasi dari pihak penyelenggara acara (organizer).'}
+                  </p>
+                  {activeEventParticipation.notes && (
+                    <div className="text-[11px] bg-black/5 dark:bg-white/5 p-2 rounded-xl mt-1.5 space-y-0.5">
+                      <span className="font-bold">Catatan Pengajuan Anda:</span>
+                      <p className="italic">"{activeEventParticipation.notes}"</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Window Pendaftaran Tenant Highlight Alert */}
             <div className="rounded-2xl bg-amber-500/10 border border-amber-500/25 p-4 text-xs text-[#5a3825] dark:text-[#decbaa] space-y-2">
@@ -4594,26 +4964,61 @@ export const VendorDashboardPage = () => {
             )}
 
             {/* Action Footer */}
-            <div className="flex items-center justify-end space-x-3 pt-3 border-t border-[#ebdcc4]/60 dark:border-[#381015]/60">
-              <button
-                type="button"
-                onClick={() => setSelectedEventForDetail(null)}
-                className="rounded-2xl border border-[#ebdcc4] px-5 py-2.5 text-xs font-bold text-[#7a5c48] hover:bg-[#ebdcc4]/30 dark:border-[#45141b] dark:text-[#decbaa] cursor-pointer"
-              >
-                Tutup
-              </button>
+            <div className="flex items-center justify-between pt-3 border-t border-[#ebdcc4]/60 dark:border-[#381015]/60">
+              <div>
+                {activeEventParticipation ? (
+                  <span className={`inline-flex items-center space-x-1.5 text-xs font-bold ${
+                    activeEventParticipation.status === 'APPROVED'
+                      ? 'text-emerald-700 dark:text-emerald-300'
+                      : activeEventParticipation.status === 'REJECTED'
+                      ? 'text-rose-700 dark:text-rose-300'
+                      : 'text-amber-700 dark:text-amber-300'
+                  }`}>
+                    {activeEventParticipation.status === 'APPROVED' ? (
+                      <CheckCircle2 className="h-4 w-4" />
+                    ) : activeEventParticipation.status === 'REJECTED' ? (
+                      <XCircle className="h-4 w-4" />
+                    ) : (
+                      <Clock className="h-4 w-4" />
+                    )}
+                    <span>
+                      {activeEventParticipation.status === 'APPROVED'
+                        ? 'Pengajuan Disetujui (APPROVED)'
+                        : activeEventParticipation.status === 'REJECTED'
+                        ? 'Pengajuan Ditolak (REJECTED)'
+                        : 'Pengajuan Terkirim (Status: PENDING)'}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                    Pendaftaran tenant terbuka untuk event ini
+                  </span>
+                )}
+              </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  const evt = selectedEventForDetail;
-                  setSelectedEventForDetail(null);
-                  setApplyModalEvent({ id: evt.id, title: evt.title });
-                }}
-                className="rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 px-6 py-2.5 text-xs font-black text-white shadow-md hover:from-red-700 hover:to-rose-700 transition active:scale-95 cursor-pointer flex items-center space-x-1.5"
-              >
-                <span>Ajukan Sebagai Vendor Sekarang →</span>
-              </button>
+              <div className="flex items-center space-x-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedEventForDetail(null)}
+                  className="rounded-2xl border border-[#ebdcc4] px-5 py-2.5 text-xs font-bold text-[#7a5c48] hover:bg-[#ebdcc4]/30 dark:border-[#45141b] dark:text-[#decbaa] cursor-pointer"
+                >
+                  Tutup
+                </button>
+
+                {!activeEventParticipation && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const evt = selectedEventForDetail;
+                      setSelectedEventForDetail(null);
+                      setApplyModalEvent({ id: evt.id, title: evt.title });
+                    }}
+                    className="rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 px-6 py-2.5 text-xs font-black text-white shadow-md hover:from-red-700 hover:to-rose-700 transition active:scale-95 cursor-pointer flex items-center space-x-1.5"
+                  >
+                    <span>Ajukan Sebagai Vendor Sekarang →</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -4662,12 +5067,12 @@ export const VendorDashboardPage = () => {
               </div>
               <div>
                 <h3 className="text-base font-black text-[#2c1710] dark:text-[#fff8eb]">
-                  {editingBooth ? 'Edit Informasi Booth' : 'Buat Booth Kasir Baru'}
+                  {editingBooth ? 'Edit Informasi Booth & Gate Kasir' : 'Buat Booth Kasir Baru'}
                 </h3>
                 <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
                   {editingBooth
-                    ? 'Perbarui data lokasi dan pintu gate yang melayani booth Anda.'
-                    : 'Daftarkan titik booth baru dan hubungkan ke event serta gate scanner.'}
+                    ? 'Perbarui data lokasi, titik gate kasir, dan petugas kasir yang melayani booth Anda.'
+                    : 'Daftarkan titik booth baru, hubungkan ke event, titik gate kasir, dan tugaskan petugas kasir POS.'}
                 </p>
               </div>
             </div>
@@ -4733,7 +5138,7 @@ export const VendorDashboardPage = () => {
                 </label>
                 <input
                   type="text"
-                  placeholder="Contoh: Zona Kuliner Blok B-08, Dekat Gate 2"
+                  placeholder="Contoh: Zona Kuliner Blok B-08, Dekat Gate Kasir 2"
                   value={boothFormLocation}
                   onChange={(e) => setBoothFormLocation(e.target.value)}
                   className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] px-3.5 py-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#fff8eb] focus:outline-none focus:ring-2 focus:ring-red-500"
@@ -4743,7 +5148,7 @@ export const VendorDashboardPage = () => {
               {/* Gate Assignment */}
               <div>
                 <label className="block text-[11px] font-black uppercase text-[#5a3825] dark:text-[#decbaa] mb-1">
-                  Pintu Akses / Gate yang Melayani Booth
+                  Titik Gate Kasir / Counter POS yang Melayani Booth
                 </label>
                 <select
                   value={boothFormGateId}
@@ -4752,26 +5157,68 @@ export const VendorDashboardPage = () => {
                 >
                   <option value="">-- Bebas / Tidak Terikat Gate Khusus --</option>
                   {connectedGatesData && connectedGatesData.length > 0 && (
-                    <optgroup label="Gate Resmi Event">
+                    <optgroup label="Gate Kasir Event">
                       {connectedGatesData.map((g: any) => (
                         <option key={g.id} value={g.id}>
-                          Gate Resmi: {g.name} ({g.location || 'Utama'})
+                          Gate Event: {g.name} ({g.location || 'Utama'})
                         </option>
                       ))}
                     </optgroup>
                   )}
                   {vendorGatesData && vendorGatesData.length > 0 && (
-                    <optgroup label="Gate Khusus Vendor">
+                    <optgroup label="Gate Kasir Mandiri Booth">
                       {vendorGatesData.map((g: any) => (
                         <option key={g.id} value={g.id}>
-                          Gate Vendor: {g.name} ({g.location || 'Booth'})
+                          Gate Kasir: {g.name} ({g.location || 'Booth'})
                         </option>
                       ))}
                     </optgroup>
                   )}
                 </select>
                 <p className="mt-1 text-[10px] text-[#7a5c48] dark:text-[#decbaa]">
-                  Pengunjung yang check-in pada gate ini dapat diarahkan langsung ke booth kasir Anda.
+                  Poin transaksi / gate antrean yang melayani booth kasir Anda (bukan pintu masuk acara).
+                </p>
+              </div>
+
+              {/* Petugas Kasir Assignment */}
+              <div>
+                <label className="block text-[11px] font-black uppercase text-[#5a3825] dark:text-[#decbaa] mb-1">
+                  Petugas Kasir / Gate Cashier Bertugas
+                </label>
+                {(!cashiersData || cashiersData.length === 0) ? (
+                  <div className="rounded-2xl border border-dashed border-[#ebdcc4] p-3 text-[11px] text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] bg-[#ebdcc4]/10">
+                    Belum ada kasir terdaftar.{' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowCreateBoothModal(false);
+                        setEditingBooth(null);
+                        setShowCreateCashierModal(true);
+                      }}
+                      className="text-red-600 font-bold underline cursor-pointer"
+                    >
+                      + Buat Akun Kasir
+                    </button>
+                  </div>
+                ) : (
+                  <select
+                    value={boothFormCashierId}
+                    onChange={(e) => setBoothFormCashierId(e.target.value)}
+                    className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] px-3.5 py-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#fff8eb] focus:outline-none focus:ring-2 focus:ring-red-500 font-semibold"
+                  >
+                    <option value="">-- Belum Ditugaskan / Bebas --</option>
+                    {cashiersData.map((c: any) => {
+                      const isCurrentBooth = editingBooth && (c.currentBoothId === editingBooth.id || c.activeAssignment?.boothId === editingBooth.id);
+                      return (
+                        <option key={c.id} value={c.id}>
+                          {c.name} ({c.cashierCode}) {isCurrentBooth ? '✓ Saat Ini di Booth Ini' : c.currentBoothName ? `(di ${c.currentBoothName})` : ''}
+                        </option>
+                      );
+                    })}
+                  </select>
+                )}
+                <p className="mt-1 text-[10px] text-[#7a5c48] dark:text-[#decbaa]">
+                  Kasir yang ditugaskan dapat login di aplikasi Flutter POS untuk melayani transaksi booth ini.
                 </p>
               </div>
 

@@ -19,6 +19,8 @@ import type {
   CreateUserPayload,
   UpdateUserPayload,
   AccessCodeUser,
+  AdminWallet,
+  AdminRevenueRecord,
 } from '../types';
 
 export const adminService = {
@@ -245,6 +247,19 @@ export const adminService = {
 
   rejectPromotion: async (id: string, reason: string = '') => {
     const response = await apiClient.post<ApiResponse<any>>(`/admin/promotions/${id}/reject`, { reason });
+    return response.data;
+  },
+
+  // Platform Admin Wallet & Revenue
+  getAdminWallet: async () => {
+    const response = await apiClient.get<ApiResponse<AdminWallet>>('/admin/wallet');
+    return response.data.data;
+  },
+
+  listAdminRevenue: async (page = 1, limit = 20, category = 'ALL') => {
+    const response = await apiClient.get<PaginatedResponse<AdminRevenueRecord>>('/admin/wallet/revenue', {
+      params: { page, limit, category },
+    });
     return response.data;
   },
 };

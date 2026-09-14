@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { useCreateOrder, useInitiatePayment } from '../../hooks/useTicketing';
+import { useCreateOrder, useInitiatePayment, useHoldDetails } from '../../hooks/useTicketing';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { formatCurrency, loadMidtransSnapScript, openMidtransSnap } from '../../utils';
 import {
@@ -14,6 +14,8 @@ export const CheckoutPage = () => {
   const navigate = useNavigate();
   const user = useAuthStore((state) => state.user);
   const isNonVisitor = !!(user && user.role !== 'VISITOR');
+
+  const { data: holdDetails } = useHoldDetails(holdId);
 
   const [order, setOrder] = useState<Order | null>(null);
   const [selectedMethod, setSelectedMethod] = useState<PaymentMethod>('VIRTUAL_ACCOUNT');
@@ -40,6 +42,15 @@ export const CheckoutPage = () => {
   const initiatePaymentMutation = useInitiatePayment();
 
   // Countdown timer effect
+  useEffect(() => {
+    if (holdDetails?.expiresAt) {
+      const expiresMs = new Date(holdDetails.expiresAt).getTime();
+      const nowMs = Date.now();
+      const diffSec = Math.max(0, Math.floor((expiresMs - nowMs) / 1000));
+      setTimeLeft(diffSec);
+    }
+  }, [holdDetails?.expiresAt]);
+
   useEffect(() => {
     const timer = setInterval(() => {
       setTimeLeft((prev) => (prev > 0 ? prev - 1 : 0));
@@ -203,14 +214,54 @@ export const CheckoutPage = () => {
           </div>
 
           <div className="rounded-2xl bg-[#f7edd9]/70 p-4 dark:bg-[#200c10]/60 space-y-3 text-sm border border-[#ebdcc4]/60 dark:border-[#45141b]/60">
-            <div className="flex justify-between text-[#7a5c48] dark:text-[#decbaa]">
-              <span>Status Penahanan</span>
-              <span className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">Telah Terkunci (Redis Lock)</span>
-            </div>
-            <div className="flex justify-between text-[#7a5c48] dark:text-[#decbaa]">
-              <span>Biaya Penanganan</span>
-              <span className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">Rp 0 (Termasuk)</span>
-            </div>
+            {holdDetails ? (
+              <>
+                <div className="flex justify-between items-start text-[#7a5c48] dark:text-[#decbaa]">
+                  <span>Event</span>
+                  <span className="font-bold text-[#2c1710] dark:text-[#fff8eb] text-right max-w-[60%]">{holdDetails.eventTitle}</span>
+                </div>
+                <div className="flex justify-between text-[#7a5c48] dark:text-[#decbaa]">
+                  <span>Kategori Tiket</span>
+                  <span className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">{holdDetails.categoryName}</span>
+                </div>
+                <div className="flex justify-between text-[#7a5c48] dark:text-[#decbaa]">
+                  <span>Jumlah & Kursi</span>
+                  <span className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">
+                    {holdDetails.seatCount} Tiket {holdDetails.seatNumbers?.length ? `(${holdDetails.seatNumbers.join(', ')})` : ''}
+                  </span>
+                </div>
+                <div className="flex justify-between text-[#7a5c48] dark:text-[#decbaa]">
+                  <span>Harga Satuan</span>
+                  <span className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">{formatCurrency(holdDetails.pricePerSeat)}</span>
+                </div>
+                <div className="border-t border-[#ebdcc4] pt-2.5 dark:border-[#45141b] flex justify-between text-[#7a5c48] dark:text-[#decbaa]">
+                  <span>Subtotal Tiket</span>
+                  <span className="font-bold text-[#2c1710] dark:text-[#fff8eb]">{formatCurrency(holdDetails.subtotal)}</span>
+                </div>
+                <div className="flex justify-between text-[#7a5c48] dark:text-[#decbaa]">
+                  <span className="flex items-center gap-1.5">
+                    <span>Biaya Penanganan (5%)</span>
+                    <span className="text-[10px] rounded bg-amber-500/10 px-1.5 py-0.5 text-amber-700 dark:text-amber-400 font-bold">Platform</span>
+                  </span>
+                  <span className="font-semibold text-red-600 dark:text-amber-400">+{formatCurrency(holdDetails.taxAmount)}</span>
+                </div>
+                <div className="border-t border-[#ebdcc4] pt-2.5 dark:border-[#45141b] flex justify-between items-baseline text-base font-extrabold text-[#2c1710] dark:text-[#fff8eb]">
+                  <span>Total Pembayaran</span>
+                  <span className="text-xl font-black text-red-600 dark:text-amber-400">{formatCurrency(holdDetails.totalAmount)}</span>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex justify-between text-[#7a5c48] dark:text-[#decbaa]">
+                  <span>Status Penahanan</span>
+                  <span className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">Telah Terkunci (Redis Lock)</span>
+                </div>
+                <div className="flex justify-between text-[#7a5c48] dark:text-[#decbaa]">
+                  <span>Biaya Penanganan</span>
+                  <span className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">5% Platform Fee</span>
+                </div>
+              </>
+            )}
           </div>
 
           {/* Identitas Penonton War Tiket (KTP & NIK) */}
@@ -379,6 +430,19 @@ export const CheckoutPage = () => {
                 <span className="font-semibold">📧 Email Pengiriman Tiket:</span>
                 <span className="font-mono font-bold truncate">{holderEmail}</span>
               </div>
+            )}
+
+            {holdDetails && (
+              <>
+                <div className="flex justify-between items-center text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                  <span>Subtotal Tiket</span>
+                  <span className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">{formatCurrency(holdDetails.subtotal)}</span>
+                </div>
+                <div className="flex justify-between items-center text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                  <span>Biaya Penanganan Platform (5%)</span>
+                  <span className="font-semibold text-red-600 dark:text-amber-400">+{formatCurrency(holdDetails.taxAmount)}</span>
+                </div>
+              </>
             )}
 
             <div className="flex justify-between items-baseline border-t border-amber-200/60 pt-3 dark:border-amber-900/40">

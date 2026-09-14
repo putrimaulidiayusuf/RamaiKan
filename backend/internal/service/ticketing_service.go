@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"math/rand"
 	"strings"
 	"time"
@@ -62,8 +63,29 @@ type PaymentCallbackRequest struct {
 	Signature     string  `json:"signature"`
 }
 
+type HoldDetailsResponse struct {
+	HoldID       string    `json:"holdId"`
+	Status       string    `json:"status"`
+	ExpiresAt    time.Time `json:"expiresAt"`
+	EventID      string    `json:"eventId"`
+	EventTitle   string    `json:"eventTitle"`
+	BannerURL    string    `json:"bannerUrl"`
+	VenueName    string    `json:"venueName"`
+	StartAt      time.Time `json:"startAt"`
+	CategoryID   string    `json:"categoryId"`
+	CategoryName string    `json:"categoryName"`
+	Posture      string    `json:"posture"`
+	Section      string    `json:"section"`
+	TicketPrice  float64   `json:"ticketPrice"`
+	Quantity     int       `json:"quantity"`
+	Subtotal     float64   `json:"subtotal"`
+	AdminFee     float64   `json:"adminFee"` // 5% handling fee
+	TotalAmount  float64   `json:"totalAmount"`
+}
+
 type TicketingService interface {
 	CreateHold(userID string, req *CreateHoldRequest) (*model.TicketHold, error)
+	GetHoldDetails(userID string, holdID string) (*HoldDetailsResponse, error)
 	ReleaseHold(userID string, holdID string) error
 	CreateOrder(userID string, req *CreateOrderRequest, idempotencyKey string) (*model.Order, error)
 	GetOrder(userID string, orderID string) (*model.Order, error)
@@ -208,6 +230,15 @@ func (s *ticketingService) CreateHold(userID string, req *CreateHoldRequest) (*m
 		return nil, errors.New("ticket category does not belong to this event")
 	}
 
+	// Validate ticket sale window (prevent bot/early access exploit)
+	now := time.Now()
+	if !cat.SaleStartAt.IsZero() && now.Before(cat.SaleStartAt) {
+		return nil, errors.New("penjualan tiket untuk kategori ini belum dibuka (war tiket belum dimulai)")
+	}
+	if !cat.SaleEndAt.IsZero() && now.After(cat.SaleEndAt) {
+		return nil, errors.New("penjualan tiket untuk kategori ini sudah berakhir")
+	}
+
 	// Check if this category has numbered seats available in this venue/schedule
 	availableSeats, err := s.seatRepo.FindAvailableSeatsByCategory(req.ScheduleID, *req.TicketCategoryID, qty)
 	if err != nil {
@@ -310,6 +341,80 @@ func (s *ticketingService) ReleaseHold(userID string, holdID string) error {
 	return nil
 }
 
+func (s *ticketingService) GetHoldDetails(userID string, holdID string) (*HoldDetailsResponse, error) {
+	primaryHold, err := s.seatRepo.FindHoldByID(holdID)
+	if err != nil {
+		return nil, err
+	}
+	if primaryHold == nil || primaryHold.UserID != userID {
+		return nil, ErrHoldNotFound
+	}
+
+	siblings, err := s.seatRepo.FindSiblingHolds(primaryHold.ScheduleID, primaryHold.TicketCategoryID, userID, primaryHold.ExpiresAt)
+	qty := 1
+	if err == nil && len(siblings) > 0 {
+		qty = len(siblings)
+	}
+
+	cat, err := s.ticketCategoryRepo.FindByID(primaryHold.TicketCategoryID)
+	if err != nil || cat == nil {
+		return nil, errors.New("kategori tiket tidak ditemukan")
+	}
+
+	sched, err := s.eventScheduleRepo.FindByID(primaryHold.ScheduleID)
+	if err != nil || sched == nil {
+		return nil, errors.New("jadwal acara tidak ditemukan")
+	}
+
+	eventTitle := "Acara RamaiKan"
+	bannerURL := ""
+	venueName := "Arena Utama"
+	startAt := sched.StartTime
+	if _, evTitle, errOrg := s.orderRepo.FindEventOrganizerUserID(sched.EventID); errOrg == nil && evTitle != "" {
+		eventTitle = evTitle
+	}
+
+	posture := "BERDIRI"
+	section := "General Area"
+	if cat.Description != nil {
+		desc := *cat.Description
+		if strings.Contains(strings.ToUpper(desc), "DUDUK") {
+			posture = "DUDUK"
+		}
+		if idx := strings.Index(desc, "Zona: "); idx != -1 {
+			section = strings.TrimSpace(desc[idx+6:])
+			if endIdx := strings.Index(section, " ·"); endIdx != -1 {
+				section = section[:endIdx]
+			}
+		}
+	}
+
+	subtotal := cat.Price * float64(qty)
+	adminFee := math.Round(subtotal * 0.05) // 5% handling fee
+	total := subtotal + adminFee
+
+	return &HoldDetailsResponse{
+		HoldID:       primaryHold.ID,
+		Status:       primaryHold.Status,
+		ExpiresAt:    primaryHold.ExpiresAt,
+		EventID:      sched.EventID,
+		EventTitle:   eventTitle,
+		BannerURL:    bannerURL,
+		VenueName:    venueName,
+		StartAt:      startAt,
+		CategoryID:   cat.ID,
+		CategoryName: cat.Name,
+		Posture:      posture,
+		Section:      section,
+		TicketPrice:  cat.Price,
+		Quantity:     qty,
+		Subtotal:     subtotal,
+		AdminFee:     adminFee,
+		TotalAmount:  total,
+	}, nil
+}
+
+
 func (s *ticketingService) CreateOrder(userID string, req *CreateOrderRequest, idempotencyKey string) (*model.Order, error) {
 	if idempotencyKey == "" {
 		return nil, errors.New("idempotency-key header is required")
@@ -399,7 +504,9 @@ func (s *ticketingService) CreateOrder(userID string, req *CreateOrderRequest, i
 	}
 
 	totalQty := len(allHolds)
-	totalAmount := cat.Price * float64(totalQty)
+	subtotal := cat.Price * float64(totalQty)
+	adminFee := math.Round(subtotal * 0.05) // 5% handling / platform fee
+	totalAmount := subtotal + adminFee
 
 	// Build Order & Item structures
 	orderID := uuid.NewString()
@@ -408,7 +515,8 @@ func (s *ticketingService) CreateOrder(userID string, req *CreateOrderRequest, i
 		UserID:         userID,
 		EventID:        sched.EventID,
 		Status:         model.OrderStatusPendingPayment,
-		Subtotal:       totalAmount,
+		Subtotal:       subtotal,
+		TaxAmount:      adminFee,
 		DiscountAmount: 0.00,
 		TotalAmount:    totalAmount,
 		ExpiresAt:      time.Now().Add(15 * time.Minute),
@@ -631,6 +739,14 @@ func (s *ticketingService) InitiatePayment(userID string, req *InitiatePaymentRe
 				Name:     "Tiket Event RamaiKan",
 			})
 		}
+		if order.TaxAmount > 0 {
+			snapItems = append(snapItems, MidtransSnapItem{
+				ID:       "ADMIN_FEE_5_PERCENT",
+				Price:    int64(order.TaxAmount),
+				Quantity: 1,
+				Name:     "Biaya Penanganan Platform (5%)",
+			})
+		}
 
 		custDetails := &MidtransCustomerDetails{
 			FirstName: user.Name,
@@ -761,6 +877,21 @@ func (s *ticketingService) ProcessPaymentCallback(req *PaymentCallbackRequest, s
 		// Save in transaction
 		if err := s.paymentRepo.UpdatePaymentAndSettleOrder(payment, order, tickets); err != nil {
 			return err
+		}
+
+		// Split revenue: Subtotal to Organizer Wallet, 5% Tax/AdminFee to Super Admin Wallet
+		if s.walletSvc != nil {
+			orgUID, evTitle, errOrg := s.orderRepo.FindEventOrganizerUserID(order.EventID)
+			if errOrg == nil && orgUID != "" && order.Subtotal > 0 {
+				descOrg := fmt.Sprintf("Pendapatan Penjualan Tiket (%s) - Order #%s", evTitle, order.ID[:8])
+				_, _ = s.walletSvc.CreditBalance(orgUID, order.Subtotal, model.TxTypePayment, model.RefTypeOrder, order.ID, descOrg)
+			}
+
+			adminUID, errAdm := s.orderRepo.FindAdminUserID()
+			if errAdm == nil && adminUID != "" && order.TaxAmount > 0 {
+				descAdm := fmt.Sprintf("Biaya Penanganan Platform 5%% Tiket (%s) - Order #%s", evTitle, order.ID[:8])
+				_, _ = s.walletSvc.CreditBalance(adminUID, order.TaxAmount, model.TxTypeFee, model.RefTypeOrder, order.ID, descAdm)
+			}
 		}
 
 		// Simulate dispatching email notification to attendee & user with complete ticket & payment details
@@ -950,7 +1081,26 @@ func (s *ticketingService) ProcessMidtransNotification(payload *MidtransNotifica
 			tickets = append(tickets, ticket)
 		}
 
-		return s.paymentRepo.UpdatePaymentAndSettleOrder(payment, order, tickets)
+		if err := s.paymentRepo.UpdatePaymentAndSettleOrder(payment, order, tickets); err != nil {
+			return err
+		}
+
+		// Split revenue: Subtotal to Organizer Wallet, 5% Tax/AdminFee to Super Admin Wallet
+		if s.walletSvc != nil {
+			orgUID, evTitle, errOrg := s.orderRepo.FindEventOrganizerUserID(order.EventID)
+			if errOrg == nil && orgUID != "" && order.Subtotal > 0 {
+				descOrg := fmt.Sprintf("Pendapatan Penjualan Tiket (%s) - Order #%s", evTitle, order.ID[:8])
+				_, _ = s.walletSvc.CreditBalance(orgUID, order.Subtotal, model.TxTypePayment, model.RefTypeOrder, order.ID, descOrg)
+			}
+
+			adminUID, errAdm := s.orderRepo.FindAdminUserID()
+			if errAdm == nil && adminUID != "" && order.TaxAmount > 0 {
+				descAdm := fmt.Sprintf("Biaya Penanganan Platform 5%% Tiket (%s) - Order #%s", evTitle, order.ID[:8])
+				_, _ = s.walletSvc.CreditBalance(adminUID, order.TaxAmount, model.TxTypeFee, model.RefTypeOrder, order.ID, descAdm)
+			}
+		}
+
+		return nil
 
 	case model.PaymentStatusPending:
 		payment.Status = model.PaymentStatusPending

@@ -100,6 +100,8 @@ export interface RegisterGatePayload {
   name: string;
   location?: string;
   accessCode?: string;
+  currentStaffName?: string;
+  staffPhone?: string;
   scanStartTime?: string;
   scanEndTime?: string;
 }

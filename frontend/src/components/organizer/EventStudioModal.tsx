@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   X,
   CheckCircle2,
@@ -54,6 +54,7 @@ export interface EventStudioData {
   endAt: string;
   status: 'DRAFT' | 'PENDING_REVIEW' | 'PUBLISHED' | 'COMPLETED' | 'CANCELLED';
   ticketCategories: Array<{
+    id?: string;
     name: string;
     section: string;
     posture: 'DUDUK' | 'BERDIRI';
@@ -69,11 +70,13 @@ export interface EventStudioData {
   seatCols: number;
   seatLayoutUrl: string;
   schedules: Array<{
+    id?: string;
     name: string;
     startTime: string;
     endTime: string;
   }>;
   gates: Array<{
+    id?: string;
     name: string;
     location: string;
     accessCode: string;
@@ -100,7 +103,7 @@ interface EventStudioModalProps {
   onNavigateToVenues?: () => void;
   confirmedVendors?: Array<{ id: string; name: string; category?: string; picName?: string; picPhone?: string }>;
   registeredGates?: Array<{
-    id: string;
+    id?: string;
     name: string;
     location?: string;
     accessCode?: string;
@@ -141,6 +144,21 @@ export const toDatetimeLocal = (dateStr?: string | null): string => {
   } catch {
     return '';
   }
+};
+
+export const toTimeInputString = (val?: string | null, fallback = '18:00'): string => {
+  if (!val) return fallback;
+  if (/^\d{2}:\d{2}$/.test(val)) return val;
+  if (/^\d{2}:\d{2}:\d{2}$/.test(val)) return val.slice(0, 5);
+  try {
+    const d = new Date(val);
+    if (!isNaN(d.getTime())) {
+      const hours = String(d.getHours()).padStart(2, '0');
+      const minutes = String(d.getMinutes()).padStart(2, '0');
+      return `${hours}:${minutes}`;
+    }
+  } catch {}
+  return fallback;
 };
 
 export const EventStudioModal: React.FC<EventStudioModalProps> = ({
@@ -212,6 +230,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
   // Ticket Categories & Seating (Starts EMPTY for new event - no dummy data)
   const [ticketCategories, setTicketCategories] = useState<
     Array<{
+      id?: string;
       name: string;
       section: string;
       posture: 'DUDUK' | 'BERDIRI';
@@ -235,12 +254,14 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
 
   // Draft Persistence States & Refs
   const isInitializedRef = useRef(false);
+  const lastInitEventIdRef = useRef<string | null | undefined>(undefined);
   const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
   const [hasSavedDraft, setHasSavedDraft] = useState(false);
 
   // Rundown Schedules (Starts EMPTY for new event - no dummy data)
   const [schedules, setSchedules] = useState<
     Array<{
+      id?: string;
       name: string;
       startTime: string;
       endTime: string;
@@ -250,6 +271,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
   // Gates (Starts EMPTY for new event - no dummy data)
   const [gates, setGates] = useState<
     Array<{
+      id?: string;
       name: string;
       location: string;
       accessCode: string;
@@ -361,11 +383,13 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
     setVendors([]);
   }, [venues]);
 
-  // Initialize or reset form when modal opens (guarded by isInitializedRef so external updates don't wipe data)
+  // Initialize or reset form when modal opens (guarded by isInitializedRef and event ID)
   useEffect(() => {
     if (isOpen) {
-      if (!isInitializedRef.current) {
+      const isNewEventOrIdChanged = (initialData?.id ?? null) !== (lastInitEventIdRef.current ?? null);
+      if (!isInitializedRef.current || isNewEventOrIdChanged) {
         isInitializedRef.current = true;
+        lastInitEventIdRef.current = initialData?.id ?? null;
         if (initialData) {
           setCurrentEventId(initialData.id);
           setTitle(initialData.title || '');
@@ -395,15 +419,31 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
           setTicketCategories(
             (initialData.ticketCategories || []).map((tc) => ({
               ...tc,
+              id: tc.id,
               saleStartAt: toDatetimeLocal(tc.saleStartAt),
               saleEndAt: toDatetimeLocal(tc.saleEndAt),
             }))
           );
-          if (initialData.seatRows) setSeatRows(initialData.seatRows);
-          if (initialData.seatCols) setSeatCols(initialData.seatCols);
+          if (initialData.seatRows) setSeatRows(Number(initialData.seatRows));
+          if (initialData.seatCols) setSeatCols(Number(initialData.seatCols));
           if (initialData.seatLayoutUrl) setSeatLayoutUrl(initialData.seatLayoutUrl);
-          setSchedules(initialData.schedules || []);
-          setGates(initialData.gates || []);
+          setSchedules(
+            (initialData.schedules || []).map((sc: any) => ({
+              id: sc.id,
+              name: sc.name,
+              startTime: toTimeInputString(sc.startTime, '18:00'),
+              endTime: toTimeInputString(sc.endTime, '21:00'),
+            }))
+          );
+          setGates(
+            (initialData.gates || []).map((g: any) => ({
+              ...g,
+              id: g.id,
+              scanStartTime: toTimeInputString(g.scanStartTime, '16:00'),
+              scanEndTime: toTimeInputString(g.scanEndTime, '23:00'),
+            }))
+          );
+          setCustomGates([]);
           setVendors(initialData.vendors || []);
         } else {
           // Check if there is an active draft in localStorage
@@ -445,10 +485,17 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                   saleEndAt: toDatetimeLocal(tc.saleEndAt),
                 }))
               );
-              if (draft.seatRows) setSeatRows(draft.seatRows);
-              if (draft.seatCols) setSeatCols(draft.seatCols);
+              if (draft.seatRows) setSeatRows(Number(draft.seatRows));
+              if (draft.seatCols) setSeatCols(Number(draft.seatCols));
               if (draft.seatLayoutUrl) setSeatLayoutUrl(draft.seatLayoutUrl);
-              setSchedules(draft.schedules || []);
+              setSchedules(
+                (draft.schedules || []).map((sc: any) => ({
+                  id: sc.id,
+                  name: sc.name,
+                  startTime: toTimeInputString(sc.startTime, '18:00'),
+                  endTime: toTimeInputString(sc.endTime, '21:00'),
+                }))
+              );
               setGates(draft.gates || []);
               setVendors(draft.vendors || []);
               setHasSavedDraft(true);
@@ -463,6 +510,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
       }
     } else {
       isInitializedRef.current = false;
+      lastInitEventIdRef.current = undefined;
     }
   }, [isOpen, initialData, initCleanForm, draftKey, venues]);
 
@@ -503,11 +551,35 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
   // Derive registered gates from props or venue defaults
   // Derive registered gates from props, custom gates added, or defaults
   const selectedVenue = venues.find((v) => v.id === venueId);
-  const baseGates = registeredGates && registeredGates.length > 0 ? registeredGates : [];
-  const availableGates = [
-    ...customGates,
-    ...baseGates,
-  ];
+  const availableGates = useMemo(() => {
+    const map = new Map<string, any>();
+    // 1. Registered gates from props
+    (registeredGates || []).forEach((g) => {
+      if (g?.name) map.set(g.name.trim().toLowerCase(), g);
+    });
+    // 2. Gates from initialData
+    (initialData?.gates || []).forEach((g) => {
+      if (g?.name) {
+        const key = g.name.trim().toLowerCase();
+        if (!map.has(key)) map.set(key, g);
+      }
+    });
+    // 3. Gates currently configured in state
+    (gates || []).forEach((g) => {
+      if (g?.name) {
+        const key = g.name.trim().toLowerCase();
+        if (!map.has(key)) map.set(key, g);
+      }
+    });
+    // 4. Custom gates added in modal
+    (customGates || []).forEach((g) => {
+      if (g?.name) {
+        const key = g.name.trim().toLowerCase();
+        map.set(key, g);
+      }
+    });
+    return Array.from(map.values());
+  }, [registeredGates, initialData?.gates, gates, customGates]);
 
   // Presets for Event Banner (Concerts, Festivals, Exhibitions)
   const BANNER_PRESETS = [
@@ -2501,6 +2573,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                         } else {
                           setGates(
                             availableGates.map((gt) => ({
+                              id: gt.id,
                               name: gt.name,
                               location: gt.location || 'Area Entrance Acara',
                               accessCode: gt.accessCode || `GATE-${(gt.name || '01').toUpperCase().replace(/\s+/g, '-')}`,
@@ -2723,6 +2796,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                             setGates([
                               ...gates,
                               {
+                                id: gt.id,
                                 name: gt.name,
                                 location: gt.location || 'Area Entrance Acara',
                                 accessCode: gt.accessCode || `GATE-${(gt.name || '01').toUpperCase().replace(/\s+/g, '-')}`,

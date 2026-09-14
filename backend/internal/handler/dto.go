@@ -96,6 +96,7 @@ type EventDTO struct {
 	PromotionStatus      string    `json:"promotionStatus,omitempty"`
 	AdminReviewChecklist *string   `json:"adminReviewChecklist,omitempty"`
 	IsVerified           bool      `json:"isVerified"`
+	VerificationStatus   string    `json:"verificationStatus"`
 	VenueID              string    `json:"venueId"`
 	Venue                *VenueDTO `json:"venue,omitempty"`
 	StartAt              time.Time `json:"startAt"`
@@ -113,7 +114,23 @@ func mapEventDTO(e *model.Event) EventDTO {
 	if category == "" {
 		category = "CONCERT_MUSIC"
 	}
-	isVerified := (e.AdminReviewChecklist != nil && *e.AdminReviewChecklist != "" && *e.AdminReviewChecklist != "[]") || e.Status == model.EventStatusPublished
+	isVerified := false
+	verificationStatus := "UNVERIFIED"
+	if e.Status == model.EventStatusPendingReview {
+		verificationStatus = "PENDING"
+	} else if e.AdminReviewChecklist != nil && *e.AdminReviewChecklist != "" && *e.AdminReviewChecklist != "[]" {
+		if strings.Contains(*e.AdminReviewChecklist, `"REJECTED"`) {
+			verificationStatus = "REJECTED"
+		} else {
+			verificationStatus = "VERIFIED"
+			isVerified = true
+		}
+	} else if e.Status == model.EventStatusPublished {
+		verificationStatus = "UNVERIFIED"
+	} else if e.Status == model.EventStatusDraft {
+		verificationStatus = "DRAFT"
+	}
+
 	dto := EventDTO{
 		ID:                   e.ID,
 		Title:                e.Title,
@@ -129,6 +146,7 @@ func mapEventDTO(e *model.Event) EventDTO {
 		PromotionStatus:      e.PromotionStatus,
 		AdminReviewChecklist: e.AdminReviewChecklist,
 		IsVerified:           isVerified,
+		VerificationStatus:   verificationStatus,
 		VenueID:              e.VenueID,
 		StartAt:              e.StartAt,
 		EndAt:                e.EndAt,

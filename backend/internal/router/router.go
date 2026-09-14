@@ -156,6 +156,7 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 
 			// Ticket Holds
 			authed.POST("/ticket-holds", ticketingHandler.CreateHold)
+			authed.GET("/ticket-holds/:holdId", ticketingHandler.GetHoldDetails)
 			authed.DELETE("/ticket-holds/:holdId", ticketingHandler.ReleaseHold)
 
 			// Orders
@@ -245,6 +246,7 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 
 			// Gates (organizer creates gates for their events)
 			orgGroup.POST("/gates", gateHandler.RegisterGate)
+			orgGroup.PATCH("/gates/:id", gateHandler.UpdateGate)
 			orgGroup.DELETE("/gates/:id", gateHandler.DeleteGate)
 			orgGroup.GET("/staffs", gateHandler.ListOrganizerStaffs)
 			orgGroup.POST("/staffs", gateHandler.CreateOrganizerStaff)
@@ -388,6 +390,10 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			adminGroup.POST("/access-codes/:userId/random", adminHandler.GenerateRandomAccessCode)
 			adminGroup.DELETE("/access-codes/:userId", adminHandler.DeleteAccessCode)
 			adminGroup.POST("/access-codes/batch-random", adminHandler.BatchGenerateAccessCodes)
+
+			// Platform Wallet & Revenue Breakdown (Organizer vs Vendor)
+			adminGroup.GET("/wallet", adminHandler.GetAdminWallet)
+			adminGroup.GET("/wallet/revenue", adminHandler.ListAdminRevenue)
 
 			// Event Reviews & Promotions
 			adminGroup.GET("/events", adminHandler.ListEventsForReview)
