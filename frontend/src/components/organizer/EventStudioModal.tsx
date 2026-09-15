@@ -1484,7 +1484,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                       onClick={() => setShowQuickVenue(!showQuickVenue)}
                       className="text-xs font-bold text-red-600 hover:text-red-700 underline cursor-pointer"
                     >
-                      {showQuickVenue ? '← Pilih dari Daftar Master Venue' : '+ Tambah Venue Cepat (Langsung Disini)'}
+                      {showQuickVenue ? '← Pilih dari Daftar Master Venue' : 'Tambah Venue Cepat (Langsung Disini)'}
                     </button>
                   </div>
 
@@ -2563,7 +2563,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                       className="px-3 py-1.5 rounded-xl bg-neutral-900 dark:bg-white text-amber-400 dark:text-neutral-900 font-bold hover:opacity-90 text-xs shadow-xs flex items-center gap-1.5"
                     >
                       <Plus className="h-3.5 w-3.5" />
-                      <span>{showAddCustomGate ? 'Tutup Form' : '+ Daftarkan Gate Baru'}</span>
+                      <span>{showAddCustomGate ? 'Tutup Form' : 'Daftarkan Gate Baru'}</span>
                     </button>
                     <button
                       type="button"

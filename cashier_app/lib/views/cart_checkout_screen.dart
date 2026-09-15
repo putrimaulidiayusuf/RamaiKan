@@ -1,8 +1,9 @@
 // ignore_for_file: deprecated_member_use, use_null_aware_elements
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
-import '../core/constants.dart';
+import '../core/ramainkan_theme.dart';
 import '../models/cart_item.dart';
 import '../services/pos_service.dart';
 import 'payment_qr_screen.dart';
@@ -48,207 +49,198 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textPrimary = RamaiKanTheme.textPrimary(isDark);
+    final textSecondary = RamaiKanTheme.textSecondary(isDark);
+    final textMuted = RamaiKanTheme.textMuted(isDark);
+    const coral = RamaiKanTheme.coral;
+
     final currency =
         NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
 
     return Scaffold(
-      backgroundColor: AppConstants.surface,
-      appBar: AppBar(
-        backgroundColor: AppConstants.surfaceCard,
-        title: const Text('Ringkasan Pesanan',
-            style: TextStyle(
-                color: AppConstants.textPrimary, fontWeight: FontWeight.w700)),
-        iconTheme: const IconThemeData(color: AppConstants.textPrimary),
-        elevation: 0,
-      ),
-      body: Column(
-        children: [
-          Expanded(
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                // Item list
-                Container(
-                  decoration: BoxDecoration(
-                    color: AppConstants.surfaceCard,
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                  child: Column(
-                    children: widget.cartItems.map((item) {
-                      return Padding(
-                        padding: const EdgeInsets.symmetric(
-                            horizontal: 16, vertical: 14),
-                        child: Row(
-                          children: [
-                            Container(
-                              width: 36,
-                              height: 36,
-                              decoration: BoxDecoration(
-                                color: AppConstants.primary.withOpacity(0.15),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Center(
-                                child: Text(
-                                  '${item.quantity}×',
-                                  style: const TextStyle(
-                                    color: AppConstants.primary,
-                                    fontWeight: FontWeight.w800,
-                                    fontSize: 13,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    item.product.name,
-                                    style: const TextStyle(
-                                      color: AppConstants.textPrimary,
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 14,
-                                    ),
-                                  ),
-                                  Text(
-                                    currency.format(item.product.price),
-                                    style: const TextStyle(
-                                        color: AppConstants.textMuted,
-                                        fontSize: 12),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Text(
-                              currency.format(item.subtotal),
-                              style: const TextStyle(
-                                color: AppConstants.textPrimary,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ],
-                        ),
-                      );
-                    }).toList(),
-                  ),
+      backgroundColor: Colors.transparent,
+      extendBodyBehindAppBar: true,
+      appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(kToolbarHeight),
+        child: ClipRRect(
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+            child: AppBar(
+              backgroundColor: RamaiKanTheme.card(isDark).withAlpha(isDark ? 160 : 190),
+              elevation: 0,
+              iconTheme: IconThemeData(color: textPrimary),
+              title: Text(
+                'Ringkasan Pesanan Kasir',
+                style: TextStyle(
+                  color: textPrimary,
+                  fontWeight: FontWeight.w900,
+                  fontSize: 17,
                 ),
-
-                const SizedBox(height: 16),
-
-                // Total
-                Container(
-                  padding: const EdgeInsets.all(18),
-                  decoration: BoxDecoration(
-                    color: AppConstants.surfaceCard,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(
-                        color: AppConstants.primary.withOpacity(0.3)),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'Total (estimasi)',
-                        style: TextStyle(
-                            color: AppConstants.textSecondary, fontSize: 14),
-                      ),
-                      Text(
-                        currency.format(_total),
-                        style: const TextStyle(
-                          color: AppConstants.primary,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 20,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                const SizedBox(height: 12),
-
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: AppConstants.accent.withOpacity(0.1),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                        color: AppConstants.accent.withOpacity(0.3)),
-                  ),
-                  child: const Row(
-                    children: [
-                      Icon(Icons.info_outline_rounded,
-                          color: AppConstants.accent, size: 18),
-                      SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          'Total final dihitung oleh server setelah pembayaran dikonfirmasi.',
-                          style: TextStyle(
-                              color: AppConstants.accent, fontSize: 12),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-
-                if (_error != null) ...[
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: AppConstants.error.withOpacity(0.1),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(_error!,
-                        style:
-                            const TextStyle(color: AppConstants.error)),
-                  ),
-                ],
-              ],
-            ),
-          ),
-
-          // Place Order button
-          Container(
-            color: AppConstants.surfaceCard,
-            padding: const EdgeInsets.all(16),
-            child: SafeArea(
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppConstants.primary,
-                  minimumSize: const Size(double.infinity, 54),
-                  shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16)),
-                ),
-                onPressed: _loading ? null : _placeOrder,
-                child: _loading
-                    ? const SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2.5,
-                          valueColor:
-                              AlwaysStoppedAnimation<Color>(Colors.white),
-                        ),
-                      )
-                    : const Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(Icons.qr_code_rounded, color: Colors.white),
-                          SizedBox(width: 10),
-                          Text(
-                            'Buat Pesanan & Tampilkan QR',
-                            style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 15),
-                          ),
-                        ],
-                      ),
               ),
             ),
           ),
-        ],
+        ),
+      ),
+      body: RamaiKanBackground(
+        isDark: isDark,
+        child: SafeArea(
+          child: Column(
+            children: [
+              Expanded(
+                child: ListView(
+                  padding: const EdgeInsets.all(18),
+                  children: [
+                    // Item List Glass Card
+                    GlassCard(
+                      borderRadius: 24,
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      child: Column(
+                        children: widget.cartItems.map((item) {
+                          return Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 36,
+                                  height: 36,
+                                  decoration: BoxDecoration(
+                                    color: coral.withAlpha(isDark ? 36 : 24),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(color: coral.withAlpha(100)),
+                                  ),
+                                  child: Center(
+                                    child: Text(
+                                      '${item.quantity}×',
+                                      style: const TextStyle(
+                                        color: coral,
+                                        fontWeight: FontWeight.w900,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        item.product.name,
+                                        style: TextStyle(
+                                          color: textPrimary,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 14,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        currency.format(item.product.price),
+                                        style: TextStyle(
+                                          color: textMuted,
+                                          fontSize: 12,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Text(
+                                  currency.format(item.subtotal),
+                                  style: TextStyle(
+                                    color: textPrimary,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 14,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                    ),
+
+                    const SizedBox(height: 16),
+
+                    // Total Glass Card
+                    GlassCard(
+                      borderRadius: 22,
+                      padding: const EdgeInsets.all(20),
+                      customBorderColor: coral.withAlpha(140),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            'Total Pesanan:',
+                            style: TextStyle(
+                              color: textSecondary,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                          Text(
+                            currency.format(_total),
+                            style: const TextStyle(
+                              color: coral,
+                              fontWeight: FontWeight.w900,
+                              fontSize: 22,
+                              letterSpacing: -0.3,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    const SizedBox(height: 14),
+
+                    // Note Information Pill
+                    GlassContainer(
+                      borderRadius: 16,
+                      padding: const EdgeInsets.all(14),
+                      color: const Color(0xFFF59E0B).withAlpha(isDark ? 28 : 20),
+                      borderColor: const Color(0xFFF59E0B).withAlpha(90),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.info_outline_rounded, color: Color(0xFFF59E0B), size: 18),
+                          SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Total pesanan akan dikonversi ke Dynamic QR Code untuk dipindai oleh pengunjung.',
+                              style: TextStyle(color: Color(0xFFF59E0B), fontSize: 12, height: 1.4),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    if (_error != null) ...[
+                      const SizedBox(height: 14),
+                      GlassCard(
+                        borderRadius: 16,
+                        padding: const EdgeInsets.all(14),
+                        customBgColor: const Color(0xFFEF4444).withAlpha(30),
+                        customBorderColor: const Color(0xFFEF4444).withAlpha(120),
+                        child: Text(_error!, style: const TextStyle(color: Color(0xFFEF4444), fontSize: 13, fontWeight: FontWeight.w600)),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+
+              // Bottom Checkout Action Bar
+              Padding(
+                padding: const EdgeInsets.all(18),
+                child: RamaiKanGradientButton(
+                  height: 56,
+                  borderRadius: 18,
+                  icon: Icons.qr_code_rounded,
+                  isLoading: _loading,
+                  text: 'Buat Pesanan & Tampilkan Dynamic QR',
+                  onPressed: _loading ? null : _placeOrder,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

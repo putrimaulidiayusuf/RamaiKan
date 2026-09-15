@@ -73,8 +73,9 @@ type SubmitPromotionRequest struct {
 type CreateTicketCategoryRequest struct {
 	Name          string     `json:"name" binding:"required"`
 	Description   *string    `json:"description"`
-	Price         float64    `json:"price" binding:"required,gte=0"`
-	Capacity      int        `json:"capacity" binding:"required,gt=0"`
+	Price         *float64   `json:"price" binding:"required,gte=0"`
+	Capacity      int        `json:"capacity"`
+	Quota         int        `json:"quota"`
 	IsRefundable  *bool      `json:"isRefundable"`
 	WhatsIncluded *string    `json:"whatsIncluded"`
 	SaleStartAt   *time.Time `json:"saleStartAt"`
@@ -85,7 +86,8 @@ type UpdateTicketCategoryRequest struct {
 	Name          *string    `json:"name"`
 	Description   *string    `json:"description"`
 	Price         *float64   `json:"price" binding:"omitempty,gte=0"`
-	Capacity      *int       `json:"capacity" binding:"omitempty,gt=0"`
+	Capacity      *int       `json:"capacity"`
+	Quota         *int       `json:"quota"`
 	IsRefundable  *bool      `json:"isRefundable"`
 	WhatsIncluded *string    `json:"whatsIncluded"`
 	SaleStartAt   *time.Time `json:"saleStartAt"`
@@ -504,14 +506,27 @@ func (s *eventService) CreateTicketCategory(userID string, eventID string, req *
 		isRefundable = *req.IsRefundable
 	}
 
+	capacity := req.Capacity
+	if capacity <= 0 && req.Quota > 0 {
+		capacity = req.Quota
+	}
+	if capacity <= 0 {
+		capacity = 100
+	}
+
+	price := 0.0
+	if req.Price != nil {
+		price = *req.Price
+	}
+
 	cat := &model.TicketCategory{
 		ID:            uuid.New().String(),
 		EventID:       eventID,
 		Name:          req.Name,
 		Description:   req.Description,
-		Price:         req.Price,
-		Capacity:      req.Capacity,
-		Available:     req.Capacity,
+		Price:         price,
+		Capacity:      capacity,
+		Available:     capacity,
 		IsRefundable:  isRefundable,
 		WhatsIncluded: req.WhatsIncluded,
 		SaleStartAt:   saleStart,
@@ -551,9 +566,16 @@ func (s *eventService) UpdateTicketCategory(userID string, eventID string, categ
 	if req.Price != nil {
 		cat.Price = *req.Price
 	}
-	if req.Capacity != nil {
+	if req.Capacity != nil && *req.Capacity > 0 {
 		diff := *req.Capacity - cat.Capacity
 		cat.Capacity = *req.Capacity
+		cat.Available += diff
+		if cat.Available < 0 {
+			cat.Available = 0
+		}
+	} else if req.Quota != nil && *req.Quota > 0 {
+		diff := *req.Quota - cat.Capacity
+		cat.Capacity = *req.Quota
 		cat.Available += diff
 		if cat.Available < 0 {
 			cat.Available = 0

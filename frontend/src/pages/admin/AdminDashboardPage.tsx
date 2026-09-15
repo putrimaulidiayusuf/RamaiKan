@@ -13,6 +13,8 @@ import {
   useAdminAuditLogs,
   useAdminEventsForReview,
   useAdminPromotions,
+  useApprovePromotion,
+  useRejectPromotion,
   useAdminUsers,
   useCreateUser,
   useUpdateUser,
@@ -30,7 +32,12 @@ import {
   useDeleteVenue,
   useAdminWallet,
   useAdminRevenue,
+  useAdminPayouts,
+  useApprovePayout,
+  useRejectPayout,
 } from '../../hooks/useAdmin';
+import { AdminPayoutsTab } from '../../components/admin/AdminPayoutsTab';
+import { AdminPromotionsTab } from '../../components/admin/AdminPromotionsTab';
 import adminService from '../../api/adminService';
 import type { SubscriptionAdmin, UserAdmin, AccessCodeUser, CreateUserPayload, VenueAdmin, CreateVenueAdminPayload, UpdateVenueAdminPayload } from '../../types';
 import { COMPLIANCE_RULES, type ComplianceRequirement } from '../../constants/eventCompliance';
@@ -71,7 +78,7 @@ export const AdminDashboardPage = () => {
   };
 
   const [activeNav, setActiveNav] = useState<
-    'overview' | 'events' | 'promotions' | 'organizers' | 'vendors' | 'venues' | 'subscriptions' | 'access-codes' | 'users' | 'revenue' | 'health' | 'audit'
+    'overview' | 'events' | 'promotions' | 'organizers' | 'vendors' | 'venues' | 'subscriptions' | 'access-codes' | 'users' | 'revenue' | 'payouts' | 'health' | 'audit'
   >('overview');
   const [isSidebarExpanded, setIsSidebarExpanded] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
@@ -89,6 +96,13 @@ export const AdminDashboardPage = () => {
   const [revenueCategory, setRevenueCategory] = useState<'ALL' | 'ORGANIZER' | 'VENDOR'>('ALL');
   const { data: adminWalletData, isLoading: isAdminWalletLoading, refetch: refetchAdminWallet } = useAdminWallet();
   const { data: adminRevenueData, isLoading: isAdminRevenueLoading, refetch: refetchAdminRevenue } = useAdminRevenue(revenuePage, 10, revenueCategory);
+
+  // Admin Payouts State
+  const [payoutsPage, setPayoutsPage] = useState(1);
+  const [payoutsStatusFilter, setPayoutsStatusFilter] = useState('');
+  const { data: adminPayoutsData, isLoading: isAdminPayoutsLoading, refetch: refetchAdminPayouts } = useAdminPayouts(payoutsPage, 10, payoutsStatusFilter);
+  const approvePayoutMutation = useApprovePayout();
+  const rejectPayoutMutation = useRejectPayout();
 
   // Search and filter states
   const [orgSearch, setOrgSearch] = useState('');
@@ -192,6 +206,8 @@ export const AdminDashboardPage = () => {
   const { data: auditData, isLoading: isAuditLoading, refetch: refetchAudit } = useAdminAuditLogs(auditPage, 10, auditAction);
   const { data: eventsForReview, isLoading: isEventsLoading, refetch: refetchEvents } = useAdminEventsForReview(eventFilterStatus);
   const { data: promotionsData, isLoading: isPromotionsLoading, refetch: refetchPromotions } = useAdminPromotions();
+  const approvePromotionMutation = useApprovePromotion();
+  const rejectPromotionMutation = useRejectPromotion();
 
   // Mutations
   const createVenueMutation = useCreateVenue();
@@ -252,6 +268,7 @@ export const AdminDashboardPage = () => {
     contractFile: '',
   });
   const [isUploadingContractUser, setIsUploadingContractUser] = useState(false);
+  const [isUploadingContractEditUser, setIsUploadingContractEditUser] = useState(false);
   const [selectedEditUser, setSelectedEditUser] = useState<UserAdmin | null>(null);
   const [editUserForm, setEditUserForm] = useState({
     name: '',
@@ -261,6 +278,11 @@ export const AdminDashboardPage = () => {
     role: 'VISITOR' as any,
     status: 'ACTIVE' as any,
     accessCode: '',
+    subscriptionPlan: 'PRO',
+    subscriptionDuration: '1 Month',
+    startDate: new Date().toISOString().split('T')[0],
+    endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+    contractFile: '',
   });
   const [deleteUserTarget, setDeleteUserTarget] = useState<UserAdmin | null>(null);
 
@@ -331,13 +353,14 @@ export const AdminDashboardPage = () => {
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
 
   // Contract Upload Handler
-  const handleFileUpload = async (file: File, target: 'ORG' | 'VENDOR' | 'RENEW' | 'ATTACH' | 'USER') => {
+  const handleFileUpload = async (file: File, target: 'ORG' | 'VENDOR' | 'RENEW' | 'ATTACH' | 'USER' | 'EDIT_USER') => {
     try {
       if (target === 'ORG') setIsUploadingContractOrg(true);
       if (target === 'VENDOR') setIsUploadingContractVendor(true);
       if (target === 'RENEW') setIsUploadingContractRenew(true);
       if (target === 'ATTACH') setIsUploadingAttachContract(true);
       if (target === 'USER') setIsUploadingContractUser(true);
+      if (target === 'EDIT_USER') setIsUploadingContractEditUser(true);
 
       const res = await adminService.uploadContract(file);
       if (target === 'ORG') setOrgForm((prev) => ({ ...prev, contractFile: res.fileUrl }));
@@ -345,6 +368,7 @@ export const AdminDashboardPage = () => {
       if (target === 'RENEW') setRenewForm((prev) => ({ ...prev, contractFile: res.fileUrl }));
       if (target === 'ATTACH') setAttachContractFileUrl(res.fileUrl);
       if (target === 'USER') setUserForm((prev) => ({ ...prev, contractFile: res.fileUrl }));
+      if (target === 'EDIT_USER') setEditUserForm((prev) => ({ ...prev, contractFile: res.fileUrl }));
       alert(`File kontrak "${res.fileName}" berhasil diunggah!`);
     } catch (err: any) {
       alert(err?.response?.data?.error?.message || err.message || 'Gagal mengunggah file kontrak');
@@ -354,6 +378,7 @@ export const AdminDashboardPage = () => {
       if (target === 'RENEW') setIsUploadingContractRenew(false);
       if (target === 'ATTACH') setIsUploadingAttachContract(false);
       if (target === 'USER') setIsUploadingContractUser(false);
+      if (target === 'EDIT_USER') setIsUploadingContractEditUser(false);
     }
   };
 
@@ -513,17 +538,35 @@ export const AdminDashboardPage = () => {
     e.preventDefault();
     if (!selectedEditUser) return;
     try {
+      const payload: UpdateUserPayload = {
+        name: editUserForm.name.trim(),
+        email: editUserForm.email.trim(),
+        phone: editUserForm.phone?.trim() ? editUserForm.phone.trim() : undefined,
+        role: editUserForm.role,
+        status: editUserForm.status,
+        password: editUserForm.password && editUserForm.password.trim().length >= 6 ? editUserForm.password : undefined,
+        accessCode: editUserForm.accessCode ? editUserForm.accessCode.trim() : undefined,
+      };
+
+      if (editUserForm.role === 'ORGANIZER' || editUserForm.role === 'VENDOR') {
+        payload.subscriptionPlan = editUserForm.subscriptionPlan;
+        payload.subscriptionDuration = editUserForm.subscriptionDuration;
+        if (editUserForm.startDate) {
+          const s = new Date(editUserForm.startDate);
+          if (!isNaN(s.getTime())) payload.startDate = s.toISOString();
+        }
+        if (editUserForm.endDate) {
+          const en = new Date(editUserForm.endDate);
+          if (!isNaN(en.getTime())) payload.endDate = en.toISOString();
+        }
+        if (editUserForm.contractFile?.trim()) {
+          payload.contractFile = editUserForm.contractFile.trim();
+        }
+      }
+
       await updateUserMutation.mutateAsync({
         id: selectedEditUser.id,
-        payload: {
-          name: editUserForm.name,
-          email: editUserForm.email,
-          phone: editUserForm.phone || undefined,
-          role: editUserForm.role,
-          status: editUserForm.status,
-          password: editUserForm.password && editUserForm.password.trim().length >= 6 ? editUserForm.password : undefined,
-          accessCode: editUserForm.accessCode ? editUserForm.accessCode.trim() : undefined,
-        },
+        payload,
       });
       alert(`Data pengguna "${editUserForm.name}" berhasil diperbarui!`);
       setSelectedEditUser(null);
@@ -745,30 +788,7 @@ export const AdminDashboardPage = () => {
     }
   };
 
-  // Promotion Approval / Rejection
-  const handleApprovePromotion = async (eventId: string) => {
-    try {
-      await adminService.approvePromotion(eventId);
-      alert('Pengajuan promosi event berhasil disetujui!');
-      queryClient.invalidateQueries({ queryKey: ['admin-promotions'] });
-      queryClient.invalidateQueries({ queryKey: ['admin-dashboard-overview'] });
-    } catch (err: any) {
-      alert(err?.response?.data?.error?.message || err.message || 'Gagal menyetujui promosi');
-    }
-  };
 
-  const handleRejectPromotion = async (eventId: string) => {
-    const reason = prompt('Masukkan alasan penolakan materi promosi:');
-    if (reason === null) return;
-    try {
-      await adminService.rejectPromotion(eventId, reason);
-      alert('Pengajuan promosi event ditolak.');
-      queryClient.invalidateQueries({ queryKey: ['admin-promotions'] });
-      queryClient.invalidateQueries({ queryKey: ['admin-dashboard-overview'] });
-    } catch (err: any) {
-      alert(err?.response?.data?.error?.message || err.message || 'Gagal menolak promosi');
-    }
-  };
 
   const pendingEventsCount = overview?.pendingEventReviews ?? (eventsForReview?.length ?? 0);
   const pendingPromotionsCount = overview?.pendingPromotionRequests ?? 0;
@@ -831,15 +851,21 @@ export const AdminDashboardPage = () => {
       icon: Wallet,
       badge: adminWalletData?.balance ? formatCurrency(adminWalletData.balance) : undefined,
     },
+    {
+      id: 'payouts',
+      label: 'Pencairan Dana (Payouts)',
+      icon: TrendingUp,
+      badge: adminPayoutsData?.pagination?.totalItems,
+    },
     { id: 'health', label: 'System Health', icon: Database },
     { id: 'audit', label: 'Audit Logs', icon: FileText },
   ];
 
   return (
-    <div className="flex min-h-screen w-full relative bg-[#faf6ee] text-[#2c1710] dark:bg-[#140709] dark:text-[#fff8eb]">
+    <div className="flex min-h-screen w-full relative bg-transparent text-[#2c1710] dark:text-[#fff8eb]">
       {/* Desktop Fixed Aside Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 h-screen z-30 shrink-0 border-r border-[#ebdcc4] dark:border-[#381015] bg-[#fffdfa]/95 dark:bg-[#1a0a0d]/95 backdrop-blur-xl transition-all duration-300 hidden lg:flex flex-col justify-between shadow-xs ${
+        className={`fixed inset-y-0 left-0 h-screen z-30 shrink-0 border-r border-[#ebdcc4] dark:border-[#381015] bg-[#fffdfa]/90 dark:bg-[#1a0a0d]/90 backdrop-blur-2xl transition-all duration-300 hidden lg:flex flex-col justify-between shadow-xs ${
           isSidebarExpanded ? 'w-64 xl:w-72' : 'w-20'
         }`}
       >
@@ -1108,15 +1134,69 @@ export const AdminDashboardPage = () => {
       {/* 1. OVERVIEW TAB */}
       {/* ========================================================================= */}
       {activeNav === 'overview' && (
-        <div className="space-y-6">
+        <div className="space-y-6 animate-fadeIn">
+          {/* Grand SaaS Executive Command Deck */}
+          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-red-700 via-rose-700 to-amber-600 p-6 sm:p-7 text-white shadow-xl shadow-red-700/15 border border-red-500/20">
+            <div className="absolute -right-10 -bottom-10 h-56 w-56 rounded-full bg-white/10 blur-2xl pointer-events-none" />
+            <div className="absolute right-36 -top-12 h-36 w-36 rounded-full bg-amber-300/20 blur-xl pointer-events-none" />
+
+            <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-full bg-white/20 px-3 py-0.5 text-xs font-black uppercase tracking-wider backdrop-blur-md">
+                    🛡️ Super Admin Control Tower
+                  </span>
+                  <span className="rounded-full bg-emerald-500/30 border border-emerald-300/40 px-2.5 py-0.5 text-[10px] font-bold text-emerald-100 backdrop-blur-md flex items-center gap-1">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-300 animate-pulse" />
+                    Sistem 100% Operasional
+                  </span>
+                </div>
+                <h1 className="text-2xl sm:text-3xl font-black tracking-tight">
+                  Konsol Pusat RamaiKan SaaS
+                </h1>
+                <p className="text-xs sm:text-sm text-white/90 max-w-2xl leading-relaxed">
+                  Monitoring eksekutif seluruh ekosistem: manajemen tenant promotor & merchant vendor, master lokasi venue, approval acara, dan kesehatan database platform.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setActiveNav('venues')}
+                  className="flex items-center space-x-1.5 rounded-2xl bg-white px-4 py-2.5 text-xs font-black text-red-700 shadow-md transition hover:bg-rose-50 hover:scale-[1.02] active:scale-95 cursor-pointer"
+                >
+                  <MapPin className="h-4 w-4" />
+                  <span>Master Venue</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveNav('events')}
+                  className="flex items-center space-x-1.5 rounded-2xl bg-white/20 px-4 py-2.5 text-xs font-bold text-white backdrop-blur-md transition hover:bg-white/30 active:scale-95 cursor-pointer"
+                >
+                  <ShieldCheck className="h-4 w-4" />
+                  <span>Review Event</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveNav('health')}
+                  className="flex items-center space-x-1.5 rounded-2xl bg-white/20 px-4 py-2.5 text-xs font-bold text-white backdrop-blur-md transition hover:bg-white/30 active:scale-95 cursor-pointer"
+                >
+                  <Activity className="h-4 w-4" />
+                  <span>Status Sistem</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
           {/* Section A: Platform Overview (Section 26 Spec) */}
-          <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+          <div className="rounded-3xl border border-[#ebdcc4] bg-white p-6 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
             <div className="mb-4 flex items-center justify-between">
               <div>
-                <h2 className="text-lg font-black text-slate-900 dark:text-white">Platform Overview</h2>
-                <p className="text-xs text-slate-500">Statistik real-time platform RamaiKan dari database.</p>
+                <h2 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Platform Overview</h2>
+                <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Statistik real-time platform RamaiKan dari database.</p>
               </div>
-              <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+              <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 flex items-center gap-1.5">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
                 Live Data
               </span>
             </div>
@@ -1124,67 +1204,75 @@ export const AdminDashboardPage = () => {
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-6">
               <div
                 onClick={() => setActiveNav('users')}
-                className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/50 cursor-pointer hover:border-red-300 dark:hover:border-red-800 hover:scale-[1.02] transition-all shadow-xs"
+                className="rounded-2xl border border-[#ebdcc4] bg-white p-4 dark:border-[#381015] dark:bg-[#200c10] cursor-pointer hover:border-red-300 dark:hover:border-red-800 hover:-translate-y-1 hover:shadow-md transition-all duration-300 shadow-xs group"
                 title="Klik untuk membuka tab Kelola Pengguna"
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Visitors</span>
-                  <Users className="h-4 w-4 text-slate-400" />
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-[#7a5c48] dark:text-[#decbaa]">Visitors</span>
+                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-100 text-blue-600 dark:bg-blue-950/80 dark:text-blue-400 group-hover:scale-110 transition-transform">
+                    <Users className="h-3.5 w-3.5" />
+                  </div>
                 </div>
-                <p className="mt-2 text-2xl font-black text-slate-900 dark:text-white">
+                <p className="mt-2 text-2xl font-black text-[#2c1710] dark:text-[#fff8eb] tracking-tight">
                   {isOverviewLoading ? '...' : (overview?.totalVisitors ?? 0).toLocaleString()}
                 </p>
-                <span className="text-[11px] text-slate-500">Role VISITOR</span>
+                <span className="text-[11px] text-[#7a5c48] dark:text-[#decbaa] font-medium">Role VISITOR</span>
               </div>
 
               <div
                 onClick={() => setActiveNav('organizers')}
-                className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/50 cursor-pointer hover:border-red-300 dark:hover:border-red-800 hover:scale-[1.02] transition-all shadow-xs"
+                className="rounded-2xl border border-[#ebdcc4] bg-white p-4 dark:border-[#381015] dark:bg-[#200c10] cursor-pointer hover:border-emerald-300 dark:hover:border-emerald-800 hover:-translate-y-1 hover:shadow-md transition-all duration-300 shadow-xs group"
                 title="Klik untuk membuka tab Organizers"
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Organizers</span>
-                  <Store className="h-4 w-4 text-emerald-500" />
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-[#7a5c48] dark:text-[#decbaa]">Organizers</span>
+                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-100 text-emerald-600 dark:bg-emerald-950/80 dark:text-emerald-400 group-hover:scale-110 transition-transform">
+                    <Store className="h-3.5 w-3.5" />
+                  </div>
                 </div>
-                <p className="mt-2 text-2xl font-black text-slate-900 dark:text-white">
+                <p className="mt-2 text-2xl font-black text-[#2c1710] dark:text-[#fff8eb] tracking-tight">
                   {isOverviewLoading ? '...' : (overview?.totalOrganizers ?? 0).toLocaleString()}
                 </p>
-                <span className="text-[11px] text-emerald-600 font-medium">
-                  {overview?.activeOrganizers != null ? `${overview.activeOrganizers} Aktif` : 'SaaS Mitras'}
+                <span className="text-[11px] text-emerald-600 font-bold">
+                  {overview?.activeOrganizers != null ? `${overview.activeOrganizers} Aktif` : 'SaaS Mitra'}
                 </span>
               </div>
 
               <div
                 onClick={() => setActiveNav('vendors')}
-                className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/50 cursor-pointer hover:border-red-300 dark:hover:border-red-800 hover:scale-[1.02] transition-all shadow-xs"
+                className="rounded-2xl border border-[#ebdcc4] bg-white p-4 dark:border-[#381015] dark:bg-[#200c10] cursor-pointer hover:border-amber-300 dark:hover:border-amber-800 hover:-translate-y-1 hover:shadow-md transition-all duration-300 shadow-xs group"
                 title="Klik untuk membuka tab Vendors"
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Vendors</span>
-                  <Store className="h-4 w-4 text-indigo-500" />
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-[#7a5c48] dark:text-[#decbaa]">Vendors</span>
+                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-100 text-amber-600 dark:bg-amber-950/80 dark:text-amber-400 group-hover:scale-110 transition-transform">
+                    <Store className="h-3.5 w-3.5" />
+                  </div>
                 </div>
-                <p className="mt-2 text-2xl font-black text-slate-900 dark:text-white">
+                <p className="mt-2 text-2xl font-black text-[#2c1710] dark:text-[#fff8eb] tracking-tight">
                   {isOverviewLoading ? '...' : (overview?.totalVendors ?? 0).toLocaleString()}
                 </p>
-                <span className="text-[11px] text-indigo-600 font-medium">
-                  {overview?.activeVendors != null ? `${overview.activeVendors} Aktif` : 'F&B / Merch'}
+                <span className="text-[11px] text-amber-600 font-bold">
+                  {overview?.activeVendors != null ? `${overview.activeVendors} Aktif` : 'F&B / Stand'}
                 </span>
               </div>
 
               <div
                 onClick={() => setActiveNav('venues')}
-                className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/50 cursor-pointer hover:border-red-400 dark:hover:border-red-700 hover:scale-[1.02] transition-all shadow-xs ring-1 ring-red-500/20"
+                className="rounded-2xl border border-[#ebdcc4] bg-white p-4 dark:border-[#381015] dark:bg-[#200c10] cursor-pointer hover:border-rose-400 dark:hover:border-rose-700 hover:-translate-y-1 hover:shadow-md transition-all duration-300 shadow-xs ring-1 ring-red-500/20 group"
                 title="Klik untuk membuka Master Lokasi & Venues"
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Venues</span>
-                  <MapPin className="h-4 w-4 text-rose-500" />
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-[#7a5c48] dark:text-[#decbaa]">Venues</span>
+                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-rose-100 text-rose-600 dark:bg-rose-950/80 dark:text-rose-400 group-hover:scale-110 transition-transform">
+                    <MapPin className="h-3.5 w-3.5" />
+                  </div>
                 </div>
-                <p className="mt-2 text-2xl font-black text-slate-900 dark:text-white">
+                <p className="mt-2 text-2xl font-black text-[#2c1710] dark:text-[#fff8eb] tracking-tight">
                   {isOverviewLoading ? '...' : (overview?.totalVenues ?? 0).toLocaleString()}
                 </p>
                 <div className="flex items-center justify-between mt-1">
-                  <span className="text-[11px] text-slate-500">
+                  <span className="text-[11px] text-[#7a5c48] dark:text-[#decbaa] font-medium">
                     {overview?.activeVenues != null ? `${overview.activeVenues} Aktif` : 'Master Lokasi'}
                   </span>
                   <span className="text-[10px] font-bold text-red-600 dark:text-red-400">Buka &rarr;</span>
@@ -1193,32 +1281,36 @@ export const AdminDashboardPage = () => {
 
               <div
                 onClick={() => setActiveNav('events')}
-                className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/50 cursor-pointer hover:border-red-300 dark:hover:border-red-800 hover:scale-[1.02] transition-all shadow-xs"
+                className="rounded-2xl border border-[#ebdcc4] bg-white p-4 dark:border-[#381015] dark:bg-[#200c10] cursor-pointer hover:border-purple-300 dark:hover:border-purple-800 hover:-translate-y-1 hover:shadow-md transition-all duration-300 shadow-xs group"
                 title="Klik untuk membuka Event Review"
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Events</span>
-                  <ShieldCheck className="h-4 w-4 text-amber-500" />
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-[#7a5c48] dark:text-[#decbaa]">Events</span>
+                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-purple-100 text-purple-600 dark:bg-purple-950/80 dark:text-purple-400 group-hover:scale-110 transition-transform">
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                  </div>
                 </div>
-                <p className="mt-2 text-2xl font-black text-slate-900 dark:text-white">
+                <p className="mt-2 text-2xl font-black text-[#2c1710] dark:text-[#fff8eb] tracking-tight">
                   {isOverviewLoading ? '...' : (overview?.totalEvents ?? 0).toLocaleString()}
                 </p>
-                <span className="text-[11px] text-slate-500">{overview?.activeEvents ?? 0} Aktif</span>
+                <span className="text-[11px] text-purple-600 font-bold">{overview?.activeEvents ?? 0} Aktif</span>
               </div>
 
               <div
                 onClick={() => setActiveNav('subscriptions')}
-                className="rounded-2xl border border-slate-100 bg-slate-50/80 p-4 dark:border-slate-800 dark:bg-slate-800/50 cursor-pointer hover:border-red-300 dark:hover:border-red-800 hover:scale-[1.02] transition-all shadow-xs"
+                className="rounded-2xl border border-[#ebdcc4] bg-white p-4 dark:border-[#381015] dark:bg-[#200c10] cursor-pointer hover:border-teal-300 dark:hover:border-teal-800 hover:-translate-y-1 hover:shadow-md transition-all duration-300 shadow-xs group"
                 title="Klik untuk membuka SaaS Subscriptions"
               >
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">Active Subs</span>
-                  <CreditCard className="h-4 w-4 text-emerald-500" />
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-[#7a5c48] dark:text-[#decbaa]">Active Subs</span>
+                  <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-teal-100 text-teal-600 dark:bg-teal-950/80 dark:text-teal-400 group-hover:scale-110 transition-transform">
+                    <CreditCard className="h-3.5 w-3.5" />
+                  </div>
                 </div>
-                <p className="mt-2 text-2xl font-black text-emerald-600 dark:text-emerald-400">
+                <p className="mt-2 text-2xl font-black text-teal-600 dark:text-teal-400 tracking-tight">
                   {isOverviewLoading ? '...' : (overview?.activeSubscriptions ?? 0).toLocaleString()}
                 </p>
-                <span className="text-[11px] text-slate-500">{overview?.expiringSoonSubscriptions ?? 0} segera habis</span>
+                <span className="text-[11px] text-[#7a5c48] dark:text-[#decbaa] font-medium">{overview?.expiringSoonSubscriptions ?? 0} segera habis</span>
               </div>
             </div>
           </div>
@@ -1226,29 +1318,29 @@ export const AdminDashboardPage = () => {
           {/* Section B: Action Panels (Event Review, SaaS Subscriptions, System Health) */}
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
             {/* Event Review Card */}
-            <div className="flex flex-col justify-between rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex flex-col justify-between rounded-3xl border border-[#ebdcc4] bg-white p-6 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
               <div>
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <ShieldCheck className="h-5 w-5 text-red-600" />
-                    <h3 className="font-bold text-slate-900 dark:text-white">Event Review</h3>
+                    <h3 className="font-bold text-[#2c1710] dark:text-[#fff8eb]">Event Review</h3>
                   </div>
                   <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-bold text-red-700 dark:bg-red-950 dark:text-red-300">
                     {overview?.pendingEventReviews ?? 0} Pending
                   </span>
                 </div>
-                <p className="mt-2 text-xs text-slate-500 leading-relaxed">
+                <p className="mt-2 text-xs text-[#7a5c48] dark:text-[#decbaa] leading-relaxed">
                   Tinjau legalitas izin, kesiapan venue, kuota tiket, dan persetujuan publikasi event dari Organizer.
                 </p>
 
                 <div className="mt-4 space-y-2">
-                  <div className="flex justify-between text-xs py-1.5 border-b border-slate-100 dark:border-slate-800">
-                    <span className="text-slate-500">Pending Review:</span>
-                    <span className="font-bold text-slate-900 dark:text-white">{overview?.pendingEventReviews ?? 0}</span>
+                  <div className="flex justify-between text-xs py-1.5 border-b border-[#ebdcc4]/60 dark:border-[#381015]/60">
+                    <span className="text-[#7a5c48] dark:text-[#decbaa]">Pending Review:</span>
+                    <span className="font-bold text-[#2c1710] dark:text-[#fff8eb]">{overview?.pendingEventReviews ?? 0}</span>
                   </div>
-                  <div className="flex justify-between text-xs py-1.5 border-b border-slate-100 dark:border-slate-800">
-                    <span className="text-slate-500">Promotion Requests:</span>
-                    <span className="font-bold text-slate-900 dark:text-white">{overview?.pendingPromotionRequests ?? 0}</span>
+                  <div className="flex justify-between text-xs py-1.5 border-b border-[#ebdcc4]/60 dark:border-[#381015]/60">
+                    <span className="text-[#7a5c48] dark:text-[#decbaa]">Promotion Requests:</span>
+                    <span className="font-bold text-[#2c1710] dark:text-[#fff8eb]">{overview?.pendingPromotionRequests ?? 0}</span>
                   </div>
                 </div>
               </div>
@@ -1256,13 +1348,13 @@ export const AdminDashboardPage = () => {
               <div className="mt-6 flex gap-2">
                 <button
                   onClick={() => setActiveNav('events')}
-                  className="flex-1 rounded-xl bg-slate-900 py-2.5 text-center text-xs font-bold text-white hover:bg-slate-800 dark:bg-red-600 dark:hover:bg-red-700 transition"
+                  className="flex-1 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 py-2.5 text-center text-xs font-bold text-white hover:opacity-90 shadow-md shadow-red-500/20 transition cursor-pointer"
                 >
                   Review Events
                 </button>
                 <button
                   onClick={() => setActiveNav('promotions')}
-                  className="flex-1 rounded-xl border border-slate-200 py-2.5 text-center text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:text-slate-300 dark:hover:bg-slate-800 transition"
+                  className="flex-1 rounded-xl border border-[#ebdcc4] bg-[#fffdfa] py-2.5 text-center text-xs font-bold text-[#5a3825] hover:bg-amber-50 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:bg-[#2e1218] transition cursor-pointer"
                 >
                   Promotions
                 </button>
@@ -1270,32 +1362,32 @@ export const AdminDashboardPage = () => {
             </div>
 
             {/* SaaS Subscription Card */}
-            <div className="flex flex-col justify-between rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex flex-col justify-between rounded-3xl border border-[#ebdcc4] bg-white p-6 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
               <div>
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <CreditCard className="h-5 w-5 text-emerald-600" />
-                    <h3 className="font-bold text-slate-900 dark:text-white">SaaS Subscriptions</h3>
+                    <h3 className="font-bold text-[#2c1710] dark:text-[#fff8eb]">SaaS Subscriptions</h3>
                   </div>
                   <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
                     Kontrak Mitra
                   </span>
                 </div>
-                <p className="mt-2 text-xs text-slate-500 leading-relaxed">
+                <p className="mt-2 text-xs text-[#7a5c48] dark:text-[#decbaa] leading-relaxed">
                   Pantau masa aktif kontrak Organizer dan Vendor. Akun otomatis nonaktif bila subscription expired.
                 </p>
 
                 <div className="mt-4 space-y-2">
-                  <div className="flex justify-between text-xs py-1.5 border-b border-slate-100 dark:border-slate-800">
-                    <span className="text-slate-500">Active Subscriptions:</span>
+                  <div className="flex justify-between text-xs py-1.5 border-b border-[#ebdcc4]/60 dark:border-[#381015]/60">
+                    <span className="text-[#7a5c48] dark:text-[#decbaa]">Active Subscriptions:</span>
                     <span className="font-bold text-emerald-600">{overview?.activeSubscriptions ?? 0}</span>
                   </div>
-                  <div className="flex justify-between text-xs py-1.5 border-b border-slate-100 dark:border-slate-800">
-                    <span className="text-slate-500">Expiring Soon (≤ 7 Hari):</span>
+                  <div className="flex justify-between text-xs py-1.5 border-b border-[#ebdcc4]/60 dark:border-[#381015]/60">
+                    <span className="text-[#7a5c48] dark:text-[#decbaa]">Expiring Soon (≤ 7 Hari):</span>
                     <span className="font-bold text-amber-600">{overview?.expiringSoonSubscriptions ?? 0}</span>
                   </div>
-                  <div className="flex justify-between text-xs py-1.5 border-b border-slate-100 dark:border-slate-800">
-                    <span className="text-slate-500">Expired Subscriptions:</span>
+                  <div className="flex justify-between text-xs py-1.5 border-b border-[#ebdcc4]/60 dark:border-[#381015]/60">
+                    <span className="text-[#7a5c48] dark:text-[#decbaa]">Expired Subscriptions:</span>
                     <span className="font-bold text-rose-600">{overview?.expiredSubscriptions ?? 0}</span>
                   </div>
                 </div>
@@ -1304,7 +1396,7 @@ export const AdminDashboardPage = () => {
               <div className="mt-6">
                 <button
                   onClick={() => setActiveNav('subscriptions')}
-                  className="w-full rounded-xl bg-emerald-600 py-2.5 text-center text-xs font-bold text-white hover:bg-emerald-700 transition"
+                  className="w-full rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 py-2.5 text-center text-xs font-bold text-white hover:opacity-90 shadow-md shadow-emerald-500/20 transition cursor-pointer"
                 >
                   Manage Subscriptions
                 </button>
@@ -1312,32 +1404,32 @@ export const AdminDashboardPage = () => {
             </div>
 
             {/* System Health Card */}
-            <div className="flex flex-col justify-between rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="flex flex-col justify-between rounded-3xl border border-[#ebdcc4] bg-white p-6 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
               <div>
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <Activity className="h-5 w-5 text-indigo-600" />
-                    <h3 className="font-bold text-slate-900 dark:text-white">System Health</h3>
+                    <h3 className="font-bold text-[#2c1710] dark:text-[#fff8eb]">System Health</h3>
                   </div>
                   <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-xs font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
                     {health?.status || 'HEALTHY'}
                   </span>
                 </div>
-                <p className="mt-2 text-xs text-slate-500 leading-relaxed">
+                <p className="mt-2 text-xs text-[#7a5c48] dark:text-[#decbaa] leading-relaxed">
                   Status infrastruktur backend, database MariaDB, penyimpanan berkas kontrak, dan API.
                 </p>
 
                 <div className="mt-4 space-y-2">
-                  <div className="flex justify-between text-xs py-1.5 border-b border-slate-100 dark:border-slate-800">
-                    <span className="text-slate-500">API Gateway:</span>
+                  <div className="flex justify-between text-xs py-1.5 border-b border-[#ebdcc4]/60 dark:border-[#381015]/60">
+                    <span className="text-[#7a5c48] dark:text-[#decbaa]">API Gateway:</span>
                     <span className="font-bold text-emerald-600">{health?.api || 'HEALTHY'}</span>
                   </div>
-                  <div className="flex justify-between text-xs py-1.5 border-b border-slate-100 dark:border-slate-800">
-                    <span className="text-slate-500">MariaDB Database:</span>
+                  <div className="flex justify-between text-xs py-1.5 border-b border-[#ebdcc4]/60 dark:border-[#381015]/60">
+                    <span className="text-[#7a5c48] dark:text-[#decbaa]">MariaDB Database:</span>
                     <span className="font-bold text-emerald-600">{health?.database || 'HEALTHY'}</span>
                   </div>
-                  <div className="flex justify-between text-xs py-1.5 border-b border-slate-100 dark:border-slate-800">
-                    <span className="text-slate-500">Storage Subsystem:</span>
+                  <div className="flex justify-between text-xs py-1.5 border-b border-[#ebdcc4]/60 dark:border-[#381015]/60">
+                    <span className="text-[#7a5c48] dark:text-[#decbaa]">Storage Subsystem:</span>
                     <span className="font-bold text-emerald-600">{health?.storage || 'HEALTHY'}</span>
                   </div>
                 </div>
@@ -1346,7 +1438,7 @@ export const AdminDashboardPage = () => {
               <div className="mt-6">
                 <button
                   onClick={() => setActiveNav('health')}
-                  className="w-full rounded-xl border border-slate-200 py-2.5 text-center text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:text-slate-300 dark:hover:bg-slate-800 transition"
+                  className="w-full rounded-xl border border-[#ebdcc4] bg-[#fffdfa] py-2.5 text-center text-xs font-bold text-[#5a3825] hover:bg-amber-50 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:bg-[#2e1218] transition cursor-pointer"
                 >
                   Lihat Metrik Lengkap
                 </button>
@@ -1500,80 +1592,15 @@ export const AdminDashboardPage = () => {
       {/* 3. PROMOTIONS TAB */}
       {/* ========================================================================= */}
       {activeNav === 'promotions' && (
-        <div className="space-y-6">
-          <div>
-            <h2 className="text-xl font-bold text-slate-900 dark:text-white">Pengajuan Promosi Acara</h2>
-            <p className="text-xs text-slate-500">
-              Materi poster rasio 3:4 yang diajukan oleh Organizer untuk tayang di banner featured platform RamaiKan.
-            </p>
-          </div>
-
-          {isPromotionsLoading ? (
-            <div className="p-12 text-center text-sm text-slate-500">Memuat pengajuan promosi...</div>
-          ) : !promotionsData || promotionsData.length === 0 ? (
-            <div className="rounded-3xl border border-slate-200 bg-white p-12 text-center dark:border-slate-800 dark:bg-slate-900">
-              <Megaphone className="mx-auto h-12 w-12 text-slate-400 mb-3" />
-              <h3 className="text-base font-bold text-slate-900 dark:text-white">Tidak Ada Pengajuan Promosi</h3>
-              <p className="text-xs text-slate-500 mt-1">Belum ada Organizer yang mengajukan materi promosi 3:4 saat ini.</p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {promotionsData.map((ev: any) => (
-                <div
-                  key={ev.id}
-                  className="rounded-3xl border border-slate-200 bg-white overflow-hidden shadow-sm dark:border-slate-800 dark:bg-slate-900 flex flex-col justify-between"
-                >
-                  <div>
-                    {ev.promotionBannerUrl ? (
-                      <div className="aspect-[3/4] w-full overflow-hidden bg-slate-100 dark:bg-slate-800 relative">
-                        <img
-                          src={ev.promotionBannerUrl}
-                          alt={ev.title}
-                          className="h-full w-full object-cover"
-                        />
-                        <span className="absolute top-3 right-3 rounded-full bg-slate-950/80 backdrop-blur px-2.5 py-1 text-[10px] font-bold text-white uppercase">
-                          {ev.promotionStatus}
-                        </span>
-                      </div>
-                    ) : (
-                      <div className="aspect-[3/4] w-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-xs text-slate-400">
-                        Tidak ada banner
-                      </div>
-                    )}
-
-                    <div className="p-5 space-y-2">
-                      <h4 className="font-black text-slate-900 dark:text-white text-base line-clamp-1">{ev.title}</h4>
-                      <p className="text-xs text-slate-500">
-                        Organizer: <span className="font-semibold text-slate-700 dark:text-slate-300">{ev.organizer?.companyName || '-'}</span>
-                      </p>
-                      {ev.promotionDescription && (
-                        <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2 mt-1">
-                          "{ev.promotionDescription}"
-                        </p>
-                      )}
-                    </div>
-                  </div>
-
-                  <div className="p-5 pt-0 flex gap-2">
-                    <button
-                      onClick={() => handleApprovePromotion(ev.id)}
-                      className="flex-1 rounded-xl bg-emerald-600 py-2 text-xs font-bold text-white hover:bg-emerald-700 transition"
-                    >
-                      Setujui
-                    </button>
-                    <button
-                      onClick={() => handleRejectPromotion(ev.id)}
-                      className="flex-1 rounded-xl border border-rose-200 text-rose-600 py-2 text-xs font-bold hover:bg-rose-50 dark:border-rose-900/50 dark:hover:bg-rose-950/50 transition"
-                    >
-                      Tolak
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
+        <AdminPromotionsTab
+          promotionsData={promotionsData}
+          isPromotionsLoading={isPromotionsLoading}
+          refetchPromotions={refetchPromotions}
+          approvePromotionMutation={approvePromotionMutation}
+          rejectPromotionMutation={rejectPromotionMutation}
+        />
       )}
+
 
       {/* ========================================================================= */}
       {/* 4. ORGANIZERS TAB */}
@@ -2039,7 +2066,7 @@ export const AdminDashboardPage = () => {
               <span className="text-[11px] text-slate-500">Terdata di basis data</span>
             </div>
 
-            <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/40 p-4.5 shadow-xs dark:border-emerald-950/60 dark:bg-emerald-950/20">
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-4.5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
               <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Venue Aktif</span>
               <p className="mt-2 text-2xl font-black text-emerald-700 dark:text-emerald-300">
                 {isVenuesLoading ? '...' : ((venuesData?.data ?? []).filter((v) => v.status === 'ACTIVE').length)}
@@ -2047,7 +2074,7 @@ export const AdminDashboardPage = () => {
               <span className="text-[11px] text-emerald-600/80 dark:text-emerald-400/80">Siap dialokasikan event</span>
             </div>
 
-            <div className="rounded-2xl border border-rose-200/80 bg-rose-50/40 p-4.5 shadow-xs dark:border-rose-950/60 dark:bg-rose-950/20">
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-4.5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
               <span className="text-[11px] font-bold uppercase tracking-wider text-rose-600 dark:text-rose-400">Nonaktif / Pending</span>
               <p className="mt-2 text-2xl font-black text-rose-700 dark:text-rose-300">
                 {isVenuesLoading ? '...' : ((venuesData?.data ?? []).filter((v) => v.status === 'INACTIVE').length)}
@@ -2526,12 +2553,12 @@ export const AdminDashboardPage = () => {
               className="inline-flex items-center space-x-2 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 px-4 py-2.5 text-xs font-black text-white shadow-md shadow-red-500/25 hover:brightness-105 active:scale-95 transition cursor-pointer"
             >
               <UserPlus className="h-4 w-4" />
-              <span>+ Tambah Pengguna Baru</span>
+              <span>Tambah Pengguna Baru</span>
             </button>
           </div>
 
           {/* Search & Filters */}
-          <div className="glass-card rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3 shadow-xs">
+          <div className="rounded-3xl border border-[#ebdcc4] bg-white p-4 dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3 shadow-xs">
             <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
               <div className="relative flex-1">
                 <Search className="absolute left-3.5 top-3 h-4 w-4 text-[#7a5c48] dark:text-[#decbaa]" />
@@ -2564,25 +2591,83 @@ export const AdminDashboardPage = () => {
                 </select>
 
                 <select
-                  value={userStatusFilter}
+                  value={userStatusFilter === 'TRASH' ? 'ALL' : userStatusFilter}
                   onChange={(e) => {
                     setUserStatusFilter(e.target.value);
                     setUserPage(1);
                   }}
-                  className="rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] px-3 py-2 text-xs font-bold text-[#5a3825] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa]"
+                  className={`rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] px-3 py-2 text-xs font-bold text-[#5a3825] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] ${
+                    userStatusFilter === 'TRASH' ? 'opacity-50 cursor-not-allowed' : ''
+                  }`}
+                  disabled={userStatusFilter === 'TRASH'}
+                  title={userStatusFilter === 'TRASH' ? 'Filter status dinonaktifkan saat di Tempat Sampah' : 'Filter Status'}
                 >
                   <option value="ALL">Semua Status</option>
                   <option value="ACTIVE">ACTIVE</option>
                   <option value="INACTIVE">INACTIVE</option>
                   <option value="SUSPENDED">SUSPENDED</option>
-                  <option value="TRASH">🗑️ Tempat Sampah (Akun Terhapus)</option>
                 </select>
+
+                {/* Tombol Tempat Sampah (Bin / Trash Button) */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (userStatusFilter === 'TRASH') {
+                      setUserStatusFilter('ALL');
+                    } else {
+                      setUserStatusFilter('TRASH');
+                    }
+                    setUserPage(1);
+                  }}
+                  title={
+                    userStatusFilter === 'TRASH'
+                      ? 'Keluar dari Tempat Sampah (Tampilkan Pengguna Aktif)'
+                      : 'Buka Tempat Sampah (Lihat Akun yang Dihapus)'
+                  }
+                  className={`flex items-center gap-1.5 rounded-2xl px-3 py-2 text-xs font-bold transition active:scale-95 cursor-pointer ${
+                    userStatusFilter === 'TRASH'
+                      ? 'bg-rose-600 text-white shadow-sm ring-2 ring-rose-500/20'
+                      : 'border border-[#ebdcc4] bg-[#fffdf8] text-[#7a5c48] hover:border-rose-300 hover:text-rose-600 hover:bg-rose-50/50 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:text-rose-400'
+                  }`}
+                >
+                  <Trash2 className="h-4 w-4" />
+                  <span className="hidden sm:inline">
+                    {userStatusFilter === 'TRASH' ? 'Sampah' : 'Sampah'}
+                  </span>
+                </button>
               </div>
             </div>
           </div>
 
+          {/* Banner Indikator Tempat Sampah */}
+          {userStatusFilter === 'TRASH' && (
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 dark:border-rose-900/60 dark:bg-rose-950/30 text-rose-800 dark:text-rose-300 shadow-xs animate-fadeIn">
+              <div className="flex items-center gap-2.5 text-xs">
+                <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-rose-100 text-rose-600 dark:bg-rose-900/60 dark:text-rose-400 shrink-0">
+                  <Trash2 className="h-4 w-4" />
+                </div>
+                <div>
+                  <span className="font-black">Mode Tempat Sampah:</span>
+                  <span className="ml-1 text-rose-700 dark:text-rose-300">
+                    Menampilkan daftar akun yang telah dihapus sementara (*soft-deleted*). Anda dapat memulihkan akun atau menghapusnya secara permanen dari basis data.
+                  </span>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setUserStatusFilter('ALL');
+                  setUserPage(1);
+                }}
+                className="shrink-0 rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-100/50 dark:border-rose-800 dark:bg-slate-900 dark:text-rose-300 transition cursor-pointer"
+              >
+                Kembali ke Pengguna Aktif &times;
+              </button>
+            </div>
+          )}
+
           {/* Table */}
-          <div className="glass-card overflow-hidden rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] shadow-sm dark:border-[#381015] dark:bg-[#1a0a0d]">
+          <div className="overflow-hidden rounded-3xl border border-[#ebdcc4] bg-white shadow-sm dark:border-[#381015] dark:bg-[#1a0a0d]">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs text-[#5a3825] dark:text-[#decbaa]">
                 <thead className="border-b border-[#ebdcc4] bg-gradient-to-r from-amber-500/10 via-rose-500/5 to-amber-500/10 font-bold uppercase tracking-wider text-[#5a3825] dark:border-[#381015] dark:text-[#decbaa]">
@@ -2624,23 +2709,39 @@ export const AdminDashboardPage = () => {
                           <span className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">{user.phone || '-'}</span>
                         </td>
                         <td className="px-5 py-4">
-                          <span
-                            className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider ${
-                              user.role === 'SUPER_ADMIN'
-                                ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 border border-red-300/40'
-                                : user.role === 'ORGANIZER'
-                                ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
-                                : user.role === 'VENDOR'
-                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                                : 'bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300'
-                            }`}
-                          >
-                            {user.role}
-                          </span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider ${
+                                user.role === 'SUPER_ADMIN'
+                                  ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 border border-red-300/40'
+                                  : user.role === 'ORGANIZER'
+                                  ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300'
+                                  : user.role === 'VENDOR'
+                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                  : 'bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300'
+                              }`}
+                            >
+                              {user.role}
+                            </span>
+                            {user.subscription && (
+                              <span className="inline-block rounded-md bg-amber-100 dark:bg-amber-950/80 px-1.5 py-0.5 text-[9px] font-black text-amber-800 dark:text-amber-300 border border-amber-300/40 uppercase tracking-wider" title={`Subscription: ${user.subscription.plan} (${user.subscription.status})`}>
+                                {user.subscription.plan}
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="px-5 py-4">
                           {user.role === 'SUPER_ADMIN' ? (
-                            <span className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] italic">Akses Database Langsung</span>
+                            <span className="inline-flex items-center gap-1 rounded-lg bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 text-[10px] font-bold text-neutral-600 dark:text-neutral-300">
+                              🔒 Terproteksi Root
+                            </span>
+                          ) : user.role === 'VISITOR' ? (
+                            <span
+                              className="inline-flex items-center gap-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/50 dark:border-emerald-800/40 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300"
+                              title="Akun Pengunjung (Visitor) memverifikasi profil menggunakan kata sandi akunnya sendiri"
+                            >
+                              🔑 Password Mandiri
+                            </span>
                           ) : user.accessCode ? (
                             <div className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300/60 bg-amber-50/70 px-2 py-0.5 text-xs font-mono font-bold text-amber-900 dark:border-amber-700/40 dark:bg-amber-950/40 dark:text-amber-200">
                               <span>{user.accessCode}</span>
@@ -2694,7 +2795,7 @@ export const AdminDashboardPage = () => {
                                 className="inline-flex items-center gap-1 rounded-xl bg-red-100/80 px-2.5 py-1 text-[10px] font-bold text-red-800 dark:bg-red-950/60 dark:text-red-300 border border-red-200/60"
                                 title="Akun Super Admin dilindungi. Hanya dapat diubah atau dihapus langsung di basis data."
                               >
-                                🔒 Terproteksi
+                                🔒Terproteksi
                               </span>
                             </div>
                           ) : user.deletedAt ? (
@@ -2755,6 +2856,7 @@ export const AdminDashboardPage = () => {
                               <button
                                 type="button"
                                 onClick={() => {
+                                  const existingSub = user.subscription || subsData?.data?.find((s: any) => s.userId === user.id || s.user?.id === user.id);
                                   setSelectedEditUser(user);
                                   setEditUserForm({
                                     name: user.name,
@@ -2764,6 +2866,15 @@ export const AdminDashboardPage = () => {
                                     status: user.status,
                                     password: '',
                                     accessCode: user.accessCode || '',
+                                    subscriptionPlan: existingSub?.plan || 'PRO',
+                                    subscriptionDuration: existingSub?.contractDuration || '1 Month',
+                                    startDate: existingSub?.startDate
+                                      ? existingSub.startDate.split('T')[0]
+                                      : new Date().toISOString().split('T')[0],
+                                    endDate: existingSub?.endDate
+                                      ? existingSub.endDate.split('T')[0]
+                                      : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+                                    contractFile: existingSub?.contractFile || '',
                                   });
                                 }}
                                 className="rounded-xl border border-[#ebdcc4] bg-[#fffdfa] p-1.5 text-xs font-bold text-[#5a3825] hover:border-red-400 hover:text-red-600 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] transition cursor-pointer"
@@ -2820,7 +2931,7 @@ export const AdminDashboardPage = () => {
                 </h2>
               </div>
               <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] mt-1">
-                Kelola kode akses khusus per akun untuk membuka halaman pengaturan informasi pribadi dan kata sandi (Visitor, Organizer, & Vendor). Tiap akun memiliki kode unik yang dapat dibuat acak secara otomatis.
+                Kelola kode akses khusus per akun mitra (Organizer & Vendor) untuk membuka halaman pengaturan informasi bisnis, rekening bank, dan kata sandi. Pengunjung (Visitor) memverifikasi profil secara mandiri menggunakan kata sandi akun.
               </p>
             </div>
 
@@ -2949,7 +3060,18 @@ export const AdminDashboardPage = () => {
                           </span>
                         </td>
                         <td className="px-5 py-4">
-                          {account.accessCode ? (
+                          {(account.role as string) === 'SUPER_ADMIN' ? (
+                            <span className="inline-flex items-center gap-1 rounded-xl bg-neutral-100 dark:bg-neutral-800 px-2.5 py-0.5 text-[10px] font-bold text-neutral-600 dark:text-neutral-300">
+                              🔒 Root Terproteksi
+                            </span>
+                          ) : account.role === 'VISITOR' ? (
+                            <span
+                              className="inline-flex items-center gap-1 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300"
+                              title="Pengunjung memverifikasi profil secara mandiri menggunakan kata sandi (password) akunnya"
+                            >
+                              🔑 Password Mandiri
+                            </span>
+                          ) : account.accessCode ? (
                             <div className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300/70 bg-amber-50/80 px-2.5 py-1 text-xs font-mono font-black text-amber-900 shadow-2xs dark:border-amber-700/50 dark:bg-amber-950/40 dark:text-amber-200">
                               <span>{account.accessCode}</span>
                               <button
@@ -2979,53 +3101,59 @@ export const AdminDashboardPage = () => {
                           {formatDateTime(account.updatedAt)}
                         </td>
                         <td className="px-5 py-4 text-right">
-                          <div className="flex items-center justify-end gap-1.5">
-                            {/* Tombol Acak Otomatis */}
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                try {
-                                  await generateRandomAccessCodeMutation.mutateAsync(account.id);
-                                  refetchAccessCodes();
-                                  refetchUsers();
-                                } catch (err: any) {
-                                  alert(err?.response?.data?.error?.message || 'Gagal mengacak kode akses.');
-                                }
-                              }}
-                              disabled={generateRandomAccessCodeMutation.isPending}
-                              className="rounded-xl border border-amber-300 bg-amber-50/80 px-2.5 py-1 text-xs font-bold text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300 transition cursor-pointer flex items-center gap-1"
-                              title="Acak Kode Akses Otomatis"
-                            >
-                              <Sparkles className="h-3 w-3" />
-                              <span>Acak</span>
-                            </button>
-
-                            {/* Tombol Ubah / Set Custom */}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelectedAccessCodeUser(account);
-                                setCustomAccessCodeInput(account.accessCode || '');
-                                setIsEditAccessCodeModalOpen(true);
-                              }}
-                              className="rounded-xl border border-[#ebdcc4] bg-[#fffdfa] p-1.5 text-xs font-bold text-[#5a3825] hover:border-amber-400 hover:text-amber-700 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] transition cursor-pointer"
-                              title="Atur / Ubah Kode Akses Manual"
-                            >
-                              <Edit3 className="h-3.5 w-3.5" />
-                            </button>
-
-                            {/* Tombol Hapus Kode */}
-                            {account.accessCode && (
+                          {(account.role as string) === 'SUPER_ADMIN' ? (
+                            <span className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] italic">Terproteksi</span>
+                          ) : account.role === 'VISITOR' ? (
+                            <span className="text-[10px] text-emerald-700 dark:text-emerald-400 font-semibold italic">Verifikasi Mandiri</span>
+                          ) : (
+                            <div className="flex items-center justify-end gap-1.5">
+                              {/* Tombol Acak Otomatis */}
                               <button
                                 type="button"
-                                onClick={() => setDeleteAccessCodeTarget(account)}
-                                className="rounded-xl border border-rose-200 bg-rose-50/60 p-1.5 text-xs font-bold text-rose-600 hover:bg-rose-100 dark:border-rose-900/40 dark:bg-rose-950/30 dark:text-rose-400 transition cursor-pointer"
-                                title="Hapus / Cabut Kode Akses"
+                                onClick={async () => {
+                                  try {
+                                    await generateRandomAccessCodeMutation.mutateAsync(account.id);
+                                    refetchAccessCodes();
+                                    refetchUsers();
+                                  } catch (err: any) {
+                                    alert(err?.response?.data?.error?.message || 'Gagal mengacak kode akses.');
+                                  }
+                                }}
+                                disabled={generateRandomAccessCodeMutation.isPending}
+                                className="rounded-xl border border-amber-300 bg-amber-50/80 px-2.5 py-1 text-xs font-bold text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300 transition cursor-pointer flex items-center gap-1"
+                                title="Acak Kode Akses Otomatis"
                               >
-                                <Trash2 className="h-3.5 w-3.5" />
+                                <Sparkles className="h-3 w-3" />
+                                <span>Acak</span>
                               </button>
-                            )}
-                          </div>
+
+                              {/* Tombol Ubah / Set Custom */}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedAccessCodeUser(account);
+                                  setCustomAccessCodeInput(account.accessCode || '');
+                                  setIsEditAccessCodeModalOpen(true);
+                                }}
+                                className="rounded-xl border border-[#ebdcc4] bg-[#fffdfa] p-1.5 text-xs font-bold text-[#5a3825] hover:border-amber-400 hover:text-amber-700 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] transition cursor-pointer"
+                                title="Atur / Ubah Kode Akses Manual"
+                              >
+                                <Edit3 className="h-3.5 w-3.5" />
+                              </button>
+
+                              {/* Tombol Hapus Kode */}
+                              {account.accessCode && (
+                                <button
+                                  type="button"
+                                  onClick={() => setDeleteAccessCodeTarget(account)}
+                                  className="rounded-xl border border-rose-200 bg-rose-50/60 p-1.5 text-xs font-bold text-rose-600 hover:bg-rose-100 dark:border-rose-900/40 dark:bg-rose-950/30 dark:text-rose-400 transition cursor-pointer"
+                                  title="Hapus / Cabut Kode Akses"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          )}
                         </td>
                       </tr>
                     ))
@@ -3264,7 +3392,7 @@ export const AdminDashboardPage = () => {
               </p>
             </div>
 
-            <div className="rounded-3xl border border-amber-200/80 bg-amber-50/50 p-5 shadow-xs dark:border-amber-900/60 dark:bg-amber-950/20">
+            <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-amber-800 dark:text-amber-300 uppercase tracking-wider">5% Biaya Tiket Organizer</span>
                 <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500 text-white shadow-md shadow-amber-500/30">
@@ -3279,7 +3407,7 @@ export const AdminDashboardPage = () => {
               </p>
             </div>
 
-            <div className="rounded-3xl border border-indigo-200/80 bg-indigo-50/50 p-5 shadow-xs dark:border-indigo-900/60 dark:bg-indigo-950/20">
+            <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-slate-900">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-indigo-800 dark:text-indigo-300 uppercase tracking-wider">Pendapatan Vendor</span>
                 <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-500 text-white shadow-md shadow-indigo-500/30">
@@ -3414,6 +3542,24 @@ export const AdminDashboardPage = () => {
           </div>
         </div>
       )}
+
+      {/* ========================================================================= */}
+      {/* 11. PAYOUT SETTLEMENT (PENCAIRAN DANA) TAB */}
+      {/* ========================================================================= */}
+      {activeNav === 'payouts' && (
+        <AdminPayoutsTab
+          adminPayoutsData={adminPayoutsData}
+          isAdminPayoutsLoading={isAdminPayoutsLoading}
+          refetchAdminPayouts={refetchAdminPayouts}
+          payoutsPage={payoutsPage}
+          setPayoutsPage={setPayoutsPage}
+          payoutsStatusFilter={payoutsStatusFilter}
+          setPayoutsStatusFilter={setPayoutsStatusFilter}
+          approvePayoutMutation={approvePayoutMutation}
+          rejectPayoutMutation={rejectPayoutMutation}
+        />
+      )}
+
 
         </main>
       </div>
@@ -4283,7 +4429,7 @@ export const AdminDashboardPage = () => {
                 const complianceRequirements = dynamicRules.length > 0 ? dynamicRules : fallbackRequirements;
 
                 return (
-                  <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#45141b] dark:bg-[#200c10] space-y-3">
+                  <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#45141b] dark:bg-[#200c10] space-y-4">
                     <div className="flex items-center justify-between pb-2 border-b border-[#ebdcc4] dark:border-[#45141b]">
                       <div className="flex items-center gap-2">
                         <FileCheck className="h-4 w-4 text-red-600 dark:text-red-400" />
@@ -4296,7 +4442,81 @@ export const AdminDashboardPage = () => {
                       </span>
                     </div>
 
+                    {/* Section: Berkas yang Telah Diunggah Organizer */}
+                    {uploadedEntries.length > 0 && (
+                      <div className="space-y-2">
+                        <p className="text-[11px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                          📎 Daftar Berkas Fisik & Dokumen Terlampir ({uploadedEntries.length})
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {uploadedEntries.map(([key, up]: [string, any]) => {
+                            const fileUrl = up?.value || up?.previewUrl || up?.url;
+                            const ruleMeta = allKnownRulesMap[key];
+                            const ruleLabel = ruleMeta?.label || key.replace(/[_-]/g, ' ').toUpperCase();
+                            const fileName = up?.fileName || up?.name || `${ruleLabel}.pdf`;
+                            const isImg = up?.type === 'IMAGE' || (typeof fileUrl === 'string' && (fileUrl.startsWith('data:image') || fileUrl.match(/\.(png|jpg|jpeg|webp)$/i)));
+
+                            return (
+                              <div
+                                key={key}
+                                className="flex items-center justify-between gap-2 p-3 rounded-xl border border-emerald-500/30 bg-emerald-50/50 dark:bg-emerald-950/20 text-xs"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                  {isImg && fileUrl ? (
+                                    <img
+                                      src={fileUrl}
+                                      alt={fileName}
+                                      className="h-10 w-10 rounded-lg object-cover border border-emerald-300 dark:border-emerald-700 shrink-0"
+                                    />
+                                  ) : (
+                                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700 dark:bg-emerald-900/60 dark:text-emerald-300 font-bold text-base">
+                                      📄
+                                    </div>
+                                  )}
+                                  <div className="min-w-0 flex-1">
+                                    <p className="font-bold text-[#2c1710] dark:text-[#fceddd] truncate" title={ruleLabel}>
+                                      {ruleLabel}
+                                    </p>
+                                    <div className="flex items-center gap-1.5 text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
+                                      <span className="truncate max-w-[130px] opacity-80" title={fileName}>
+                                        {fileName}
+                                      </span>
+                                      <span>•</span>
+                                      <span className="uppercase">{up?.type || 'BERKAS RESMI'}</span>
+                                      {up?.uploadedAt && <span>• {new Date(up.uploadedAt).toLocaleDateString('id-ID')}</span>}
+                                    </div>
+                                  </div>
+                                </div>
+
+                                {fileUrl && (
+                                  <a
+                                    href={fileUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    download={fileName}
+                                    className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 shadow-xs transition shrink-0"
+                                  >
+                                    <Download className="h-3.5 w-3.5" />
+                                    <span>Buka Berkas</span>
+                                  </a>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Section: Checklist Poin Kepatuhan & Regulasi */}
                     <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <p className="text-[11px] font-black uppercase tracking-wider text-[#7a5c48] dark:text-[#decbaa]">
+                          📋 Verifikasi Poin Kepatuhan & Regulasi
+                        </p>
+                        <span className="text-[10px] font-bold text-[#7a5c48] dark:text-[#decbaa]">
+                          Kategori: {eventCat} · Skala: {eventScale}
+                        </span>
+                      </div>
                       {complianceRequirements.map((req) => {
                         const reqKey = req.id || (req as any).key;
                         const isChecked = Boolean(complianceMap[reqKey] || complianceMap[req.id]);
@@ -4317,6 +4537,11 @@ export const AdminDashboardPage = () => {
                                   {(fileUrl || isChecked) ? '✓' : '✗'}
                                 </span>
                                 <p className="font-bold text-[#2c1710] dark:text-[#fceddd] truncate">{req.label}</p>
+                                {req.mandatory && (
+                                  <span className="rounded bg-red-100 px-1.5 py-0.2 text-[9px] font-bold text-red-700 dark:bg-red-950/60 dark:text-red-300 shrink-0">
+                                    Wajib
+                                  </span>
+                                )}
                               </div>
                               <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa] pl-6">{req.description || (req as any).desc}</p>
                             </div>
@@ -4327,6 +4552,7 @@ export const AdminDashboardPage = () => {
                                   href={fileUrl}
                                   target="_blank"
                                   rel="noopener noreferrer"
+                                  download={fileName}
                                   className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 shadow-xs transition"
                                 >
                                   <Download className="h-3 w-3" />
@@ -4375,16 +4601,30 @@ export const AdminDashboardPage = () => {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#ebdcc4]/40 dark:divide-[#45141b]/40">
-                        {eventDetailsData.schedules.map((s: any) => (
-                          <tr key={s.id}>
-                            <td className="py-2 pr-2 font-mono font-bold text-[#2c1710] dark:text-[#fceddd]">
-                              {s.startTime || '-'} - {s.endTime || '-'}
-                            </td>
-                            <td className="py-2 px-2 font-bold">{s.title || s.name}</td>
-                            <td className="py-2 px-2">{s.stageName || 'Main Stage'}</td>
-                            <td className="py-2 pl-2 text-red-600 dark:text-red-400 font-semibold">{s.performer || '-'}</td>
-                          </tr>
-                        ))}
+                        {eventDetailsData.schedules.map((s: any) => {
+                          const formatTime = (ts?: string) => {
+                            if (!ts) return '-';
+                            if (ts.includes('T')) {
+                              try {
+                                return new Date(ts).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB';
+                              } catch {
+                                return ts;
+                              }
+                            }
+                            return ts;
+                          };
+
+                          return (
+                            <tr key={s.id}>
+                              <td className="py-2 pr-2 font-mono font-bold text-[#2c1710] dark:text-[#fceddd]">
+                                {formatTime(s.startTime)} - {formatTime(s.endTime)}
+                              </td>
+                              <td className="py-2 px-2 font-bold">{s.title || s.name}</td>
+                              <td className="py-2 px-2">{s.stageName || 'Main Stage'}</td>
+                              <td className="py-2 pl-2 text-red-600 dark:text-red-400 font-semibold">{s.performer || '-'}</td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -4815,32 +5055,50 @@ export const AdminDashboardPage = () => {
                     </div>
                   </div>
 
-                  {/* Kode Akses Pengaturan (Opsional saat buat akun) */}
-                  <div className="sm:col-span-2">
-                    <div className="flex items-center justify-between">
-                      <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">
-                        Kode Akses Pengaturan (Opsional)
-                      </label>
-                      <button
-                        type="button"
-                        onClick={() => setUserForm({ ...userForm, accessCode: generateClientAccessCode() })}
-                        className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-600 hover:text-amber-700 dark:text-amber-400 cursor-pointer"
-                      >
-                        <Sparkles className="h-3 w-3" />
-                        Acak Kode Otomatis
-                      </button>
+                  {/* Kode Akses Pengaturan (Khusus Organizer & Vendor) */}
+                  {userForm.role === 'VISITOR' ? (
+                    <div className="sm:col-span-2 rounded-xl border border-emerald-200/60 bg-emerald-50/60 p-3 text-xs text-emerald-800 dark:border-emerald-800/40 dark:bg-emerald-950/30 dark:text-emerald-300 flex items-start gap-2">
+                      <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
+                      <div>
+                        <p className="font-bold">Akun Visitor Tidak Memerlukan Kode Akses</p>
+                        <p className="mt-0.5 text-[11px] text-emerald-700 dark:text-emerald-300/80">Pengunjung dapat membuka dan mengedit profilnya secara mandiri menggunakan kata sandi (password) akun.</p>
+                      </div>
                     </div>
-                    <input
-                      type="text"
-                      placeholder="Contoh: RK-9X72BW (Kosongkan jika ingin dibuat nanti)"
-                      value={userForm.accessCode}
-                      onChange={(e) => setUserForm({ ...userForm, accessCode: e.target.value.toUpperCase() })}
-                      className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 font-mono text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white uppercase"
-                    />
-                    <p className="mt-1 text-[10px] text-[#7a5c48] dark:text-[#decbaa]">
-                      Kode ini digunakan pengguna untuk verifikasi saat mengatur profil dan mengubah kata sandi.
-                    </p>
-                  </div>
+                  ) : (userForm.role as string) === 'SUPER_ADMIN' ? (
+                    <div className="sm:col-span-2 rounded-xl border border-red-200/60 bg-red-50/60 p-3 text-xs text-red-800 dark:border-red-800/40 dark:bg-red-950/30 dark:text-red-300 flex items-start gap-2">
+                      <ShieldCheck className="h-4 w-4 shrink-0 mt-0.5 text-red-600 dark:text-red-400" />
+                      <div>
+                        <p className="font-bold">Akun Super Admin Terproteksi Root</p>
+                        <p className="mt-0.5 text-[11px] text-red-700 dark:text-red-300/80">Super Admin memiliki akses platform penuh langsung dari database dan tidak memerlukan kode akses.</p>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="sm:col-span-2">
+                      <div className="flex items-center justify-between">
+                        <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">
+                          Kode Akses Pengaturan (Opsional)
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setUserForm({ ...userForm, accessCode: generateClientAccessCode() })}
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-600 hover:text-amber-700 dark:text-amber-400 cursor-pointer"
+                        >
+                          <Sparkles className="h-3 w-3" />
+                          Acak Kode Otomatis
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="Contoh: RK-9X72BW (Kosongkan jika ingin dibuat nanti)"
+                        value={userForm.accessCode}
+                        onChange={(e) => setUserForm({ ...userForm, accessCode: e.target.value.toUpperCase() })}
+                        className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 font-mono text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white uppercase"
+                      />
+                      <p className="mt-1 text-[10px] text-[#7a5c48] dark:text-[#decbaa]">
+                        Kode ini digunakan mitra untuk membuka halaman pengaturan profil bisnis, rekening bank, dan kata sandi.
+                      </p>
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -5030,13 +5288,18 @@ export const AdminDashboardPage = () => {
       {/* ========================================================================= */}
       {selectedEditUser && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-xl rounded-3xl bg-[#fffdfa] p-6 shadow-2xl dark:bg-[#1a0a0d] border border-[#ebdcc4] dark:border-[#45141b]">
+          <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto rounded-3xl bg-[#fffdfa] p-6 shadow-2xl dark:bg-[#1a0a0d] border border-[#ebdcc4] dark:border-[#45141b] custom-scrollbar">
             <div className="flex items-center justify-between pb-4 border-b border-[#ebdcc4] dark:border-[#45141b]">
-              <div>
-                <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fceddd]">Edit Data Pengguna</h3>
-                <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                  Memperbarui informasi profil dan hak akses untuk akun: {selectedEditUser.email}
-                </p>
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-tr from-amber-500 to-red-500 text-white shadow-md shadow-amber-500/20">
+                  <Edit3 className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fceddd]">Edit Data Pengguna</h3>
+                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                    Perbarui informasi profil, peran, dan paket subscription akun: {selectedEditUser.email}
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
@@ -5048,116 +5311,294 @@ export const AdminDashboardPage = () => {
             </div>
 
             <form onSubmit={handleUpdateUser} className="mt-4 space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Nama Lengkap *</label>
-                  <input
-                    type="text"
-                    required
-                    value={editUserForm.name}
-                    onChange={(e) => setEditUserForm({ ...editUserForm, name: e.target.value })}
-                    className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                  />
+              {/* Bagian 1: Informasi Identitas & Akses */}
+              <div className="space-y-3">
+                <div className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-[#5a3825] dark:text-[#decbaa]">
+                  <span>1. Informasi Identitas & Akses</span>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Alamat Email *</label>
-                  <input
-                    type="email"
-                    required
-                    value={editUserForm.email}
-                    onChange={(e) => setEditUserForm({ ...editUserForm, email: e.target.value })}
-                    className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Nomor Telepon</label>
-                  <input
-                    type="tel"
-                    value={editUserForm.phone}
-                    onChange={(e) => setEditUserForm({ ...editUserForm, phone: e.target.value })}
-                    className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Peran (Role) *</label>
-                  <select
-                    value={editUserForm.role}
-                    onChange={(e) => setEditUserForm({ ...editUserForm, role: e.target.value as any })}
-                    className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                  >
-                    <option value="VISITOR">VISITOR (Pengunjung)</option>
-                    <option value="ORGANIZER">ORGANIZER (Penyelenggara)</option>
-                    <option value="VENDOR">VENDOR (Tenant Booth)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Status Akun *</label>
-                  <select
-                    value={editUserForm.status}
-                    onChange={(e) => setEditUserForm({ ...editUserForm, status: e.target.value as any })}
-                    className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                  >
-                    <option value="ACTIVE">ACTIVE (Aktif)</option>
-                    <option value="INACTIVE">INACTIVE (Nonaktif)</option>
-                    <option value="SUSPENDED">SUSPENDED (Ditangguhkan)</option>
-                  </select>
-                </div>
-
-                {/* Edit Kode Akses Pengaturan */}
-                <div className="sm:col-span-2">
-                  <div className="flex items-center justify-between">
-                    <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">
-                      Kode Akses Pengaturan
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setEditUserForm({ ...editUserForm, accessCode: generateClientAccessCode() })}
-                      className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-600 hover:text-amber-700 dark:text-amber-400 cursor-pointer"
-                    >
-                      <Sparkles className="h-3 w-3" />
-                      Acak Kode Otomatis
-                    </button>
-                  </div>
-                  <input
-                    type="text"
-                    placeholder="Contoh: RK-9X72BW"
-                    value={editUserForm.accessCode}
-                    onChange={(e) => setEditUserForm({ ...editUserForm, accessCode: e.target.value.toUpperCase() })}
-                    className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 font-mono text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white uppercase"
-                  />
-                  <p className="mt-1 text-[10px] text-[#7a5c48] dark:text-[#decbaa]">
-                    Digunakan pengguna untuk membuka halaman pengaturan informasi pribadi dan kata sandi.
-                  </p>
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">
-                    Ganti Password Baru (Kosongkan jika tidak ingin mengubah)
-                  </label>
-                  <div className="relative mt-1">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Nama Lengkap *</label>
                     <input
-                      type={showEditUserPassword ? 'text' : 'password'}
-                      minLength={6}
-                      placeholder="Masukkan password baru jika ingin mereset"
-                      value={editUserForm.password}
-                      onChange={(e) => setEditUserForm({ ...editUserForm, password: e.target.value })}
-                      className="w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 pr-10 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                      type="text"
+                      required
+                      value={editUserForm.name}
+                      onChange={(e) => setEditUserForm({ ...editUserForm, name: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
                     />
-                    <button
-                      type="button"
-                      onClick={() => setShowEditUserPassword(!showEditUserPassword)}
-                      className="absolute inset-y-0 right-0 flex items-center pr-3 text-[#7a5c48] hover:text-[#2c1710] dark:text-[#decbaa] dark:hover:text-white cursor-pointer"
-                      title={showEditUserPassword ? 'Sembunyikan password' : 'Lihat password'}
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Alamat Email *</label>
+                    <input
+                      type="email"
+                      required
+                      value={editUserForm.email}
+                      onChange={(e) => setEditUserForm({ ...editUserForm, email: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Nomor Telepon</label>
+                    <input
+                      type="tel"
+                      value={editUserForm.phone}
+                      onChange={(e) => setEditUserForm({ ...editUserForm, phone: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Peran (Role) *</label>
+                    <select
+                      value={editUserForm.role}
+                      onChange={(e) => setEditUserForm({ ...editUserForm, role: e.target.value as any })}
+                      className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
                     >
-                      {showEditUserPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </button>
+                      <option value="VISITOR">VISITOR (Pengunjung)</option>
+                      <option value="ORGANIZER">ORGANIZER (Penyelenggara)</option>
+                      <option value="VENDOR">VENDOR (Tenant Booth)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Status Akun *</label>
+                    <select
+                      value={editUserForm.status}
+                      onChange={(e) => setEditUserForm({ ...editUserForm, status: e.target.value as any })}
+                      className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                    >
+                      <option value="ACTIVE">ACTIVE (Aktif)</option>
+                      <option value="INACTIVE">INACTIVE (Nonaktif)</option>
+                      <option value="SUSPENDED">SUSPENDED (Ditangguhkan)</option>
+                    </select>
+                  </div>
+
+                  {/* Edit Kode Akses Pengaturan */}
+                  {editUserForm.role === 'VISITOR' ? (
+                    <div className="sm:col-span-2 rounded-xl border border-emerald-200/60 bg-emerald-50/60 p-3 text-xs text-emerald-800 dark:border-emerald-800/40 dark:bg-emerald-950/30 dark:text-emerald-300 flex items-start gap-2">
+                      <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
+                      <div>
+                        <p className="font-bold">Akun Visitor Tidak Memerlukan Kode Akses</p>
+                        <p className="mt-0.5 text-[11px] text-emerald-700 dark:text-emerald-300/80">Pengunjung dapat membuka dan mengedit profilnya secara mandiri menggunakan kata sandi (password) akun.</p>
+                      </div>
+                    </div>
+                  ) : editUserForm.role === 'SUPER_ADMIN' ? (
+                    <div className="sm:col-span-2 rounded-xl border border-red-200/60 bg-red-50/60 p-3 text-xs text-red-800 dark:border-red-800/40 dark:bg-red-950/30 dark:text-red-300 flex items-start gap-2">
+                      <ShieldCheck className="h-4 w-4 shrink-0 mt-0.5 text-red-600 dark:text-red-400" />
+                      <div>
+                        <p className="font-bold">Akun Super Admin Terproteksi Root</p>
+                        <p className="mt-0.5 text-[11px] text-red-700 dark:text-red-300/80">Super Admin memiliki hak akses penuh langsung dan tidak memerlukan kode akses pengaturan.</p>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="sm:col-span-2">
+                      <div className="flex items-center justify-between">
+                        <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">
+                          Kode Akses Pengaturan
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setEditUserForm({ ...editUserForm, accessCode: generateClientAccessCode() })}
+                          className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-600 hover:text-amber-700 dark:text-amber-400 cursor-pointer"
+                        >
+                          <Sparkles className="h-3 w-3" />
+                          Acak Kode Otomatis
+                        </button>
+                      </div>
+                      <input
+                        type="text"
+                        placeholder="Contoh: RK-9X72BW"
+                        value={editUserForm.accessCode}
+                        onChange={(e) => setEditUserForm({ ...editUserForm, accessCode: e.target.value.toUpperCase() })}
+                        className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 font-mono text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white uppercase"
+                      />
+                      <p className="mt-1 text-[10px] text-[#7a5c48] dark:text-[#decbaa]">
+                        Digunakan mitra (Organizer/Vendor) untuk membuka halaman pengaturan informasi pribadi, rekening bank, dan kata sandi.
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">
+                      Ganti Password Baru (Kosongkan jika tidak ingin mengubah)
+                    </label>
+                    <div className="relative mt-1">
+                      <input
+                        type={showEditUserPassword ? 'text' : 'password'}
+                        minLength={6}
+                        placeholder="Masukkan password baru jika ingin mereset"
+                        value={editUserForm.password}
+                        onChange={(e) => setEditUserForm({ ...editUserForm, password: e.target.value })}
+                        className="w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 pr-10 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowEditUserPassword(!showEditUserPassword)}
+                        className="absolute inset-y-0 right-0 flex items-center pr-3 text-[#7a5c48] hover:text-[#2c1710] dark:text-[#decbaa] dark:hover:text-white cursor-pointer"
+                        title={showEditUserPassword ? 'Sembunyikan password' : 'Lihat password'}
+                      >
+                        {showEditUserPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
+
+              {/* Bagian 2: Paket Subscription & Layanan SaaS */}
+              {editUserForm.role === 'ORGANIZER' || editUserForm.role === 'VENDOR' ? (
+                <div className="rounded-2xl border border-amber-200/90 bg-gradient-to-br from-amber-50/70 via-orange-50/30 to-amber-100/40 p-4 dark:border-amber-900/40 dark:from-amber-950/20 dark:via-rose-950/10 dark:to-amber-950/30 space-y-3.5 shadow-xs">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-amber-950 dark:text-amber-300">
+                      <Sparkles className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                      <span>2. Paket Subscription & Layanan SaaS</span>
+                    </div>
+                    <span className="rounded-full bg-amber-200/80 px-2.5 py-0.5 text-[10px] font-black text-amber-900 dark:bg-amber-900/50 dark:text-amber-200 uppercase">
+                      Peran: {editUserForm.role}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Paket Plan *</label>
+                      <select
+                        value={editUserForm.subscriptionPlan}
+                        onChange={(e) => setEditUserForm({ ...editUserForm, subscriptionPlan: e.target.value })}
+                        className="mt-1 w-full rounded-xl border border-amber-200 bg-white p-2.5 text-xs font-bold text-[#2c1710] dark:border-amber-900/50 dark:bg-[#200c10] dark:text-white"
+                      >
+                        <option value="PRO">PRO (Rekomendasi)</option>
+                        <option value="ENTERPRISE">ENTERPRISE (Skala Besar)</option>
+                        <option value="BASIC">BASIC (Standar)</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Durasi Kontrak *</label>
+                      <select
+                        value={editUserForm.subscriptionDuration}
+                        onChange={(e) => {
+                          const dur = e.target.value;
+                          let days = 30;
+                          if (dur === '3 Months') days = 90;
+                          if (dur === '6 Months') days = 180;
+                          if (dur === '12 Months') days = 365;
+                          const start = editUserForm.startDate ? new Date(editUserForm.startDate) : new Date();
+                          const nextEnd = new Date(start.getTime() + days * 24 * 60 * 60 * 1000);
+                          setEditUserForm({
+                            ...editUserForm,
+                            subscriptionDuration: dur,
+                            endDate: nextEnd.toISOString().split('T')[0],
+                          });
+                        }}
+                        className="mt-1 w-full rounded-xl border border-amber-200 bg-white p-2.5 text-xs font-bold text-[#2c1710] dark:border-amber-900/50 dark:bg-[#200c10] dark:text-white"
+                      >
+                        <option value="1 Month">1 Bulan</option>
+                        <option value="3 Months">3 Bulan</option>
+                        <option value="6 Months">6 Bulan</option>
+                        <option value="12 Months">12 Bulan (1 Tahun)</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Tanggal Mulai *</label>
+                      <input
+                        type="date"
+                        required
+                        value={editUserForm.startDate}
+                        onChange={(e) => {
+                          const startStr = e.target.value;
+                          let days = 30;
+                          if (editUserForm.subscriptionDuration === '3 Months') days = 90;
+                          if (editUserForm.subscriptionDuration === '6 Months') days = 180;
+                          if (editUserForm.subscriptionDuration === '12 Months') days = 365;
+                          const start = startStr ? new Date(startStr) : new Date();
+                          const nextEnd = new Date(start.getTime() + days * 24 * 60 * 60 * 1000);
+                          setEditUserForm({
+                            ...editUserForm,
+                            startDate: startStr,
+                            endDate: nextEnd.toISOString().split('T')[0],
+                          });
+                        }}
+                        className="mt-1 w-full rounded-xl border border-amber-200 bg-white p-2.5 text-xs text-[#2c1710] dark:border-amber-900/50 dark:bg-[#200c10] dark:text-white"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Tanggal Selesai *</label>
+                      <input
+                        type="date"
+                        required
+                        value={editUserForm.endDate}
+                        onChange={(e) => setEditUserForm({ ...editUserForm, endDate: e.target.value })}
+                        className="mt-1 w-full rounded-xl border border-amber-200 bg-white p-2.5 text-xs text-[#2c1710] dark:border-amber-900/50 dark:bg-[#200c10] dark:text-white"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Upload Dokumen Kontrak */}
+                  <div className="pt-1">
+                    <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">
+                      Dokumen Kontrak Kerja Sama (Opsional - PDF / DOC / Foto)
+                    </label>
+                    <div className="mt-1.5 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                      <label className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-amber-300 bg-white/80 px-4 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100/60 dark:border-amber-800 dark:bg-[#200c10] dark:text-amber-300 dark:hover:bg-[#2a1015] transition cursor-pointer">
+                        <Upload className="h-3.5 w-3.5" />
+                        <span>{isUploadingContractEditUser ? 'Mengunggah Berkas...' : 'Pilih Berkas Kontrak'}</span>
+                        <input
+                          type="file"
+                          accept=".pdf,.doc,.docx,.jpg,.jpeg,.png"
+                          disabled={isUploadingContractEditUser}
+                          onChange={(e) => {
+                            if (e.target.files && e.target.files[0]) {
+                              handleFileUpload(e.target.files[0], 'EDIT_USER');
+                            }
+                          }}
+                          className="hidden"
+                        />
+                      </label>
+                      {editUserForm.contractFile ? (
+                        <div className="flex flex-1 items-center justify-between rounded-xl bg-emerald-50 px-3 py-2 text-xs text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                          <div className="flex items-center gap-1.5 truncate">
+                            <FileCheck className="h-4 w-4 shrink-0 text-emerald-600" />
+                            <span className="truncate font-mono text-[11px]">{editUserForm.contractFile}</span>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <a
+                              href={editUserForm.contractFile}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-[11px] font-bold underline hover:text-emerald-950"
+                            >
+                              Buka
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => setEditUserForm({ ...editUserForm, contractFile: '' })}
+                              className="text-red-500 hover:text-red-700 cursor-pointer"
+                              title="Hapus berkas"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <span className="text-[11px] text-[#7a5c48] dark:text-[#decbaa] italic">
+                          Belum ada berkas terlampir (bisa ditautkan kapan saja).
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-[#ebdcc4] bg-[#f9f5ed]/70 p-3.5 dark:border-[#45141b] dark:bg-[#200c10]/50 text-xs text-[#7a5c48] dark:text-[#decbaa] flex items-start gap-2.5">
+                  <span className="text-base leading-none">💡</span>
+                  <div>
+                    <strong className="text-[#2c1710] dark:text-white">Akun Pengunjung (Visitor):</strong> Pengguna dengan peran Visitor adalah pembeli tiket dan tidak memerlukan paket subscription SaaS berbayar. Jika akun ini dialihkan ke peran mitra, ubah <strong>Peran (Role)</strong> di atas ke <strong>ORGANIZER</strong> atau <strong>VENDOR</strong> untuk mengonfigurasi paket langganan.
+                  </div>
+                </div>
+              )}
 
               <div className="flex justify-end gap-3 pt-3 border-t border-[#ebdcc4] dark:border-[#45141b]">
                 <button
@@ -5169,10 +5610,17 @@ export const AdminDashboardPage = () => {
                 </button>
                 <button
                   type="submit"
-                  disabled={updateUserMutation.isPending}
-                  className="rounded-xl bg-gradient-to-r from-red-600 to-rose-600 px-6 py-2.5 text-xs font-bold text-white shadow-md hover:from-red-700 hover:to-rose-700 disabled:opacity-50 transition cursor-pointer"
+                  disabled={updateUserMutation.isPending || isUploadingContractEditUser}
+                  className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 px-6 py-2.5 text-xs font-black text-white shadow-md hover:from-red-700 hover:to-rose-700 disabled:opacity-50 transition cursor-pointer"
                 >
-                  {updateUserMutation.isPending ? 'Menyimpan...' : 'Simpan Perubahan'}
+                  {updateUserMutation.isPending ? (
+                    <>
+                      <RotateCcw className="h-3.5 w-3.5 animate-spin" />
+                      <span>Menyimpan Perubahan...</span>
+                    </>
+                  ) : (
+                    <span>Simpan Perubahan</span>
+                  )}
                 </button>
               </div>
             </form>

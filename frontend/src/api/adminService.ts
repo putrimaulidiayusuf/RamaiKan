@@ -262,6 +262,25 @@ export const adminService = {
     });
     return response.data;
   },
+
+  // Platform Payout Management
+  listPayouts: async (page = 1, limit = 10, status = '') => {
+    const response = await apiClient.get<PaginatedResponse<any>>('/admin/payouts', {
+      params: { page, limit, status: status || undefined },
+    });
+    return response.data;
+  },
+
+  approvePayout: async (payoutId: string) => {
+    const response = await apiClient.post<ApiResponse<any>>(`/admin/payouts/${payoutId}/approve`);
+    return response.data;
+  },
+
+  rejectPayout: async (payoutId: string, reason = '') => {
+    const response = await apiClient.post<ApiResponse<any>>(`/admin/payouts/${payoutId}/reject`, { reason });
+    return response.data;
+  },
 };
 
 export default adminService;
+

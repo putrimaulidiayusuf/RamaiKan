@@ -12,6 +12,7 @@ interface EventCardProps {
   onPublish?: (event: Event) => void;
   onComplete: (event: Event) => void;
   onCancel: (event: Event) => void;
+  onDelete?: (event: Event) => void;
 }
 
 export const EventCard: React.FC<EventCardProps> = ({
@@ -24,6 +25,7 @@ export const EventCard: React.FC<EventCardProps> = ({
   onPublish,
   onComplete,
   onCancel,
+  onDelete,
 }) => {
   const placeholder = 'https://via.placeholder.com/400x200?text=No+Banner';
   const bannerUrl = event.bannerUrl || placeholder;
@@ -137,9 +139,18 @@ export const EventCard: React.FC<EventCardProps> = ({
           {event.status !== 'CANCELLED' && event.status !== 'COMPLETED' && (
             <button
               onClick={() => onCancel(event)}
-              className="rounded-xl border border-red-200 bg-red-50/70 hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/30 px-2 py-1.5 text-[11px] font-bold text-red-600 dark:text-red-400 transition cursor-pointer"
+              className="rounded-xl border border-red-200 bg-red-50/70 hover:bg-red-100 dark:border-red-900/60 dark:bg-red-950/30 px-2.5 py-1.5 text-[11px] font-bold text-red-600 dark:text-red-400 transition cursor-pointer"
             >
               Batalkan
+            </button>
+          )}
+          {onDelete && (
+            <button
+              onClick={() => onDelete(event)}
+              className="rounded-xl border border-red-300 bg-red-600 hover:bg-red-700 px-2.5 py-1.5 text-[11px] font-black text-white transition cursor-pointer shadow-xs"
+              title="Hapus Event secara permanen"
+            >
+              🗑️ Hapus
             </button>
           )}
         </div>

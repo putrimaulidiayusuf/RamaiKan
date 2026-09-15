@@ -1,8 +1,8 @@
 // ignore_for_file: deprecated_member_use, use_null_aware_elements
-
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import '../core/constants.dart';
+import '../core/ramainkan_theme.dart';
 import '../models/product_model.dart';
 import '../models/cart_item.dart';
 import '../services/pos_service.dart';
@@ -84,152 +84,230 @@ class _PosCatalogScreenState extends State<PosCatalogScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textPrimary = RamaiKanTheme.textPrimary(isDark);
+    final textSecondary = RamaiKanTheme.textSecondary(isDark);
+    final textMuted = RamaiKanTheme.textMuted(isDark);
+    const coral = RamaiKanTheme.coral;
+
     final currency =
         NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
 
     return Scaffold(
-      backgroundColor: AppConstants.surface,
-      appBar: AppBar(
-        backgroundColor: AppConstants.surfaceCard,
-        title: const Text('Katalog Produk',
-            style: TextStyle(
-                color: AppConstants.textPrimary, fontWeight: FontWeight.w700)),
-        iconTheme: const IconThemeData(color: AppConstants.textPrimary),
-        elevation: 0,
-        bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(56),
-          child: Padding(
-            padding:
-                const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: TextField(
-              style: const TextStyle(color: AppConstants.textPrimary),
-              decoration: InputDecoration(
-                filled: true,
-                fillColor: AppConstants.surface,
-                hintText: 'Cari produk…',
-                hintStyle:
-                    const TextStyle(color: AppConstants.textMuted),
-                prefixIcon: const Icon(Icons.search,
-                    color: AppConstants.textMuted),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12),
-                  borderSide: BorderSide.none,
+      backgroundColor: Colors.transparent,
+      extendBodyBehindAppBar: true,
+      appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(116),
+        child: ClipRRect(
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+            child: Container(
+              color: RamaiKanTheme.card(isDark).withAlpha(isDark ? 165 : 195),
+              child: SafeArea(
+                bottom: false,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AppBar(
+                      backgroundColor: Colors.transparent,
+                      elevation: 0,
+                      centerTitle: false,
+                      iconTheme: IconThemeData(color: textPrimary),
+                      title: Text(
+                        'Katalog Produk POS',
+                        style: TextStyle(
+                          color: textPrimary,
+                          fontWeight: FontWeight.w900,
+                          fontSize: 18,
+                        ),
+                      ),
+                      actions: [
+                        IconButton(
+                          icon: const Icon(Icons.refresh_rounded, color: coral),
+                          onPressed: _loadProducts,
+                          tooltip: 'Segarkan Produk',
+                        ),
+                      ],
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                      child: Container(
+                        height: 42,
+                        decoration: BoxDecoration(
+                          color: RamaiKanTheme.cardInner(isDark).withAlpha(190),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: RamaiKanTheme.border(isDark).withAlpha(160)),
+                        ),
+                        child: TextField(
+                          style: TextStyle(color: textPrimary, fontSize: 13),
+                          decoration: InputDecoration(
+                            hintText: 'Cari nama produk...',
+                            hintStyle: TextStyle(color: textMuted, fontSize: 13),
+                            prefixIcon: Icon(Icons.search_rounded, color: textMuted, size: 20),
+                            border: InputBorder.none,
+                            contentPadding: const EdgeInsets.symmetric(vertical: 10),
+                          ),
+                          onChanged: (v) => setState(() => _search = v),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-                contentPadding: const EdgeInsets.symmetric(vertical: 12),
               ),
-              onChanged: (v) => setState(() => _search = v),
             ),
           ),
         ),
       ),
-      body: _loading
-          ? const Center(
-              child: CircularProgressIndicator(color: AppConstants.primary))
-          : _error != null
-              ? Center(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      const Icon(Icons.error_outline,
-                          color: AppConstants.error, size: 48),
-                      const SizedBox(height: 12),
-                      Text(_error!,
-                          style: const TextStyle(
-                              color: AppConstants.textSecondary)),
-                      const SizedBox(height: 16),
-                      ElevatedButton(
-                        style: ElevatedButton.styleFrom(
-                            backgroundColor: AppConstants.primary),
-                        onPressed: _loadProducts,
-                        child: const Text('Coba Lagi',
-                            style: TextStyle(color: Colors.white)),
-                      ),
-                    ],
-                  ),
-                )
-              : _filtered.isEmpty
-                  ? const Center(
-                      child: Text('Tidak ada produk tersedia',
-                          style: TextStyle(color: AppConstants.textSecondary)))
-                  : GridView.builder(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 140),
-                      gridDelegate:
-                          const SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: 2,
-                        crossAxisSpacing: 12,
-                        mainAxisSpacing: 12,
-                        childAspectRatio: 0.75,
-                      ),
-                      itemCount: _filtered.length,
-                      itemBuilder: (_, i) {
-                        final product = _filtered[i];
-                        final cartItem = _cart[product.id];
-                        final qty = cartItem?.quantity ?? 0;
-                        return _ProductCard(
-                          product: product,
-                          quantity: qty,
-                          onAdd: product.isAvailable
-                              ? () => _addToCart(product)
-                              : null,
-                          onRemove:
-                              qty > 0 ? () => _removeFromCart(product.id) : null,
-                        );
-                      },
-                    ),
-      bottomNavigationBar: _cartCount > 0
-          ? Container(
-              color: AppConstants.surfaceCard,
-              padding: const EdgeInsets.all(16),
-              child: SafeArea(
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppConstants.primary,
-                    minimumSize: const Size(double.infinity, 54),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                  ),
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
-                        builder: (_) => CartCheckoutScreen(
-                          cartItems: _cart.values.toList(),
+      body: RamaiKanBackground(
+        isDark: isDark,
+        child: SafeArea(
+          child: _loading
+              ? const Center(child: CircularProgressIndicator(color: coral))
+              : _error != null
+                  ? Center(
+                      child: GlassCard(
+                        borderRadius: 24,
+                        padding: const EdgeInsets.all(28),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.error_outline_rounded, color: Color(0xFFEF4444), size: 48),
+                            const SizedBox(height: 12),
+                            Text(
+                              _error!,
+                              style: TextStyle(color: textSecondary, fontSize: 13),
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 16),
+                            ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: coral,
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                              ),
+                              onPressed: _loadProducts,
+                              child: const Text('Coba Lagi', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                            ),
+                          ],
                         ),
                       ),
-                    );
-                  },
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(Icons.shopping_cart_rounded,
-                              color: Colors.white),
-                          const SizedBox(width: 8),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 8, vertical: 2),
-                            decoration: BoxDecoration(
-                              color: Colors.white.withOpacity(0.25),
-                              borderRadius: BorderRadius.circular(10),
+                    )
+                  : _filtered.isEmpty
+                      ? Center(
+                          child: GlassCard(
+                            borderRadius: 22,
+                            padding: const EdgeInsets.all(28),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.fastfood_rounded, color: textMuted, size: 48),
+                                const SizedBox(height: 12),
+                                Text(
+                                  'Tidak Ada Produk Ditemukan',
+                                  style: TextStyle(color: textPrimary, fontWeight: FontWeight.bold, fontSize: 15),
+                                ),
+                              ],
                             ),
-                            child: Text(
-                              '$_cartCount item',
-                              style: const TextStyle(
-                                  color: Colors.white,
-                                  fontWeight: FontWeight.w700),
-                            ),
+                          ),
+                        )
+                      : GridView.builder(
+                          padding: const EdgeInsets.fromLTRB(16, 60, 16, 120),
+                          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 2,
+                            crossAxisSpacing: 12,
+                            mainAxisSpacing: 12,
+                            childAspectRatio: 0.72,
+                          ),
+                          itemCount: _filtered.length,
+                          itemBuilder: (_, i) {
+                            final product = _filtered[i];
+                            final cartItem = _cart[product.id];
+                            final qty = cartItem?.quantity ?? 0;
+                            return _ProductCard(
+                              product: product,
+                              quantity: qty,
+                              onAdd: product.isAvailable ? () => _addToCart(product) : null,
+                              onRemove: qty > 0 ? () => _removeFromCart(product.id) : null,
+                            );
+                          },
+                        ),
+        ),
+      ),
+      bottomNavigationBar: _cartCount > 0
+          ? Container(
+              margin: const EdgeInsets.all(16),
+              child: GlassCard(
+                borderRadius: 22,
+                padding: const EdgeInsets.all(8),
+                customBgColor: const Color(0xFF1C0D11).withAlpha(isDark ? 230 : 210),
+                customBorderColor: coral.withAlpha(180),
+                borderWidth: 1.5,
+                child: SafeArea(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () {
+                      Navigator.of(context).push(
+                        MaterialPageRoute(
+                          builder: (_) => CartCheckoutScreen(
+                            cartItems: _cart.values.toList(),
+                          ),
+                        ),
+                      );
+                    },
+                    child: Container(
+                      height: 54,
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      decoration: BoxDecoration(
+                        gradient: RamaiKanTheme.primaryGradient,
+                        borderRadius: BorderRadius.circular(16),
+                        boxShadow: [
+                          BoxShadow(
+                            color: coral.withAlpha(90),
+                            blurRadius: 14,
+                            offset: const Offset(0, 4),
                           ),
                         ],
                       ),
-                      Text(
-                        currency.format(_cartTotal),
-                        style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w800,
-                            fontSize: 16),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            children: [
+                              const Icon(Icons.shopping_bag_rounded, color: Colors.white, size: 22),
+                              const SizedBox(width: 10),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withAlpha(50),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: Text(
+                                  '$_cartCount item',
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w800,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                          Row(
+                            children: [
+                              Text(
+                                currency.format(_cartTotal),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w900,
+                                  fontSize: 16,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              const Icon(Icons.arrow_forward_rounded, color: Colors.white, size: 20),
+                            ],
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -254,60 +332,51 @@ class _ProductCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final currency =
         NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
     final outOfStock = !product.isAvailable || product.stock == 0;
+    const coral = RamaiKanTheme.coral;
 
-    return Container(
-      decoration: BoxDecoration(
-        color: AppConstants.surfaceCard,
-        borderRadius: BorderRadius.circular(16),
-        border: quantity > 0
-            ? Border.all(color: AppConstants.primary, width: 2)
-            : Border.all(color: Colors.transparent),
-      ),
+    return GlassCard(
+      borderRadius: 20,
+      padding: EdgeInsets.zero,
+      customBorderColor: quantity > 0 ? coral.withAlpha(200) : null,
+      borderWidth: quantity > 0 ? 1.8 : 1.0,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            child: Container(
-              decoration: BoxDecoration(
-                color: AppConstants.surface,
-                borderRadius:
-                    const BorderRadius.vertical(top: Radius.circular(14)),
-              ),
-              child: Stack(
-                children: [
-                  Center(
-                    child: product.imageUrl != null
-                        ? Image.network(
-                            product.imageUrl!,
-                            fit: BoxFit.cover,
-                            errorBuilder: (_, __, ___) => const Icon(
-                              Icons.fastfood_rounded,
-                              color: AppConstants.textMuted,
-                              size: 48,
-                            ),
-                          )
-                        : const Icon(Icons.fastfood_rounded,
-                            color: AppConstants.textMuted, size: 48),
-                  ),
-                  if (outOfStock)
-                    Container(
-                      decoration: BoxDecoration(
-                        color: Colors.black.withOpacity(0.6),
-                        borderRadius: const BorderRadius.vertical(
-                            top: Radius.circular(14)),
-                      ),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ClipRRect(
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+                  child: product.imageUrl != null
+                      ? Image.network(
+                          product.imageUrl!,
+                          fit: BoxFit.cover,
+                          errorBuilder: (_, __, ___) => Container(
+                            color: RamaiKanTheme.cardInner(isDark),
+                            child: const Icon(Icons.fastfood_rounded, color: RamaiKanTheme.coral, size: 40),
+                          ),
+                        )
+                      : Container(
+                          color: RamaiKanTheme.cardInner(isDark),
+                          child: const Icon(Icons.fastfood_rounded, color: RamaiKanTheme.coral, size: 40),
+                        ),
+                ),
+                if (outOfStock)
+                  ClipRRect(
+                    borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+                    child: Container(
+                      color: Colors.black.withAlpha(160),
                       child: const Center(
-                        child: Text('Habis',
-                            style: TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700)),
+                        child: Text('Stok Habis', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
                       ),
                     ),
-                ],
-              ),
+                  ),
+              ],
             ),
           ),
           Padding(
@@ -317,41 +386,44 @@ class _ProductCard extends StatelessWidget {
               children: [
                 Text(
                   product.name,
-                  style: const TextStyle(
-                    color: AppConstants.textPrimary,
-                    fontWeight: FontWeight.w700,
+                  style: TextStyle(
+                    color: RamaiKanTheme.textPrimary(isDark),
+                    fontWeight: FontWeight.w800,
                     fontSize: 13,
                   ),
-                  maxLines: 2,
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 2),
                 Text(
                   currency.format(product.price),
                   style: const TextStyle(
-                      color: AppConstants.primary,
-                      fontWeight: FontWeight.w800,
-                      fontSize: 13),
+                    color: coral,
+                    fontWeight: FontWeight.w900,
+                    fontSize: 13,
+                  ),
                 ),
                 const SizedBox(height: 6),
                 Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     _QtyButton(
                       icon: Icons.remove,
                       onTap: onRemove,
+                      isDark: isDark,
                     ),
-                    const SizedBox(width: 8),
                     Text(
                       '$quantity',
-                      style: const TextStyle(
-                          color: AppConstants.textPrimary,
-                          fontWeight: FontWeight.w800,
-                          fontSize: 14),
+                      style: TextStyle(
+                        color: RamaiKanTheme.textPrimary(isDark),
+                        fontWeight: FontWeight.w900,
+                        fontSize: 14,
+                      ),
                     ),
-                    const SizedBox(width: 8),
                     _QtyButton(
                       icon: Icons.add,
                       onTap: outOfStock ? null : onAdd,
+                      isDark: isDark,
                     ),
                   ],
                 ),
@@ -367,8 +439,9 @@ class _ProductCard extends StatelessWidget {
 class _QtyButton extends StatelessWidget {
   final IconData icon;
   final VoidCallback? onTap;
+  final bool isDark;
 
-  const _QtyButton({required this.icon, this.onTap});
+  const _QtyButton({required this.icon, this.onTap, required this.isDark});
 
   @override
   Widget build(BuildContext context) {
@@ -376,23 +449,23 @@ class _QtyButton extends StatelessWidget {
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 150),
-        width: 28,
-        height: 28,
+        width: 30,
+        height: 30,
         decoration: BoxDecoration(
           color: onTap != null
-              ? AppConstants.primary.withOpacity(0.15)
-              : AppConstants.surface,
-          borderRadius: BorderRadius.circular(8),
+              ? RamaiKanTheme.coral.withAlpha(isDark ? 40 : 25)
+              : RamaiKanTheme.cardInner(isDark).withAlpha(100),
+          borderRadius: BorderRadius.circular(9),
           border: Border.all(
             color: onTap != null
-                ? AppConstants.primary.withOpacity(0.5)
-                : AppConstants.textMuted.withOpacity(0.3),
+                ? RamaiKanTheme.coral.withAlpha(140)
+                : RamaiKanTheme.border(isDark).withAlpha(100),
           ),
         ),
         child: Icon(
           icon,
           size: 16,
-          color: onTap != null ? AppConstants.primary : AppConstants.textMuted,
+          color: onTap != null ? RamaiKanTheme.coral : RamaiKanTheme.textMuted(isDark),
         ),
       ),
     );

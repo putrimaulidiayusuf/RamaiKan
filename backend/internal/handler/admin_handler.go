@@ -3,6 +3,7 @@ package handler
 import (
 	crand "crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -134,6 +135,7 @@ func (h *AdminHandler) GetDashboardOverview(c *gin.Context) {
 	h.db.Table("events").Joins("JOIN organizers ON organizers.id = events.organizer_id").Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").Where("events.promotion_status = ? AND events.deleted_at IS NULL", model.PromotionStatusRequested).Count(&pendingPromotionRequests)
 
 	// 7. Subscriptions: total, active, expired, expiring soon
+	h.reconcileMissingSubscriptions()
 	h.db.Table("subscriptions").Joins("JOIN users ON users.id = subscriptions.user_id AND users.deleted_at IS NULL").Count(&totalSubscriptions)
 	h.db.Table("subscriptions").Joins("JOIN users ON users.id = subscriptions.user_id AND users.deleted_at IS NULL").Where("subscriptions.status = ?", model.SubscriptionStatusActive).Count(&activeSubscriptions)
 	h.db.Table("subscriptions").Joins("JOIN users ON users.id = subscriptions.user_id AND users.deleted_at IS NULL").Where("subscriptions.status = ?", model.SubscriptionStatusExpired).Count(&expiredSubscriptions)
@@ -1019,6 +1021,7 @@ func (h *AdminHandler) DeleteVenue(c *gin.Context) {
 // ListSubscriptions returns a paginated list of all platform subscriptions.
 // GET /admin/subscriptions
 func (h *AdminHandler) ListSubscriptions(c *gin.Context) {
+	h.reconcileMissingSubscriptions()
 	page, limit := parsePage(c)
 	statusFilter := strings.TrimSpace(c.Query("status"))
 	typeFilter := strings.TrimSpace(c.Query("accountType"))
@@ -1606,13 +1609,24 @@ type CreateUserRequest struct {
 
 // UpdateUserRequest defines body for editing user details or status.
 type UpdateUserRequest struct {
-	Name       *string `json:"name"`
-	Email      *string `json:"email"`
-	Phone      *string `json:"phone"`
-	Password   *string `json:"password"`
-	Role       *string `json:"role"`
-	Status     *string `json:"status"`
-	AccessCode *string `json:"accessCode"`
+	Name                 *string `json:"name"`
+	Email                *string `json:"email"`
+	Phone                *string `json:"phone"`
+	Password             *string `json:"password"`
+	Role                 *string `json:"role"`
+	Status               *string `json:"status"`
+	AccessCode           *string `json:"accessCode"`
+	SubscriptionPlan     *string `json:"subscriptionPlan"`
+	SubscriptionDuration *string `json:"subscriptionDuration"`
+	StartDate            *string `json:"startDate"`
+	EndDate              *string `json:"endDate"`
+	ContractFile         *string `json:"contractFile"`
+}
+
+// UserWithSubscriptionDTO holds user info combined with latest subscription.
+type UserWithSubscriptionDTO struct {
+	model.User
+	Subscription *model.Subscription `json:"subscription,omitempty"`
 }
 
 // ListUsers lists all registered users with pagination, role filter, status filter, and keyword search.
@@ -1660,9 +1674,23 @@ func (h *AdminHandler) ListUsers(c *gin.Context) {
 		return
 	}
 
+	items := make([]UserWithSubscriptionDTO, 0, len(users))
+	for _, u := range users {
+		var sub model.Subscription
+		errSub := h.db.Where("user_id = ?", u.ID).Order("created_at DESC").First(&sub).Error
+		var subPtr *model.Subscription
+		if errSub == nil {
+			subPtr = &sub
+		}
+		items = append(items, UserWithSubscriptionDTO{
+			User:         u,
+			Subscription: subPtr,
+		})
+	}
+
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"data":    users,
+		"data":    items,
 		"pagination": gin.H{
 			"page":       page,
 			"limit":      limit,
@@ -1925,9 +1953,19 @@ func (h *AdminHandler) GetUser(c *gin.Context) {
 		return
 	}
 
+	var sub model.Subscription
+	errSub := h.db.Where("user_id = ?", user.ID).Order("created_at DESC").First(&sub).Error
+	var subPtr *model.Subscription
+	if errSub == nil {
+		subPtr = &sub
+	}
+
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"data":    user,
+		"data": UserWithSubscriptionDTO{
+			User:         user,
+			Subscription: subPtr,
+		},
 	})
 }
 
@@ -2088,12 +2126,130 @@ func (h *AdminHandler) UpdateUser(c *gin.Context) {
 		return
 	}
 
+	// Manage SaaS Subscription for Organizer or Vendor
+	if user.Role == model.RoleOrganizer || user.Role == model.RoleVendor {
+		var sub model.Subscription
+		errSub := h.db.Where("user_id = ?", user.ID).Order("created_at DESC").First(&sub).Error
+
+		plan := "PRO"
+		if req.SubscriptionPlan != nil && strings.TrimSpace(*req.SubscriptionPlan) != "" {
+			plan = strings.TrimSpace(*req.SubscriptionPlan)
+		} else if errSub == nil && sub.Plan != "" {
+			plan = sub.Plan
+		}
+
+		dur := "1 Month"
+		if req.SubscriptionDuration != nil && strings.TrimSpace(*req.SubscriptionDuration) != "" {
+			dur = strings.TrimSpace(*req.SubscriptionDuration)
+		} else if errSub == nil && sub.ContractDuration != nil && *sub.ContractDuration != "" {
+			dur = *sub.ContractDuration
+		}
+
+		now := time.Now()
+		startDate := parseFlexibleDate(req.StartDate)
+		if startDate == nil {
+			if errSub == nil && sub.StartDate != nil {
+				startDate = sub.StartDate
+			} else {
+				startDate = &now
+			}
+		}
+
+		endDate := parseFlexibleDate(req.EndDate)
+		if endDate == nil {
+			if errSub == nil && sub.EndDate != nil {
+				endDate = sub.EndDate
+			} else {
+				var days int
+				switch dur {
+				case "1 Month", "1 Bulan":
+					days = 30
+				case "3 Months", "3 Bulan":
+					days = 90
+				case "6 Months", "6 Bulan":
+					days = 180
+				case "12 Months", "12 Bulan", "1 Year", "1 Tahun":
+					days = 365
+				default:
+					days = 30
+				}
+				calcEnd := startDate.AddDate(0, 0, days)
+				endDate = &calcEnd
+			}
+		}
+
+		accountType := "ORGANIZER"
+		if user.Role == model.RoleVendor {
+			accountType = "VENDOR"
+		}
+
+		subStatus := model.SubscriptionStatusActive
+		if user.Status != model.StatusActive {
+			subStatus = model.SubscriptionStatusInactive
+		} else if endDate != nil && endDate.Before(now) {
+			subStatus = model.SubscriptionStatusExpired
+		}
+
+		if errSub == nil {
+			updates := map[string]interface{}{
+				"account_type":      accountType,
+				"plan":              plan,
+				"contract_duration": dur,
+				"start_date":        startDate,
+				"end_date":          endDate,
+				"status":            subStatus,
+				"updated_at":        now,
+			}
+			if req.ContractFile != nil {
+				updates["contract_file"] = req.ContractFile
+			}
+			_ = h.db.Model(&sub).Updates(updates).Error
+		} else {
+			tenantID := user.TenantID
+			if tenantID == nil || *tenantID == "" {
+				var masterTenant model.Tenant
+				if h.db.Order("created_at ASC").First(&masterTenant).Error == nil {
+					tenantID = &masterTenant.ID
+				}
+			}
+			newSub := model.Subscription{
+				ID:               uuid.New().String(),
+				TenantID:         tenantID,
+				UserID:           &user.ID,
+				AccountType:      accountType,
+				Plan:             plan,
+				ContractDuration: &dur,
+				StartDate:        startDate,
+				EndDate:          endDate,
+				ContractFile:     req.ContractFile,
+				Status:           subStatus,
+				CreatedAt:        now,
+				UpdatedAt:        now,
+			}
+			_ = h.db.Create(&newSub).Error
+		}
+	} else if user.Role == model.RoleVisitor {
+		// Inactivate active subscription if user role is VISITOR
+		_ = h.db.Model(&model.Subscription{}).Where("user_id = ? AND status = ?", user.ID, model.SubscriptionStatusActive).
+			Update("status", model.SubscriptionStatusInactive).Error
+	}
+
 	h.recordAuditLog(c, "USER_UPDATED", "USER", &user.ID,
 		fmt.Sprintf("Super Admin memperbarui data pengguna: %s (%s)", user.Name, user.Email))
 
+	var latestSub model.Subscription
+	errSub := h.db.Where("user_id = ?", user.ID).Order("created_at DESC").First(&latestSub).Error
+	var latestSubPtr *model.Subscription
+	if errSub == nil {
+		latestSubPtr = &latestSub
+	}
+
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
-		"data":    user,
+		"data": UserWithSubscriptionDTO{
+			User:         user,
+			Subscription: latestSubPtr,
+		},
 		"message": "Data pengguna berhasil diperbarui!",
 	})
 }
@@ -2670,9 +2826,10 @@ func (h *AdminHandler) ListAdminRevenue(c *gin.Context) {
 
 	query := h.db.Model(&model.WalletTransaction{}).Where("wallet_id = ?", wallet.ID)
 
-	if category == "ORGANIZER" {
+	switch category {
+	case "ORGANIZER":
 		query = query.Where("reference_type = 'ORDER' OR description LIKE '%tiket%' OR description LIKE '%organizer%'")
-	} else if category == "VENDOR" {
+	case "VENDOR":
 		query = query.Where("reference_type = 'BOOTH_TRANSACTION' OR description LIKE '%vendor%' OR description LIKE '%booth%'")
 	}
 
@@ -2776,6 +2933,175 @@ func (h *AdminHandler) ListAdminRevenue(c *gin.Context) {
 		},
 	})
 }
+
+// ListPayouts handles GET /api/v1/admin/payouts
+func (h *AdminHandler) ListPayouts(c *gin.Context) {
+	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "10"))
+	statusFilter := c.Query("status")
+
+	if page < 1 {
+		page = 1
+	}
+	if limit < 1 || limit > 100 {
+		limit = 10
+	}
+
+	query := h.db.Model(&model.EventPayout{})
+	if statusFilter != "" {
+		query = query.Where("status = ?", statusFilter)
+	}
+
+	var totalItems int64
+	if err := query.Count(&totalItems).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal menghitung jumlah payout.")
+		return
+	}
+
+	offset := (page - 1) * limit
+	var payouts []model.EventPayout
+	if err := query.Preload("Event").Order("requested_at DESC").Limit(limit).Offset(offset).Find(&payouts).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal memuat data payout.")
+		return
+	}
+
+	type PayoutListItem struct {
+		ID                 string       `json:"id"`
+		TenantID           string       `json:"tenantId"`
+		OrganizerID        string       `json:"organizerId"`
+		OrganizerName      string       `json:"organizerName"`
+		EventID            string       `json:"eventId"`
+		EventTitle         string       `json:"eventTitle"`
+		Amount             float64      `json:"amount"`
+		DestinationBank    string       `json:"destinationBank"`
+		DestinationAccount string       `json:"destinationAccount"`
+		Status             string       `json:"status"`
+		Notes              *string      `json:"notes,omitempty"`
+		RequestedAt        time.Time    `json:"requestedAt"`
+		ProcessedAt        *time.Time   `json:"processedAt,omitempty"`
+		CreatedAt          time.Time    `json:"createdAt"`
+		Event              *model.Event `json:"event,omitempty"`
+	}
+
+	items := make([]PayoutListItem, 0, len(payouts))
+	for _, p := range payouts {
+		evTitle := "-"
+		if p.Event != nil {
+			evTitle = p.Event.Title
+		}
+		orgName := "Organizer"
+		var org model.Organizer
+		if err := h.db.Where("id = ?", p.OrganizerID).First(&org).Error; err == nil && org.CompanyName != "" {
+			orgName = org.CompanyName
+		}
+
+		items = append(items, PayoutListItem{
+			ID:                 p.ID,
+			TenantID:           p.TenantID,
+			OrganizerID:        p.OrganizerID,
+			OrganizerName:      orgName,
+			EventID:            p.EventID,
+			EventTitle:         evTitle,
+			Amount:             p.Amount,
+			DestinationBank:    p.DestinationBank,
+			DestinationAccount: p.DestinationAccount,
+			Status:             p.Status,
+			Notes:              p.Notes,
+			RequestedAt:        p.RequestedAt,
+			ProcessedAt:        p.ProcessedAt,
+			CreatedAt:          p.CreatedAt,
+			Event:              p.Event,
+		})
+	}
+
+	totalPages := int(math.Ceil(float64(totalItems) / float64(limit)))
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    items,
+		"pagination": gin.H{
+			"totalItems":  totalItems,
+			"totalPages":  totalPages,
+			"currentPage": page,
+			"pageSize":    limit,
+		},
+	})
+}
+
+// ApprovePayout handles POST /api/v1/admin/payouts/:id/approve
+func (h *AdminHandler) ApprovePayout(c *gin.Context) {
+	payoutID := c.Param("id")
+
+	var payout model.EventPayout
+	if err := h.db.Preload("Event").Where("id = ?", payoutID).First(&payout).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			h.respondError(c, http.StatusNotFound, "NOT_FOUND", "Pengajuan payout tidak ditemukan.")
+			return
+		}
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal mencari data payout.")
+		return
+	}
+
+	if payout.Status == model.PayoutStatusApproved {
+		h.respondError(c, http.StatusBadRequest, "ALREADY_APPROVED", "Payout ini sudah disetujui sebelumnya.")
+		return
+	}
+
+	now := time.Now()
+	payout.Status = model.PayoutStatusApproved
+	payout.ProcessedAt = &now
+
+	if err := h.db.Save(&payout).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal menyetujui payout: "+err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "Pengajuan payout berhasil disetujui dan dicairkan.",
+		"data":    payout,
+	})
+}
+
+// RejectPayout handles POST /api/v1/admin/payouts/:id/reject
+func (h *AdminHandler) RejectPayout(c *gin.Context) {
+	payoutID := c.Param("id")
+
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	_ = c.ShouldBindJSON(&req)
+
+	var payout model.EventPayout
+	if err := h.db.Preload("Event").Where("id = ?", payoutID).First(&payout).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			h.respondError(c, http.StatusNotFound, "NOT_FOUND", "Pengajuan payout tidak ditemukan.")
+			return
+		}
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal mencari data payout.")
+		return
+	}
+
+	now := time.Now()
+	payout.Status = model.PayoutStatusFailed
+	payout.ProcessedAt = &now
+	if req.Reason != "" {
+		note := "Ditolak: " + req.Reason
+		payout.Notes = &note
+	}
+
+	if err := h.db.Save(&payout).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal menolak payout: "+err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "Pengajuan payout telah ditolak.",
+		"data":    payout,
+	})
+}
+
 
 
 

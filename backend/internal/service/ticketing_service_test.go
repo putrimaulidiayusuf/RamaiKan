@@ -386,6 +386,10 @@ func (m *MockTicketingUserRepository) FindStaffByUserID(userID string) (*model.O
 	return nil, nil
 }
 
+func (m *MockTicketingUserRepository) FindStaffByCode(staffCode string) (*model.OrganizerStaff, error) {
+	return nil, nil
+}
+
 func (m *MockTicketingUserRepository) FindLatestSubscriptionByUserID(userID string) (*model.Subscription, error) {
 	return nil, nil
 }

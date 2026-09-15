@@ -104,11 +104,13 @@ func main() {
 			existingUser.Password = string(hashedPassword)
 			existingUser.Role = acc.Role
 			existingUser.Status = model.StatusActive
+			existingUser.DeletedAt = nil
 			existingUser.TenantID = tenantID
 
 			if err := db.Save(existingUser).Error; err != nil {
 				log.Fatalf("Failed to update user %s: %v", acc.Email, err)
 			}
+			db.Exec("UPDATE users SET deleted_at = NULL, status = 'ACTIVE' WHERE id = ?", existingUser.ID)
 			targetUser = existingUser
 			fmt.Printf("[UPDATED]  User %-15s | Email: %-20s | Role: %-12s\n", acc.Name, acc.Email, acc.Role)
 		} else {
@@ -144,26 +146,56 @@ func main() {
 			var vendorCount int64
 			db.Table("vendors").Where("owner_id = ?", targetUser.ID).Count(&vendorCount)
 			if vendorCount == 0 {
+				var org model.Organizer
+				orgID := defaultOrganizerID
+				if err := db.First(&org).Error; err == nil {
+					orgID = org.ID
+				}
 				vID := uuid.New().String()
 				db.Exec("INSERT INTO vendors (id, tenant_id, organizer_id, owner_id, name, type, status) VALUES (?, ?, ?, ?, ?, ?, ?)",
-					vID, defaultTenantID, defaultOrganizerID, targetUser.ID, acc.Name+" Stall", "FOOD", "ACTIVE")
+					vID, defaultTenantID, orgID, targetUser.ID, acc.Name+" Stall", "FOOD", "ACTIVE")
 				fmt.Printf("           -> Linked Vendor profile (%s)\n", vID)
 			}
 		} else if acc.Role == model.RoleGateStaff {
 			var staffCount int64
 			db.Table("organizer_staffs").Where("user_id = ?", targetUser.ID).Count(&staffCount)
 			if staffCount == 0 {
-				sID := uuid.New().String()
-				db.Exec("INSERT INTO organizer_staffs (id, organizer_id, user_id, position, status) VALUES (?, ?, ?, ?, ?)",
-					sID, defaultOrganizerID, targetUser.ID, "Gate Staff", "ACTIVE")
-				fmt.Printf("           -> Linked Gate Staff profile (%s)\n", sID)
+				var org model.Organizer
+				if err := db.First(&org).Error; err == nil {
+					sID := uuid.New().String()
+					db.Exec("INSERT INTO organizer_staffs (id, organizer_id, user_id, staff_code, position, status) VALUES (?, ?, ?, 'STAFF-001', 'Gate Staff', 'ACTIVE')",
+						sID, org.ID, targetUser.ID)
+					fmt.Printf("           -> Linked Gate Staff profile (%s)\n", sID)
+				}
+			} else {
+				db.Exec("UPDATE organizer_staffs SET staff_code = 'STAFF-001', status = 'ACTIVE' WHERE user_id = ?", targetUser.ID)
+			}
+		}
+
+		// Ensure active subscription for Organizer and Vendor
+		if acc.Role == model.RoleOrganizer || acc.Role == model.RoleVendor {
+			var subCount int64
+			db.Table("subscriptions").Where("user_id = ? AND status = 'ACTIVE'", targetUser.ID).Count(&subCount)
+			if subCount == 0 {
+				subID := uuid.New().String()
+				db.Exec("INSERT INTO subscriptions (id, tenant_id, user_id, account_type, plan, status, start_date, end_date, created_at, updated_at) VALUES (?, ?, ?, ?, 'ENTERPRISE', 'ACTIVE', NOW(), DATE_ADD(NOW(), INTERVAL 1 YEAR), NOW(), NOW())",
+					subID, defaultTenantID, targetUser.ID, acc.Role)
+				fmt.Printf("           -> Activated Enterprise Subscription (%s)\n", subID)
+			} else {
+				db.Exec("UPDATE subscriptions SET status = 'ACTIVE', end_date = DATE_ADD(NOW(), INTERVAL 1 YEAR) WHERE user_id = ?", targetUser.ID)
 			}
 		}
 
 		// Verify Auth Login via AuthService
+		var staffCode *string
+		if acc.Role == model.RoleGateStaff {
+			code := "STAFF-001"
+			staffCode = &code
+		}
 		loginResp, err := authSvc.Login(&service.LoginRequest{
-			Email:    acc.Email,
-			Password: acc.Password,
+			Email:     acc.Email,
+			Password:  acc.Password,
+			StaffCode: staffCode,
 		})
 		if err != nil {
 			log.Fatalf("FAILED Login Verification for %s: %v", acc.Email, err)

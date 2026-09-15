@@ -125,14 +125,20 @@ type CashierService interface {
 
 	// Vendor Reporting
 	GetVendorSalesReport(vendorUserID string) (*VendorSalesReportResponse, error)
+	SetWalletRepository(repo repository.WalletRepository)
 }
 
 type cashierService struct {
 	cashierRepo repository.CashierRepository
 	userRepo    repository.UserRepository
 	vendorRepo  repository.VendorRepository
+	walletRepo  repository.WalletRepository
 	authSvc     AuthService
 	cfg         *config.Config
+}
+
+func (s *cashierService) SetWalletRepository(repo repository.WalletRepository) {
+	s.walletRepo = repo
 }
 
 func NewCashierService(
@@ -734,6 +740,40 @@ func (s *cashierService) ConfirmVisitorPayment(orderID string) (*model.PosOrder,
 
 	order.Status = model.PosOrderStatusCompleted
 	order.ConfirmedAt = &now
+
+	// 1. Record BoothTransaction for booth sales metrics
+	boothTxID := uuid.NewString()
+	boothTx := &model.BoothTransaction{
+		ID:                  boothTxID,
+		BoothID:             order.BoothID,
+		Amount:              order.TotalAmount,
+		Type:                model.BoothTxTypePurchase,
+		Status:              model.BoothTxStatusCompleted,
+		CreatedAt:           now,
+		UpdatedAt:           now,
+	}
+	_ = s.vendorRepo.CreateBoothTransaction(boothTx)
+
+	// 2. Credit Vendor's wallet
+	if s.walletRepo != nil {
+		if vendor, err := s.vendorRepo.FindVendorByID(order.VendorID); err == nil && vendor != nil {
+			desc := fmt.Sprintf("Penjualan Kasir POS (%s) - Ref #%s", order.OrderNumber, order.PaymentReference)
+			if vendor.OwnerID != nil && *vendor.OwnerID != "" {
+				if wallet, err := s.walletRepo.GetOrCreateWallet(*vendor.OwnerID); err == nil && wallet != nil {
+					_, _ = s.walletRepo.UpdateWalletBalanceWithTx(
+						wallet.ID,
+						order.TotalAmount,
+						model.TxTypePayment,
+						model.RefTypeBoothTransaction,
+						boothTxID,
+						desc,
+						model.TxStatusCompleted,
+					)
+				}
+			}
+		}
+	}
+
 	return order, nil
 }
 

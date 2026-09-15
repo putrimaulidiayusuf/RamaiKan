@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useWallet, useWalletTransactions, useTopUpWallet, useRefundWallet } from '../../hooks/useCashless';
-import { formatCurrency } from '../../utils';
+import { formatCurrency, openMidtransSnap, loadMidtransSnapScript } from '../../utils';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   Wallet as WalletIcon, ArrowUpRight, ArrowDownLeft, RefreshCw,
   PlusCircle, AlertCircle, X, ChevronLeft, ChevronRight,
-  QrCode
+  QrCode, ShieldCheck
 } from 'lucide-react';
 import type { WalletTxType } from '../../types';
 
@@ -42,18 +42,40 @@ export const WalletPage = () => {
   const transactions = txData?.data || [];
   const pagination = txData?.pagination;
 
+  // Preload Midtrans Snap SDK script
+  useEffect(() => {
+    loadMidtransSnapScript();
+  }, []);
+
   const handleTopUpSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const idempotencyKey = `topup_${Date.now()}`;
     topUpMutation.mutate(
       { payload: { amount: Number(topUpAmount), paymentMethod: topUpMethod }, idempotencyKey },
       {
-        onSuccess: (data: { paymentUrl?: string }) => {
-          if (data?.paymentUrl) {
+        onSuccess: async (data) => {
+          if (data?.snapToken) {
+            setShowTopUpModal(false);
+            await openMidtransSnap(data.snapToken, {
+              onSuccess: () => {
+                refetchWallet();
+                alert('Top-Up saldo berhasil diproses!');
+              },
+              onPending: () => {
+                refetchWallet();
+              },
+              onError: () => {
+                alert('Pembayaran Midtrans gagal atau dibatalkan.');
+              },
+              onClose: () => {
+                refetchWallet();
+              },
+            });
+          } else if (data?.paymentUrl) {
             window.open(data.paymentUrl, '_blank');
+            setShowTopUpModal(false);
+            refetchWallet();
           }
-          setShowTopUpModal(false);
-          refetchWallet();
         },
       }
     );
@@ -280,6 +302,16 @@ export const WalletPage = () => {
                 <option value="VIRTUAL_ACCOUNT">Virtual Account Bank</option>
                 <option value="CREDIT_CARD">Kartu Kredit / Debit</option>
               </select>
+            </div>
+
+            <div className="rounded-xl border border-amber-200/80 bg-amber-50/60 p-3 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200 flex items-center space-x-3">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-red-600 text-white font-black text-xs shadow-xs">
+                <ShieldCheck className="h-4 w-4" />
+              </div>
+              <div className="flex-1">
+                <p className="font-bold">Didukung Midtrans Payment Gateway</p>
+                <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">QRIS Instant (GoPay, OVO, ShopeePay), VA Bank, & Kartu Kredit</p>
+              </div>
             </div>
 
             {topUpMutation.isError && (

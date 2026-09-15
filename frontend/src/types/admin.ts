@@ -235,6 +235,7 @@ export interface UserAdmin {
   accessCode?: string;
   deletedAt?: string;
   avatarUrl?: string;
+  subscription?: SubscriptionAdmin;
   createdAt: string;
   updatedAt: string;
 }
@@ -262,6 +263,11 @@ export interface UpdateUserPayload {
   role?: 'VISITOR' | 'ORGANIZER' | 'VENDOR';
   status?: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
   accessCode?: string;
+  subscriptionPlan?: string;
+  subscriptionDuration?: string;
+  startDate?: string;
+  endDate?: string;
+  contractFile?: string;
 }
 
 export interface AccessCodeUser {

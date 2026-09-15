@@ -107,15 +107,29 @@ func Connect(cfg *config.Config) (*gorm.DB, error) {
 		&model.EventSchedule{},
 		&model.TicketCategory{},
 		&model.Ticket{},
+		&model.SeatMap{},
+		&model.Seat{},
+		&model.TicketHold{},
 		&model.Gate{},
+		&model.GateDevice{},
+		&model.GateLog{},
+		&model.OfflineSyncLog{},
 		&model.Subscription{},
 		&model.Vendor{},
 		&model.Booth{},
+		&model.BoothTransaction{},
+		&model.EventVendor{},
 		&model.Product{},
 		&model.PosOrder{},
 		&model.PosOrderItem{},
 		&model.Order{},
 		&model.OrderItem{},
+		&model.Payment{},
+		&model.EventPayout{},
+		&model.Wallet{},
+		&model.WalletTransaction{},
+		&model.Favorite{},
+		&model.OrganizerRating{},
 	); err != nil {
 		log.Printf("[DB] AutoMigrate warning (tables may already exist): %v", err)
 	}
@@ -240,6 +254,10 @@ func ReconcileRoleIntegrity(db *gorm.DB) {
 				CreatedAt:        now,
 				UpdatedAt:        now,
 			}).Error
+		} else if org.Status == "ACTIVE" {
+			_ = db.Model(&model.Subscription{}).
+				Where("user_id = ? AND account_type = 'ORGANIZER' AND status = 'INACTIVE' AND (end_date IS NULL OR end_date > ?)", org.UserID, now).
+				Update("status", model.SubscriptionStatusActive).Error
 		}
 	}
 
@@ -329,6 +347,10 @@ func ReconcileRoleIntegrity(db *gorm.DB) {
 					CreatedAt:        now,
 					UpdatedAt:        now,
 				}).Error
+			} else if v.Status == "ACTIVE" {
+				_ = db.Model(&model.Subscription{}).
+					Where("user_id = ? AND account_type = 'VENDOR' AND status = 'INACTIVE' AND (end_date IS NULL OR end_date > ?)", vendorOwnerID, now).
+					Update("status", model.SubscriptionStatusActive).Error
 			}
 		}
 	}

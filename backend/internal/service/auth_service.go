@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
@@ -68,6 +69,7 @@ type RefreshResponse struct {
 type AuthService interface {
 	Register(req *RegisterRequest) (*model.User, error)
 	Login(req *LoginRequest) (*LoginResponse, error)
+	StaffLogin(staffCode string) (*LoginResponse, error)
 	Refresh(req *RefreshRequest) (*RefreshResponse, error)
 	VerifyToken(tokenStr string) (*Claims, error)
 	GenerateToken(user *model.User, duration time.Duration) (string, error)
@@ -182,6 +184,56 @@ func (s *authService) Login(req *LoginRequest) (*LoginResponse, error) {
 			return nil, errors.New("akun petugas gate sedang dinonaktifkan oleh organizer")
 		}
 		staff = sRecord
+	}
+
+	// Issue tokens
+	accessToken, err := s.GenerateToken(user, time.Hour)
+	if err != nil {
+		return nil, fmt.Errorf("failed to generate access token: %w", err)
+	}
+
+	refreshToken, err := s.GenerateToken(user, 7*24*time.Hour)
+	if err != nil {
+		return nil, fmt.Errorf("failed to generate refresh token: %w", err)
+	}
+
+	return &LoginResponse{
+		AccessToken:  accessToken,
+		RefreshToken: refreshToken,
+		User:         user,
+		Staff:        staff,
+	}, nil
+}
+
+// StaffLogin logs in a gate staff member using only their unique staff code or QR card.
+func (s *authService) StaffLogin(staffCode string) (*LoginResponse, error) {
+	cleanCode := strings.TrimSpace(staffCode)
+	if cleanCode == "" {
+		return nil, errors.New("kode petugas gate wajib diisi")
+	}
+
+	staff, err := s.repo.FindStaffByCode(cleanCode)
+	if err != nil {
+		return nil, fmt.Errorf("gagal memuat data petugas gate: %w", err)
+	}
+	if staff == nil {
+		return nil, errors.New("kode petugas gate tidak ditemukan atau belum terdaftar")
+	}
+
+	if staff.Status != "ACTIVE" {
+		return nil, errors.New("akun petugas gate sedang dinonaktifkan oleh organizer")
+	}
+
+	user := staff.User
+	if user == nil {
+		user, err = s.repo.FindByID(staff.UserID)
+		if err != nil || user == nil {
+			return nil, errors.New("data akun pengguna petugas gate tidak ditemukan")
+		}
+	}
+
+	if user.Status != model.StatusActive {
+		return nil, fmt.Errorf("user account status is %s", user.Status)
 	}
 
 	// Issue tokens

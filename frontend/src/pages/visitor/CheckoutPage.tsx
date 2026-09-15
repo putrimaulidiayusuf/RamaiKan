@@ -457,55 +457,67 @@ export const CheckoutPage = () => {
           <div className="glass-card rounded-3xl p-6 shadow-xs border border-[#ebdcc4] dark:border-[#45141b] space-y-4">
             <h3 className="font-bold text-[#2c1710] dark:text-[#fff8eb]">Pilih Metode Pembayaran</h3>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <button
-                type="button"
-                onClick={() => setSelectedMethod('VIRTUAL_ACCOUNT')}
-                className={`flex items-center space-x-3 rounded-2xl border p-4 text-left transition-all ${
-                  selectedMethod === 'VIRTUAL_ACCOUNT'
-                    ? 'border-red-500 bg-red-50/60 ring-2 ring-red-200 dark:border-red-500 dark:bg-red-950/40'
-                    : 'border-[#ebdcc4] bg-[#fffdfa] hover:border-red-300 dark:border-[#45141b] dark:bg-[#200c10]/60'
-                }`}
-              >
-                <Building2 className="h-6 w-6 text-red-600 dark:text-amber-400" />
+            {order.totalAmount <= 0 ? (
+              <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-xs font-bold text-emerald-800 dark:text-emerald-300 flex items-center space-x-3">
+                <CheckCircle2 className="h-6 w-6 shrink-0 text-emerald-600" />
                 <div>
-                  <p className="text-sm font-bold text-[#2c1710] dark:text-[#fff8eb]">Virtual Account (VA)</p>
-                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">BCA, Mandiri, BNI, BRI</p>
+                  <p className="font-black text-sm">Tiket Bebas Biaya (Gratis / Rp 0)</p>
+                  <p className="font-normal text-[11px] mt-0.5 text-emerald-700 dark:text-emerald-300">
+                    Acara ini tidak memungut biaya masuk. Langsung konfirmasi reservasi Anda di bawah untuk menerbitkan e-ticket resmi dan mengirimkannya ke email Anda.
+                  </p>
                 </div>
-              </button>
+              </div>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedMethod('VIRTUAL_ACCOUNT')}
+                  className={`flex items-center space-x-3 rounded-2xl border p-4 text-left transition-all ${
+                    selectedMethod === 'VIRTUAL_ACCOUNT'
+                      ? 'border-red-500 bg-red-50/60 ring-2 ring-red-200 dark:border-red-500 dark:bg-red-950/40'
+                      : 'border-[#ebdcc4] bg-[#fffdfa] hover:border-red-300 dark:border-[#45141b] dark:bg-[#200c10]/60'
+                  }`}
+                >
+                  <Building2 className="h-6 w-6 text-red-600 dark:text-amber-400" />
+                  <div>
+                    <p className="text-sm font-bold text-[#2c1710] dark:text-[#fff8eb]">Virtual Account (VA)</p>
+                    <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">BCA, Mandiri, BNI, BRI</p>
+                  </div>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => setSelectedMethod('QRIS')}
-                className={`flex items-center space-x-3 rounded-2xl border p-4 text-left transition-all ${
-                  selectedMethod === 'QRIS'
-                    ? 'border-red-500 bg-red-50/60 ring-2 ring-red-200 dark:border-red-500 dark:bg-red-950/40'
-                    : 'border-[#ebdcc4] bg-[#fffdfa] hover:border-red-300 dark:border-[#45141b] dark:bg-[#200c10]/60'
-                }`}
-              >
-                <Smartphone className="h-6 w-6 text-amber-600 dark:text-amber-400" />
-                <div>
-                  <p className="text-sm font-bold text-[#2c1710] dark:text-[#fff8eb]">QRIS Instant</p>
-                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">GoPay, OVO, Dana, ShopeePay</p>
-                </div>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedMethod('QRIS')}
+                  className={`flex items-center space-x-3 rounded-2xl border p-4 text-left transition-all ${
+                    selectedMethod === 'QRIS'
+                      ? 'border-red-500 bg-red-50/60 ring-2 ring-red-200 dark:border-red-500 dark:bg-red-950/40'
+                      : 'border-[#ebdcc4] bg-[#fffdfa] hover:border-red-300 dark:border-[#45141b] dark:bg-[#200c10]/60'
+                  }`}
+                >
+                  <Smartphone className="h-6 w-6 text-amber-600 dark:text-amber-400" />
+                  <div>
+                    <p className="text-sm font-bold text-[#2c1710] dark:text-[#fff8eb]">QRIS Instant</p>
+                    <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">GoPay, OVO, Dana, ShopeePay</p>
+                  </div>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => setSelectedMethod('CREDIT_CARD')}
-                className={`flex items-center space-x-3 rounded-2xl border p-4 text-left transition-all ${
-                  selectedMethod === 'CREDIT_CARD'
-                    ? 'border-red-500 bg-red-50/60 ring-2 ring-red-200 dark:border-red-500 dark:bg-red-950/40'
-                    : 'border-[#ebdcc4] bg-[#fffdfa] hover:border-red-300 dark:border-[#45141b] dark:bg-[#200c10]/60'
-                }`}
-              >
-                <CreditCard className="h-6 w-6 text-rose-600 dark:text-rose-400" />
-                <div>
-                  <p className="text-sm font-bold text-[#2c1710] dark:text-[#fff8eb]">Kartu Kredit / Debit</p>
-                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Visa, MasterCard, JCB</p>
-                </div>
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedMethod('CREDIT_CARD')}
+                  className={`flex items-center space-x-3 rounded-2xl border p-4 text-left transition-all ${
+                    selectedMethod === 'CREDIT_CARD'
+                      ? 'border-red-500 bg-red-50/60 ring-2 ring-red-200 dark:border-red-500 dark:bg-red-950/40'
+                      : 'border-[#ebdcc4] bg-[#fffdfa] hover:border-red-300 dark:border-[#45141b] dark:bg-[#200c10]/60'
+                  }`}
+                >
+                  <CreditCard className="h-6 w-6 text-rose-600 dark:text-rose-400" />
+                  <div>
+                    <p className="text-sm font-bold text-[#2c1710] dark:text-[#fff8eb]">Kartu Kredit / Debit</p>
+                    <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Visa, MasterCard, JCB</p>
+                  </div>
+                </button>
+              </div>
+            )}
 
             {initiatePaymentMutation.isError && (
               <div className="rounded-xl bg-red-50 p-3 text-xs text-red-600 dark:bg-red-950/40 dark:text-red-400 flex items-center space-x-2">
@@ -517,13 +529,15 @@ export const CheckoutPage = () => {
             <button
               onClick={handleInitiatePayment}
               disabled={initiatePaymentMutation.isPending}
-              className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 py-3.5 px-4 text-sm font-bold text-white transition-opacity hover:opacity-95 disabled:opacity-50 shadow-md shadow-red-500/25"
+              className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 py-3.5 px-4 text-sm font-bold text-white transition-opacity hover:opacity-95 disabled:opacity-50 shadow-md shadow-red-500/25 cursor-pointer"
             >
               {initiatePaymentMutation.isPending ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Memproses Pembayaran...</span>
+                  <span>Memproses Reservasi...</span>
                 </>
+              ) : order.totalAmount <= 0 ? (
+                <span>Konfirmasi Tiket Gratis (Rp 0) →</span>
               ) : (
                 <span>Bayar Sekarang ({selectedMethod}) →</span>
               )}
@@ -531,7 +545,7 @@ export const CheckoutPage = () => {
 
             <div className="flex items-center justify-center space-x-2 text-xs text-[#7a5c48] dark:text-[#decbaa] pt-2">
               <ShieldCheck className="h-4 w-4 text-emerald-600" />
-              <span>Pembayaran diproses dengan enkripsi 256-bit aman</span>
+              <span>Transaksional aman dengan proteksi sistem RamaiKan</span>
             </div>
           </div>
         </div>

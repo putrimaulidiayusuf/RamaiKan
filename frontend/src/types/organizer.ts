@@ -87,12 +87,28 @@ export interface Attendee {
 
 export interface Payout {
   id: string;
+  tenantId?: string;
+  organizerId?: string;
+  organizerName?: string;
   eventId: string;
+  eventTitle?: string;
   amount: number;
-  bankCode: string;
-  bankAccountNumber: string;
-  status: 'PENDING' | 'SETTLED' | 'REJECTED';
+  bankCode?: string;
+  bankAccountNumber?: string;
+  destinationBank?: string;
+  destinationAccount?: string;
+  status: 'PENDING' | 'APPROVED' | 'FAILED' | 'SETTLED' | 'REJECTED' | string;
+  notes?: string | null;
+  requestedAt?: string;
+  processedAt?: string | null;
   createdAt: string;
+  updatedAt?: string;
+  event?: {
+    id: string;
+    title: string;
+    category?: string;
+    bannerUrl?: string;
+  };
 }
 
 export interface RegisterGatePayload {

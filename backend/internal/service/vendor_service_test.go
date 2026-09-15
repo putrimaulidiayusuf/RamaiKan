@@ -86,6 +86,9 @@ func (m *MockVendorRepository) FindBoothByID(id string) (*model.Booth, error) {
 }
 
 func (m *MockVendorRepository) CreateBoothTransaction(tx *model.BoothTransaction) error {
+	if m.boothTxs == nil {
+		m.boothTxs = make(map[string]*model.BoothTransaction)
+	}
 	m.boothTxs[tx.ID] = tx
 	m.boothTxList = append(m.boothTxList, *tx)
 	return nil

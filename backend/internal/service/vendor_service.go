@@ -843,6 +843,30 @@ func (s *vendorService) CreateVendorBooth(vendorUserID string, req *CreateBoothR
 	if err := s.vendorRepo.CreateBooth(booth); err != nil {
 		return nil, err
 	}
+
+	if eventID != "" {
+		ev, _ := s.vendorRepo.FindEventVendorByEventAndVendor(eventID, vendor.ID)
+		if ev != nil {
+			ev.BoothID = &booth.ID
+			ev.Status = model.EventVendorStatusApproved
+			_ = s.vendorRepo.UpdateEventVendor(ev)
+		} else {
+			bID := booth.ID
+			newEv := &model.EventVendor{
+				ID:          uuid.NewString(),
+				EventID:     eventID,
+				VendorID:    vendor.ID,
+				BoothID:     &bID,
+				Type:        model.EventVendorTypeApplication,
+				Status:      model.EventVendorStatusApproved,
+				RequestedAt: time.Now(),
+				CreatedAt:   time.Now(),
+				UpdatedAt:   time.Now(),
+			}
+			_ = s.vendorRepo.CreateEventVendor(newEv)
+		}
+	}
+
 	return booth, nil
 }
 

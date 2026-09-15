@@ -86,6 +86,7 @@ export const useCreatePayout = () => {
   return useMutation({
     mutationFn: (payload: CreatePayoutFormValues) => organizerService.createEventPayout(payload),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['organizer-payouts'] });
       queryClient.invalidateQueries({ queryKey: ['organizer-events'] });
       queryClient.invalidateQueries({ queryKey: ['event-sales'] });
     },

@@ -1,15 +1,15 @@
 import { useParams, Link } from 'react-router-dom';
-import { usePayment, useSimulatePaymentCallback } from '../../hooks/useTicketing';
-import { formatCurrency, generatePaymentSignature, openMidtransSnap } from '../../utils';
+import { usePayment, useSyncPaymentStatus } from '../../hooks/useTicketing';
+import { formatCurrency, openMidtransSnap } from '../../utils';
 import {
   CheckCircle2, Clock, XCircle, Loader2, Ticket,
-  Zap, AlertCircle, ArrowLeft, ExternalLink, RefreshCw
+  RefreshCw, AlertCircle, ArrowLeft, ExternalLink
 } from 'lucide-react';
 
 export const PaymentSuccessPage = () => {
   const { paymentId = '' } = useParams<{ paymentId: string }>();
   const { data: payment, isLoading, isError, error, refetch } = usePayment(paymentId);
-  const simulatePaymentMutation = useSimulatePaymentCallback();
+  const syncPaymentMutation = useSyncPaymentStatus();
 
   const handleReopenSnap = async () => {
     if (payment?.snapToken) {
@@ -19,21 +19,9 @@ export const PaymentSuccessPage = () => {
     }
   };
 
-  const handleSimulatePayment = async () => {
+  const handleSyncPayment = () => {
     if (!payment) return;
-
-    const txId = payment.transactionId || `tx_${payment.id}`;
-    const signature = await generatePaymentSignature(txId, payment.orderId, 'SETTLED');
-
-    simulatePaymentMutation.mutate({
-      payload: {
-        transactionId: txId,
-        orderId: payment.orderId,
-        amount: payment.amount,
-        status: 'SETTLED',
-      },
-      signature,
-    });
+    syncPaymentMutation.mutate(payment.id);
   };
 
   if (isLoading) {
@@ -166,16 +154,17 @@ export const PaymentSuccessPage = () => {
               </button>
 
               <button
-                onClick={handleSimulatePayment}
-                disabled={simulatePaymentMutation.isPending}
-                className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 py-2.5 px-4 text-xs font-bold text-white shadow-xs transition-all hover:brightness-110 disabled:opacity-50"
+                type="button"
+                onClick={handleSyncPayment}
+                disabled={syncPaymentMutation.isPending}
+                className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 py-3 px-4 text-xs font-bold text-white shadow-xs transition-all hover:brightness-110 disabled:opacity-50 cursor-pointer"
               >
-                {simulatePaymentMutation.isPending ? (
+                {syncPaymentMutation.isPending ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
                 ) : (
-                  <Zap className="h-3.5 w-3.5 fill-current" />
+                  <RefreshCw className="h-3.5 w-3.5" />
                 )}
-                <span>Simulasi Webhook (Dev / Test)</span>
+                <span>Sinkronkan Status Midtrans Langsung</span>
               </button>
 
               <div className="flex items-center justify-center space-x-1.5 text-xs text-[#a88d7b]">

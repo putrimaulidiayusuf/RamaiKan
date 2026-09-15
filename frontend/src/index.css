@@ -102,7 +102,38 @@
 }
 
 /* Popcorn Glass Card */
+/* Card style */
 .glass-card {
+  background: #ffffff; /* solid white */
+  border: 1px solid #e5e5e5; /* subtle border */
+  box-shadow: 0 2px 6px rgba(0,0,0,0.05);
+  transition: all 0.3s cubic-bezier(0.4,0,0.2,1);
+}
+.dark .glass-card {
+  background: #ffffff; /* solid white also in dark mode */
+  border: 1px solid #e5e5e5;
+  box-shadow: 0 2px 6px rgba(0,0,0,0.05);
+}
+.glass-card:hover {
+}
+
+
+  border: 1px solid #e5e5e5; /* subtle border */
+  box-shadow: 0 2px 6px rgba(0,0,0,0.05);
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+
+  border: 1px solid #e5e5e5; /* subtle border */
+  box-shadow: 0 2px 6px rgba(0,0,0,0.05);
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+
+  border: 1px solid #e5e5e5; /* subtle border */
+  box-shadow: 0 2px 6px rgba(0,0,0,0.05);
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+}
   background: rgba(255, 253, 247, 0.88);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
@@ -283,3 +314,103 @@
 .animate-blob-4 {
   animation: float-blob-4 26s ease-in-out infinite;
 }
+
+/* ========================================================================= */
+/* Universal RamaiKan Aesthetic Theme Enforcers                              */
+/* Maps generic slate/gray/solid colors seamlessly to the RamaiKan signature */
+/* glassmorphism and midnight wine / butter cream aesthetic across ALL roles */
+/* ========================================================================= */
+
+/* Dark Mode Universal Translucent Glass & Wine Palette */
+.dark .bg-slate-900,
+.dark .bg-slate-950,
+.dark .bg-gray-900,
+.dark .bg-gray-950 {
+  background-color: rgba(26, 10, 13, 0.88) !important;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.dark .bg-slate-800,
+.dark .bg-gray-800 {
+  background-color: rgba(32, 12, 16, 0.88) !important;
+}
+
+.dark .bg-slate-800\/60,
+.dark .bg-slate-800\/80 {
+  background-color: rgba(32, 12, 16, 0.7) !important;
+}
+
+.dark .bg-slate-700,
+.dark .bg-gray-700 {
+  background-color: rgba(56, 16, 21, 0.85) !important;
+}
+
+.dark .border-slate-800,
+.dark .border-slate-700,
+.dark .border-gray-800,
+.dark .border-gray-700 {
+  border-color: rgba(56, 16, 21, 0.85) !important;
+}
+
+.dark .text-slate-100,
+.dark .text-slate-200,
+.dark .text-slate-300 {
+  color: #fff8eb !important;
+}
+
+.dark .text-slate-400,
+.dark .text-slate-500 {
+  color: #decbaa !important;
+}
+
+/* Light Mode Universal Popcorn Butter & Cream Overrides */
+.border-slate-200,
+.border-slate-100,
+.border-gray-200,
+.border-gray-100 {
+  border-color: rgba(235, 220, 196, 0.85) !important;
+}
+
+.bg-slate-50,
+.bg-gray-50 {
+  background-color: rgba(254, 250, 243, 0.8) !important;
+}
+
+.bg-slate-100,
+.bg-gray-100 {
+  background-color: rgba(247, 237, 217, 0.75) !important;
+}
+
+.text-slate-700,
+.text-slate-800,
+.text-slate-900 {
+  color: #2c1710 !important;
+}
+
+.text-slate-500,
+.text-slate-600 {
+  color: #7a5c48 !important;
+}
+
+/* Translucent Glassmorphism for RamaiKan Card Surfaces */
+/* Allows the vibrant visitor background blobs and grid to shine seamlessly behind every card across all roles */
+.bg-\[\#fffdfa\],
+.bg-\[\#fffdf8\] {
+  background-color: rgba(255, 253, 248, 0.86) !important;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.dark .bg-\[\#1a0a0d\] {
+  background-color: rgba(26, 10, 13, 0.86) !important;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.dark .bg-\[\#200c10\] {
+  background-color: rgba(32, 12, 16, 0.86) !important;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
