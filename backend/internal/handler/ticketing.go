@@ -406,3 +406,29 @@ func (h *TicketingHandler) GetPayment(c *gin.Context) {
 		"data":    mapPaymentDTO(payment),
 	})
 }
+
+// SyncPaymentStatus verifies live transaction status directly with Midtrans and settles the order.
+// POST /api/v1/payments/:paymentId/sync
+func (h *TicketingHandler) SyncPaymentStatus(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+
+	paymentID := c.Param("paymentId")
+
+	payment, err := h.ticketingSvc.SyncPaymentStatus(userID, paymentID)
+	if err != nil {
+		if errors.Is(err, service.ErrPaymentNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to sync payment status with Midtrans: "+err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "Payment status synchronized with Midtrans",
+		"data":    mapPaymentDTO(payment),
+	})
+}
+

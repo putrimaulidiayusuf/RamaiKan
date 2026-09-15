@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"strconv"
 	"strings"
 	"time"
 
@@ -95,6 +96,7 @@ type TicketingService interface {
 	// Payment/Webhook
 	InitiatePayment(userID string, req *InitiatePaymentRequest, idempotencyKey string) (*model.Payment, error)
 	GetPayment(userID string, paymentID string) (*model.Payment, error)
+	SyncPaymentStatus(userID string, paymentID string) (*model.Payment, error)
 	ProcessPaymentCallback(req *PaymentCallbackRequest, signatureHeader string) error
 	ProcessMidtransNotification(payload *MidtransNotificationPayload, rawBody []byte) error
 	SetPaymentProvider(p PaymentProvider)
@@ -112,6 +114,7 @@ type ticketingService struct {
 	cfg                *config.Config
 	walletSvc          WalletService
 	midtransProvider   PaymentProvider
+	emailSvc           EmailService
 }
 
 func NewTicketingService(
@@ -138,6 +141,7 @@ func NewTicketingService(
 		cfg:                cfg,
 		walletSvc:          walletSvc,
 		midtransProvider:   NewMidtransProvider(cfg),
+		emailSvc:           NewEmailService(cfg),
 	}
 }
 
@@ -720,6 +724,69 @@ func (s *ticketingService) InitiatePayment(userID string, req *InitiatePaymentRe
 		}
 	}
 
+	// FREE TICKET HANDLING (Rp 0 - Free Entry)
+	if order.TotalAmount <= 0 {
+		now := time.Now()
+		txID := "FREE-" + uuid.NewString()[:8]
+		payment.Status = model.PaymentStatusSettled
+		payment.PaymentMethod = "GRATIS"
+		payment.TransactionID = &txID
+		payment.PaidAt = &now
+		order.Status = model.OrderStatusPaid
+
+		var tickets []model.Ticket
+		for _, item := range order.Items {
+			hName := user.Name
+			if item.HolderName != nil && *item.HolderName != "" {
+				hName = *item.HolderName
+			}
+			hEmail := user.Email
+			if item.HolderEmail != nil && *item.HolderEmail != "" {
+				hEmail = *item.HolderEmail
+			}
+			ticket := model.Ticket{
+				ID:               uuid.NewString(),
+				OrderID:          order.ID,
+				OrderItemID:      item.ID,
+				TicketCategoryID: item.TicketCategoryID,
+				SeatID:           item.SeatID,
+				TicketCode:       generateTicketCode(),
+				Status:           model.TicketStatusUnused,
+				HolderName:       hName,
+				HolderEmail:      hEmail,
+				HolderNIK:        item.HolderNIK,
+				HolderPhone:      item.HolderPhone,
+				EmergencyContact: item.EmergencyContact,
+				CreatedAt:        now,
+				UpdatedAt:        now,
+			}
+			tickets = append(tickets, ticket)
+		}
+
+		if err := s.paymentRepo.UpdatePaymentAndSettleOrder(payment, order, tickets); err != nil {
+			cleanupCache()
+			return nil, err
+		}
+
+		if s.emailSvc != nil {
+			_, evTitle, _ := s.orderRepo.FindEventOrganizerUserID(order.EventID)
+			if evTitle == "" {
+				evTitle = "Event RamaiKan"
+			}
+			recipientEmail := user.Email
+			if recipientEmail == "" && len(tickets) > 0 {
+				recipientEmail = tickets[0].HolderEmail
+			}
+			if recipientEmail != "" {
+				_ = s.emailSvc.SendTicketEmail(recipientEmail, user.Name, evTitle, tickets, order)
+			}
+		}
+
+		paymentBytes, _ := json.Marshal(payment)
+		_ = s.cache.Set(cacheKey, string(paymentBytes), 24*time.Hour)
+		return payment, nil
+	}
+
 	// Midtrans Snap Transaction Creation
 	if s.midtransProvider != nil {
 		var snapItems []MidtransSnapItem
@@ -756,6 +823,7 @@ func (s *ticketingService) InitiatePayment(userID string, req *InitiatePaymentRe
 			custDetails.Phone = *user.Phone
 		}
 
+		finishURL := fmt.Sprintf("%s/tickets?order_id=%s", s.cfg.FrontendURL, order.ID)
 		snapResp, err := s.midtransProvider.CreateSnapTransaction(&MidtransSnapRequest{
 			TransactionDetails: MidtransTransactionDetails{
 				OrderID:     order.ID,
@@ -763,6 +831,9 @@ func (s *ticketingService) InitiatePayment(userID string, req *InitiatePaymentRe
 			},
 			CustomerDetails: custDetails,
 			ItemDetails:     snapItems,
+			Callbacks: &MidtransCallbacks{
+				Finish: finishURL,
+			},
 		})
 		if err == nil && snapResp != nil {
 			payment.SnapToken = &snapResp.Token
@@ -894,7 +965,22 @@ func (s *ticketingService) ProcessPaymentCallback(req *PaymentCallbackRequest, s
 			}
 		}
 
-		// Simulate dispatching email notification to attendee & user with complete ticket & payment details
+		// Dispatch real ticket email notification
+		if s.emailSvc != nil {
+			_, eventTitle, _ := s.orderRepo.FindEventOrganizerUserID(order.EventID)
+			if eventTitle == "" {
+				eventTitle = "Event RamaiKan"
+			}
+			recipientEmail := user.Email
+			if recipientEmail == "" && len(tickets) > 0 {
+				recipientEmail = tickets[0].HolderEmail
+			}
+			if recipientEmail != "" {
+				_ = s.emailSvc.SendTicketEmail(recipientEmail, user.Name, eventTitle, tickets, order)
+			}
+		}
+
+		// Also print to console for auditing and instant inspection
 		for _, t := range tickets {
 			phoneStr := "-"
 			if t.HolderPhone != nil {
@@ -977,7 +1063,51 @@ func (s *ticketingService) GetPayment(userID string, paymentID string) (*model.P
 		}
 	}
 
+	// If payment is pending and we have midtrans provider, verify live status
+	if payment.Status == model.PaymentStatusPending && s.midtransProvider != nil {
+		if payload, err := s.midtransProvider.GetTransactionStatus(payment.OrderID); err == nil && payload != nil {
+			rawBody, _ := json.Marshal(payload)
+			_ = s.applyMidtransNotification(payload, rawBody)
+			if updated, err := s.paymentRepo.FindByID(paymentID); err == nil && updated != nil {
+				payment = updated
+			}
+		}
+	}
+
 	return payment, nil
+}
+
+func (s *ticketingService) SyncPaymentStatus(userID string, paymentID string) (*model.Payment, error) {
+	payment, err := s.paymentRepo.FindByID(paymentID)
+	if err != nil || payment == nil {
+		return nil, ErrPaymentNotFound
+	}
+
+	order, err := s.orderRepo.FindByID(payment.OrderID, userID)
+	if err != nil || order == nil {
+		user, _ := s.userRepo.FindByID(userID)
+		if user == nil || user.Role != model.RoleSuperAdmin {
+			return nil, ErrPaymentNotFound
+		}
+	}
+
+	if payment.Status == model.PaymentStatusSettled {
+		return payment, nil
+	}
+
+	if s.midtransProvider != nil {
+		payload, err := s.midtransProvider.GetTransactionStatus(payment.OrderID)
+		if err == nil && payload != nil {
+			rawBody, _ := json.Marshal(payload)
+			_ = s.applyMidtransNotification(payload, rawBody)
+		}
+	}
+
+	updated, err := s.paymentRepo.FindByID(paymentID)
+	if err != nil || updated == nil {
+		return payment, nil
+	}
+	return updated, nil
 }
 
 func (s *ticketingService) ProcessMidtransNotification(payload *MidtransNotificationPayload, rawBody []byte) error {
@@ -990,6 +1120,11 @@ func (s *ticketingService) ProcessMidtransNotification(payload *MidtransNotifica
 		return errors.New("invalid midtrans webhook signature")
 	}
 
+	return s.applyMidtransNotification(payload, rawBody)
+}
+
+func (s *ticketingService) applyMidtransNotification(payload *MidtransNotificationPayload, rawBody []byte) error {
+
 	// 2. Webhook Idempotency Check in payment_callbacks
 	existingCb, err := s.paymentRepo.FindCallback(payload.TransactionID, payload.TransactionStatus)
 	if err == nil && existingCb != nil {
@@ -997,12 +1132,32 @@ func (s *ticketingService) ProcessMidtransNotification(payload *MidtransNotifica
 		return nil
 	}
 
-	// 3. Find payment by order ID
+	// 3. Find payment by order ID (or check for wallet top-up transaction)
 	payment, err := s.paymentRepo.FindByOrderID(payload.OrderID)
 	if err != nil {
 		return err
 	}
 	if payment == nil {
+		if s.walletSvc != nil {
+			internalStatus := s.midtransProvider.MapStatus(payload.TransactionStatus, payload.FraudStatus)
+			var walletStatus string
+			if internalStatus == model.PaymentStatusSettled {
+				walletStatus = "SETTLED"
+			} else if internalStatus == model.PaymentStatusFailed || internalStatus == model.PaymentStatusExpired {
+				walletStatus = "FAILED"
+			} else {
+				return nil // PENDING or awaiting payment
+			}
+			grossAmt, _ := strconv.ParseFloat(payload.GrossAmount, 64)
+			settleErr := s.walletSvc.SettleTopUp(payload.OrderID, grossAmt, payload.TransactionID, walletStatus)
+			if settleErr != nil {
+				if errors.Is(settleErr, ErrTopUpAlreadySettled) {
+					return nil // Already processed idempotently
+				}
+				return settleErr
+			}
+			return nil
+		}
 		return errors.New("payment not found for midtrans order")
 	}
 
@@ -1097,6 +1252,21 @@ func (s *ticketingService) ProcessMidtransNotification(payload *MidtransNotifica
 			if errAdm == nil && adminUID != "" && order.TaxAmount > 0 {
 				descAdm := fmt.Sprintf("Biaya Penanganan Platform 5%% Tiket (%s) - Order #%s", evTitle, order.ID[:8])
 				_, _ = s.walletSvc.CreditBalance(adminUID, order.TaxAmount, model.TxTypeFee, model.RefTypeOrder, order.ID, descAdm)
+			}
+		}
+
+		// Dispatch real ticket email notification
+		if s.emailSvc != nil {
+			_, eventTitle, _ := s.orderRepo.FindEventOrganizerUserID(order.EventID)
+			if eventTitle == "" {
+				eventTitle = "Event RamaiKan"
+			}
+			recipientEmail := user.Email
+			if recipientEmail == "" && len(tickets) > 0 {
+				recipientEmail = tickets[0].HolderEmail
+			}
+			if recipientEmail != "" {
+				_ = s.emailSvc.SendTicketEmail(recipientEmail, user.Name, eventTitle, tickets, order)
 			}
 		}
 

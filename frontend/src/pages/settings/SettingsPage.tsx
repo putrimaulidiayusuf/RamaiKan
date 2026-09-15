@@ -6,6 +6,7 @@ import {
   useUpdateUserSettings,
   useChangePassword,
   useVerifyAccessCode,
+  useVerifyPassword,
 } from '../../hooks/useUserSettings';
 import type { UpdateSettingsPayload } from '../../types';
 import {
@@ -100,6 +101,100 @@ const AccessCodeGuard: React.FC<{ onUnlock: () => void }> = ({ onUnlock }) => {
             </button>
           </form>
           <p className="mt-4 text-center text-[11px] text-[#7a5c48] dark:text-[#decbaa]">Tidak punya kode akses? Hubungi Super Admin platform.</p>
+        </div>
+      </div>
+      <style>{`@keyframes shake{0%,100%{transform:translateX(0)}15%{transform:translateX(-8px)}30%{transform:translateX(8px)}45%{transform:translateX(-6px)}60%{transform:translateX(6px)}75%{transform:translateX(-3px)}90%{transform:translateX(3px)}}`}</style>
+    </div>
+  );
+};
+
+const VisitorPasswordGuard: React.FC<{ onUnlock: () => void }> = ({ onUnlock }) => {
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState('');
+  const [shaking, setShaking] = useState(false);
+  const verifyMutation = useVerifyPassword();
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => { inputRef.current?.focus(); }, []);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!password.trim()) return;
+    try {
+      await verifyMutation.mutateAsync(password);
+      sessionStorage.setItem('settings_unlocked', '1');
+      onUnlock();
+    } catch (err: any) {
+      setError(err?.response?.data?.error?.message || 'Kata sandi yang Anda masukkan salah. Silakan coba lagi.');
+      setPassword('');
+      setShaking(true);
+      setTimeout(() => setShaking(false), 600);
+    }
+  };
+
+  return (
+    <div className="flex min-h-[70vh] items-center justify-center p-4">
+      <div className="w-full max-w-md">
+        <div className="mb-8 text-center">
+          <div className={`mx-auto mb-5 flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-tr from-[#EC5B13]/20 via-amber-500/15 to-rose-600/10 ring-2 ring-[#EC5B13]/30 shadow-xl ${shaking ? 'animate-[shake_0.5s_ease-in-out]' : ''}`}>
+            <Lock className="h-9 w-9 text-[#EC5B13]" />
+          </div>
+          <h1 className="text-2xl font-black text-[#2c1710] dark:text-[#fff8eb]">Verifikasi Kata Sandi Akun</h1>
+          <p className="mt-2 text-sm text-[#7a5c48] dark:text-[#decbaa] leading-relaxed max-w-sm mx-auto">
+            Masukkan <strong>kata sandi (password)</strong> akun Anda untuk membuka dan mengedit profil pengunjung.
+          </p>
+        </div>
+        <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa]/90 p-6 shadow-2xl backdrop-blur-sm dark:border-[#45141b] dark:bg-[#1a0a0d]/90">
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label htmlFor="visitor-password-input" className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa] mb-1.5">
+                Kata Sandi Akun
+              </label>
+              <div className="relative">
+                <KeyRound className="absolute left-3.5 top-3.5 h-4 w-4 text-[#EC5B13]" />
+                <input
+                  id="visitor-password-input"
+                  ref={inputRef}
+                  type={showPassword ? 'text' : 'password'}
+                  value={password}
+                  onChange={(e) => { setPassword(e.target.value); setError(''); }}
+                  placeholder="Masukkan password akun Anda"
+                  className="w-full rounded-xl border border-[#ebdcc4] bg-white py-3 pl-10 pr-11 text-sm font-semibold text-[#2c1710] placeholder:font-normal placeholder:text-neutral-400 focus:border-[#EC5B13] focus:ring-2 focus:ring-[#EC5B13]/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  tabIndex={-1}
+                  className="absolute right-3.5 top-3.5 text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200 transition cursor-pointer"
+                  title={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+                >
+                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+              {error && (
+                <div className="mt-2 flex items-start gap-1.5 text-xs text-red-600 dark:text-red-400">
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                  <span>{error}</span>
+                </div>
+              )}
+            </div>
+            <button
+              type="submit"
+              disabled={verifyMutation.isPending || !password.trim()}
+              className="w-full rounded-xl bg-gradient-to-r from-[#EC5B13] via-[#EC5B13] to-amber-500 py-3 text-sm font-black text-white shadow-lg shadow-coral-500/25 hover:brightness-105 active:scale-[0.98] disabled:opacity-50 transition-all cursor-pointer"
+            >
+              {verifyMutation.isPending ? (
+                <span className="flex items-center justify-center gap-2"><RefreshCw className="h-4 w-4 animate-spin" />Memverifikasi...</span>
+              ) : (
+                <span className="flex items-center justify-center gap-2"><Unlock className="h-4 w-4" />Buka & Edit Profil</span>
+              )}
+            </button>
+          </form>
+          <div className="mt-4 flex items-center justify-between text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+            <span className="flex items-center gap-1"><ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />Verifikasi keamanan akun</span>
+            <Link to="/" className="font-bold text-[#EC5B13] hover:underline">Kembali ke Beranda</Link>
+          </div>
         </div>
       </div>
       <style>{`@keyframes shake{0%,100%{transform:translateX(0)}15%{transform:translateX(-8px)}30%{transform:translateX(8px)}45%{transform:translateX(-6px)}60%{transform:translateX(6px)}75%{transform:translateX(-3px)}90%{transform:translateX(3px)}}`}</style>
@@ -402,7 +497,12 @@ const SettingsPage: React.FC = () => {
     setIsUnlocked(false);
   };
 
-  if (!isUnlocked) return <AccessCodeGuard onUnlock={handleUnlock} />;
+  if (!isUnlocked) {
+    if (user?.role === 'VISITOR') {
+      return <VisitorPasswordGuard onUnlock={handleUnlock} />;
+    }
+    return <AccessCodeGuard onUnlock={handleUnlock} />;
+  }
   return <SettingsContent user={user} onLock={handleLock} />;
 };
 

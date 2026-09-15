@@ -49,6 +49,7 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			auth.POST("/login", authHandler.Login)
 			auth.POST("/refresh", authHandler.Refresh)
 			auth.POST("/cashier/login", cashierHandler.CashierLogin)
+			auth.POST("/staff/login", authHandler.StaffLogin)
 
 			// Real OAuth 2.0 routes (Google, Facebook, TikTok)
 			auth.GET("/oauth/:provider", authHandler.InitiateOAuth)
@@ -91,6 +92,9 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		// Cashless / Wallet Setup
 		walletRepo := repository.NewWalletRepository(db)
 		walletSvc := service.NewWalletService(walletRepo)
+		walletSvc.SetMidtransProvider(service.NewMidtransProvider(cfg))
+		walletSvc.SetUserRepository(userRepo)
+		cashierSvc.SetWalletRepository(walletRepo)
 		vendorSvc := service.NewVendorService(vendorRepo, walletRepo, userRepo, organizerRepo, cfg)
 		walletHandler := handler.NewWalletHandler(walletSvc, cache)
 		vendorHandler := handler.NewVendorHandler(vendorSvc, cache)
@@ -170,10 +174,12 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			// Payments
 			authed.POST("/payments", ticketingHandler.InitiatePayment)
 			authed.GET("/payments/:paymentId", ticketingHandler.GetPayment)
+			authed.POST("/payments/:paymentId/sync", ticketingHandler.SyncPaymentStatus)
 
 			// Wallet (any authenticated user)
 			authed.GET("/wallet", walletHandler.ViewWalletBalance)
 			authed.POST("/wallet/top-up", walletHandler.TopUpBalance)
+			authed.POST("/wallet/top-up/:txId/sync", walletHandler.SyncTopUp)
 			authed.GET("/wallet/transactions", walletHandler.ListTransactions)
 			authed.POST("/wallet/refund", walletHandler.RefundWalletBalance)
 
@@ -182,6 +188,7 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 
 			// User Settings & Profile (Visitor, Organizer, Vendor)
 			authed.POST("/users/verify-access-code", userHandler.VerifyAccessCode)
+			authed.POST("/users/verify-password", userHandler.VerifyPassword)
 			authed.GET("/users/settings", userHandler.GetSettings)
 			authed.PATCH("/users/settings", userHandler.UpdateSettings)
 			authed.PATCH("/users/settings/password", userHandler.ChangePassword)
@@ -394,6 +401,11 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			// Platform Wallet & Revenue Breakdown (Organizer vs Vendor)
 			adminGroup.GET("/wallet", adminHandler.GetAdminWallet)
 			adminGroup.GET("/wallet/revenue", adminHandler.ListAdminRevenue)
+
+			// Payout Settlements (Organizer / Vendor Payout Management)
+			adminGroup.GET("/payouts", adminHandler.ListPayouts)
+			adminGroup.POST("/payouts/:id/approve", adminHandler.ApprovePayout)
+			adminGroup.POST("/payouts/:id/reject", adminHandler.RejectPayout)
 
 			// Event Reviews & Promotions
 			adminGroup.GET("/events", adminHandler.ListEventsForReview)

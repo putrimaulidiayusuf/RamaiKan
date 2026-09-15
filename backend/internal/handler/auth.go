@@ -131,6 +131,38 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	})
 }
 
+type StaffLoginRequest struct {
+	StaffCode string `json:"staffCode" binding:"required"`
+}
+
+// StaffLogin logs in a gate staff using their staff code / QR badge.
+// POST /api/v1/auth/staff/login
+func (h *AuthHandler) StaffLogin(c *gin.Context) {
+	var req StaffLoginRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", "Kode petugas gate / staffCode wajib diisi.")
+		return
+	}
+
+	resp, err := h.authSvc.StaffLogin(req.StaffCode)
+	if err != nil {
+		h.respondError(c, http.StatusUnauthorized, "UNAUTHORIZED", err.Error())
+		return
+	}
+
+	loginDTO := gin.H{
+		"accessToken":  resp.AccessToken,
+		"refreshToken": resp.RefreshToken,
+		"user":         mapUser(resp.User),
+		"staff":        resp.Staff,
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    loginDTO,
+	})
+}
+
 // Separated login service call for testing/refactoring ease
 func srvLogin(h *AuthHandler, req service.LoginRequest) (*service.LoginResponse, error) {
 	return h.authSvc.Login(&req)

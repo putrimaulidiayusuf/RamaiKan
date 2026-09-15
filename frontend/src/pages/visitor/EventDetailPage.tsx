@@ -244,9 +244,13 @@ export const EventDetailPage = () => {
               <span>{isFavorited(event.id) ? 'Tersimpan di Wishlist' : 'Tambah ke Wishlist'}</span>
             </button>
 
-            <span className="hidden sm:flex items-center space-x-1 rounded-full bg-black/40 backdrop-blur-md px-3 py-1.5 text-xs font-bold text-amber-400 border border-amber-400/30">
+            <span className={`hidden sm:flex items-center space-x-1 rounded-full backdrop-blur-md px-3 py-1.5 text-xs font-bold ${
+              event.isVerified
+                ? 'bg-emerald-500/30 text-emerald-300 border border-emerald-400/40'
+                : 'bg-amber-500/30 text-amber-300 border border-amber-400/40'
+            }`}>
               <Sparkles className="h-3.5 w-3.5" />
-              <span>Verified Concert</span>
+              <span>{event.isVerified ? '🛡️ Terverifikasi Resmi' : '⚡ Belum Terverifikasi Admin'}</span>
             </span>
           </div>
 
@@ -574,6 +578,16 @@ export const EventDetailPage = () => {
                   <span>:</span>
                   <span className="text-red-600">{String(timeLeft.seconds).padStart(2, '0')}d</span>
                 </div>
+              </div>
+            ) : (event.endAt && new Date(event.endAt).getTime() < Date.now()) || event.status === 'COMPLETED' ? (
+              <div className="w-full flex items-center justify-center space-x-3 rounded-2xl bg-zinc-500/20 border border-zinc-500/40 py-4 px-6 text-sm sm:text-base font-bold text-zinc-700 dark:text-zinc-300 text-center">
+                <AlertCircle className="h-5 w-5 text-zinc-500 shrink-0" />
+                <span>Acara Telah Berakhir — Penjualan tiket dan reservasi telah ditutup</span>
+              </div>
+            ) : event.status !== 'PUBLISHED' ? (
+              <div className="w-full flex items-center justify-center space-x-3 rounded-2xl bg-amber-500/20 border border-amber-500/40 py-4 px-6 text-sm sm:text-base font-bold text-amber-900 dark:text-amber-200 text-center">
+                <AlertCircle className="h-5 w-5 text-amber-500 shrink-0" />
+                <span>Acara Belum Terverifikasi ({event.status}) — Penjualan tiket dibuka setelah kurasi admin</span>
               </div>
             ) : (
               <Link

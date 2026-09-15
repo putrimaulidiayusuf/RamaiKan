@@ -31,6 +31,7 @@ export interface TopUpResponse {
   transactionId: string;
   paymentUrl: string;
   amount: number;
+  snapToken?: string;
 }
 
 export interface WalletRefundPayload {

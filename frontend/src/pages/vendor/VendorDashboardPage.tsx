@@ -842,12 +842,12 @@ export const VendorDashboardPage = () => {
   ];
 
   return (
-    <div className="flex min-h-screen w-full relative bg-[#faf6ee] text-[#2c1710] dark:bg-[#140709] dark:text-[#fff8eb]">
+    <div className="flex min-h-screen w-full relative bg-transparent text-[#2c1710] dark:text-[#fff8eb]">
       {/* ========================================================================= */}
       {/* Left Full-Height Sidebar (Organizer-matched design)                       */}
       {/* ========================================================================= */}
       <aside
-        className={`fixed inset-y-0 left-0 h-screen z-30 shrink-0 border-r border-[#ebdcc4] dark:border-[#381015] bg-[#fffdfa]/95 dark:bg-[#1a0a0d]/95 backdrop-blur-xl transition-all duration-300 hidden lg:flex flex-col justify-between shadow-xs ${
+        className={`fixed inset-y-0 left-0 h-screen z-30 shrink-0 border-r border-[#ebdcc4] dark:border-[#381015] bg-[#fffdfa]/90 dark:bg-[#1a0a0d]/90 backdrop-blur-2xl transition-all duration-300 hidden lg:flex flex-col justify-between shadow-xs ${
           isSidebarExpanded ? 'w-64 xl:w-72' : 'w-20'
         }`}
       >
@@ -1223,17 +1223,19 @@ export const VendorDashboardPage = () => {
           {activeTab === 'overview' && (
             <div className="space-y-6 animate-fadeIn">
               {/* Grand Vendor Hero Banner */}
-              <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 p-6 sm:p-7 text-white shadow-xl shadow-red-500/15">
+              <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 p-6 sm:p-7 text-white shadow-xl shadow-red-500/15 border border-red-500/20">
                 <div className="absolute -right-10 -bottom-10 h-56 w-56 rounded-full bg-white/10 blur-2xl pointer-events-none" />
                 <div className="absolute right-36 -top-12 h-36 w-36 rounded-full bg-amber-300/20 blur-xl pointer-events-none" />
 
                 <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="space-y-1.5">
-                    <div className="flex items-center space-x-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="rounded-full bg-white/20 px-3 py-0.5 text-xs font-black uppercase tracking-wider backdrop-blur-md">
                         🏪 Portal Merchant Vendor
                       </span>
-                      <span className="text-xs text-white/80">· Manajemen Terpadu RamaiKan</span>
+                      <span className="rounded-full bg-emerald-500/30 border border-emerald-300/40 px-2.5 py-0.5 text-[10px] font-bold text-emerald-100 backdrop-blur-md">
+                        ● POS Cashless Aktif
+                      </span>
                     </div>
                     <h1 className="text-2xl sm:text-3xl font-black tracking-tight">
                       Ringkasan Merchant Vendor
@@ -1246,8 +1248,16 @@ export const VendorDashboardPage = () => {
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <button
                       type="button"
+                      onClick={() => setShowCreateProductModal(true)}
+                      className="flex items-center space-x-1.5 rounded-2xl bg-white px-4 py-2.5 text-xs font-black text-red-700 shadow-md transition hover:bg-rose-50 hover:scale-[1.02] active:scale-95 cursor-pointer"
+                    >
+                      <Plus className="h-4 w-4" />
+                      <span>Tambah Produk</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setActiveTab('products')}
-                      className="flex items-center space-x-1.5 rounded-2xl bg-white px-4 py-2.5 text-xs font-black text-red-700 shadow-md transition hover:bg-rose-50 active:scale-95 cursor-pointer"
+                      className="flex items-center space-x-1.5 rounded-2xl bg-white/20 px-4 py-2.5 text-xs font-bold text-white backdrop-blur-md transition hover:bg-white/30 active:scale-95 cursor-pointer"
                     >
                       <Package className="h-4 w-4" />
                       <span>Katalog & Stok</span>
@@ -1274,14 +1284,14 @@ export const VendorDashboardPage = () => {
               ) : (
                 <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
                   {/* Card 1: Today Sales */}
-                  <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-4 sm:p-5 shadow-xs relative overflow-hidden group hover:shadow-md transition-all duration-300 space-y-1.5 bg-[#fffdfa] dark:bg-[#1a0a0d]">
+                  <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-4 sm:p-5 shadow-xs relative overflow-hidden group hover:-translate-y-1 hover:shadow-lg transition-all duration-300 space-y-1.5 bg-[#fffdfa] dark:bg-[#1a0a0d]">
                     <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa]">
-                      <span className="text-[11px] font-bold uppercase tracking-wider">Penjualan Hari Ini</span>
-                      <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white shadow-xs">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider">Penjualan Hari Ini</span>
+                      <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white shadow-xs group-hover:scale-110 transition-transform">
                         <DollarSign className="h-4 w-4" />
                       </div>
                     </div>
-                    <div className="text-xl sm:text-2xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                    <div className="text-xl sm:text-2xl font-black text-[#2c1710] dark:text-[#fff8eb] tracking-tight">
                       {formatCurrency(effectiveTodaySales)}
                     </div>
                     <p className="text-[10px] text-emerald-700 dark:text-emerald-400 font-bold flex items-center space-x-1">
@@ -1291,42 +1301,42 @@ export const VendorDashboardPage = () => {
                   </div>
 
                   {/* Card 2: Total Transactions */}
-                  <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-4 sm:p-5 shadow-xs relative overflow-hidden group hover:shadow-md transition-all duration-300 space-y-1.5 bg-[#fffdfa] dark:bg-[#1a0a0d]">
+                  <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-4 sm:p-5 shadow-xs relative overflow-hidden group hover:-translate-y-1 hover:shadow-lg transition-all duration-300 space-y-1.5 bg-[#fffdfa] dark:bg-[#1a0a0d]">
                     <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa]">
-                      <span className="text-[11px] font-bold uppercase tracking-wider">Total Transaksi</span>
-                      <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-tr from-amber-500 to-orange-500 text-white shadow-xs">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider">Total Transaksi</span>
+                      <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-amber-500 to-orange-500 text-white shadow-xs group-hover:scale-110 transition-transform">
                         <Receipt className="h-4 w-4" />
                       </div>
                     </div>
-                    <div className="text-xl sm:text-2xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                    <div className="text-xl sm:text-2xl font-black text-[#2c1710] dark:text-[#fff8eb] tracking-tight">
                       {effectiveTotalTransactions}
                     </div>
                     <p className="text-[10px] text-[#7a5c48] dark:text-[#decbaa]">Seluruh kasir booth</p>
                   </div>
 
                   {/* Card 3: Successful */}
-                  <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-4 sm:p-5 shadow-xs relative overflow-hidden group hover:shadow-md transition-all duration-300 space-y-1.5 bg-[#fffdfa] dark:bg-[#1a0a0d]">
+                  <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-4 sm:p-5 shadow-xs relative overflow-hidden group hover:-translate-y-1 hover:shadow-lg transition-all duration-300 space-y-1.5 bg-[#fffdfa] dark:bg-[#1a0a0d]">
                     <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa]">
-                      <span className="text-[11px] font-bold uppercase tracking-wider">Transaksi Berhasil</span>
-                      <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-tr from-teal-500 to-emerald-600 text-white shadow-xs">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider">Transaksi Berhasil</span>
+                      <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-teal-500 to-emerald-600 text-white shadow-xs group-hover:scale-110 transition-transform">
                         <CheckCircle2 className="h-4 w-4" />
                       </div>
                     </div>
-                    <div className="text-xl sm:text-2xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                    <div className="text-xl sm:text-2xl font-black text-[#2c1710] dark:text-[#fff8eb] tracking-tight">
                       {effectiveSuccessfulTransactions}
                     </div>
                     <p className="text-[10px] text-teal-700 dark:text-teal-400 font-bold">Lunas terbayar</p>
                   </div>
 
                   {/* Card 4: Refunded */}
-                  <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-4 sm:p-5 shadow-xs relative overflow-hidden group hover:shadow-md transition-all duration-300 space-y-1.5 bg-[#fffdfa] dark:bg-[#1a0a0d]">
+                  <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-4 sm:p-5 shadow-xs relative overflow-hidden group hover:-translate-y-1 hover:shadow-lg transition-all duration-300 space-y-1.5 bg-[#fffdfa] dark:bg-[#1a0a0d]">
                     <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa]">
-                      <span className="text-[11px] font-bold uppercase tracking-wider">Transaksi Refund</span>
-                      <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-tr from-rose-500 to-red-600 text-white shadow-xs">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider">Transaksi Refund</span>
+                      <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-rose-500 to-red-600 text-white shadow-xs group-hover:scale-110 transition-transform">
                         <RotateCcw className="h-4 w-4" />
                       </div>
                     </div>
-                    <div className="text-xl sm:text-2xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                    <div className="text-xl sm:text-2xl font-black text-[#2c1710] dark:text-[#fff8eb] tracking-tight">
                       {effectiveRefundedTransactions}
                     </div>
                     <p className="text-[10px] text-rose-600 dark:text-rose-400 font-bold">Saldo kembali</p>
@@ -1959,7 +1969,7 @@ export const VendorDashboardPage = () => {
                   className="flex items-center space-x-1.5 rounded-xl bg-[#EC5B13] px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-[#d44d0f] cursor-pointer self-start sm:self-auto"
                 >
                   <Plus className="h-4 w-4" />
-                  <span>+ Tambah Kasir</span>
+                  <span>Tambah Kasir</span>
                 </button>
               </div>
 
@@ -2206,7 +2216,7 @@ export const VendorDashboardPage = () => {
                     className="flex items-center space-x-1.5 rounded-2xl bg-red-600 px-4 py-2 text-xs font-black text-white hover:bg-red-700 transition active:scale-95 cursor-pointer shadow-md shadow-red-600/20"
                   >
                     <Plus className="h-4 w-4" />
-                    <span>+ Buat Booth Baru</span>
+                    <span>Buat Booth Baru</span>
                   </button>
 
                   <button
@@ -2242,7 +2252,7 @@ export const VendorDashboardPage = () => {
                     className="inline-flex items-center space-x-1.5 rounded-2xl bg-red-600 px-5 py-2.5 text-xs font-black text-white hover:bg-red-700 transition active:scale-95 shadow-md shadow-red-600/20 cursor-pointer"
                   >
                     <Plus className="h-4 w-4" />
-                    <span>+ Buat Booth Pertama Anda</span>
+                    <span>Buat Booth Pertama Anda</span>
                   </button>
                 </div>
               ) : (
@@ -2452,7 +2462,7 @@ export const VendorDashboardPage = () => {
                     className="flex items-center space-x-2 rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 px-4 py-2.5 text-xs font-black text-white shadow-md shadow-red-500/20 hover:from-red-700 hover:to-rose-700 transition active:scale-95 cursor-pointer"
                   >
                     <Plus className="h-4 w-4" />
-                    <span>+ Daftarkan Gate Kasir Baru</span>
+                    <span>Daftarkan Gate Kasir Baru</span>
                   </button>
                 </div>
               </div>
@@ -2823,7 +2833,21 @@ export const VendorDashboardPage = () => {
                                 <Calendar className="h-8 w-8 opacity-40" />
                               </div>
                             )}
-                            <div>
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className={`rounded-full px-2 py-0.5 text-[9px] font-black uppercase tracking-wider ${
+                                  event.status === 'PUBLISHED' ? 'bg-emerald-600 text-white' : 'bg-amber-600 text-white'
+                                }`}>
+                                  {event.status === 'PUBLISHED' ? 'Terbit' : event.status}
+                                </span>
+                                <span className={`rounded-full px-2 py-0.5 text-[9px] font-bold ${
+                                  event.isVerified
+                                    ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/30'
+                                    : 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30'
+                                }`}>
+                                  {event.isVerified ? '🛡️ Terverifikasi Resmi' : '⚡ Belum Terverifikasi'}
+                                </span>
+                              </div>
                               <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">{event.title}</h4>
                               <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa] mt-0.5">
                                 {event.venue?.name || 'Venue Area Event'}
@@ -4336,7 +4360,7 @@ export const VendorDashboardPage = () => {
               </label>
               <div className="grid grid-cols-3 gap-1.5">
                 {[
-                  { mode: 'ADD', label: '+ Tambah', desc: 'Restock' },
+                  { mode: 'ADD', label: 'Tambah', desc: 'Restock' },
                   { mode: 'SUBTRACT', label: '- Kurangi', desc: 'Rusak/Hilang' },
                   { mode: 'SET', label: '= Set Baru', desc: 'Opname' },
                 ].map((item) => (
@@ -4553,10 +4577,15 @@ export const VendorDashboardPage = () => {
                       Belum ada kasir.{' '}
                       <button
                         type="button"
-                        onClick={() => setShowCreateCashierModal(true)}
+                        onClick={() => {
+                          setAssignBoothTarget(null);
+                          setAssignFromMasterProduct(null);
+                          setSelectedBoothIdForAssign('');
+                          setShowCreateCashierModal(true);
+                        }}
                         className="text-red-600 font-bold underline cursor-pointer"
                       >
-                        + Buat Kasir
+                        Buat Kasir
                       </button>
                     </div>
                   ) : (
@@ -5197,7 +5226,7 @@ export const VendorDashboardPage = () => {
                       }}
                       className="text-red-600 font-bold underline cursor-pointer"
                     >
-                      + Buat Akun Kasir
+                      Buat Akun Kasir
                     </button>
                   </div>
                 ) : (

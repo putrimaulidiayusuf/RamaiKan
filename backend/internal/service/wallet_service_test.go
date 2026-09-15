@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/config"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/model"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/repository"
 )
@@ -174,7 +175,7 @@ func TestWalletService_InitiateTopUp_Success(t *testing.T) {
 	walletRepo := NewMockWalletRepository()
 	svc := NewWalletService(walletRepo)
 
-	tx, paymentURL, err := svc.InitiateTopUp("user1", 50000, "QRIS")
+	tx, paymentURL, _, err := svc.InitiateTopUp("user1", 50000, "QRIS")
 	if err != nil {
 		t.Fatalf("Expected no error, got %v", err)
 	}
@@ -192,11 +193,32 @@ func TestWalletService_InitiateTopUp_Success(t *testing.T) {
 	}
 }
 
+func TestWalletService_InitiateTopUp_WithMidtrans(t *testing.T) {
+	walletRepo := NewMockWalletRepository()
+	svc := NewWalletService(walletRepo)
+	midtransProvider := NewMidtransProvider(&config.Config{MidtransServerKey: "test-server-key"})
+	svc.SetMidtransProvider(midtransProvider)
+
+	tx, paymentURL, snapToken, err := svc.InitiateTopUp("user1", 50000, "QRIS")
+	if err != nil {
+		t.Fatalf("Expected no error, got %v", err)
+	}
+	if tx.Amount != 50000 {
+		t.Errorf("Expected amount 50000, got %f", tx.Amount)
+	}
+	if snapToken == "" {
+		t.Error("Expected non-empty snapToken from Midtrans")
+	}
+	if paymentURL == "" {
+		t.Error("Expected non-empty paymentURL from Midtrans")
+	}
+}
+
 func TestWalletService_InitiateTopUp_BelowMinimum(t *testing.T) {
 	walletRepo := NewMockWalletRepository()
 	svc := NewWalletService(walletRepo)
 
-	_, _, err := svc.InitiateTopUp("user1", 5000, "QRIS")
+	_, _, _, err := svc.InitiateTopUp("user1", 5000, "QRIS")
 	if !errors.Is(err, ErrInvalidTopUpAmount) {
 		t.Errorf("Expected ErrInvalidTopUpAmount, got %v", err)
 	}
@@ -210,7 +232,7 @@ func TestWalletService_InitiateTopUp_InactiveWallet(t *testing.T) {
 	wallet, _ := walletRepo.GetOrCreateWallet("user1")
 	wallet.Status = model.WalletStatusInactive
 
-	_, _, err := svc.InitiateTopUp("user1", 50000, "QRIS")
+	_, _, _, err := svc.InitiateTopUp("user1", 50000, "QRIS")
 	if !errors.Is(err, ErrWalletInactive) {
 		t.Errorf("Expected ErrWalletInactive, got %v", err)
 	}
@@ -221,7 +243,7 @@ func TestWalletService_SettleTopUp_Success(t *testing.T) {
 	svc := NewWalletService(walletRepo)
 
 	// 1. Initiate top-up
-	tx, _, _ := svc.InitiateTopUp("user1", 100000, "CREDIT_CARD")
+	tx, _, _, _ := svc.InitiateTopUp("user1", 100000, "CREDIT_CARD")
 
 	// 2. Settle
 	err := svc.SettleTopUp(tx.ID, 100000, "gw-tx-123", "SETTLED")
@@ -246,7 +268,7 @@ func TestWalletService_SettleTopUp_Failed(t *testing.T) {
 	walletRepo := NewMockWalletRepository()
 	svc := NewWalletService(walletRepo)
 
-	tx, _, _ := svc.InitiateTopUp("user1", 100000, "CREDIT_CARD")
+	tx, _, _, _ := svc.InitiateTopUp("user1", 100000, "CREDIT_CARD")
 
 	err := svc.SettleTopUp(tx.ID, 100000, "gw-tx-456", "FAILED")
 	if err != nil {
@@ -268,7 +290,7 @@ func TestWalletService_SettleTopUp_AlreadySettled(t *testing.T) {
 	walletRepo := NewMockWalletRepository()
 	svc := NewWalletService(walletRepo)
 
-	tx, _, _ := svc.InitiateTopUp("user1", 50000, "QRIS")
+	tx, _, _, _ := svc.InitiateTopUp("user1", 50000, "QRIS")
 	_ = svc.SettleTopUp(tx.ID, 50000, "gw-1", "SETTLED")
 
 	// Second settle should be rejected
@@ -303,7 +325,7 @@ func TestWalletService_RequestRefund_Success(t *testing.T) {
 	svc := NewWalletService(walletRepo)
 
 	// Fund wallet
-	tx, _, _ := svc.InitiateTopUp("user1", 100000, "QRIS")
+	tx, _, _, _ := svc.InitiateTopUp("user1", 100000, "QRIS")
 	svc.SettleTopUp(tx.ID, 100000, "gw-1", "SETTLED")
 
 	// Request refund
@@ -326,7 +348,7 @@ func TestWalletService_RequestRefund_InsufficientBalance(t *testing.T) {
 	svc := NewWalletService(walletRepo)
 
 	// Fund wallet with 50k
-	tx, _, _ := svc.InitiateTopUp("user1", 50000, "QRIS")
+	tx, _, _, _ := svc.InitiateTopUp("user1", 50000, "QRIS")
 	svc.SettleTopUp(tx.ID, 50000, "gw-1", "SETTLED")
 
 	// Try to refund 100k

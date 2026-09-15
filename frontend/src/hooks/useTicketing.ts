@@ -70,6 +70,22 @@ export const usePayment = (paymentId: string) => {
   });
 };
 
+export const useSyncPaymentStatus = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (paymentId: string) => ticketingService.syncPaymentStatus(paymentId),
+    onSuccess: (data) => {
+      queryClient.setQueryData(['payment', data.id], data);
+      queryClient.invalidateQueries({ queryKey: ['payment'] });
+      queryClient.invalidateQueries({ queryKey: ['order'] });
+      queryClient.invalidateQueries({ queryKey: ['tickets'] });
+      queryClient.invalidateQueries({ queryKey: ['wallet'] });
+      queryClient.invalidateQueries({ queryKey: ['organizer-events'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-wallet'] });
+    },
+  });
+};
+
 export const useSimulatePaymentCallback = () => {
   const queryClient = useQueryClient();
   return useMutation({

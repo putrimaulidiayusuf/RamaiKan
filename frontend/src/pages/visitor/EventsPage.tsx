@@ -412,8 +412,16 @@ export const EventsPage = () => {
                     <Heart className={`${is2x ? 'h-3 w-3' : 'h-4 w-4'} ${isFavorited(event.id) ? 'fill-white' : ''}`} />
                   </button>
 
-                  <span className={`rounded-full bg-black/45 backdrop-blur-md ${is2x ? 'px-1.5 py-0.5 text-[8px]' : 'px-2.5 py-1 text-[10px]'} font-black uppercase tracking-wider text-white border border-white/20 truncate`}>
-                    {event.status}
+                  <span className={`rounded-full backdrop-blur-md ${is2x ? 'px-1.5 py-0.5 text-[8px]' : 'px-2.5 py-1 text-[10px]'} font-black uppercase tracking-wider text-white border truncate ${
+                    (event.endAt && new Date(event.endAt).getTime() < Date.now()) || event.status === 'COMPLETED'
+                      ? 'bg-zinc-800/80 border-zinc-500/50 text-zinc-300'
+                      : event.status === 'PUBLISHED'
+                      ? 'bg-emerald-600/80 border-emerald-400/50'
+                      : 'bg-black/45 border-white/20'
+                  }`}>
+                    {(event.endAt && new Date(event.endAt).getTime() < Date.now()) || event.status === 'COMPLETED'
+                      ? 'TELAH BERAKHIR'
+                      : event.status}
                   </span>
                 </div>
 

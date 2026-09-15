@@ -60,6 +60,11 @@ export const ticketingService = {
     return response.data.data;
   },
 
+  syncPaymentStatus: async (paymentId: string) => {
+    const response = await apiClient.post<ApiResponse<Payment>>(`/payments/${paymentId}/sync`);
+    return response.data.data;
+  },
+
   simulatePaymentCallback: async (payload: PaymentCallbackPayload, signature: string) => {
     const response = await apiClient.post<ApiResponse<null>>('/payments/callback', payload, {
       headers: {

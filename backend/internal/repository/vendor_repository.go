@@ -4,6 +4,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/model"
 	"gorm.io/gorm"
 )
@@ -110,8 +111,13 @@ func (r *vendorRepository) FindVendorByOwnerID(ownerID string) (*model.Vendor, e
 						tenantID = tenant.ID
 					}
 				}
+				// Scope organizer lookup by user's tenant_id to prevent cross-tenant phantom vendors
 				var org model.Organizer
-				_ = r.db.Order("created_at ASC").First(&org)
+				if tenantID != "" {
+					_ = r.db.Where("tenant_id = ?", tenantID).Order("created_at ASC").First(&org)
+				} else {
+					_ = r.db.Order("created_at ASC").First(&org)
+				}
 
 				newVendor := model.Vendor{
 					ID:          ownerID,
@@ -232,6 +238,31 @@ func (r *vendorRepository) FindEventVendorByEventAndVendor(eventID, vendorID str
 }
 
 func (r *vendorRepository) ListEventVendorsByEventID(eventID string, status string) ([]model.EventVendor, error) {
+	// Ensure any booth created for this event is linked to event_vendors so organizer immediately sees it
+	var unlinkedBooths []model.Booth
+	_ = r.db.Where("event_id = ?", eventID).Find(&unlinkedBooths).Error
+	for _, b := range unlinkedBooths {
+		var count int64
+		_ = r.db.Model(&model.EventVendor{}).Where("event_id = ? AND vendor_id = ?", eventID, b.VendorID).Count(&count).Error
+		if count == 0 {
+			bID := b.ID
+			newEv := model.EventVendor{
+				ID:          uuid.NewString(),
+				EventID:     eventID,
+				VendorID:    b.VendorID,
+				BoothID:     &bID,
+				Type:        model.EventVendorTypeApplication,
+				Status:      model.EventVendorStatusApproved,
+				RequestedAt: b.CreatedAt,
+				CreatedAt:   time.Now(),
+				UpdatedAt:   time.Now(),
+			}
+			_ = r.db.Create(&newEv).Error
+		} else {
+			_ = r.db.Model(&model.EventVendor{}).Where("event_id = ? AND vendor_id = ? AND (booth_id IS NULL OR booth_id = '')", eventID, b.VendorID).Update("booth_id", b.ID).Error
+		}
+	}
+
 	var list []model.EventVendor
 	query := r.db.Preload("Vendor").Preload("Vendor.Owner").Preload("Booth").Where("event_id = ?", eventID)
 	if status != "" {
@@ -310,12 +341,12 @@ func (r *vendorRepository) GetVendorOverviewMetrics(boothIDs []string) (todaySal
 	return todaySales, totalTx, successTx, refundTx, nil
 }
 
-func (r *vendorRepository) SearchVendorsInTenant(tenantID string, query string) ([]model.Vendor, error) {
+func (r *vendorRepository) SearchVendorsInTenant(tenantID string, search string) ([]model.Vendor, error) {
 	var vendors []model.Vendor
-	dbQuery := r.db.Where("tenant_id = ? AND status = ?", tenantID, model.VendorStatusActive)
-	if query != "" {
-		searchTerm := "%" + query + "%"
-		dbQuery = dbQuery.Where("name LIKE ? OR type LIKE ?", searchTerm, searchTerm)
+	dbQuery := r.db.Model(&model.Vendor{}).Preload("Owner").Where("tenant_id = ?", tenantID)
+	if search != "" {
+		pattern := "%" + search + "%"
+		dbQuery = dbQuery.Where("name LIKE ? OR location LIKE ? OR phone LIKE ?", pattern, pattern, pattern)
 	}
 	err := dbQuery.Order("name ASC").Find(&vendors).Error
 	return vendors, err
@@ -323,8 +354,9 @@ func (r *vendorRepository) SearchVendorsInTenant(tenantID string, query string) 
 
 func (r *vendorRepository) ListPublishedEventsInTenant(tenantID string) ([]model.Event, error) {
 	var events []model.Event
-	err := r.db.Preload("Venue").
-		Where("tenant_id = ? AND status = ?", tenantID, model.EventStatusPublished).
+	// Allow vendors to see all platform events (PUBLISHED and PENDING_REVIEW) so they can participate across organizers
+	err := r.db.Preload("Venue").Preload("Organizer").Preload("Organizer.User").
+		Where("status IN ?", []string{model.EventStatusPublished, model.EventStatusPendingReview}).
 		Order("start_at ASC").
 		Find(&events).Error
 	return events, err

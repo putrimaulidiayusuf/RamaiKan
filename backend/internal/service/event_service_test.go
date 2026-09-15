@@ -156,6 +156,21 @@ func (m *MockPayoutRepository) GetTotalPayoutsByEventID(eventID string) (float64
 	return sum, nil
 }
 
+func (m *MockPayoutRepository) ListAll(page, limit int, statusFilter string) ([]model.EventPayout, int64, error) {
+	var res []model.EventPayout
+	for _, p := range m.payouts {
+		if statusFilter == "" || p.Status == statusFilter {
+			res = append(res, *p)
+		}
+	}
+	return res, int64(len(res)), nil
+}
+
+func (m *MockPayoutRepository) Update(p *model.EventPayout) error {
+	m.payouts[p.ID] = p
+	return nil
+}
+
 func TestEventService_CreateEvent(t *testing.T) {
 	eventRepo := NewMockEventRepository()
 	orgRepo := NewMockOrganizerRepository()

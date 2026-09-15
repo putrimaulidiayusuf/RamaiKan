@@ -1,7 +1,7 @@
 // ignore_for_file: deprecated_member_use, use_null_aware_elements
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
-import '../core/constants.dart';
+import '../core/ramainkan_theme.dart';
 import '../models/pos_order.dart';
 import 'home_dashboard_screen.dart';
 
@@ -42,111 +42,121 @@ class _TransactionSuccessScreenState extends State<TransactionSuccessScreen>
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final textPrimary = RamaiKanTheme.textPrimary(isDark);
+    final textSecondary = RamaiKanTheme.textSecondary(isDark);
+    const emerald = Color(0xFF10B981);
+
     final currency =
         NumberFormat.currency(locale: 'id_ID', symbol: 'Rp ', decimalDigits: 0);
     final dateStr = DateFormat('dd MMM yyyy, HH:mm', 'id')
         .format(widget.order.createdAt.toLocal());
 
     return Scaffold(
-      backgroundColor: AppConstants.surface,
-      body: SafeArea(
-        child: FadeTransition(
-          opacity: _fadeAnim,
-          child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
-              children: [
-                const Spacer(),
+      backgroundColor: Colors.transparent,
+      body: RamaiKanBackground(
+        isDark: isDark,
+        child: SafeArea(
+          child: FadeTransition(
+            opacity: _fadeAnim,
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(
+                children: [
+                  const Spacer(),
 
-                // Success icon
-                ScaleTransition(
-                  scale: _scaleAnim,
-                  child: Container(
-                    width: 120,
-                    height: 120,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: const RadialGradient(
-                        colors: [
-                          Color(0xFF66BB6A),
-                          Color(0xFF388E3C),
+                  // Success Animated Icon with Glowing Ring
+                  ScaleTransition(
+                    scale: _scaleAnim,
+                    child: Container(
+                      width: 110,
+                      height: 110,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: const RadialGradient(
+                          colors: [
+                            Color(0xFF34D399),
+                            Color(0xFF059669),
+                          ],
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: emerald.withAlpha(isDark ? 100 : 70),
+                            blurRadius: 32,
+                            offset: const Offset(0, 8),
+                          ),
                         ],
                       ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: AppConstants.success.withOpacity(0.4),
-                          blurRadius: 30,
-                          offset: const Offset(0, 8),
+                      child: const Icon(Icons.check_rounded, color: Colors.white, size: 64),
+                    ),
+                  ),
+                  const SizedBox(height: 22),
+                  Text(
+                    'Pembayaran Berhasil!',
+                    style: TextStyle(
+                      color: textPrimary,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: -0.3,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Pesanan #${widget.order.orderNumber} telah sukses dibayar.',
+                    style: TextStyle(color: textSecondary, fontSize: 13, fontWeight: FontWeight.w500),
+                    textAlign: TextAlign.center,
+                  ),
+
+                  const SizedBox(height: 28),
+
+                  // Order Details Glass Card
+                  GlassCard(
+                    borderRadius: 24,
+                    blurSigma: 18,
+                    customBorderColor: emerald.withAlpha(140),
+                    padding: const EdgeInsets.all(20),
+                    child: Column(
+                      children: [
+                        _ReceiptRow(
+                          label: 'No. Pesanan',
+                          value: '#${widget.order.orderNumber}',
+                          isDark: isDark,
+                          isMonospace: true,
+                        ),
+                        Divider(color: RamaiKanTheme.border(isDark).withAlpha(100), height: 20),
+                        ...widget.order.items.map((item) => Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 4),
+                              child: _ReceiptRow(
+                                label: '${item.quantity}× ${item.productName}',
+                                value: currency.format(item.subtotal),
+                                isDark: isDark,
+                              ),
+                            )),
+                        Divider(color: RamaiKanTheme.border(isDark).withAlpha(100), height: 20),
+                        _ReceiptRow(
+                          label: 'TOTAL PEMBAYARAN',
+                          value: currency.format(widget.order.totalAmount),
+                          highlight: true,
+                          isDark: isDark,
+                        ),
+                        const SizedBox(height: 8),
+                        _ReceiptRow(
+                          label: 'Waktu Transaksi',
+                          value: '$dateStr WIB',
+                          isDark: isDark,
                         ),
                       ],
                     ),
-                    child: const Icon(Icons.check_rounded,
-                        color: Colors.white, size: 64),
                   ),
-                ),
-                const SizedBox(height: 24),
-                const Text(
-                  'Pembayaran Berhasil!',
-                  style: TextStyle(
-                    color: AppConstants.textPrimary,
-                    fontSize: 24,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  'Pesanan #${widget.order.orderNumber} telah selesai.',
-                  style: const TextStyle(
-                      color: AppConstants.textSecondary, fontSize: 14),
-                  textAlign: TextAlign.center,
-                ),
 
-                const SizedBox(height: 32),
+                  const Spacer(),
 
-                // Order details card
-                Container(
-                  padding: const EdgeInsets.all(20),
-                  decoration: BoxDecoration(
-                    color: AppConstants.surfaceCard,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                        color: AppConstants.success.withOpacity(0.3)),
-                  ),
-                  child: Column(
-                    children: [
-                      _ReceiptRow(label: 'No. Pesanan', value: '#${widget.order.orderNumber}'),
-                      const Divider(color: AppConstants.surfaceElevated, height: 24),
-                      ...widget.order.items.map((item) => Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
-                            child: _ReceiptRow(
-                              label: '${item.quantity}× ${item.productName}',
-                              value: currency.format(item.subtotal),
-                            ),
-                          )),
-                      const Divider(color: AppConstants.surfaceElevated, height: 24),
-                      _ReceiptRow(
-                        label: 'TOTAL',
-                        value: currency.format(widget.order.totalAmount),
-                        highlight: true,
-                      ),
-                      const SizedBox(height: 8),
-                      _ReceiptRow(label: 'Waktu', value: dateStr),
-                    ],
-                  ),
-                ),
-
-                const Spacer(),
-
-                // Done button
-                SizedBox(
-                  width: double.infinity,
-                  height: 54,
-                  child: ElevatedButton(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppConstants.primary,
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(16)),
-                    ),
+                  // New Transaction Button
+                  RamaiKanGradientButton(
+                    height: 56,
+                    borderRadius: 18,
+                    icon: Icons.add_circle_outline_rounded,
+                    text: 'Transaksi Kasir Baru',
                     onPressed: () {
                       Navigator.of(context).pushAndRemoveUntil(
                         MaterialPageRoute(
@@ -154,16 +164,9 @@ class _TransactionSuccessScreenState extends State<TransactionSuccessScreen>
                         (route) => false,
                       );
                     },
-                    child: const Text(
-                      'Transaksi Baru',
-                      style: TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 16),
-                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -176,15 +179,22 @@ class _ReceiptRow extends StatelessWidget {
   final String label;
   final String value;
   final bool highlight;
+  final bool isDark;
+  final bool isMonospace;
 
   const _ReceiptRow({
     required this.label,
     required this.value,
     this.highlight = false,
+    required this.isDark,
+    this.isMonospace = false,
   });
 
   @override
   Widget build(BuildContext context) {
+    final textPrimary = RamaiKanTheme.textPrimary(isDark);
+    final textSecondary = RamaiKanTheme.textSecondary(isDark);
+
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
@@ -192,12 +202,9 @@ class _ReceiptRow extends StatelessWidget {
           child: Text(
             label,
             style: TextStyle(
-              color: highlight
-                  ? AppConstants.textPrimary
-                  : AppConstants.textSecondary,
-              fontWeight:
-                  highlight ? FontWeight.w700 : FontWeight.w400,
-              fontSize: highlight ? 15 : 13,
+              color: highlight ? textPrimary : textSecondary,
+              fontWeight: highlight ? FontWeight.w800 : FontWeight.w500,
+              fontSize: highlight ? 14 : 12,
             ),
             overflow: TextOverflow.ellipsis,
           ),
@@ -206,10 +213,10 @@ class _ReceiptRow extends StatelessWidget {
         Text(
           value,
           style: TextStyle(
-            color:
-                highlight ? AppConstants.primary : AppConstants.textPrimary,
-            fontWeight: highlight ? FontWeight.w800 : FontWeight.w600,
-            fontSize: highlight ? 16 : 13,
+            color: highlight ? const Color(0xFF10B981) : textPrimary,
+            fontWeight: highlight ? FontWeight.w900 : FontWeight.w700,
+            fontSize: highlight ? 18 : 13,
+            fontFamily: isMonospace ? 'monospace' : null,
           ),
         ),
       ],
