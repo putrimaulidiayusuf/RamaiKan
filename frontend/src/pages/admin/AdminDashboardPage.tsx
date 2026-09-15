@@ -40,8 +40,8 @@ import { AdminPayoutsTab } from '../../components/admin/AdminPayoutsTab';
 import { AdminPromotionsTab } from '../../components/admin/AdminPromotionsTab';
 import adminService from '../../api/adminService';
 import type { SubscriptionAdmin, UserAdmin, AccessCodeUser, CreateUserPayload, VenueAdmin, CreateVenueAdminPayload, UpdateVenueAdminPayload } from '../../types';
-import { COMPLIANCE_RULES } from '../../constants/eventCompliance';
-import type { EventCategoryType, EventScale } from '../../types/event';
+import { COMPLIANCE_RULES, type ComplianceRequirement } from '../../constants/eventCompliance';
+import type { EventScale, EventCategoryType } from '../../types/event';
 import useAuthStore from '../../stores/useAuthStore';
 import useThemeStore from '../../stores/useThemeStore';
 import { ConfirmActionModal } from '../../components/common/ConfirmActionModal';
@@ -4276,7 +4276,7 @@ export const AdminDashboardPage = () => {
               {/* 4. Live Capacity Sync: Pax Venue vs Alokasi Tiket */}
               {(() => {
                 const venueCap = eventDetailsData?.event?.venue?.capacity || selectedReviewEvent.venue?.capacity || 0;
-                const totalAllocated = (eventDetailsData?.tickets || []).reduce((acc: number, t: any) => acc + (Number(t.capacity ?? t.totalSeats) || 0), 0);
+                const totalAllocated = (eventDetailsData?.tickets || []).reduce((acc: number, t: any) => acc + (t.capacity ?? t.totalSeats ?? 0), 0);
                 const isOver = venueCap > 0 && totalAllocated > venueCap;
 
                 return (
@@ -4414,78 +4414,19 @@ export const AdminDashboardPage = () => {
                   }
                 }
 
-                // Build a comprehensive dictionary of all known rules across all categories and scales
-                const allKnownRulesMap: Record<string, { label: string; desc: string; mandatory?: boolean }> = {
-                  // Legacy / fallback keys
-                  police_permit: { label: 'Surat Izin Keramaian Kepolisian (Polda / Polres)', desc: 'Izin resmi operasional keramaian dan mitigasi keamanan dari kepolisian.' },
-                  venue_contract: { label: 'Kontrak Sewa & Izin Resmi Penggunaan Venue', desc: 'Perjanjian sewa lokasi dan konfirmasi jadwal panggung.' },
-                  k3_medical: { label: 'Protokol Medis, Tim Ambulans, & Jalur Evakuasi K3', desc: 'Denah evakuasi darurat, posko medis, dan tim pertolongan pertama.' },
-                  crowd_gate_scanner: { label: 'Kesiapan Scanner Tiket & Pengamanan Pintu Gate', desc: 'Petugas scanner QR barcode terdistribusi dan sistem buka-tutup gate.' },
-                  local_tax_compliance: { label: 'Kepatuhan Pajak Hiburan Daerah & NIB Usaha', desc: 'Pajak tontonan daerah dan izin usaha penyelenggara terdaftar.' },
-                };
+                const evCategory = (eventDetailsData?.event?.category || selectedReviewEvent.category) as EventCategoryType;
+                const evScale = (eventDetailsData?.event?.scale || selectedReviewEvent.scale || 'LARGE') as EventScale;
+                const dynamicRules = COMPLIANCE_RULES[evCategory]?.[evScale] || [];
 
-                Object.values(COMPLIANCE_RULES).forEach((scaleGroup) => {
-                  Object.values(scaleGroup).forEach((reqList) => {
-                    reqList.forEach((req) => {
-                      allKnownRulesMap[req.id] = {
-                        label: req.label,
-                        desc: req.description,
-                        mandatory: req.mandatory,
-                      };
-                    });
-                  });
-                });
+                const fallbackRequirements: ComplianceRequirement[] = [
+                  { id: 'police_permit', label: 'Surat Izin Keramaian Kepolisian (Polda / Polres)', description: 'Izin resmi operasional keramaian dan mitigasi keamanan dari kepolisian.', mandatory: true },
+                  { id: 'venue_contract', label: 'Kontrak Sewa & Izin Resmi Penggunaan Venue', description: 'Perjanjian sewa lokasi dan konfirmasi jadwal panggung.', mandatory: true },
+                  { id: 'k3_medical', label: 'Protokol Medis, Tim Ambulans, & Jalur Evakuasi K3', description: 'Denah evakuasi darurat, posko medis, dan tim pertolongan pertama.', mandatory: true },
+                  { id: 'crowd_gate_scanner', label: 'Kesiapan Scanner Tiket & Pengamanan Pintu Gate', description: 'Petugas scanner QR barcode terdistribusi dan sistem buka-tutup gate.', mandatory: true },
+                  { id: 'local_tax_compliance', label: 'Kepatuhan Pajak Hiburan Daerah & NIB Usaha', description: 'Pajak tontonan daerah dan izin usaha penyelenggara terdaftar.', mandatory: true },
+                ];
 
-                const eventCat = (eventDetailsData?.event?.category || selectedReviewEvent.category || 'CONCERT') as EventCategoryType;
-                const eventScale = (eventDetailsData?.event?.scale || selectedReviewEvent.scale || (selectedReviewEvent.venue?.capacity && selectedReviewEvent.venue.capacity > 500 ? 'LARGE' : 'SMALL')) as EventScale;
-                const categoryRules = COMPLIANCE_RULES[eventCat]?.[eventScale] || [];
-
-                // Collect all active rule keys for this event:
-                // 1. Rules defined by category & scale
-                // 2. Any additional keys that were actually uploaded or checked by the organizer
-                const reqKeyOrder: string[] = [];
-                const addedKeys = new Set<string>();
-
-                categoryRules.forEach((r) => {
-                  reqKeyOrder.push(r.id);
-                  addedKeys.add(r.id);
-                });
-
-                Object.keys(complianceUploadsMap).forEach((k) => {
-                  if (!addedKeys.has(k)) {
-                    reqKeyOrder.push(k);
-                    addedKeys.add(k);
-                  }
-                });
-
-                Object.keys(complianceMap).forEach((k) => {
-                  if (!addedKeys.has(k)) {
-                    reqKeyOrder.push(k);
-                    addedKeys.add(k);
-                  }
-                });
-
-                if (reqKeyOrder.length === 0) {
-                  ['police_permit', 'venue_contract', 'k3_medical', 'crowd_gate_scanner', 'local_tax_compliance'].forEach((k) => {
-                    reqKeyOrder.push(k);
-                  });
-                }
-
-                const complianceRequirements = reqKeyOrder.map((key) => {
-                  const meta = allKnownRulesMap[key] || {
-                    label: key.replace(/[_-]/g, ' ').toUpperCase(),
-                    desc: 'Dokumen kepatuhan dan legalitas acara.',
-                    mandatory: true,
-                  };
-                  return {
-                    key,
-                    label: meta.label,
-                    desc: meta.desc,
-                    mandatory: meta.mandatory ?? true,
-                  };
-                });
-
-                const uploadedEntries = Object.entries(complianceUploadsMap);
+                const complianceRequirements = dynamicRules.length > 0 ? dynamicRules : fallbackRequirements;
 
                 return (
                   <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#45141b] dark:bg-[#200c10] space-y-4">
@@ -4496,8 +4437,8 @@ export const AdminDashboardPage = () => {
                           Pemeriksaan Dokumen Legalitas & Regulasi Acara
                         </h5>
                       </div>
-                      <span className="rounded-md bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:text-emerald-300">
-                        {uploadedEntries.length} Berkas Diunggah
+                      <span className="rounded-md bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                        {complianceRequirements.length} Poin Regulasi
                       </span>
                     </div>
 
@@ -4577,26 +4518,23 @@ export const AdminDashboardPage = () => {
                         </span>
                       </div>
                       {complianceRequirements.map((req) => {
-                        const upload = complianceUploadsMap[req.key];
-                        const isChecked = Boolean(complianceMap[req.key] || upload);
-                        const fileUrl = upload?.value || upload?.previewUrl || upload?.url;
-                        const fileName = upload?.fileName || upload?.name || 'Buka Berkas';
+                        const reqKey = req.id || (req as any).key;
+                        const isChecked = Boolean(complianceMap[reqKey] || complianceMap[req.id]);
+                        const upload = complianceUploadsMap[reqKey] || complianceUploadsMap[req.id];
+                        const fileUrl = upload?.value || upload?.url || upload?.previewUrl;
+                        const fileName = upload?.fileName || upload?.name || 'Lihat Berkas';
 
                         return (
                           <div
-                            key={req.key}
-                            className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-xl border text-xs transition ${
-                              isChecked
-                                ? 'border-emerald-500/40 bg-emerald-50/30 dark:border-emerald-900/40 dark:bg-emerald-950/10'
-                                : 'border-[#ebdcc4]/60 bg-[#fffdf8] dark:border-[#45141b]/60 dark:bg-[#250d11]/40'
-                            }`}
+                            key={reqKey}
+                            className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-xl border border-[#ebdcc4]/60 bg-[#fffdf8] dark:border-[#45141b]/60 dark:bg-[#250d11]/40 text-xs"
                           >
                             <div className="space-y-0.5 flex-1 min-w-0">
                               <div className="flex items-center gap-2">
                                 <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold ${
-                                  isChecked ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300'
+                                  (fileUrl || isChecked) ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300'
                                 }`}>
-                                  {isChecked ? '✓' : '✗'}
+                                  {(fileUrl || isChecked) ? '✓' : '✗'}
                                 </span>
                                 <p className="font-bold text-[#2c1710] dark:text-[#fceddd] truncate">{req.label}</p>
                                 {req.mandatory && (
@@ -4605,7 +4543,7 @@ export const AdminDashboardPage = () => {
                                   </span>
                                 )}
                               </div>
-                              <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa] pl-6">{req.desc}</p>
+                              <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa] pl-6">{req.description || (req as any).desc}</p>
                             </div>
 
                             <div className="flex items-center gap-2 shrink-0 pl-6 sm:pl-0">
@@ -4618,13 +4556,15 @@ export const AdminDashboardPage = () => {
                                   className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 shadow-xs transition"
                                 >
                                   <Download className="h-3 w-3" />
-                                  <span className="truncate max-w-[140px]">{fileName}</span>
+                                  <span className="truncate max-w-[150px]">{fileName}</span>
                                 </a>
+                              ) : isChecked ? (
+                                <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                  ✓ Terverifikasi Mandiri
+                                </span>
                               ) : (
-                                <span className={`text-[11px] font-semibold ${
-                                  isChecked ? 'text-emerald-700 dark:text-emerald-300' : 'text-amber-700 dark:text-amber-300'
-                                }`}>
-                                  {isChecked ? 'Tersertifikasi (Tanpa Berkas Tambahan)' : '⚠️ Belum Ada Berkas'}
+                                <span className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
+                                  ⚠️ Belum Ada Berkas
                                 </span>
                               )}
                             </div>
@@ -4722,42 +4662,17 @@ export const AdminDashboardPage = () => {
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[#ebdcc4]/40 dark:divide-[#45141b]/40">
-                          {eventDetailsData.tickets.map((t: any) => {
-                            const cap = Number(t.capacity ?? t.totalSeats) || 0;
-                            const isStanding = t.description?.toUpperCase().includes('BERDIRI') || t.posture === 'BERDIRI';
-
-                            return (
-                              <tr key={t.id}>
-                                <td className="py-2 pr-2 font-bold text-[#2c1710] dark:text-[#fceddd]">
-                                  <div className="flex items-center gap-1.5">
-                                    <span>{t.name}</span>
-                                    {isStanding ? (
-                                      <span className="rounded bg-amber-100 dark:bg-amber-950/60 px-1.5 py-0.5 text-[9px] font-bold text-amber-800 dark:text-amber-300">
-                                        🧍 Berdiri
-                                      </span>
-                                    ) : (
-                                      <span className="rounded bg-blue-100 dark:bg-blue-950/60 px-1.5 py-0.5 text-[9px] font-bold text-blue-800 dark:text-blue-300">
-                                        🪑 Duduk
-                                      </span>
-                                    )}
-                                  </div>
-                                </td>
-                                <td className="py-2 px-2 font-semibold">
-                                  Rp {t.price?.toLocaleString('id-ID') || 0}
-                                </td>
-                                <td className="py-2 pl-2 text-right font-mono">
-                                  <span className="font-bold text-[#2c1710] dark:text-[#fceddd]">
-                                    {cap.toLocaleString('id-ID')} Pax
-                                  </span>
-                                  {t.available !== undefined && t.available !== cap && (
-                                    <span className="block text-[10px] text-[#7a5c48] dark:text-[#decbaa]">
-                                      Sisa: {t.available}
-                                    </span>
-                                  )}
-                                </td>
-                              </tr>
-                            );
-                          })}
+                          {eventDetailsData.tickets.map((t: any) => (
+                            <tr key={t.id}>
+                              <td className="py-2 pr-2 font-bold text-[#2c1710] dark:text-[#fceddd]">{t.name}</td>
+                              <td className="py-2 px-2 font-semibold">
+                                Rp {t.price?.toLocaleString('id-ID') || 0}
+                              </td>
+                              <td className="py-2 pl-2 text-right font-mono">
+                                {(t.capacity ?? t.totalSeats ?? 0).toLocaleString('id-ID')} Kursi
+                              </td>
+                            </tr>
+                          ))}
                         </tbody>
                       </table>
                     </div>
