@@ -25,7 +25,7 @@ const statusBadge: Record<TicketStatus, { label: string; style: string; icon: ty
   },
   USED: {
     label: 'TELAH DIGUNAKAN',
-    style: 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
+    style: 'bg-slate-200 text-slate-700 dark:bg-[#200c10] dark:text-[#decbaa] border border-[#ebdcc4] dark:border-[#381015]',
     icon: Clock,
   },
   VOID: {
@@ -134,10 +134,10 @@ export const TicketsPage = () => {
   if (isLoading) {
     return (
       <div className="space-y-6">
-        <div className="h-8 w-48 animate-pulse rounded-lg bg-slate-200 dark:bg-slate-800" />
+        <div className="h-8 w-48 animate-pulse rounded-lg bg-slate-200 dark:bg-[#200c10]" />
         <div className={is2x ? "grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2.5 sm:gap-3.5" : "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6"}>
           {Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className={`${is2x ? 'h-48 sm:h-56' : 'h-64 sm:h-72'} animate-pulse rounded-2xl sm:rounded-3xl bg-slate-200 dark:bg-slate-800`} />
+            <div key={i} className={`${is2x ? 'h-48 sm:h-56' : 'h-64 sm:h-72'} animate-pulse rounded-2xl sm:rounded-3xl bg-slate-200 dark:bg-[#200c10]`} />
           ))}
         </div>
       </div>
@@ -355,7 +355,7 @@ export const TicketsPage = () => {
           <button
             onClick={() => setPage((p) => Math.max(1, p - 1))}
             disabled={page <= 1}
-            className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-300 text-slate-600 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800"
+            className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-300 text-slate-600 hover:bg-slate-100 disabled:opacity-40 dark:border-[#45141b] dark:text-[#decbaa] dark:hover:bg-[#200c10]"
           >
             <ChevronLeft className="h-5 w-5" />
           </button>
@@ -365,7 +365,7 @@ export const TicketsPage = () => {
           <button
             onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
             disabled={page >= pagination.totalPages}
-            className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-300 text-slate-600 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800"
+            className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-300 text-slate-600 hover:bg-slate-100 disabled:opacity-40 dark:border-[#45141b] dark:text-[#decbaa] dark:hover:bg-[#200c10]"
           >
             <ChevronRight className="h-5 w-5" />
           </button>
@@ -488,7 +488,7 @@ export const TicketsPage = () => {
                         <span>🟢 Bisa Refund (Dapat Dikembalikan)</span>
                       </div>
                     ) : (
-                      <div className="inline-flex items-center gap-1 rounded-full bg-neutral-100 dark:bg-neutral-800 px-2.5 py-0.5 text-[11px] font-black text-neutral-600 dark:text-neutral-300 border border-neutral-300 dark:border-neutral-700">
+                      <div className="inline-flex items-center gap-1 rounded-full bg-neutral-100 dark:bg-[#200c10] px-2.5 py-0.5 text-[11px] font-black text-neutral-600 dark:text-[#decbaa] border border-neutral-300 dark:border-[#381015]">
                         <span>🔴 Non-Refundable (Tidak Dapat Refund)</span>
                       </div>
                     )}

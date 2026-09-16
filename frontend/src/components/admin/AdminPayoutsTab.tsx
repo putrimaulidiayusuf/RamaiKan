@@ -17,7 +17,7 @@ const BANK_VISUALS: Record<string, { bg: string; text: string; accent: string; l
 };
 
 const getBankVisual = (bank: string) =>
-  BANK_VISUALS[bank?.toUpperCase()] || { bg: 'bg-slate-50 dark:bg-slate-800', text: 'text-slate-700 dark:text-slate-300', accent: 'border-slate-200 dark:border-slate-700', label: bank || '-' };
+  BANK_VISUALS[bank?.toUpperCase()] || { bg: 'bg-slate-50 dark:bg-[#200c10]', text: 'text-slate-700 dark:text-[#fff8eb]', accent: 'border-slate-200 dark:border-[#45141b]', label: bank || '-' };
 
 const REJECT_PRESETS = [
   'Nomor rekening tidak valid / tidak ditemukan',
@@ -95,7 +95,7 @@ export const AdminPayoutsTab = ({
         <div className="flex items-center gap-2">
           <button
             onClick={() => refetchAdminPayouts()}
-            className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-xs hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800 transition active:scale-95 cursor-pointer"
+            className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-xs hover:bg-slate-50 dark:border-[#381015] dark:bg-[#1a0a0d] dark:text-[#fff8eb] dark:hover:bg-[#200c10] transition active:scale-95 cursor-pointer"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${isAdminPayoutsLoading ? 'animate-spin' : ''}`} />
             <span>Refresh</span>
@@ -105,7 +105,7 @@ export const AdminPayoutsTab = ({
 
       {/* ── Executive Metric Cards ── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="rounded-2xl border border-amber-200 bg-white p-5 shadow-sm dark:border-amber-900/60 dark:bg-slate-900">
+        <div className="rounded-2xl border border-amber-200 bg-white p-5 shadow-sm dark:border-amber-900/60 dark:bg-[#1a0a0d]">
           <div className="flex items-center gap-2 mb-3">
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-100 dark:bg-amber-900/50">
               <FileText className="h-4 w-4 text-amber-600 dark:text-amber-400" />
@@ -116,7 +116,7 @@ export const AdminPayoutsTab = ({
           <p className="text-[11px] text-slate-500 mt-1">Akumulasi pengajuan pencairan</p>
         </div>
 
-        <div className="rounded-2xl border border-rose-200 bg-white p-5 shadow-sm dark:border-rose-900/60 dark:bg-slate-900">
+        <div className="rounded-2xl border border-rose-200 bg-white p-5 shadow-sm dark:border-rose-900/60 dark:bg-[#1a0a0d]">
           <div className="flex items-center gap-2 mb-3">
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-rose-100 dark:bg-rose-900/50">
               <Clock className="h-4 w-4 text-rose-600 dark:text-rose-400 animate-pulse" />
@@ -127,7 +127,7 @@ export const AdminPayoutsTab = ({
           <p className="text-[11px] text-slate-500 mt-1">Nominal: {formatCurrency(totalPendingAmount)}</p>
         </div>
 
-        <div className="rounded-2xl border border-emerald-200 bg-white p-5 shadow-sm dark:border-emerald-900/60 dark:bg-slate-900">
+        <div className="rounded-2xl border border-emerald-200 bg-white p-5 shadow-sm dark:border-emerald-900/60 dark:bg-[#1a0a0d]">
           <div className="flex items-center gap-2 mb-3">
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-100 dark:bg-emerald-900/50">
               <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
@@ -138,7 +138,7 @@ export const AdminPayoutsTab = ({
           <p className="text-[11px] text-slate-500 mt-1">Total: {formatCurrency(totalApprovedAmount)}</p>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-700 dark:bg-slate-900">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm dark:border-[#45141b] dark:bg-[#1a0a0d]">
           <div className="flex items-center gap-2 mb-3">
             <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-red-100 dark:bg-red-900/50">
               <XCircle className="h-4 w-4 text-red-500 dark:text-red-400" />
@@ -159,7 +159,7 @@ export const AdminPayoutsTab = ({
             placeholder="Cari nama organizer, judul event, ID payout, atau nomor rekening..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-10 pr-4 text-xs dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+            className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-10 pr-4 text-xs dark:border-[#381015] dark:bg-[#1a0a0d] dark:text-white"
           />
         </div>
 
@@ -169,7 +169,7 @@ export const AdminPayoutsTab = ({
             setPayoutsStatusFilter(e.target.value);
             setPayoutsPage(1);
           }}
-          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"
+          className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 dark:border-[#381015] dark:bg-[#1a0a0d] dark:text-[#fff8eb]"
         >
           <option value="">Semua Status</option>
           <option value="PENDING">Menunggu Persetujuan</option>
@@ -179,10 +179,10 @@ export const AdminPayoutsTab = ({
       </div>
 
       {/* ── Table ── */}
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">
+      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-[#381015] dark:bg-[#1a0a0d]">
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-100 bg-slate-50 text-[11px] font-black uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-800/50">
+            <thead className="border-b border-slate-100 bg-slate-50 text-[11px] font-black uppercase tracking-wider text-slate-500 dark:border-[#381015] dark:bg-[#200c10]/50">
               <tr>
                 <th className="px-5 py-4">Waktu</th>
                 <th className="px-5 py-4">Pemohon</th>
@@ -212,13 +212,13 @@ export const AdminPayoutsTab = ({
                 filteredPayouts.map((p: any) => {
                   const bank = getBankVisual(p.destinationBank || '');
                   return (
-                    <tr key={p.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition">
+                    <tr key={p.id} className="hover:bg-slate-50/70 dark:hover:bg-[#200c10]/30 transition">
                       <td className="px-5 py-3.5 whitespace-nowrap text-slate-500">
                         {formatDateTime(p.requestedAt || p.createdAt)}
                       </td>
                       <td className="px-5 py-3.5">
                         <div className="flex items-center gap-2">
-                          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 dark:bg-slate-800">
+                          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 dark:bg-[#200c10]">
                             <Users className="h-3.5 w-3.5 text-slate-500" />
                           </div>
                           <span className="font-bold text-slate-900 dark:text-white">
@@ -226,7 +226,7 @@ export const AdminPayoutsTab = ({
                           </span>
                         </div>
                       </td>
-                      <td className="px-5 py-3.5 text-slate-600 dark:text-slate-300 max-w-[180px] truncate">
+                      <td className="px-5 py-3.5 text-slate-600 dark:text-[#fff8eb] max-w-[180px] truncate">
                         {p.eventTitle || '-'}
                       </td>
                       <td className="px-5 py-3.5 font-black text-red-600 dark:text-amber-400 whitespace-nowrap">
@@ -273,14 +273,14 @@ export const AdminPayoutsTab = ({
                                 setSelectedPayoutToReject(p);
                                 setPayoutRejectReason('');
                               }}
-                              className="flex items-center gap-1 rounded-xl border border-red-200 bg-white px-2.5 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50 dark:border-red-900 dark:bg-slate-900 dark:text-red-400 transition cursor-pointer"
+                              className="flex items-center gap-1 rounded-xl border border-red-200 bg-white px-2.5 py-1.5 text-xs font-bold text-red-600 hover:bg-red-50 dark:border-red-900 dark:bg-[#1a0a0d] dark:text-red-400 transition cursor-pointer"
                             >
                               <X className="h-3.5 w-3.5" />
                               <span>Tolak</span>
                             </button>
                             <button
                               onClick={() => setDetailPayout(p)}
-                              className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 transition cursor-pointer"
+                              className="flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-2 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50 dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#decbaa] transition cursor-pointer"
                               title="Detail"
                             >
                               <Eye className="h-3.5 w-3.5" />
@@ -293,7 +293,7 @@ export const AdminPayoutsTab = ({
                             </span>
                             <button
                               onClick={() => setDetailPayout(p)}
-                              className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 transition cursor-pointer"
+                              className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-500 hover:bg-slate-50 dark:border-[#45141b] dark:bg-[#1a0a0d] transition cursor-pointer"
                             >
                               <Eye className="h-3 w-3" />
                             </button>
@@ -320,7 +320,7 @@ export const AdminPayoutsTab = ({
       {/* ── Approve Confirmation Modal ── */}
       {confirmApprovePayout && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl dark:bg-[#1a0a0d] border border-slate-200 dark:border-[#381015]">
             <div className="text-center mb-4">
               <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-100 dark:bg-emerald-900/50 mb-3">
                 <CheckCircle2 className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />
@@ -331,7 +331,7 @@ export const AdminPayoutsTab = ({
               </p>
             </div>
 
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2 dark:border-slate-700 dark:bg-slate-800/50">
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-2 dark:border-[#45141b] dark:bg-[#200c10]/50">
               <div className="flex justify-between text-xs">
                 <span className="text-slate-500">Pemohon</span>
                 <span className="font-bold text-slate-900 dark:text-white">{confirmApprovePayout.organizerName || 'Organizer'}</span>
@@ -349,7 +349,7 @@ export const AdminPayoutsTab = ({
             <div className="mt-5 flex gap-2">
               <button
                 onClick={() => setConfirmApprovePayout(null)}
-                className="flex-1 rounded-xl border border-slate-200 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 cursor-pointer"
+                className="flex-1 rounded-xl border border-slate-200 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-[#45141b] dark:text-[#fff8eb] cursor-pointer"
               >
                 Batal
               </button>
@@ -372,7 +372,7 @@ export const AdminPayoutsTab = ({
       {/* ── Reject Payout Modal ── */}
       {selectedPayoutToReject && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl dark:bg-[#1a0a0d] border border-slate-200 dark:border-[#381015]">
             <div className="flex items-center gap-2 mb-1">
               <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-red-100 dark:bg-red-900/50">
                 <XCircle className="h-4 w-4 text-red-500" />
@@ -394,7 +394,7 @@ export const AdminPayoutsTab = ({
                   className={`rounded-lg border px-2.5 py-1.5 text-[10px] font-bold transition cursor-pointer ${
                     payoutRejectReason === reason
                       ? 'border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300'
-                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa]'
                   }`}
                 >
                   {reason}
@@ -403,20 +403,20 @@ export const AdminPayoutsTab = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Alasan Penolakan</label>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-[#fff8eb] mb-1">Alasan Penolakan</label>
               <textarea
                 rows={3}
                 placeholder="Tulis alasan penolakan atau pilih dari opsi di atas..."
                 value={payoutRejectReason}
                 onChange={(e) => setPayoutRejectReason(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-white"
               />
             </div>
 
             <div className="mt-5 flex justify-end gap-2">
               <button
                 onClick={() => setSelectedPayoutToReject(null)}
-                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 cursor-pointer"
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-[#45141b] dark:text-[#fff8eb] cursor-pointer"
               >
                 Batal
               </button>
@@ -441,10 +441,10 @@ export const AdminPayoutsTab = ({
       {/* ── Payout Detail Modal ── */}
       {detailPayout && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm overflow-y-auto">
-          <div className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl dark:bg-slate-900 border border-slate-200 dark:border-slate-800 my-8">
+          <div className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl dark:bg-[#1a0a0d] border border-slate-200 dark:border-[#381015] my-8">
             <button
               onClick={() => setDetailPayout(null)}
-              className="absolute right-4 top-4 rounded-full p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              className="absolute right-4 top-4 rounded-full p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-[#200c10] cursor-pointer"
             >
               <X className="h-5 w-5" />
             </button>
@@ -457,7 +457,7 @@ export const AdminPayoutsTab = ({
               <p className="text-[11px] text-slate-500 font-mono">ID: {detailPayout.id}</p>
             </div>
 
-            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-700 dark:bg-slate-800/50">
+            <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-[#45141b] dark:bg-[#200c10]/50">
               {[
                 { label: 'Pemohon', value: detailPayout.organizerName || 'Organizer' },
                 { label: 'Event', value: detailPayout.eventTitle || '-' },
@@ -489,7 +489,7 @@ export const AdminPayoutsTab = ({
 
             <button
               onClick={() => setDetailPayout(null)}
-              className="mt-5 w-full rounded-xl border border-slate-200 bg-white py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 transition cursor-pointer"
+              className="mt-5 w-full rounded-xl border border-slate-200 bg-white py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#fff8eb] transition cursor-pointer"
             >
               Tutup
             </button>

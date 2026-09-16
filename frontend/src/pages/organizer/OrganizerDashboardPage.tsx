@@ -1512,7 +1512,7 @@ export const OrganizerDashboardPage = () => {
       {isSidebarExpanded && (
         <div
           onClick={() => setIsSidebarExpanded(false)}
-          className="fixed inset-0 z-40 bg-[#140709]/35 dark:bg-black/55 backdrop-blur-md transition-all duration-300 animate-fadeIn cursor-pointer lg:hidden"
+          className="fixed inset-0 z-40 bg-[#140709]/35 dark:bg-[#140709]/80 backdrop-blur-md transition-all duration-300 animate-fadeIn cursor-pointer lg:hidden"
           aria-label="Tutup Menu Keterangan"
         />
       )}
@@ -1826,7 +1826,7 @@ export const OrganizerDashboardPage = () => {
                       ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/90 dark:text-blue-300 border-blue-300/40'
                       : activeEvent.status === 'CANCELLED'
                       ? 'bg-red-100 text-red-800 dark:bg-red-950/90 dark:text-red-300 border-red-300/40'
-                      : 'bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300 border-neutral-300'
+                      : 'bg-neutral-100 text-neutral-800 dark:bg-[#200c10] dark:text-[#decbaa] border-neutral-300'
                   }`}>
                     {activeEvent.status === 'PUBLISHED'
                       ? (activeEvent.isVerified ? '🛡️ Terverifikasi Resmi' : '⚡ Terbit (Belum Terverifikasi)')
@@ -2324,7 +2324,7 @@ export const OrganizerDashboardPage = () => {
                           </td>
                           <td className="p-3.5 space-y-0.5">
                             <p className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">{categoryName}</p>
-                            <span className="inline-block text-[10px] px-1.5 py-0.2 rounded bg-neutral-200 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300">
+                            <span className="inline-block text-[10px] px-1.5 py-0.2 rounded bg-neutral-200 dark:bg-[#200c10] text-neutral-700 dark:text-neutral-300">
                               {sessionName}
                             </span>
                             {whatsIncluded !== '-' && (
@@ -2342,7 +2342,7 @@ export const OrganizerDashboardPage = () => {
                                 Bisa Refund
                               </span>
                             ) : (
-                              <span className="inline-block rounded-full bg-neutral-100 dark:bg-neutral-800 px-2 py-0.2 text-[9px] font-bold text-neutral-600 dark:text-neutral-400">
+                              <span className="inline-block rounded-full bg-neutral-100 dark:bg-[#200c10] px-2 py-0.2 text-[9px] font-bold text-neutral-600 dark:text-neutral-400">
                                 Non-Refund
                               </span>
                             )}
@@ -2515,7 +2515,7 @@ export const OrganizerDashboardPage = () => {
                                     ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 border-blue-300/40'
                                     : event.status === 'CANCELLED'
                                     ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 border-red-300/40'
-                                    : 'bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300 border-neutral-300'
+                                    : 'bg-neutral-100 text-neutral-800 dark:bg-[#200c10] dark:text-[#decbaa] border-neutral-300'
                                 }`}
                               >
                                 {event.status === 'PENDING_REVIEW'
@@ -2902,7 +2902,7 @@ export const OrganizerDashboardPage = () => {
                               🟢 Bisa Refund
                             </span>
                           ) : (
-                            <span className="rounded-full bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 text-[10px] font-bold text-neutral-600 dark:text-neutral-400">
+                            <span className="rounded-full bg-neutral-100 dark:bg-[#200c10] px-2 py-0.5 text-[10px] font-bold text-neutral-600 dark:text-neutral-400">
                               🔴 Non-Refundable
                             </span>
                           )}
@@ -2922,7 +2922,7 @@ export const OrganizerDashboardPage = () => {
 
                         {/* What's Included / Fasilitas Tiket */}
                         {cat.whatsIncluded && (
-                          <div className="rounded-xl bg-neutral-50 dark:bg-neutral-900/60 p-2 text-[11px] border border-neutral-200 dark:border-neutral-800 text-[#5a3825] dark:text-[#decbaa]">
+                          <div className="rounded-xl bg-neutral-50 dark:bg-[#200c10]/60 p-2 text-[11px] border border-neutral-200 dark:border-[#381015] text-[#5a3825] dark:text-[#decbaa]">
                             <span className="font-bold text-[#2c1710] dark:text-[#fff8eb] block">✨ Fasilitas (What's Included):</span>
                             <span>{cat.whatsIncluded}</span>
                           </div>
@@ -3768,7 +3768,7 @@ export const OrganizerDashboardPage = () => {
                           </span>
                         </div>
 
-                        <div className="rounded-xl bg-neutral-100/70 dark:bg-neutral-900/60 p-2.5 text-[11px] space-y-1">
+                        <div className="rounded-xl bg-neutral-100/70 dark:bg-[#200c10]/60 p-2.5 text-[11px] space-y-1">
                           <div className="flex items-center justify-between">
                             <span className="text-neutral-500">Kode Login Scanner:</span>
                             <div className="flex items-center gap-1">
@@ -3805,7 +3805,7 @@ export const OrganizerDashboardPage = () => {
                         </div>
                       </div>
 
-                      <div className="flex justify-end pt-1 border-t border-neutral-100 dark:border-neutral-800">
+                      <div className="flex justify-end pt-1 border-t border-neutral-100 dark:border-[#381015]">
                         <button
                           type="button"
                           onClick={async () => {
@@ -3991,7 +3991,7 @@ export const OrganizerDashboardPage = () => {
                     <button
                       type="button"
                       onClick={() => setShowStaffModal(false)}
-                      className="px-4 py-2 rounded-xl border border-neutral-300 dark:border-neutral-700 text-xs font-bold text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer"
+                      className="px-4 py-2 rounded-xl border border-neutral-300 dark:border-[#45141b] text-xs font-bold text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-[#200c10] cursor-pointer"
                     >
                       Batal
                     </button>
@@ -4381,7 +4381,7 @@ export const OrganizerDashboardPage = () => {
                                     ev.status === 'APPROVED'
                                       ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
                                       : ev.status === 'CANCELLED'
-                                      ? 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                                      ? 'bg-slate-200 text-slate-700 dark:bg-[#200c10] dark:text-[#decbaa]'
                                       : 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300'
                                   }`}
                                 >
@@ -4673,7 +4673,7 @@ export const OrganizerDashboardPage = () => {
             </div>
 
             {/* Real QR Code */}
-            <div className="flex flex-col items-center gap-3 p-5 rounded-2xl bg-white dark:bg-neutral-950 border-2 border-dashed border-amber-500/40">
+            <div className="flex flex-col items-center gap-3 p-5 rounded-2xl bg-white dark:bg-[#140709] border-2 border-dashed border-amber-500/40">
               <div className="p-3 bg-white rounded-xl shadow-sm">
                 <QRCodeSVG
                   value={JSON.stringify({
@@ -4825,7 +4825,7 @@ export const OrganizerDashboardPage = () => {
                   onChange={(e) => setCatIsRefundable(e.target.checked)}
                   className="sr-only peer"
                 />
-                <div className="w-11 h-6 bg-neutral-300 peer-focus:outline-none rounded-full peer dark:bg-neutral-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-neutral-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-neutral-600 peer-checked:bg-emerald-600"></div>
+                <div className="w-11 h-6 bg-neutral-300 peer-focus:outline-none rounded-full peer dark:bg-[#381015] peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-neutral-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-neutral-600 peer-checked:bg-emerald-600"></div>
               </label>
             </div>
 
@@ -4966,7 +4966,7 @@ export const OrganizerDashboardPage = () => {
                   onChange={(e) => setEditCatIsRefundable(e.target.checked)}
                   className="sr-only peer"
                 />
-                <div className="w-11 h-6 bg-neutral-300 peer-focus:outline-none rounded-full peer dark:bg-neutral-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-neutral-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-neutral-600 peer-checked:bg-emerald-600"></div>
+                <div className="w-11 h-6 bg-neutral-300 peer-focus:outline-none rounded-full peer dark:bg-[#381015] peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-neutral-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-neutral-600 peer-checked:bg-emerald-600"></div>
               </label>
             </div>
 
@@ -5916,7 +5916,7 @@ export const OrganizerDashboardPage = () => {
               />
 
               {/* 3:4 Preview Visualizer Box */}
-              <div className="flex items-center justify-center p-3 rounded-2xl bg-neutral-100 dark:bg-black/40 border border-[#ebdcc4] dark:border-[#381015]">
+              <div className="flex items-center justify-center p-3 rounded-2xl bg-neutral-100 dark:bg-[#200c10] border border-[#ebdcc4] dark:border-[#381015]">
                 <div className="relative aspect-[3/4] w-36 rounded-xl overflow-hidden border-2 border-purple-500/40 bg-neutral-900 shadow-md flex items-center justify-center">
                   {promotionBannerUrl ? (
                     <img
@@ -5967,7 +5967,7 @@ export const OrganizerDashboardPage = () => {
               <button
                 type="button"
                 onClick={() => setPromotionModalEvent(null)}
-                className="px-4 py-2 rounded-xl border border-neutral-300 dark:border-neutral-700 text-xs font-bold text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                className="px-4 py-2 rounded-xl border border-neutral-300 dark:border-[#45141b] text-xs font-bold text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-[#200c10]"
               >
                 Batal
               </button>

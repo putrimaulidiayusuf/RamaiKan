@@ -102,48 +102,15 @@
 }
 
 /* Popcorn Glass Card */
-/* Card style */
 .glass-card {
-  background: #ffffff; /* solid white */
-  border: 1px solid #e5e5e5; /* subtle border */
+  background: rgba(255, 253, 248, 0.9);
+  border: 1px solid rgba(235, 220, 196, 0.8);
   box-shadow: 0 2px 6px rgba(0,0,0,0.05);
   transition: all 0.3s cubic-bezier(0.4,0,0.2,1);
 }
-.dark .glass-card {
-  background: #ffffff; /* solid white also in dark mode */
-  border: 1px solid #e5e5e5;
-  box-shadow: 0 2px 6px rgba(0,0,0,0.05);
-}
-.glass-card:hover {
-}
-
-
-  border: 1px solid #e5e5e5; /* subtle border */
-  box-shadow: 0 2px 6px rgba(0,0,0,0.05);
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-
-  border: 1px solid #e5e5e5; /* subtle border */
-  box-shadow: 0 2px 6px rgba(0,0,0,0.05);
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-
-
-  border: 1px solid #e5e5e5; /* subtle border */
-  box-shadow: 0 2px 6px rgba(0,0,0,0.05);
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
-  background: rgba(255, 253, 247, 0.88);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(235, 222, 202, 0.85);
-  box-shadow: 0 4px 20px -2px rgba(44, 23, 16, 0.04);
-  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-}
 
 .dark .glass-card {
-  background: rgba(28, 11, 14, 0.72);
+  background: rgba(28, 11, 14, 0.78);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
   border: 1px solid rgba(127, 29, 29, 0.5);
@@ -321,47 +288,110 @@
 /* glassmorphism and midnight wine / butter cream aesthetic across ALL roles */
 /* ========================================================================= */
 
-/* Dark Mode Universal Translucent Glass & Wine Palette */
-.dark .bg-slate-900,
+/* Dark Mode Universal Translucent Glass & Wine Palette (Coklat Kemerahan Signature Theme) */
+.dark .dark\:bg-slate-950,
+.dark .dark\:bg-gray-950,
+.dark .dark\:bg-neutral-950,
+.dark .dark\:bg-zinc-950,
 .dark .bg-slate-950,
+.dark .bg-gray-950,
+.dark [class*="dark:bg-slate-950"],
+.dark [class*="dark:bg-neutral-950"] {
+  background-color: #140709 !important;
+}
+
+.dark .dark\:bg-slate-900,
+.dark .dark\:bg-gray-900,
+.dark .dark\:bg-neutral-900,
+.dark .dark\:bg-zinc-900,
+.dark .bg-slate-900,
 .dark .bg-gray-900,
-.dark .bg-gray-950 {
-  background-color: rgba(26, 10, 13, 0.88) !important;
+.dark [class*="dark:bg-slate-900"],
+.dark [class*="dark:bg-neutral-900"] {
+  background-color: #1a0a0d !important;
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
 }
 
+.dark .dark\:bg-slate-800,
+.dark .dark\:bg-gray-800,
+.dark .dark\:bg-neutral-800,
+.dark .dark\:bg-zinc-800,
 .dark .bg-slate-800,
-.dark .bg-gray-800 {
-  background-color: rgba(32, 12, 16, 0.88) !important;
+.dark .bg-gray-800,
+.dark [class*="dark:bg-slate-800"],
+.dark [class*="dark:bg-neutral-800"] {
+  background-color: #200c10 !important;
 }
 
+.dark .dark\:bg-slate-800\/50,
+.dark .dark\:bg-slate-800\/60,
+.dark .dark\:bg-slate-800\/80,
+.dark .bg-slate-800\/50,
 .dark .bg-slate-800\/60,
-.dark .bg-slate-800\/80 {
-  background-color: rgba(32, 12, 16, 0.7) !important;
+.dark .bg-slate-800\/80,
+.dark [class*="dark:bg-slate-800/"] {
+  background-color: rgba(37, 13, 17, 0.7) !important;
 }
 
+.dark .dark\:bg-slate-700,
+.dark .dark\:bg-gray-700,
+.dark .dark\:bg-neutral-700,
 .dark .bg-slate-700,
-.dark .bg-gray-700 {
-  background-color: rgba(56, 16, 21, 0.85) !important;
+.dark .bg-gray-700,
+.dark [class*="dark:bg-slate-700"],
+.dark [class*="dark:bg-neutral-700"] {
+  background-color: #2d1218 !important;
 }
 
+.dark .dark\:border-slate-800,
+.dark .dark\:border-slate-700,
+.dark .dark\:border-gray-800,
+.dark .dark\:border-gray-700,
+.dark .dark\:border-neutral-800,
+.dark .dark\:border-neutral-700,
 .dark .border-slate-800,
 .dark .border-slate-700,
 .dark .border-gray-800,
-.dark .border-gray-700 {
+.dark .border-gray-700,
+.dark [class*="dark:border-slate-800"],
+.dark [class*="dark:border-slate-700"],
+.dark [class*="dark:border-neutral-800"],
+.dark [class*="dark:border-neutral-700"] {
   border-color: rgba(56, 16, 21, 0.85) !important;
 }
 
 .dark .text-slate-100,
 .dark .text-slate-200,
-.dark .text-slate-300 {
+.dark .text-slate-300,
+.dark .dark\:text-slate-100,
+.dark .dark\:text-slate-200,
+.dark .dark\:text-slate-300 {
   color: #fff8eb !important;
 }
 
 .dark .text-slate-400,
-.dark .text-slate-500 {
+.dark .text-slate-500,
+.dark .dark\:text-slate-400,
+.dark .dark\:text-slate-500 {
   color: #decbaa !important;
+}
+
+/* Modal Backdrops & Deep Black Overrides mapped to Chocolate Midnight Wine */
+.dark .dark\:bg-black,
+.dark .bg-black {
+  background-color: #140709 !important;
+}
+
+.dark .dark\:bg-black\/30,
+.dark .dark\:bg-black\/40,
+.dark .dark\:bg-black\/50,
+.dark .dark\:bg-black\/55,
+.dark .dark\:bg-black\/60,
+.dark .dark\:bg-black\/70,
+.dark .dark\:bg-black\/75,
+.dark [class*="dark:bg-black/"] {
+  background-color: rgba(20, 7, 9, 0.82) !important;
 }
 
 /* Light Mode Universal Popcorn Butter & Cream Overrides */
@@ -372,14 +402,31 @@
   border-color: rgba(235, 220, 196, 0.85) !important;
 }
 
+.dark .border-slate-200,
+.dark .border-slate-100,
+.dark .border-gray-200,
+.dark .border-gray-100 {
+  border-color: rgba(56, 16, 21, 0.85) !important;
+}
+
 .bg-slate-50,
 .bg-gray-50 {
   background-color: rgba(254, 250, 243, 0.8) !important;
 }
 
+.dark .bg-slate-50,
+.dark .bg-gray-50 {
+  background-color: rgba(26, 10, 13, 0.7) !important;
+}
+
 .bg-slate-100,
 .bg-gray-100 {
   background-color: rgba(247, 237, 217, 0.75) !important;
+}
+
+.dark .bg-slate-100,
+.dark .bg-gray-100 {
+  background-color: rgba(32, 12, 16, 0.8) !important;
 }
 
 .text-slate-700,
@@ -388,9 +435,20 @@
   color: #2c1710 !important;
 }
 
+.dark .text-slate-700,
+.dark .text-slate-800,
+.dark .text-slate-900 {
+  color: #fff8eb !important;
+}
+
 .text-slate-500,
 .text-slate-600 {
   color: #7a5c48 !important;
+}
+
+.dark .text-slate-500,
+.dark .text-slate-600 {
+  color: #decbaa !important;
 }
 
 /* Translucent Glassmorphism for RamaiKan Card Surfaces */
@@ -398,6 +456,14 @@
 .bg-\[\#fffdfa\],
 .bg-\[\#fffdf8\] {
   background-color: rgba(255, 253, 248, 0.86) !important;
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+/* Dark mode overrides for light bg literals — needed because !important above blocks dark: variants */
+.dark .bg-\[\#fffdfa\],
+.dark .bg-\[\#fffdf8\] {
+  background-color: rgba(28, 11, 14, 0.82) !important;
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
 }
@@ -412,5 +478,11 @@
   background-color: rgba(32, 12, 16, 0.86) !important;
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
+}
+
+/* Ensure bg-[#fffdf9] and related variants also get dark treatment */
+.dark .bg-\[\#fffcf5\],
+.dark .bg-\[\#faf6ee\] {
+  background-color: rgba(20, 7, 9, 0.88) !important;
 }
 

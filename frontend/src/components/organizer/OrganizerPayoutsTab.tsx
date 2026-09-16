@@ -15,7 +15,7 @@ const BANK_VISUALS: Record<string, { bg: string; text: string; accent: string; l
 };
 
 const getBankVisual = (bank: string) =>
-  BANK_VISUALS[bank?.toUpperCase()] || { bg: 'bg-slate-50 dark:bg-slate-800', text: 'text-slate-700 dark:text-slate-300', accent: 'border-slate-200 dark:border-slate-700', label: bank || '-' };
+  BANK_VISUALS[bank?.toUpperCase()] || { bg: 'bg-slate-50 dark:bg-[#200c10]', text: 'text-slate-700 dark:text-slate-300', accent: 'border-slate-200 dark:border-[#45141b]', label: bank || '-' };
 
 const statusConfig: Record<string, { icon: React.ReactNode; label: string; cls: string; bgCls: string }> = {
   PENDING: {

@@ -948,7 +948,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-full p-2 text-[#7a5c48] hover:bg-neutral-200 dark:hover:bg-neutral-800 transition"
+              className="rounded-full p-2 text-[#7a5c48] hover:bg-neutral-200 dark:hover:bg-[#200c10] transition"
             >
               <X className="h-5 w-5" />
             </button>
@@ -979,7 +979,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                       ? 'bg-red-600 text-white shadow-xs'
                       : isCompleted
                         ? 'bg-emerald-600 text-white'
-                        : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400'
+                        : 'bg-neutral-200 dark:bg-[#200c10] text-neutral-600 dark:text-neutral-400'
                     }`}
                 >
                   {isCompleted ? <Check className="h-4 w-4" /> : step.id}
@@ -1032,7 +1032,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                           <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
                             {s.title}
                           </h4>
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-neutral-200 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300">
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-neutral-200 dark:bg-[#200c10] text-neutral-700 dark:text-neutral-300">
                             {s.badge}
                           </span>
                         </div>
@@ -1137,12 +1137,12 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                             {/* 3 Upload Modes Switcher Tabs: URL, FILE, IMAGE */}
                             <div className="flex items-center gap-2 pt-1 flex-wrap">
                               <span className="text-[10px] font-bold text-neutral-500">Pilih Tipe Upload:</span>
-                              <div className="inline-flex rounded-xl p-0.5 bg-neutral-200/80 dark:bg-neutral-800 text-xs">
+                              <div className="inline-flex rounded-xl p-0.5 bg-neutral-200/80 dark:bg-[#200c10] text-xs">
                                 <button
                                   type="button"
                                   onClick={() => setActiveUploadTabs((prev) => ({ ...prev, [req.id]: 'FILE' }))}
                                   className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${activeTab === 'FILE'
-                                      ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white shadow-xs'
+                                      ? 'bg-white dark:bg-[#1a0a0d] text-neutral-900 dark:text-white shadow-xs'
                                       : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900'
                                     }`}
                                 >
@@ -1152,7 +1152,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                   type="button"
                                   onClick={() => setActiveUploadTabs((prev) => ({ ...prev, [req.id]: 'IMAGE' }))}
                                   className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${activeTab === 'IMAGE'
-                                      ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white shadow-xs'
+                                      ? 'bg-white dark:bg-[#1a0a0d] text-neutral-900 dark:text-white shadow-xs'
                                       : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900'
                                     }`}
                                 >
@@ -1162,7 +1162,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                   type="button"
                                   onClick={() => setActiveUploadTabs((prev) => ({ ...prev, [req.id]: 'URL' }))}
                                   className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${activeTab === 'URL'
-                                      ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white shadow-xs'
+                                      ? 'bg-white dark:bg-[#1a0a0d] text-neutral-900 dark:text-white shadow-xs'
                                       : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900'
                                     }`}
                                 >
@@ -1180,7 +1180,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                     value={upload?.type === 'URL' ? upload.value : ''}
                                     onChange={(e) => handleComplianceUrlChange(req.id, e.target.value)}
                                     placeholder="https://drive.google.com/... atau tautan izin resmi"
-                                    className="flex-1 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-2 text-xs text-neutral-900 dark:text-white"
+                                    className="flex-1 rounded-xl border border-neutral-300 dark:border-[#45141b] bg-white dark:bg-[#1a0a0d] p-2 text-xs text-neutral-900 dark:text-white"
                                   />
                                 </div>
                               ) : activeTab === 'IMAGE' ? (
@@ -1265,7 +1265,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                 </div>
                               </div>
                             ) : (
-                              <div className="aspect-[3/4] w-24 rounded-xl border-2 border-dashed border-neutral-300 dark:border-neutral-700 bg-neutral-100/50 dark:bg-neutral-900/50 flex flex-col items-center justify-center p-2 text-center text-neutral-400">
+                              <div className="aspect-[3/4] w-24 rounded-xl border-2 border-dashed border-neutral-300 dark:border-[#45141b] bg-neutral-100/50 dark:bg-[#200c10]/50 flex flex-col items-center justify-center p-2 text-center text-neutral-400">
                                 <Upload className="h-5 w-5 mb-1 opacity-50" />
                                 <span className="text-[8px] font-bold">Wajib 3:4</span>
                                 <span className="text-[7px] opacity-75">Kosong</span>
@@ -1515,7 +1515,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                   <h5 className="font-bold text-xs text-[#2c1710] dark:text-[#fff8eb]">
                                     {v.name}
                                   </h5>
-                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-neutral-200 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300">
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-neutral-200 dark:bg-[#200c10] text-neutral-700 dark:text-neutral-300">
                                     Kapasitas: {v.capacity.toLocaleString('id-ID')} pax
                                   </span>
                                 </div>
@@ -1575,7 +1575,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                             <button
                               type="button"
                               onClick={() => setNewVenueCapacity((prev) => Math.max(50, prev - 50))}
-                              className="px-2.5 py-2 rounded-l-lg border border-r-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-neutral-800 text-xs font-bold select-none cursor-pointer"
+                              className="px-2.5 py-2 rounded-l-lg border border-r-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-[#200c10] text-xs font-bold select-none cursor-pointer"
                             >
                               -50
                             </button>
@@ -1589,7 +1589,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                             <button
                               type="button"
                               onClick={() => setNewVenueCapacity((prev) => prev + 50)}
-                              className="px-2.5 py-2 rounded-r-lg border border-l-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-neutral-800 text-xs font-bold select-none cursor-pointer"
+                              className="px-2.5 py-2 rounded-r-lg border border-l-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-[#200c10] text-xs font-bold select-none cursor-pointer"
                             >
                               +50
                             </button>
@@ -1721,7 +1721,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                     </div>
                   </div>
                   {venueCapacity > 0 && (
-                    <div className="mt-2.5 h-2 w-full rounded-full bg-neutral-200 dark:bg-neutral-800 overflow-hidden">
+                    <div className="mt-2.5 h-2 w-full rounded-full bg-neutral-200 dark:bg-[#200c10] overflow-hidden">
                       <div 
                         className={`h-full transition-all duration-300 ${
                           isCapacityExceeded ? 'bg-red-600' : 'bg-emerald-500'
@@ -1733,7 +1733,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] pt-1 border-t border-amber-500/20">
-                  <div className="p-2 rounded-xl bg-white/70 dark:bg-black/30 border border-amber-500/20">
+                  <div className="p-2 rounded-xl bg-white/70 dark:bg-[#200c10]/70 border border-amber-500/20">
                     <p className="font-bold text-amber-900 dark:text-amber-300">
                       🎭 Sesi Tampil Acara (Panggung):
                     </p>
@@ -1741,7 +1741,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                       {startDate ? `${startDate} (${startTime} WIB) s/d ${endDate} (${endTime} WIB)` : 'Belum diatur pada Langkah 2'}. Waktu artis tampil, terikat batas sewa venue ({venueOpening} - {venueClosing} WIB).
                     </p>
                   </div>
-                  <div className="p-2 rounded-xl bg-white/70 dark:bg-black/30 border border-amber-500/20">
+                  <div className="p-2 rounded-xl bg-white/70 dark:bg-[#200c10]/70 border border-amber-500/20">
                     <p className="font-bold text-red-900 dark:text-red-300">
                       ⚡ Sesi War Tiket (Penjualan Publik):
                     </p>
@@ -1763,7 +1763,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                   </h4>
 
                   {ticketCategories.length === 0 ? (
-                    <div className="p-6 rounded-2xl border-2 border-dashed border-neutral-300 dark:border-neutral-800 bg-white/60 dark:bg-[#1a0a0d]/60 text-center space-y-3">
+                    <div className="p-6 rounded-2xl border-2 border-dashed border-neutral-300 dark:border-[#381015] bg-white/60 dark:bg-[#1a0a0d]/60 text-center space-y-3">
                       <Ticket className="h-8 w-8 text-neutral-400 mx-auto" />
                       <div>
                         <p className="text-xs font-bold text-[#2c1710] dark:text-[#fff8eb]">
@@ -1866,7 +1866,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                               },
                             ]);
                           }}
-                          className="px-3 py-1.5 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 hover:bg-neutral-100 text-xs font-bold cursor-pointer"
+                          className="px-3 py-1.5 rounded-xl border border-neutral-300 dark:border-[#45141b] bg-white dark:bg-[#200c10] hover:bg-neutral-100 text-xs font-bold cursor-pointer"
                         >
                           + Kustom Kosong
                         </button>
@@ -1959,7 +1959,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                     next[idx].price = Math.max(0, (next[idx].price || 0) - 10000);
                                     setTicketCategories(next);
                                   }}
-                                  className="px-2.5 py-2 rounded-l-lg border border-r-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-neutral-800 text-xs font-bold select-none cursor-pointer"
+                                  className="px-2.5 py-2 rounded-l-lg border border-r-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-[#200c10] text-xs font-bold select-none cursor-pointer"
                                   title="-10.000"
                                 >
                                   -
@@ -1983,7 +1983,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                     next[idx].price = (next[idx].price || 0) + 10000;
                                     setTicketCategories(next);
                                   }}
-                                  className="px-2.5 py-2 rounded-r-lg border border-l-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-neutral-800 text-xs font-bold select-none cursor-pointer"
+                                  className="px-2.5 py-2 rounded-r-lg border border-l-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-[#200c10] text-xs font-bold select-none cursor-pointer"
                                   title="+10.000"
                                 >
                                   +
@@ -2003,7 +2003,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                     next[idx].capacity = Math.max(1, (next[idx].capacity || 0) - 1);
                                     setTicketCategories(next);
                                   }}
-                                  className="px-2.5 py-2 rounded-l-lg border border-r-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-neutral-800 text-xs font-bold select-none cursor-pointer"
+                                  className="px-2.5 py-2 rounded-l-lg border border-r-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-[#200c10] text-xs font-bold select-none cursor-pointer"
                                   title="-1 pax"
                                 >
                                   -
@@ -2027,7 +2027,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                     next[idx].capacity = (next[idx].capacity || 0) + 1;
                                     setTicketCategories(next);
                                   }}
-                                  className="px-2.5 py-2 rounded-r-lg border border-l-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-neutral-800 text-xs font-bold select-none cursor-pointer"
+                                  className="px-2.5 py-2 rounded-r-lg border border-l-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-[#200c10] text-xs font-bold select-none cursor-pointer"
                                   title="+1 pax"
                                 >
                                   +
@@ -2073,7 +2073,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                           </div>
 
                           {/* Kebijakan Refund ON / OFF Toggle */}
-                          <div className="flex items-center justify-between rounded-xl bg-neutral-50 dark:bg-neutral-900/60 p-3 border border-neutral-200 dark:border-neutral-800">
+                          <div className="flex items-center justify-between rounded-xl bg-neutral-50 dark:bg-[#200c10]/60 p-3 border border-neutral-200 dark:border-[#381015]">
                             <div>
                               <span className="text-xs font-bold text-[#2c1710] dark:text-[#fff8eb] block">
                                 Kebijakan Refund Tiket (ON / OFF)
@@ -2095,12 +2095,12 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                 }}
                                 className="sr-only peer"
                               />
-                              <div className="w-11 h-6 bg-neutral-300 peer-focus:outline-none rounded-full peer dark:bg-neutral-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-neutral-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-neutral-600 peer-checked:bg-emerald-600"></div>
+                              <div className="w-11 h-6 bg-neutral-300 peer-focus:outline-none rounded-full peer dark:bg-[#381015] peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-neutral-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-neutral-600 peer-checked:bg-emerald-600"></div>
                             </label>
                           </div>
 
                           {/* Periode War Tiket Input */}
-                          <div className="p-3 rounded-xl bg-neutral-50 dark:bg-neutral-900/60 border border-neutral-200 dark:border-neutral-800 space-y-2">
+                          <div className="p-3 rounded-xl bg-neutral-50 dark:bg-[#200c10]/60 border border-neutral-200 dark:border-[#381015] space-y-2">
                             <div className="flex items-center justify-between">
                               <span className="text-[10px] font-black uppercase text-red-600 dark:text-red-400 flex items-center gap-1">
                                 <Clock className="h-3 w-3" /> Periode Sesi War Tiket
@@ -2277,7 +2277,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                           <button
                             type="button"
                             onClick={() => setSeatRows((prev) => Math.max(1, prev - 1))}
-                            className="px-2.5 py-2 rounded-l-lg border border-r-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-neutral-800 text-xs font-bold select-none cursor-pointer"
+                            className="px-2.5 py-2 rounded-l-lg border border-r-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-[#200c10] text-xs font-bold select-none cursor-pointer"
                           >
                             -
                           </button>
@@ -2292,7 +2292,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                           <button
                             type="button"
                             onClick={() => setSeatRows((prev) => prev + 1)}
-                            className="px-2.5 py-2 rounded-r-lg border border-l-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-neutral-800 text-xs font-bold select-none cursor-pointer"
+                            className="px-2.5 py-2 rounded-r-lg border border-l-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-[#200c10] text-xs font-bold select-none cursor-pointer"
                           >
                             +
                           </button>
@@ -2306,7 +2306,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                           <button
                             type="button"
                             onClick={() => setSeatCols((prev) => Math.max(1, prev - 1))}
-                            className="px-2.5 py-2 rounded-l-lg border border-r-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-neutral-800 text-xs font-bold select-none cursor-pointer"
+                            className="px-2.5 py-2 rounded-l-lg border border-r-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-[#200c10] text-xs font-bold select-none cursor-pointer"
                           >
                             -
                           </button>
@@ -2321,7 +2321,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                           <button
                             type="button"
                             onClick={() => setSeatCols((prev) => prev + 1)}
-                            className="px-2.5 py-2 rounded-r-lg border border-l-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-neutral-800 text-xs font-bold select-none cursor-pointer"
+                            className="px-2.5 py-2 rounded-r-lg border border-l-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-[#200c10] text-xs font-bold select-none cursor-pointer"
                           >
                             +
                           </button>
@@ -2383,7 +2383,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                       </p>
 
                       {ticketCategories.length === 0 ? (
-                        <div className="p-3.5 rounded-xl border border-dashed border-neutral-300 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900/40 text-center text-[11px] text-neutral-500">
+                        <div className="p-3.5 rounded-xl border border-dashed border-neutral-300 dark:border-[#381015] bg-neutral-50 dark:bg-[#200c10]/40 text-center text-[11px] text-neutral-500">
                           Belum ada kategori tiket. Tambahkan kategori tiket di sebelah kiri untuk melihat pemetaan zona dan kuota kursi otomatis.
                         </div>
                       ) : (
@@ -2484,7 +2484,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                             next[idx].name = e.target.value;
                             setSchedules(next);
                           }}
-                          className="w-full font-bold text-xs text-[#2c1710] dark:text-[#fff8eb] bg-transparent border-b border-neutral-300 dark:border-neutral-700 pb-1 focus:outline-none focus:border-blue-500"
+                          className="w-full font-bold text-xs text-[#2c1710] dark:text-[#fff8eb] bg-transparent border-b border-neutral-300 dark:border-[#45141b] pb-1 focus:outline-none focus:border-blue-500"
                         />
                       </div>
                     </div>
@@ -2693,7 +2693,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowAddCustomGate(false)}
-                      className="px-3 py-1.5 rounded-xl border border-neutral-300 dark:border-neutral-700 text-xs font-bold"
+                      className="px-3 py-1.5 rounded-xl border border-neutral-300 dark:border-[#45141b] text-xs font-bold"
                     >
                       Batal
                     </button>
@@ -2749,13 +2749,13 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                               Terpasang
                             </span>
                           ) : (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-neutral-200 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400">
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-neutral-200 dark:bg-[#200c10] text-neutral-600 dark:text-neutral-400">
                               Tersedia
                             </span>
                           )}
                         </div>
 
-                        <div className="p-2.5 rounded-xl bg-neutral-100/80 dark:bg-neutral-900/60 border border-neutral-200 dark:border-neutral-800 text-[11px] space-y-1">
+                        <div className="p-2.5 rounded-xl bg-neutral-100/80 dark:bg-[#200c10]/60 border border-neutral-200 dark:border-[#381015] text-[11px] space-y-1">
                           <div className="flex items-center justify-between">
                             <span className="text-neutral-500">Kode Akses Scanner:</span>
                             <span className="font-mono font-bold text-amber-600 dark:text-amber-400">
@@ -2865,7 +2865,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                   Terpasang
                                 </span>
                               ) : (
-                                <span className="text-[10px] font-bold text-neutral-500 px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800">
+                                <span className="text-[10px] font-bold text-neutral-500 px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-[#200c10]">
                                   Tersedia
                                 </span>
                               )}
@@ -2918,7 +2918,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="p-8 rounded-2xl border-2 border-dashed border-neutral-300 dark:border-neutral-800 bg-white/60 dark:bg-[#1a0a0d]/60 text-center space-y-3">
+                <div className="p-8 rounded-2xl border-2 border-dashed border-neutral-300 dark:border-[#381015] bg-white/60 dark:bg-[#1a0a0d]/60 text-center space-y-3">
                   <Store className="h-8 w-8 text-neutral-400 mx-auto" />
                   <div>
                     <p className="text-xs font-bold text-[#2c1710] dark:text-[#fff8eb]">
@@ -3003,7 +3003,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                   </p>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1">
                     {unmetPublicationRequirements.map((item, i) => (
-                      <div key={i} className="flex items-center gap-2 p-2.5 rounded-xl bg-white/80 dark:bg-black/40 border border-red-500/20 text-xs text-red-700 dark:text-red-400">
+                      <div key={i} className="flex items-center gap-2 p-2.5 rounded-xl bg-white/80 dark:bg-[#200c10] border border-red-500/20 text-xs text-red-700 dark:text-red-400">
                         <span className="text-red-500 font-bold shrink-0">❌</span>
                         <span>{item}</span>
                       </div>
@@ -3105,7 +3105,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
               <button
                 type="button"
                 onClick={() => setCurrentStep((prev) => prev - 1)}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-neutral-300 dark:border-neutral-700 text-xs font-bold text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition cursor-pointer"
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-neutral-300 dark:border-[#45141b] text-xs font-bold text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-[#200c10] transition cursor-pointer"
               >
                 <ChevronLeft className="h-4 w-4" />
                 <span>Kembali</span>
@@ -3139,7 +3139,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                 disabled={currentStep === 3 && isCapacityExceeded}
                 className={`flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs font-black transition shadow-sm ${
                   currentStep === 3 && isCapacityExceeded
-                    ? 'bg-neutral-300 text-neutral-500 cursor-not-allowed dark:bg-neutral-800 dark:text-neutral-500'
+                    ? 'bg-neutral-300 text-neutral-500 cursor-not-allowed dark:bg-[#200c10] dark:text-neutral-500'
                     : 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 hover:opacity-90 cursor-pointer'
                 }`}
               >
@@ -3158,7 +3158,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                   title="Terbitkan langsung ke publik tanpa verifikasi admin (Badge Belum Terverifikasi)"
                   className={`flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-black transition shadow-sm ${canPublish
                       ? 'bg-amber-600 hover:bg-amber-700 text-white cursor-pointer'
-                      : 'bg-neutral-300 text-neutral-500 dark:bg-neutral-800 dark:text-neutral-500 cursor-not-allowed'
+                      : 'bg-neutral-300 text-neutral-500 dark:bg-[#200c10] dark:text-neutral-500 cursor-not-allowed'
                     }`}
                 >
                   <Zap className="h-4 w-4" />
@@ -3175,7 +3175,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                   title="Ajukan ke Superadmin untuk verifikasi resmi"
                   className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-black transition shadow-lg ${canPublish
                       ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white hover:from-red-700 hover:to-rose-700 shadow-red-500/30 cursor-pointer'
-                      : 'bg-neutral-300 text-neutral-500 dark:bg-neutral-800 dark:text-neutral-500 cursor-not-allowed shadow-none'
+                      : 'bg-neutral-300 text-neutral-500 dark:bg-[#200c10] dark:text-neutral-500 cursor-not-allowed shadow-none'
                     }`}
                 >
                   <Rocket className="h-4 w-4" />
