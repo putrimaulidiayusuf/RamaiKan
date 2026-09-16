@@ -33,7 +33,7 @@ export const EventCard: React.FC<EventCardProps> = ({
   const venueLocation = event.venue?.city ?? '-';
 
   const statusBadge = () => {
-    let bg = 'bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300';
+    let bg = 'bg-[#f7edd9] text-[#5a3825] dark:bg-[#200c10] dark:text-[#decbaa] border border-[#ebdcc4] dark:border-[#381015]';
     let label: string = event.status;
     if (event.status === 'PUBLISHED') {
       bg = event.isVerified
@@ -44,7 +44,7 @@ export const EventCard: React.FC<EventCardProps> = ({
       bg = 'bg-amber-100 text-amber-900 border border-amber-400 dark:bg-amber-950 dark:text-amber-300';
       label = '⏳ Menunggu Review';
     } else if (event.status === 'DRAFT') {
-      bg = 'bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300';
+      bg = 'bg-[#f7edd9] text-[#5a3825] dark:bg-[#200c10] dark:text-[#decbaa] border border-[#ebdcc4] dark:border-[#381015]';
       label = '💾 DRAFT';
     } else if (event.status === 'CANCELLED') {
       bg = 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 border border-red-300/40';

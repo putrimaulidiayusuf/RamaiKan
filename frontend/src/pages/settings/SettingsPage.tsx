@@ -202,7 +202,10 @@ const VisitorPasswordGuard: React.FC<{ onUnlock: () => void }> = ({ onUnlock }) 
   );
 };
 
-type SettingsTab = 'profile' | 'security';
+import PaymentSecurityModal from '../../components/settings/PaymentSecurityModal';
+import { subscriptionService, type PaymentSecurityConfigResponse } from '../../api/subscriptionService';
+
+type SettingsTab = 'profile' | 'security' | 'payment';
 
 const SettingsContent: React.FC<{ user: any; onLock: () => void }> = ({ user, onLock }) => {
   const { updateUser } = useAuthStore();
@@ -211,6 +214,14 @@ const SettingsContent: React.FC<{ user: any; onLock: () => void }> = ({ user, on
   const { data: settings, isLoading } = useUserSettings();
   const updateSettingsMutation = useUpdateUserSettings();
   const changePasswordMutation = useChangePassword();
+
+  // Payment Security State
+  const [showPaymentPinModal, setShowPaymentPinModal] = useState(false);
+  const [paymentConfig, setPaymentConfig] = useState<PaymentSecurityConfigResponse | null>(null);
+  const [verifiedPin, setVerifiedPin] = useState<string | null>(null);
+  const [paymentForm, setPaymentForm] = useState({ bankName: '', bankAccount: '', accountHolder: '' });
+  const [isSavingPayment, setIsSavingPayment] = useState(false);
+  const [paymentError, setPaymentError] = useState('');
 
   const [profileForm, setProfileForm] = useState<UpdateSettingsPayload>({
     name: '', email: '', phone: '',
@@ -310,14 +321,42 @@ const SettingsContent: React.FC<{ user: any; onLock: () => void }> = ({ user, on
 
       {/* Tabs */}
       <div className="flex rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-1.5 shadow-xs dark:border-[#45141b] dark:bg-[#1a0a0d]">
-        {([{ id: 'profile' as const, label: 'Informasi Profil', icon: User }, { id: 'security' as const, label: 'Keamanan & Password', icon: Lock }]).map((tab) => {
+        {([
+          { id: 'profile' as const, label: 'Informasi Profil', icon: User },
+          { id: 'security' as const, label: 'Keamanan & Password', icon: Lock },
+          ...(role === 'ORGANIZER' || role === 'VENDOR' ? [{ id: 'payment' as const, label: 'Rekening Payout (Owner)', icon: CreditCard }] : []),
+        ]).map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
           return (
-            <button key={tab.id} type="button" onClick={() => setActiveTab(tab.id)} className={`flex flex-1 items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold transition-all cursor-pointer ${isActive ? 'bg-gradient-to-r from-amber-600 to-amber-500 text-white shadow-md' : 'text-[#7a5c48] hover:text-[#2c1710] dark:text-[#decbaa] dark:hover:text-white'}`}>
+            <button
+              key={tab.id}
+              type="button"
+              onClick={async () => {
+                setActiveTab(tab.id);
+                if (tab.id === 'payment' && !verifiedPin) {
+                  try {
+                    const cfg = await subscriptionService.getPaymentConfig();
+                    setPaymentConfig(cfg);
+                    if (!cfg.hasAccess) {
+                      setShowPaymentPinModal(true);
+                    } else if (cfg.bankName || cfg.bankAccount) {
+                      setPaymentForm({
+                        bankName: cfg.bankName || '',
+                        bankAccount: cfg.bankAccount || '',
+                        accountHolder: cfg.accountHolder || '',
+                      });
+                    }
+                  } catch (e) {
+                    setShowPaymentPinModal(true);
+                  }
+                }
+              }}
+              className={`flex flex-1 items-center justify-center gap-2 rounded-xl py-2.5 text-xs font-bold transition-all cursor-pointer ${isActive ? 'bg-gradient-to-r from-amber-600 to-amber-500 text-white shadow-md' : 'text-[#7a5c48] hover:text-[#2c1710] dark:text-[#decbaa] dark:hover:text-white'}`}
+            >
               <Icon className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">{tab.label}</span>
-              <span className="sm:hidden">{tab.id === 'profile' ? 'Profil' : 'Keamanan'}</span>
+              <span className="sm:hidden">{tab.id === 'profile' ? 'Profil' : tab.id === 'security' ? 'Keamanan' : 'Rekening'}</span>
             </button>
           );
         })}
@@ -483,6 +522,151 @@ const SettingsContent: React.FC<{ user: any; onLock: () => void }> = ({ user, on
           </form>
         </div>
       )}
+
+      {/* Payment Security / Bank Payout Tab (Owner-Only) */}
+      {activeTab === 'payment' && (
+        <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] shadow-sm dark:border-[#45141b] dark:bg-[#1a0a0d]">
+          <div className="border-b border-[#ebdcc4] px-6 py-4 dark:border-[#45141b] flex items-center justify-between">
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="font-black text-[#2c1710] dark:text-[#fff8eb]">Rekening Pencairan & Payout</h2>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-red-500/10 text-red-600 border border-red-500/20">
+                  🔒 Owner Only
+                </span>
+              </div>
+              <p className="mt-0.5 text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                Konfigurasi rekening bank resmi untuk pencairan hasil penjualan tiket (Organizer) atau bagi hasil stan (Vendor).
+              </p>
+            </div>
+            {verifiedPin && (
+              <button
+                type="button"
+                onClick={() => {
+                  setVerifiedPin(null);
+                  setShowPaymentPinModal(true);
+                }}
+                className="px-3 py-1.5 rounded-xl border border-stone-300 dark:border-white/10 text-xs font-bold text-stone-600 dark:text-slate-300 hover:bg-stone-100 dark:hover:bg-white/5"
+              >
+                Kunci Ulang
+              </button>
+            )}
+          </div>
+
+          {!verifiedPin ? (
+            <div className="p-8 text-center space-y-4">
+              <div className="w-16 h-16 rounded-3xl bg-amber-500/10 text-amber-600 mx-auto flex items-center justify-center">
+                <Lock className="w-8 h-8" />
+              </div>
+              <div>
+                <h3 className="font-black text-base text-stone-900 dark:text-white">Pengaturan Rekening Terkunci</h3>
+                <p className="text-xs text-stone-500 dark:text-slate-400 max-w-sm mx-auto mt-1">
+                  Masukkan 6 digit Kode Keamanan Pembayaran akun Anda untuk melihat atau mengubah nomor rekening bank pencairan dana.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowPaymentPinModal(true)}
+                className="px-6 py-3 rounded-2xl bg-gradient-to-r from-[#EC5B13] to-[#DC2626] text-white text-xs font-bold shadow-lg shadow-orange-600/30 hover:brightness-110 active:scale-95 transition-all"
+              >
+                Buka dengan PIN 6-Digit
+              </button>
+            </div>
+          ) : (
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setPaymentError('');
+                setIsSavingPayment(true);
+                try {
+                  await subscriptionService.updatePaymentConfig({
+                    code: verifiedPin,
+                    bankName: paymentForm.bankName,
+                    bankAccount: paymentForm.bankAccount,
+                    accountHolder: paymentForm.accountHolder,
+                  });
+                  showSuccess('Konfigurasi rekening bank berhasil disimpan!');
+                } catch (err: any) {
+                  setPaymentError(err?.response?.data?.error?.message || 'Gagal memperbarui rekening bank');
+                } finally {
+                  setIsSavingPayment(false);
+                }
+              }}
+              className="space-y-4 p-6"
+            >
+              {paymentError && (
+                <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-600 dark:text-red-400 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{paymentError}</span>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Nama Bank *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Contoh: BCA / Mandiri / BRI / BNI"
+                    value={paymentForm.bankName}
+                    onChange={(e) => setPaymentForm({ ...paymentForm, bankName: e.target.value })}
+                    className="mt-1.5 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-sm text-[#2c1710] focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Nomor Rekening *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Contoh: 1234567890"
+                    value={paymentForm.bankAccount}
+                    onChange={(e) => setPaymentForm({ ...paymentForm, bankAccount: e.target.value })}
+                    className="mt-1.5 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-sm text-[#2c1710] focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Nama Pemilik Rekening (Sesuai Buku Tabungan) *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Contoh: PT Kreasi Ramai Nusantara"
+                    value={paymentForm.accountHolder}
+                    onChange={(e) => setPaymentForm({ ...paymentForm, accountHolder: e.target.value })}
+                    className="mt-1.5 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-sm text-[#2c1710] focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                  />
+                </div>
+              </div>
+
+              <div className="flex justify-end border-t border-[#ebdcc4] pt-4 dark:border-[#45141b]">
+                <button
+                  type="submit"
+                  disabled={isSavingPayment || !paymentForm.bankName || !paymentForm.bankAccount}
+                  className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-6 py-2.5 text-sm font-bold text-white shadow-md hover:brightness-105 active:scale-[0.98] disabled:opacity-50 transition-all cursor-pointer"
+                >
+                  {isSavingPayment ? <RefreshCw className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                  {isSavingPayment ? 'Menyimpan...' : 'Simpan Rekening Bank'}
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      )}
+
+      {/* Payment Security PIN Modal */}
+      <PaymentSecurityModal
+        isOpen={showPaymentPinModal}
+        onClose={() => setShowPaymentPinModal(false)}
+        isConfigured={paymentConfig?.isConfigured ?? false}
+        onSuccess={(pin) => {
+          setVerifiedPin(pin);
+          if (paymentConfig?.bankName) {
+            setPaymentForm({
+              bankName: paymentConfig.bankName,
+              bankAccount: paymentConfig.bankAccount || '',
+              accountHolder: paymentConfig.accountHolder || '',
+            });
+          }
+        }}
+      />
     </div>
   );
 };

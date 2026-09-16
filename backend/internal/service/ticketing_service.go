@@ -1141,11 +1141,12 @@ func (s *ticketingService) applyMidtransNotification(payload *MidtransNotificati
 		if s.walletSvc != nil {
 			internalStatus := s.midtransProvider.MapStatus(payload.TransactionStatus, payload.FraudStatus)
 			var walletStatus string
-			if internalStatus == model.PaymentStatusSettled {
+			switch internalStatus {
+			case model.PaymentStatusSettled:
 				walletStatus = "SETTLED"
-			} else if internalStatus == model.PaymentStatusFailed || internalStatus == model.PaymentStatusExpired {
+			case model.PaymentStatusFailed, model.PaymentStatusExpired:
 				walletStatus = "FAILED"
-			} else {
+			default:
 				return nil // PENDING or awaiting payment
 			}
 			grossAmt, _ := strconv.ParseFloat(payload.GrossAmount, 64)

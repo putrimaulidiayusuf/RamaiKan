@@ -144,7 +144,7 @@ export default function FloatingTicket3D() {
                 </div>
                 <div>
                   <div className="text-[10px] uppercase tracking-wider text-slate-400">Pemilik Tiket</div>
-                  <div className="text-xs font-medium text-slate-200 truncate">Putri M. Yusuf</div>
+                  <div className="text-xs font-medium text-slate-200 truncate">Putri Maulidia Yusuf</div>
                 </div>
               </div>
 

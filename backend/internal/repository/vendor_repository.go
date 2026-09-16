@@ -16,6 +16,7 @@ type VendorRepository interface {
 	FindVendorByOwnerID(ownerID string) (*model.Vendor, error)
 	FindVendorsByTenantID(tenantID string) ([]model.Vendor, error)
 	FindVendorsByOrganizerID(organizerID string) ([]model.Vendor, error)
+	DeleteVendor(id string) error
 	FindBoothByID(id string) (*model.Booth, error)
 	CreateBoothTransaction(tx *model.BoothTransaction) error
 	UpdateBoothTransaction(tx *model.BoothTransaction) error
@@ -72,8 +73,16 @@ func (r *vendorRepository) UpdateVendor(vendor *model.Vendor) error {
 
 func (r *vendorRepository) FindVendorsByOrganizerID(organizerID string) ([]model.Vendor, error) {
 	var vendors []model.Vendor
-	err := r.db.Where("organizer_id = ?", organizerID).Order("created_at DESC").Find(&vendors).Error
+	err := r.db.Preload("Owner").
+		Joins("LEFT JOIN users ON users.id = vendors.owner_id").
+		Where("vendors.organizer_id = ? AND vendors.status = ? AND (users.deleted_at IS NULL OR vendors.owner_id IS NULL)", organizerID, model.VendorStatusActive).
+		Order("vendors.created_at DESC").
+		Find(&vendors).Error
 	return vendors, err
+}
+
+func (r *vendorRepository) DeleteVendor(id string) error {
+	return r.db.Where("id = ?", id).Delete(&model.Vendor{}).Error
 }
 
 func (r *vendorRepository) FindVendorByID(id string) (*model.Vendor, error) {
@@ -343,12 +352,15 @@ func (r *vendorRepository) GetVendorOverviewMetrics(boothIDs []string) (todaySal
 
 func (r *vendorRepository) SearchVendorsInTenant(tenantID string, search string) ([]model.Vendor, error) {
 	var vendors []model.Vendor
-	dbQuery := r.db.Model(&model.Vendor{}).Preload("Owner").Where("tenant_id = ?", tenantID)
+	dbQuery := r.db.Model(&model.Vendor{}).
+		Preload("Owner").
+		Joins("LEFT JOIN users ON users.id = vendors.owner_id").
+		Where("vendors.status = ? AND (users.deleted_at IS NULL OR vendors.owner_id IS NULL)", model.VendorStatusActive)
 	if search != "" {
 		pattern := "%" + search + "%"
-		dbQuery = dbQuery.Where("name LIKE ? OR location LIKE ? OR phone LIKE ?", pattern, pattern, pattern)
+		dbQuery = dbQuery.Where("vendors.name LIKE ? OR vendors.location LIKE ? OR vendors.phone LIKE ? OR users.name LIKE ? OR users.email LIKE ?", pattern, pattern, pattern, pattern, pattern)
 	}
-	err := dbQuery.Order("name ASC").Find(&vendors).Error
+	err := dbQuery.Order("vendors.name ASC").Find(&vendors).Error
 	return vendors, err
 }
 

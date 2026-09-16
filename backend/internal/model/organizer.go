@@ -13,9 +13,10 @@ type Organizer struct {
 	Phone       *string   `gorm:"type:varchar(20)" json:"phone,omitempty"`
 	Description *string   `gorm:"type:text" json:"description,omitempty"`
 	LogoURL     *string   `gorm:"column:logo_url;type:varchar(255)" json:"logoUrl,omitempty"`
-	Status      string    `gorm:"type:enum('ACTIVE','INACTIVE');default:'ACTIVE';not null" json:"status"`
-	CreatedAt   time.Time `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
-	UpdatedAt   time.Time `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
+	Status              string    `gorm:"type:enum('ACTIVE','INACTIVE');default:'ACTIVE';not null" json:"status"`
+	PaymentSecurityCode *string   `gorm:"column:payment_security_code;type:varchar(255)" json:"-"`
+	CreatedAt           time.Time `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
+	UpdatedAt           time.Time `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
 
 	User *User `gorm:"foreignKey:UserID" json:"user,omitempty"`
 }

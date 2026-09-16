@@ -22,6 +22,7 @@ import {
   useEventGates,
   useRegisterVendor,
   useOrganizerVendors,
+  useDeleteOrganizerVendor,
   useCreateSeatMap,
   useVenueSeatMaps,
   useBulkCreateSeats,
@@ -72,6 +73,7 @@ import { EventStudioModal, type EventStudioData, toDatetimeLocal, toTimeInputStr
 import { ConfirmActionModal } from '../../components/common/ConfirmActionModal';
 import { OrganizerPayoutsTab } from '../../components/organizer/OrganizerPayoutsTab';
 import { OrganizerPayoutModal } from '../../components/organizer/OrganizerPayoutModal';
+import UsageDashboardCard from '../../components/subscription/UsageDashboardCard';
 
 const getDefaultStartAt = () => new Date(Date.now() + 86400000).toISOString().slice(0, 16);
 const getDefaultEndAt = () => new Date(Date.now() + 172800000).toISOString().slice(0, 16);
@@ -213,6 +215,7 @@ export const OrganizerDashboardPage = () => {
   const { data: schedulesData, isLoading: isSchedulesLoading } = useEventSchedules(activeEventId);
   const { data: gatesData, isLoading: isGatesLoading } = useEventGates(activeEventId);
   const { data: vendorsData, isLoading: isVendorsLoading } = useOrganizerVendors();
+  const deleteVendorMutation = useDeleteOrganizerVendor();
   const { data: payoutsData, isLoading: isPayoutsLoading } = useOrganizerPayouts(payoutPage, 10);
   const { data: venueSeatMaps } = useVenueSeatMaps(activeEvent?.venueId || (venues.length > 0 ? venues[0].id : ''));
   const { data: staffsData } = useOrganizerStaffs();
@@ -1318,6 +1321,10 @@ export const OrganizerDashboardPage = () => {
           setShowVendorModal(false);
           setVendorName('');
           setVendorEmail('');
+          alert('Tenant Vendor berhasil didaftarkan dan dihubungkan!');
+        },
+        onError: (err: any) => {
+          alert(err?.response?.data?.message || err?.message || 'Gagal mendaftarkan vendor');
         },
       }
     );
@@ -1571,7 +1578,7 @@ export const OrganizerDashboardPage = () => {
       {isSidebarExpanded && (
         <div
           onClick={() => setIsSidebarExpanded(false)}
-          className="fixed inset-0 z-40 bg-[#140709]/35 dark:bg-black/55 backdrop-blur-md transition-all duration-300 animate-fadeIn cursor-pointer lg:hidden"
+          className="fixed inset-0 z-40 bg-[#140709]/35 dark:bg-[#140709]/80 backdrop-blur-md transition-all duration-300 animate-fadeIn cursor-pointer lg:hidden"
           aria-label="Tutup Menu Keterangan"
         />
       )}
@@ -1789,7 +1796,7 @@ export const OrganizerDashboardPage = () => {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   onClick={handleOpenCreateStudio}
-                  className="flex items-center space-x-1.5 rounded-2xl bg-white px-4 py-2.5 text-xs font-black text-red-600 shadow-md transition hover:bg-amber-50 cursor-pointer"
+                  className="flex items-center space-x-1.5 rounded-2xl bg-white dark:bg-[#fffdf8] px-4 py-2.5 text-xs font-black text-red-600 shadow-md transition hover:bg-amber-50 cursor-pointer"
                 >
                   <Plus className="h-4 w-4" />
                   <span>Buat Event Baru</span>
@@ -1885,7 +1892,7 @@ export const OrganizerDashboardPage = () => {
                       ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/90 dark:text-blue-300 border-blue-300/40'
                       : activeEvent.status === 'CANCELLED'
                       ? 'bg-red-100 text-red-800 dark:bg-red-950/90 dark:text-red-300 border-red-300/40'
-                      : 'bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300 border-neutral-300'
+                      : 'bg-neutral-100 text-neutral-800 dark:bg-[#200c10] dark:text-[#decbaa] border-neutral-300'
                   }`}>
                     {activeEvent.status === 'PUBLISHED'
                       ? (activeEvent.isVerified ? '🛡️ Terverifikasi Resmi' : '⚡ Terbit (Belum Terverifikasi)')
@@ -2062,7 +2069,7 @@ export const OrganizerDashboardPage = () => {
                 <button
                   type="button"
                   onClick={() => setActiveTab('events')}
-                  className="flex items-center space-x-1.5 rounded-2xl bg-white px-4 py-2.5 text-xs font-black text-red-700 shadow-md transition hover:bg-rose-50 hover:scale-[1.02] active:scale-95 cursor-pointer"
+                  className="flex items-center space-x-1.5 rounded-2xl bg-white dark:bg-[#fffdf8] px-4 py-2.5 text-xs font-black text-red-700 shadow-md transition hover:bg-rose-50 hover:scale-[1.02] active:scale-95 cursor-pointer"
                 >
                   <Plus className="h-4 w-4" />
                   <span>Kelola Event</span>
@@ -2086,6 +2093,13 @@ export const OrganizerDashboardPage = () => {
               </div>
             </div>
           </div>
+
+          {/* Entitlement & Subscription Quota Dashboard */}
+          <UsageDashboardCard
+            accountType="organizer"
+            accountName={user?.name}
+            email={user?.email}
+          />
 
           {/* 4 Premium Metric Cards */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -2383,7 +2397,7 @@ export const OrganizerDashboardPage = () => {
                           </td>
                           <td className="p-3.5 space-y-0.5">
                             <p className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">{categoryName}</p>
-                            <span className="inline-block text-[10px] px-1.5 py-0.2 rounded bg-neutral-200 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300">
+                            <span className="inline-block text-[10px] px-1.5 py-0.2 rounded bg-neutral-200 dark:bg-[#200c10] text-neutral-700 dark:text-neutral-300">
                               {sessionName}
                             </span>
                             {whatsIncluded !== '-' && (
@@ -2401,7 +2415,7 @@ export const OrganizerDashboardPage = () => {
                                 Bisa Refund
                               </span>
                             ) : (
-                              <span className="inline-block rounded-full bg-neutral-100 dark:bg-neutral-800 px-2 py-0.2 text-[9px] font-bold text-neutral-600 dark:text-neutral-400">
+                              <span className="inline-block rounded-full bg-neutral-100 dark:bg-[#200c10] px-2 py-0.2 text-[9px] font-bold text-neutral-600 dark:text-neutral-400">
                                 Non-Refund
                               </span>
                             )}
@@ -2574,7 +2588,7 @@ export const OrganizerDashboardPage = () => {
                                     ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 border-blue-300/40'
                                     : event.status === 'CANCELLED'
                                     ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 border-red-300/40'
-                                    : 'bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300 border-neutral-300'
+                                    : 'bg-neutral-100 text-neutral-800 dark:bg-[#200c10] dark:text-[#decbaa] border-neutral-300'
                                 }`}
                               >
                                 {event.status === 'PENDING_REVIEW'
@@ -2961,7 +2975,7 @@ export const OrganizerDashboardPage = () => {
                               🟢 Bisa Refund
                             </span>
                           ) : (
-                            <span className="rounded-full bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 text-[10px] font-bold text-neutral-600 dark:text-neutral-400">
+                            <span className="rounded-full bg-neutral-100 dark:bg-[#200c10] px-2 py-0.5 text-[10px] font-bold text-neutral-600 dark:text-neutral-400">
                               🔴 Non-Refundable
                             </span>
                           )}
@@ -2981,7 +2995,7 @@ export const OrganizerDashboardPage = () => {
 
                         {/* What's Included / Fasilitas Tiket */}
                         {cat.whatsIncluded && (
-                          <div className="rounded-xl bg-neutral-50 dark:bg-neutral-900/60 p-2 text-[11px] border border-neutral-200 dark:border-neutral-800 text-[#5a3825] dark:text-[#decbaa]">
+                          <div className="rounded-xl bg-neutral-50 dark:bg-[#200c10]/60 p-2 text-[11px] border border-neutral-200 dark:border-[#381015] text-[#5a3825] dark:text-[#decbaa]">
                             <span className="font-bold text-[#2c1710] dark:text-[#fff8eb] block">✨ Fasilitas (What's Included):</span>
                             <span>{cat.whatsIncluded}</span>
                           </div>
@@ -3827,7 +3841,7 @@ export const OrganizerDashboardPage = () => {
                           </span>
                         </div>
 
-                        <div className="rounded-xl bg-neutral-100/70 dark:bg-neutral-900/60 p-2.5 text-[11px] space-y-1">
+                        <div className="rounded-xl bg-neutral-100/70 dark:bg-[#200c10]/60 p-2.5 text-[11px] space-y-1">
                           <div className="flex items-center justify-between">
                             <span className="text-neutral-500">Kode Login Scanner:</span>
                             <div className="flex items-center gap-1">
@@ -3864,7 +3878,7 @@ export const OrganizerDashboardPage = () => {
                         </div>
                       </div>
 
-                      <div className="flex justify-end pt-1 border-t border-neutral-100 dark:border-neutral-800">
+                      <div className="flex justify-end pt-1 border-t border-neutral-100 dark:border-[#381015]">
                         <button
                           type="button"
                           onClick={async () => {
@@ -4050,7 +4064,7 @@ export const OrganizerDashboardPage = () => {
                     <button
                       type="button"
                       onClick={() => setShowStaffModal(false)}
-                      className="px-4 py-2 rounded-xl border border-neutral-300 dark:border-neutral-700 text-xs font-bold text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer"
+                      className="px-4 py-2 rounded-xl border border-neutral-300 dark:border-[#45141b] text-xs font-bold text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-[#200c10] cursor-pointer"
                     >
                       Batal
                     </button>
@@ -4440,7 +4454,7 @@ export const OrganizerDashboardPage = () => {
                                     ev.status === 'APPROVED'
                                       ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
                                       : ev.status === 'CANCELLED'
-                                      ? 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                                      ? 'bg-slate-200 text-slate-700 dark:bg-[#200c10] dark:text-[#decbaa]'
                                       : 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300'
                                   }`}
                                 >
@@ -4581,13 +4595,18 @@ export const OrganizerDashboardPage = () => {
                 {/* Sub-tab 5: ALL TENANT VENDORS */}
                 {vendorSubTab === 'all' && (
                   <div className="space-y-4">
-                    <div className="flex items-center justify-between">
-                      <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                        Semua merchant vendor yang terdaftar di akun organizer Anda.
-                      </p>
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                      <div>
+                        <h4 className="text-sm font-black text-[#2c1710] dark:text-[#fff8eb]">
+                          Mitra Merchant & Tenant Organizer
+                        </h4>
+                        <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] mt-0.5">
+                          Daftar merchant vendor terdaftar di akun organizer Anda yang dapat langsung ditugaskan ke booth atau diundang ke event.
+                        </p>
+                      </div>
                       <button
                         onClick={() => setShowVendorModal(true)}
-                        className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white shadow-md hover:bg-red-700 cursor-pointer"
+                        className="flex items-center justify-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white shadow-md hover:bg-red-700 active:scale-95 transition cursor-pointer shrink-0"
                       >
                         <Plus className="h-4 w-4" />
                         <span>Daftarkan Vendor Baru</span>
@@ -4597,31 +4616,109 @@ export const OrganizerDashboardPage = () => {
                     {isVendorsLoading ? (
                       <div className="h-24 animate-pulse rounded-2xl bg-[#ebdcc4]/40" />
                     ) : !vendorsData || vendorsData.length === 0 ? (
-                      <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-8 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa]">
-                        Belum ada vendor terdaftar.
+                      <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] space-y-3">
+                        <Store className="mx-auto h-8 w-8 text-[#ebdcc4] dark:text-[#45141b]" />
+                        <div>
+                          <p className="font-bold text-sm text-[#2c1710] dark:text-[#fff8eb]">Belum ada merchant terdaftar di akun Anda.</p>
+                          <p className="mt-1 text-[11px]">Daftarkan merchant vendor baru atau undang dari Katalog Vendor untuk berpartisipasi.</p>
+                        </div>
+                        <button
+                          onClick={() => setShowVendorModal(true)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-red-700 transition cursor-pointer"
+                        >
+                          <Plus className="h-4 w-4" />
+                          <span>+ Daftarkan Vendor Baru</span>
+                        </button>
                       </div>
                     ) : (
                       <div className="space-y-4">
-                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                          {vendorsData.slice((registeredVendorPage - 1) * 10, registeredVendorPage * 10).map((vendor: any, index: number) => (
-                            <div key={vendor.id} className="flex gap-3 rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
-                              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 font-mono text-xs font-black text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
-                                #{(registeredVendorPage - 1) * 10 + index + 1}
-                              </div>
-                              <div className="flex-1 space-y-2">
-                                <div className="flex items-center justify-between">
-                                  <div className="flex items-center space-x-2">
-                                    <Store className="h-5 w-5 text-amber-600" />
-                                    <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">{vendor.name}</h4>
+                        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                          {vendorsData.slice((registeredVendorPage - 1) * 10, registeredVendorPage * 10).map((vendor: any, index: number) => {
+                            const isAssocWithEvent = (eventVendorsData || []).some((ev: any) => ev.vendorId === vendor.id);
+                            const vendorPhone = vendor.phone || vendor.owner?.phone || '';
+                            const cleanPhone = vendorPhone.replace(/\D/g, '') || '6281234567890';
+
+                            return (
+                              <div
+                                key={vendor.id}
+                                className="flex flex-col justify-between rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs transition hover:shadow-md dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4"
+                              >
+                                <div className="space-y-3">
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="flex items-start space-x-2.5">
+                                      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 font-mono text-xs font-black text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+                                        #{(registeredVendorPage - 1) * 10 + index + 1}
+                                      </div>
+                                      <div>
+                                        <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
+                                          {vendor.name || 'Merchant Vendor'}
+                                        </h4>
+                                        <span className="inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900 dark:bg-amber-950 dark:text-amber-300">
+                                          {vendor.type || 'FOOD & BEVERAGE'}
+                                        </span>
+                                      </div>
+                                    </div>
+                                    <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[10px] font-black text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                                      TERVERIFIKASI
+                                    </span>
                                   </div>
-                                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                                    TERVERIFIKASI
-                                  </span>
+
+                                  <div className="rounded-2xl bg-[#ebdcc4]/20 p-3 text-xs dark:bg-[#250d11]/50 space-y-1 text-[#5a3825] dark:text-[#decbaa]">
+                                    <p><span className="font-semibold">Email PIC:</span> {vendor.email || vendor.owner?.email || '-'}</p>
+                                    <p><span className="font-semibold">Kontak:</span> {vendorPhone || '0812-3456-7890'}</p>
+                                    {vendor.location && <p><span className="font-semibold">Lokasi:</span> {vendor.location}</p>}
+                                  </div>
                                 </div>
-                                <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">ID: {vendor.id}</p>
+
+                                <div className="space-y-2 pt-2 border-t border-[#ebdcc4]/40 dark:border-[#381015]/40">
+                                  <div className="flex items-center gap-2">
+                                    <a
+                                      href={`https://wa.me/${cleanPhone}?text=Halo%20${encodeURIComponent(vendor.name || 'Vendor')}%2C%20kami%20dari%20penyelenggara%20event%20${encodeURIComponent(activeEvent?.title || 'RamaiKan')}%20menghubungi%20terkait%20kemitraan%20merchant.`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="flex-1 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 transition cursor-pointer shadow-xs"
+                                    >
+                                      <Phone className="h-3.5 w-3.5" />
+                                      <span>WhatsApp</span>
+                                    </a>
+
+                                    <button
+                                      onClick={() => {
+                                        if (window.confirm(`Hapus merchant "${vendor.name}" dari daftar organizer?`)) {
+                                          deleteVendorMutation.mutate(vendor.id, {
+                                            onSuccess: () => alert('Merchant berhasil dihapus dari daftar organizer.'),
+                                            onError: (err: any) => alert(err?.response?.data?.message || 'Gagal menghapus merchant'),
+                                          });
+                                        }
+                                      }}
+                                      disabled={deleteVendorMutation.isPending}
+                                      className="p-2 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 dark:border-[#45141b] dark:text-red-400 dark:hover:bg-red-950/30 transition cursor-pointer"
+                                      title="Hapus Merchant"
+                                    >
+                                      <Trash2 className="h-4 w-4" />
+                                    </button>
+                                  </div>
+
+                                  {!isAssocWithEvent && activeEvent && activeEvent.status === 'PUBLISHED' && (
+                                    <button
+                                      onClick={() =>
+                                        setInviteVendorModal({
+                                          isOpen: true,
+                                          vendorId: vendor.id,
+                                          vendorName: vendor.name,
+                                          notes: '',
+                                        })
+                                      }
+                                      className="w-full rounded-xl bg-purple-600 py-2 text-xs font-bold text-white shadow-xs hover:bg-purple-700 transition flex items-center justify-center space-x-1 cursor-pointer"
+                                    >
+                                      <Send className="h-3 w-3" />
+                                      <span>Undang ke Event Ini</span>
+                                    </button>
+                                  )}
+                                </div>
                               </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
 
                         {vendorsData.length > 10 && (
@@ -4732,7 +4829,7 @@ export const OrganizerDashboardPage = () => {
             </div>
 
             {/* Real QR Code */}
-            <div className="flex flex-col items-center gap-3 p-5 rounded-2xl bg-white dark:bg-neutral-950 border-2 border-dashed border-amber-500/40">
+            <div className="flex flex-col items-center gap-3 p-5 rounded-2xl bg-white dark:bg-[#140709] border-2 border-dashed border-amber-500/40">
               <div className="p-3 bg-white rounded-xl shadow-sm">
                 <QRCodeSVG
                   value={JSON.stringify({
@@ -4884,7 +4981,7 @@ export const OrganizerDashboardPage = () => {
                   onChange={(e) => setCatIsRefundable(e.target.checked)}
                   className="sr-only peer"
                 />
-                <div className="w-11 h-6 bg-neutral-300 peer-focus:outline-none rounded-full peer dark:bg-neutral-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-neutral-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-neutral-600 peer-checked:bg-emerald-600"></div>
+                <div className="w-11 h-6 bg-neutral-300 peer-focus:outline-none rounded-full peer dark:bg-[#381015] peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-neutral-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-neutral-600 peer-checked:bg-emerald-600"></div>
               </label>
             </div>
 
@@ -5025,7 +5122,7 @@ export const OrganizerDashboardPage = () => {
                   onChange={(e) => setEditCatIsRefundable(e.target.checked)}
                   className="sr-only peer"
                 />
-                <div className="w-11 h-6 bg-neutral-300 peer-focus:outline-none rounded-full peer dark:bg-neutral-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-neutral-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-neutral-600 peer-checked:bg-emerald-600"></div>
+                <div className="w-11 h-6 bg-neutral-300 peer-focus:outline-none rounded-full peer dark:bg-[#381015] peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-neutral-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-neutral-600 peer-checked:bg-emerald-600"></div>
               </label>
             </div>
 
@@ -5975,7 +6072,7 @@ export const OrganizerDashboardPage = () => {
               />
 
               {/* 3:4 Preview Visualizer Box */}
-              <div className="flex items-center justify-center p-3 rounded-2xl bg-neutral-100 dark:bg-black/40 border border-[#ebdcc4] dark:border-[#381015]">
+              <div className="flex items-center justify-center p-3 rounded-2xl bg-neutral-100 dark:bg-[#200c10] border border-[#ebdcc4] dark:border-[#381015]">
                 <div className="relative aspect-[3/4] w-36 rounded-xl overflow-hidden border-2 border-purple-500/40 bg-neutral-900 shadow-md flex items-center justify-center">
                   {promotionBannerUrl ? (
                     <img
@@ -6026,7 +6123,7 @@ export const OrganizerDashboardPage = () => {
               <button
                 type="button"
                 onClick={() => setPromotionModalEvent(null)}
-                className="px-4 py-2 rounded-xl border border-neutral-300 dark:border-neutral-700 text-xs font-bold text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                className="px-4 py-2 rounded-xl border border-neutral-300 dark:border-[#45141b] text-xs font-bold text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-[#200c10]"
               >
                 Batal
               </button>

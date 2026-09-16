@@ -10,8 +10,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/config"
+	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/database"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/model"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/repository"
+	"golang.org/x/crypto/bcrypt"
 )
 
 var (
@@ -24,6 +26,7 @@ var (
 
 type VendorService interface {
 	CreateVendor(organizerUserID string, name string, ownerEmail string) (*model.Vendor, error)
+	DeleteOrganizerVendor(organizerUserID string, vendorID string) error
 	ListVendorsByOrganizer(organizerUserID string) ([]model.Vendor, error)
 	ProcessBoothPayment(callerUserID string, boothID string, qrToken string, amount float64) (*model.BoothTransaction, error)
 	ListBoothSales(callerUserID string, page, limit int) ([]model.BoothTransaction, int64, error)
@@ -61,6 +64,7 @@ type VendorService interface {
 	DeleteProduct(vendorUserID string, productID string) error
 	AdjustStock(vendorUserID string, productID string, req *AdjustStockRequest) (*model.Product, error)
 	AssignProductToBooth(vendorUserID string, req *AssignProductToBoothRequest) (*model.Product, error)
+	SetEntitlementService(entitlementSvc EntitlementService)
 }
 
 type CreateBoothRequest struct {
@@ -130,11 +134,16 @@ type AdjustStockRequest struct {
 }
 
 type vendorService struct {
-	vendorRepo    repository.VendorRepository
-	walletRepo    repository.WalletRepository
-	userRepo      repository.UserRepository
-	organizerRepo repository.OrganizerRepository
-	cfg           *config.Config
+	vendorRepo     repository.VendorRepository
+	walletRepo     repository.WalletRepository
+	userRepo       repository.UserRepository
+	organizerRepo  repository.OrganizerRepository
+	cfg            *config.Config
+	entitlementSvc EntitlementService
+}
+
+func (s *vendorService) SetEntitlementService(entitlementSvc EntitlementService) {
+	s.entitlementSvc = entitlementSvc
 }
 
 func NewVendorService(
@@ -168,15 +177,40 @@ func (s *vendorService) CreateVendor(organizerUserID string, name string, ownerE
 	if err != nil {
 		return nil, err
 	}
-	if owner == nil {
-		return nil, ErrUserNotFound
-	}
 
-	// Set/update owner's role to VENDOR and set their TenantID to match organizer's TenantID
-	owner.Role = model.RoleVendor
-	owner.TenantID = &org.TenantID
-	if err := s.userRepo.Update(owner); err != nil {
-		return nil, err
+	now := time.Now()
+
+	if owner == nil {
+		defaultHashed, _ := bcrypt.GenerateFromPassword([]byte("password"), bcrypt.DefaultCost)
+		newUID := uuid.NewString()
+		code := database.GenerateRandomAccessCode()
+		owner = &model.User{
+			ID:         newUID,
+			TenantID:   &org.TenantID,
+			Name:       name,
+			Email:      ownerEmail,
+			Password:   string(defaultHashed),
+			Role:       model.RoleVendor,
+			Provider:   "LOCAL",
+			AccessCode: &code,
+			Status:     model.StatusActive,
+			CreatedAt:  now,
+			UpdatedAt:  now,
+		}
+		if err := s.userRepo.Create(owner); err != nil {
+			return nil, err
+		}
+	} else {
+		// Set/update owner's role to VENDOR and set their TenantID to match organizer's TenantID
+		owner.Role = model.RoleVendor
+		if owner.TenantID == nil || *owner.TenantID == "" {
+			owner.TenantID = &org.TenantID
+		}
+		owner.Status = model.StatusActive
+		owner.DeletedAt = nil
+		if err := s.userRepo.Update(owner); err != nil {
+			return nil, err
+		}
 	}
 
 	// Check if vendor record already exists for this owner
@@ -185,6 +219,8 @@ func (s *vendorService) CreateVendor(organizerUserID string, name string, ownerE
 		existingVendor.TenantID = org.TenantID
 		existingVendor.OrganizerID = org.ID
 		existingVendor.Name = name
+		existingVendor.Email = &owner.Email
+		existingVendor.Phone = owner.Phone
 		existingVendor.Status = model.VendorStatusActive
 		if err := s.vendorRepo.UpdateVendor(existingVendor); err != nil {
 			return nil, err
@@ -198,8 +234,12 @@ func (s *vendorService) CreateVendor(organizerUserID string, name string, ownerE
 		OrganizerID: org.ID,
 		OwnerID:     &owner.ID,
 		Name:        name,
+		Email:       &owner.Email,
+		Phone:       owner.Phone,
 		Type:        model.VendorTypeFood,
 		Status:      model.VendorStatusActive,
+		CreatedAt:   now,
+		UpdatedAt:   now,
 	}
 
 	if err := s.vendorRepo.CreateVendor(vendor); err != nil {
@@ -207,6 +247,26 @@ func (s *vendorService) CreateVendor(organizerUserID string, name string, ownerE
 	}
 
 	return vendor, nil
+}
+
+func (s *vendorService) DeleteOrganizerVendor(organizerUserID string, vendorID string) error {
+	org, err := s.organizerRepo.FindContextByUserID(organizerUserID)
+	if err != nil {
+		return err
+	}
+	if org == nil {
+		return errors.New("organizer profile not found")
+	}
+
+	vendor, err := s.vendorRepo.FindVendorByID(vendorID)
+	if err != nil {
+		return err
+	}
+	if vendor == nil {
+		return ErrVendorNotFound
+	}
+
+	return s.vendorRepo.DeleteVendor(vendorID)
 }
 
 func (s *vendorService) ListVendorsByOrganizer(organizerUserID string) ([]model.Vendor, error) {
@@ -804,6 +864,13 @@ func (s *vendorService) CreateVendorBooth(vendorUserID string, req *CreateBoothR
 		return nil, ErrVendorNotFound
 	}
 
+	// 0. Entitlement & Subscription Limit check
+	if s.entitlementSvc != nil {
+		if err := s.entitlementSvc.CheckVendorLimit(vendorUserID, "booths", 1); err != nil {
+			return nil, err
+		}
+	}
+
 	eventID := ""
 	if req.EventID != nil && *req.EventID != "" {
 		eventID = *req.EventID
@@ -1183,6 +1250,13 @@ func (s *vendorService) CreateProduct(vendorUserID string, req *CreateProductReq
 	}
 	if vendor == nil {
 		return nil, ErrVendorNotFound
+	}
+
+	// 0. Entitlement & Subscription Limit check
+	if s.entitlementSvc != nil {
+		if err := s.entitlementSvc.CheckVendorLimit(vendorUserID, "products", 1); err != nil {
+			return nil, err
+		}
 	}
 
 	minStock := 5

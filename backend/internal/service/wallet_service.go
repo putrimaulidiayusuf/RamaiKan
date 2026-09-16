@@ -219,9 +219,10 @@ func (s *walletService) SyncTopUpStatus(userID string, txID string) (*model.Wall
 		payload, err := s.midtrans.GetTransactionStatus(txID)
 		if err == nil && payload != nil {
 			internalStatus := s.midtrans.MapStatus(payload.TransactionStatus, payload.FraudStatus)
-			if internalStatus == model.PaymentStatusSettled {
+			switch internalStatus {
+			case model.PaymentStatusSettled:
 				_ = s.SettleTopUp(txID, tx.Amount, payload.TransactionID, "SETTLED")
-			} else if internalStatus == model.PaymentStatusFailed || internalStatus == model.PaymentStatusExpired {
+			case model.PaymentStatusFailed, model.PaymentStatusExpired:
 				_ = s.SettleTopUp(txID, tx.Amount, payload.TransactionID, "FAILED")
 			}
 		}

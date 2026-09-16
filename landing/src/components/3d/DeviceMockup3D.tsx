@@ -170,7 +170,7 @@ export default function DeviceMockup3D({ mode = 'gate' }: DeviceMockupProps) {
                     <div className="mt-2.5 pt-2 border-t border-emerald-500/20 grid grid-cols-2 text-[10px]">
                       <div>
                         <span className="text-slate-400">Pengunjung:</span>
-                        <div className="font-bold text-white">Putri M. Yusuf</div>
+                        <div className="font-bold text-white">Putri Maulidia Yusuf</div>
                       </div>
                       <div>
                         <span className="text-slate-400">Tier / Kursi:</span>

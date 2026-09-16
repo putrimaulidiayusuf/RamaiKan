@@ -48,6 +48,11 @@ func (m *MockVendorRepository) UpdateVendor(vendor *model.Vendor) error {
 	return nil
 }
 
+func (m *MockVendorRepository) DeleteVendor(id string) error {
+	delete(m.vendors, id)
+	return nil
+}
+
 func (m *MockVendorRepository) FindVendorByID(id string) (*model.Vendor, error) {
 	return m.vendors[id], nil
 }
@@ -494,7 +499,7 @@ func TestVendorService_CreateVendor_Success(t *testing.T) {
 	}
 }
 
-func TestVendorService_CreateVendor_OwnerNotFound(t *testing.T) {
+func TestVendorService_CreateVendor_AutoProvision(t *testing.T) {
 	_, _, userRepo, orgRepo, svc := setupVendorTestContext()
 
 	tenantID := "tenant-1"
@@ -502,9 +507,16 @@ func TestVendorService_CreateVendor_OwnerNotFound(t *testing.T) {
 	userRepo.Create(orgUser)
 	orgRepo.contexts["org-1"] = &model.Organizer{ID: "org-record-1", UserID: "org-1", TenantID: tenantID}
 
-	_, err := svc.CreateVendor("org-1", "My Food Stall", "nonexistent@test.com")
-	if !errors.Is(err, ErrUserNotFound) {
-		t.Errorf("Expected ErrUserNotFound, got %v", err)
+	vendor, err := svc.CreateVendor("org-1", "My Food Stall", "nonexistent@test.com")
+	if err != nil {
+		t.Fatalf("Expected successful auto-provision, got %v", err)
+	}
+	if vendor == nil || vendor.Name != "My Food Stall" {
+		t.Errorf("Expected vendor name 'My Food Stall', got %v", vendor)
+	}
+	createdUser, _ := userRepo.FindByEmail("nonexistent@test.com")
+	if createdUser == nil || createdUser.Role != model.RoleVendor {
+		t.Errorf("Expected auto-provisioned user with role VENDOR, got %v", createdUser)
 	}
 }
 

@@ -126,19 +126,25 @@ type CashierService interface {
 	// Vendor Reporting
 	GetVendorSalesReport(vendorUserID string) (*VendorSalesReportResponse, error)
 	SetWalletRepository(repo repository.WalletRepository)
+	SetEntitlementService(entitlementSvc EntitlementService)
 }
 
 type cashierService struct {
-	cashierRepo repository.CashierRepository
-	userRepo    repository.UserRepository
-	vendorRepo  repository.VendorRepository
-	walletRepo  repository.WalletRepository
-	authSvc     AuthService
-	cfg         *config.Config
+	cashierRepo    repository.CashierRepository
+	userRepo       repository.UserRepository
+	vendorRepo     repository.VendorRepository
+	walletRepo     repository.WalletRepository
+	authSvc        AuthService
+	cfg            *config.Config
+	entitlementSvc EntitlementService
 }
 
 func (s *cashierService) SetWalletRepository(repo repository.WalletRepository) {
 	s.walletRepo = repo
+}
+
+func (s *cashierService) SetEntitlementService(entitlementSvc EntitlementService) {
+	s.entitlementSvc = entitlementSvc
 }
 
 func NewCashierService(
@@ -180,6 +186,13 @@ func (s *cashierService) CreateCashier(vendorUserID string, req *CreateCashierRe
 	vendor, err := s.resolveVendorByUserID(vendorUserID)
 	if err != nil {
 		return nil, err
+	}
+
+	// 0. Entitlement & Subscription Limit check
+	if s.entitlementSvc != nil {
+		if err := s.entitlementSvc.CheckVendorLimit(vendorUserID, "cashiers", 1); err != nil {
+			return nil, err
+		}
 	}
 
 	cashierCode := generateSecureCode("CSH", 6)
