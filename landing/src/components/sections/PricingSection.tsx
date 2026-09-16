@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { ORGANIZER_PLANS, VENDOR_PLANS, PricingPlan, AccountType } from '@/config/pricingPlans';
 import { DURATION_OPTIONS, DurationOption, calculatePrice, formatRupiah } from '@/config/durationOptions';
 import { Check, Sparkles, ArrowRight, ShieldCheck, Zap, Store, Calendar } from 'lucide-react';
@@ -12,8 +12,61 @@ interface PricingSectionProps {
 export default function PricingSection({ onSelectPlan }: PricingSectionProps) {
   const [accountType, setAccountType] = useState<AccountType>('organizer');
   const [selectedDuration, setSelectedDuration] = useState<DurationOption>(DURATION_OPTIONS[1]); // Default 6 bulan
+  const [orgPlans, setOrgPlans] = useState<PricingPlan[]>(ORGANIZER_PLANS);
+  const [vendorPlans, setVendorPlans] = useState<PricingPlan[]>(VENDOR_PLANS);
 
-  const currentPlans = accountType === 'organizer' ? ORGANIZER_PLANS : VENDOR_PLANS;
+  useEffect(() => {
+    const fetchApiPlans = async () => {
+      try {
+        const apiUrl = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8080/api/v1';
+        const res = await fetch(`${apiUrl}/plans`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data?.data) {
+          // If returned as object with ORGANIZER / VENDOR arrays
+          if (data.data.ORGANIZER && Array.isArray(data.data.ORGANIZER)) {
+            const mappedOrg: PricingPlan[] = data.data.ORGANIZER.map((p: any) => ({
+              id: p.tier?.toLowerCase() || p.id,
+              accountType: 'organizer',
+              name: p.name,
+              tagline: p.tagline || '',
+              monthlyBasePrice: p.monthlyPrice || p.priceMonthly || 299000,
+              badge: p.tier === 'PRO' ? 'Paling Populer • Rekomendasi' : p.tier === 'BASIC' ? 'Mulai Cepat' : 'Skala Stadion',
+              isPopular: p.tier === 'PRO',
+              highlightColor: p.tier === 'PRO' ? 'from-[#EC5B13]/30 to-[#DC2626]/30' : 'from-amber-500/20 to-orange-500/20',
+              capacityLabel: p.attendeeLimit ? `Hingga ${p.attendeeLimit.toLocaleString()} Pengunjung / Event` : 'Kapasitas Bebas',
+              suitableFor: p.tagline || '',
+              summaryFeatures: Array.isArray(p.features) ? p.features : [],
+              features: [],
+            }));
+            if (mappedOrg.length > 0) setOrgPlans(mappedOrg);
+          }
+          if (data.data.VENDOR && Array.isArray(data.data.VENDOR)) {
+            const mappedVen: PricingPlan[] = data.data.VENDOR.map((p: any) => ({
+              id: p.tier?.toLowerCase() || p.id,
+              accountType: 'vendor',
+              name: p.name,
+              tagline: p.tagline || '',
+              monthlyBasePrice: p.monthlyPrice || p.priceMonthly || 99000,
+              badge: p.tier === 'PRO' ? 'Paling Diminati Tenant' : p.tier === 'BASIC' ? 'Mulai Praktis' : 'Skala Food Court',
+              isPopular: p.tier === 'PRO',
+              highlightColor: p.tier === 'PRO' ? 'from-[#EC5B13]/30 to-[#DC2626]/30' : 'from-amber-500/20 to-emerald-500/20',
+              capacityLabel: `${p.boothLimit || 1} Booth • ${p.staffLimit || 2} Kasir • ${p.productLimit || 30} Produk`,
+              suitableFor: p.tagline || '',
+              summaryFeatures: Array.isArray(p.features) ? p.features : [],
+              features: [],
+            }));
+            if (mappedVen.length > 0) setVendorPlans(mappedVen);
+          }
+        }
+      } catch (err) {
+        // Graceful fallback to static definitions
+      }
+    };
+    fetchApiPlans();
+  }, []);
+
+  const currentPlans = accountType === 'organizer' ? orgPlans : vendorPlans;
 
   return (
     <section id="harga" className="relative py-24 sm:py-32 overflow-hidden border-t border-stone-200/80 dark:border-white/5 bg-stone-50/70 dark:bg-[#080305]">
