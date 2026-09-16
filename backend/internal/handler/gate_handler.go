@@ -159,6 +159,23 @@ func (h *GateHandler) ValidateTicketOnline(c *gin.Context) {
 			})
 			return
 		}
+		if errors.Is(err, service.ErrEventMismatch) {
+			c.JSON(http.StatusUnprocessableEntity, gin.H{
+				"success": false,
+				"error": gin.H{
+					"code":    "TICKET_WRONG_EVENT",
+					"message": "Ticket ini bukan untuk event yang sedang dipilih.",
+				},
+				"data": gin.H{
+					"ticketCode":     req.DynamicQRToken,
+					"isValid":        false,
+					"statusCategory": "WRONG_EVENT",
+					"errorReason":    "TICKET_WRONG_EVENT: Ticket ini bukan untuk event yang sedang dipilih.",
+				},
+				"requestId": uuid.New().String(),
+			})
+			return
+		}
 		if errors.Is(err, service.ErrGateNotFound) || errors.Is(err, service.ErrDeviceNotFound) {
 			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", err.Error())
 			return
@@ -256,6 +273,33 @@ func (h *GateHandler) CreateOrganizerStaff(c *gin.Context) {
 
 	staff, err := h.gateSvc.CreateOrganizerStaff(userID, &req)
 	if err != nil {
+		var planLimitErr *service.PlanLimitReachedError
+		if errors.As(err, &planLimitErr) {
+			c.JSON(http.StatusForbidden, gin.H{
+				"success": false,
+				"error": gin.H{
+					"code":    "PLAN_LIMIT_REACHED",
+					"message": planLimitErr.Message,
+					"details": gin.H{
+						"resource":    planLimitErr.Resource,
+						"current":     planLimitErr.Current,
+						"limit":       planLimitErr.Limit,
+						"currentPlan": planLimitErr.CurrentPlan,
+						"targetPlan":  planLimitErr.TargetPlan,
+					},
+				},
+				"requestId": uuid.New().String(),
+			})
+			return
+		}
+		if errors.Is(err, service.ErrSubscriptionExpired) {
+			h.respondError(c, http.StatusPaymentRequired, "SUBSCRIPTION_EXPIRED", err.Error())
+			return
+		}
+		if errors.Is(err, service.ErrSubscriptionSuspended) {
+			h.respondError(c, http.StatusForbidden, "SUBSCRIPTION_SUSPENDED", err.Error())
+			return
+		}
 		h.respondError(c, http.StatusBadRequest, "STAFF_CREATION_FAILED", err.Error())
 		return
 	}

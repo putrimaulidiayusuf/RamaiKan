@@ -38,6 +38,28 @@ func (h *EventHandler) respondError(c *gin.Context, status int, code, message st
 	})
 }
 
+func (h *EventHandler) respondPlanLimitError(c *gin.Context, planLimitErr *service.PlanLimitReachedError) {
+	reqID := c.GetHeader("X-Request-ID")
+	if reqID == "" {
+		reqID = uuid.New().String()
+	}
+	c.JSON(http.StatusForbidden, gin.H{
+		"success": false,
+		"error": gin.H{
+			"code":    "PLAN_LIMIT_REACHED",
+			"message": planLimitErr.Message,
+			"details": gin.H{
+				"resource":    planLimitErr.Resource,
+				"current":     planLimitErr.Current,
+				"limit":       planLimitErr.Limit,
+				"currentPlan": planLimitErr.CurrentPlan,
+				"targetPlan":  planLimitErr.TargetPlan,
+			},
+		},
+		"requestId": reqID,
+	})
+}
+
 // ListEvents handles fetching a paginated list of published public events.
 // GET /api/v1/events
 func (h *EventHandler) ListEvents(c *gin.Context) {
@@ -113,6 +135,19 @@ func (h *EventHandler) CreateEvent(c *gin.Context) {
 
 	event, err := h.eventSvc.CreateEvent(userID, &req)
 	if err != nil {
+		var planLimitErr *service.PlanLimitReachedError
+		if errors.As(err, &planLimitErr) {
+			h.respondPlanLimitError(c, planLimitErr)
+			return
+		}
+		if errors.Is(err, service.ErrSubscriptionExpired) {
+			h.respondError(c, http.StatusPaymentRequired, "SUBSCRIPTION_EXPIRED", err.Error())
+			return
+		}
+		if errors.Is(err, service.ErrSubscriptionSuspended) {
+			h.respondError(c, http.StatusForbidden, "SUBSCRIPTION_SUSPENDED", err.Error())
+			return
+		}
 		if errors.Is(err, service.ErrNotAnOrganizer) {
 			h.respondError(c, http.StatusForbidden, "FORBIDDEN", "User does not have an organizer profile.")
 			return
@@ -508,6 +543,11 @@ func (h *EventHandler) CreateTicketCategory(c *gin.Context) {
 
 	cat, err := h.eventSvc.CreateTicketCategory(userID, eventID, &req)
 	if err != nil {
+		var planLimitErr *service.PlanLimitReachedError
+		if errors.As(err, &planLimitErr) {
+			h.respondPlanLimitError(c, planLimitErr)
+			return
+		}
 		if errors.Is(err, service.ErrEventNotFound) {
 			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", "Event not found or access denied.")
 			return
@@ -567,6 +607,11 @@ func (h *EventHandler) UpdateTicketCategory(c *gin.Context) {
 
 	cat, err := h.eventSvc.UpdateTicketCategory(userID, eventID, categoryID, &req)
 	if err != nil {
+		var planLimitErr *service.PlanLimitReachedError
+		if errors.As(err, &planLimitErr) {
+			h.respondPlanLimitError(c, planLimitErr)
+			return
+		}
 		if errors.Is(err, service.ErrEventNotFound) {
 			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", "Event not found or access denied.")
 			return

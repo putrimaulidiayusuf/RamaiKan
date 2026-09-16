@@ -138,6 +138,7 @@ type EventService interface {
 	// Event Review & Promotion
 	RequestEventReview(userID string, eventID string) (*model.Event, error)
 	SubmitEventPromotion(userID string, eventID string, req *SubmitPromotionRequest) (*model.Event, error)
+	SetEntitlementService(entitlementSvc EntitlementService)
 }
 
 type eventService struct {
@@ -146,6 +147,11 @@ type eventService struct {
 	eventScheduleRepo  repository.EventScheduleRepository
 	ticketCategoryRepo repository.TicketCategoryRepository
 	payoutRepo         repository.PayoutRepository
+	entitlementSvc     EntitlementService
+}
+
+func (s *eventService) SetEntitlementService(entitlementSvc EntitlementService) {
+	s.entitlementSvc = entitlementSvc
 }
 
 // NewEventService creates a new EventService instance.
@@ -182,6 +188,13 @@ func (s *eventService) CreateEvent(userID string, req *CreateEventRequest) (*mod
 	org, err := s.resolveOrganizerContext(userID)
 	if err != nil {
 		return nil, err
+	}
+
+	// 0. Entitlement & Subscription Limit check
+	if s.entitlementSvc != nil {
+		if err := s.entitlementSvc.CheckOrganizerLimit(userID, "events", 1); err != nil {
+			return nil, err
+		}
 	}
 
 	// 1. Date validation
@@ -510,6 +523,17 @@ func (s *eventService) CreateTicketCategory(userID string, eventID string, req *
 		capacity = 100
 	}
 
+	if s.entitlementSvc != nil {
+		existingCats, _ := s.ticketCategoryRepo.FindByEventID(eventID)
+		totalCap := capacity
+		for _, c := range existingCats {
+			totalCap += c.Capacity
+		}
+		if err := s.entitlementSvc.CheckAttendeeLimit(userID, totalCap); err != nil {
+			return nil, err
+		}
+	}
+
 	price := 0.0
 	if req.Price != nil {
 		price = *req.Price
@@ -563,15 +587,41 @@ func (s *eventService) UpdateTicketCategory(userID string, eventID string, categ
 		cat.Price = *req.Price
 	}
 	if req.Capacity != nil && *req.Capacity > 0 {
-		diff := *req.Capacity - cat.Capacity
-		cat.Capacity = *req.Capacity
+		newCap := *req.Capacity
+		if s.entitlementSvc != nil && newCap > cat.Capacity {
+			existingCats, _ := s.ticketCategoryRepo.FindByEventID(eventID)
+			totalCap := newCap
+			for _, c := range existingCats {
+				if c.ID != cat.ID {
+					totalCap += c.Capacity
+				}
+			}
+			if err := s.entitlementSvc.CheckAttendeeLimit(userID, totalCap); err != nil {
+				return nil, err
+			}
+		}
+		diff := newCap - cat.Capacity
+		cat.Capacity = newCap
 		cat.Available += diff
 		if cat.Available < 0 {
 			cat.Available = 0
 		}
 	} else if req.Quota != nil && *req.Quota > 0 {
-		diff := *req.Quota - cat.Capacity
-		cat.Capacity = *req.Quota
+		newCap := *req.Quota
+		if s.entitlementSvc != nil && newCap > cat.Capacity {
+			existingCats, _ := s.ticketCategoryRepo.FindByEventID(eventID)
+			totalCap := newCap
+			for _, c := range existingCats {
+				if c.ID != cat.ID {
+					totalCap += c.Capacity
+				}
+			}
+			if err := s.entitlementSvc.CheckAttendeeLimit(userID, totalCap); err != nil {
+				return nil, err
+			}
+		}
+		diff := newCap - cat.Capacity
+		cat.Capacity = newCap
 		cat.Available += diff
 		if cat.Available < 0 {
 			cat.Available = 0

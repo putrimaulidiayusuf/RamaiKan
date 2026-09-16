@@ -64,6 +64,7 @@ type VendorService interface {
 	DeleteProduct(vendorUserID string, productID string) error
 	AdjustStock(vendorUserID string, productID string, req *AdjustStockRequest) (*model.Product, error)
 	AssignProductToBooth(vendorUserID string, req *AssignProductToBoothRequest) (*model.Product, error)
+	SetEntitlementService(entitlementSvc EntitlementService)
 }
 
 type CreateBoothRequest struct {
@@ -133,11 +134,16 @@ type AdjustStockRequest struct {
 }
 
 type vendorService struct {
-	vendorRepo    repository.VendorRepository
-	walletRepo    repository.WalletRepository
-	userRepo      repository.UserRepository
-	organizerRepo repository.OrganizerRepository
-	cfg           *config.Config
+	vendorRepo     repository.VendorRepository
+	walletRepo     repository.WalletRepository
+	userRepo       repository.UserRepository
+	organizerRepo  repository.OrganizerRepository
+	cfg            *config.Config
+	entitlementSvc EntitlementService
+}
+
+func (s *vendorService) SetEntitlementService(entitlementSvc EntitlementService) {
+	s.entitlementSvc = entitlementSvc
 }
 
 func NewVendorService(
@@ -858,6 +864,13 @@ func (s *vendorService) CreateVendorBooth(vendorUserID string, req *CreateBoothR
 		return nil, ErrVendorNotFound
 	}
 
+	// 0. Entitlement & Subscription Limit check
+	if s.entitlementSvc != nil {
+		if err := s.entitlementSvc.CheckVendorLimit(vendorUserID, "booths", 1); err != nil {
+			return nil, err
+		}
+	}
+
 	eventID := ""
 	if req.EventID != nil && *req.EventID != "" {
 		eventID = *req.EventID
@@ -1237,6 +1250,13 @@ func (s *vendorService) CreateProduct(vendorUserID string, req *CreateProductReq
 	}
 	if vendor == nil {
 		return nil, ErrVendorNotFound
+	}
+
+	// 0. Entitlement & Subscription Limit check
+	if s.entitlementSvc != nil {
+		if err := s.entitlementSvc.CheckVendorLimit(vendorUserID, "products", 1); err != nil {
+			return nil, err
+		}
 	}
 
 	minStock := 5

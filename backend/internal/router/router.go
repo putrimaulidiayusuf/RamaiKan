@@ -112,6 +112,18 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		adminHandler := handler.NewAdminHandler(db)
 		userHandler := handler.NewUserHandler(db)
 
+		// Entitlement Engine — centralized plan limit enforcement
+		entitlementSvc := service.NewEntitlementService(db)
+		entitlementHandler := handler.NewEntitlementHandler(entitlementSvc)
+		eventSvc.SetEntitlementService(entitlementSvc)
+		gateSvc.SetEntitlementService(entitlementSvc)
+		vendorSvc.SetEntitlementService(entitlementSvc)
+		cashierSvc.SetEntitlementService(entitlementSvc)
+
+		// Payment Security — Owner-only payment settings with 6-digit PIN
+		paymentSecSvc := service.NewPaymentSecurityService(db)
+		paymentSecHandler := handler.NewPaymentSecurityHandler(paymentSecSvc)
+
 		// Organizer Rating & Profiles Setup
 		organizerRatingRepo := repository.NewOrganizerRatingRepository(db)
 		organizerRatingSvc := service.NewOrganizerRatingService(organizerRatingRepo, eventRepo, organizerRepo)
@@ -143,6 +155,9 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		// Public Payment Callback & Webhook (no JWT required)
 		v1.POST("/payments/callback", ticketingHandler.PaymentCallback)
 		v1.POST("/payments/midtrans/notification", ticketingHandler.MidtransNotification)
+
+		// Public Plans Endpoint (for Landing Page & frontend)
+		v1.GET("/plans", entitlementHandler.ListPlans)
 
 		// Authenticated Visitor Routes (JWT required, any role)
 		authed := v1.Group("")
@@ -192,6 +207,12 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			authed.GET("/users/settings", userHandler.GetSettings)
 			authed.PATCH("/users/settings", userHandler.UpdateSettings)
 			authed.PATCH("/users/settings/password", userHandler.ChangePassword)
+
+			// Payment Security Settings (Owner-only)
+			authed.GET("/settings/payment", paymentSecHandler.GetPaymentConfig)
+			authed.POST("/settings/payment/verify-code", paymentSecHandler.VerifySecurityCode)
+			authed.POST("/settings/payment/set-code", paymentSecHandler.SetSecurityCode)
+			authed.PATCH("/settings/payment", paymentSecHandler.UpdatePaymentConfig)
 		}
 
 		// Organizer Event Routes (authenticated + isolated)
@@ -275,6 +296,9 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 
 			// Pinned Reviews
 			orgGroup.PATCH("/ratings/:ratingId/pin", organizerRatingHandler.TogglePinReview)
+
+			// Entitlement Usage Dashboard
+			orgGroup.GET("/subscription/usage", entitlementHandler.GetOrganizerUsage)
 		}
 
 		// Vendor Routes (JWT + VENDOR role)
@@ -320,6 +344,9 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			vendorGroup.POST("/cashiers/:id/assign", cashierHandler.AssignCashierToBooth)
 			vendorGroup.POST("/cashiers/:id/unassign", cashierHandler.UnassignCashier)
 			vendorGroup.GET("/sales/overview", cashierHandler.GetVendorSalesReport)
+
+			// Entitlement Usage Dashboard (Vendor)
+			vendorGroup.GET("/subscription/usage", entitlementHandler.GetVendorUsage)
 		}
 
 		// Gate Staff Routes (JWT + GATE_STAFF role only for scanning and syncing)
