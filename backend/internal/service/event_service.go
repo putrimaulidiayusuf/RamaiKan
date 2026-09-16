@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -147,11 +148,7 @@ type eventService struct {
 	eventScheduleRepo  repository.EventScheduleRepository
 	ticketCategoryRepo repository.TicketCategoryRepository
 	payoutRepo         repository.PayoutRepository
-	entitlementSvc     EntitlementService
-}
-
-func (s *eventService) SetEntitlementService(entitlementSvc EntitlementService) {
-	s.entitlementSvc = entitlementSvc
+	gateRepo           repository.GateRepository
 }
 
 // NewEventService creates a new EventService instance.
@@ -161,6 +158,7 @@ func NewEventService(
 	eventScheduleRepo repository.EventScheduleRepository,
 	ticketCategoryRepo repository.TicketCategoryRepository,
 	payoutRepo repository.PayoutRepository,
+	gateRepo repository.GateRepository,
 ) EventService {
 	return &eventService{
 		eventRepo:          eventRepo,
@@ -168,6 +166,7 @@ func NewEventService(
 		eventScheduleRepo:  eventScheduleRepo,
 		ticketCategoryRepo: ticketCategoryRepo,
 		payoutRepo:         payoutRepo,
+		gateRepo:           gateRepo,
 	}
 }
 
@@ -756,6 +755,65 @@ func (s *eventService) RequestEventReview(userID string, eventID string) (*model
 	}
 	if event == nil || event.OrganizerID != organizer.ID {
 		return nil, ErrEventNotFound
+	}
+
+	// Completeness Validations for Admin Review Submission:
+	if event.VenueID == "" {
+		return nil, errors.New("venue acara belum dipilih (wajib menentukan lokasi venue)")
+	}
+
+	if event.BannerURL == nil || strings.TrimSpace(*event.BannerURL) == "" {
+		return nil, errors.New("banner/poster acara wajib diunggah sebelum mengajukan verifikasi")
+	}
+
+	if event.Description == nil || strings.TrimSpace(*event.Description) == "" {
+		return nil, errors.New("deskripsi acara belum diisi (wajib melengkapi ringkasan informasi acara)")
+	}
+
+	// 1. Ticket categories check (must exist and have capacity > 0)
+	cats, err := s.ticketCategoryRepo.FindByEventID(event.ID)
+	if err != nil {
+		return nil, fmt.Errorf("gagal memeriksa kategori tiket: %w", err)
+	}
+	if len(cats) == 0 {
+		return nil, errors.New("belum ada kategori tiket (wajib minimal 1 kategori tiket)")
+	}
+	hasValidQuota := false
+	for _, c := range cats {
+		if c.Capacity <= 0 {
+			return nil, fmt.Errorf("kategori tiket '%s' memiliki kuota 0 (semua tiket wajib memiliki kuota kapasitas > 0)", c.Name)
+		}
+		if c.Capacity > 0 {
+			hasValidQuota = true
+		}
+	}
+	if !hasValidQuota {
+		return nil, errors.New("total kuota alokasi tiket acara harus lebih dari 0")
+	}
+
+	// 2. Schedules check (must have at least 1 session)
+	scheds, err := s.eventScheduleRepo.FindAllByEventID(event.ID)
+	if err != nil {
+		return nil, fmt.Errorf("gagal memeriksa jadwal acara: %w", err)
+	}
+	if len(scheds) == 0 {
+		return nil, errors.New("rundown jadwal panggung belum dikonfigurasi (wajib minimal 1 sesi)")
+	}
+
+	// 3. Gates check (must have at least 1 entrance/scanner gate)
+	if s.gateRepo != nil {
+		gates, err := s.gateRepo.FindGatesByEventID(event.ID)
+		if err != nil {
+			return nil, fmt.Errorf("gagal memeriksa pintu gate: %w", err)
+		}
+		if len(gates) == 0 {
+			return nil, errors.New("pintu akses masuk (scanner gate) belum didaftarkan (wajib minimal 1 gate)")
+		}
+	}
+
+	// 4. Compliance Checklist / Document Check
+	if event.ComplianceChecklist == nil || strings.TrimSpace(*event.ComplianceChecklist) == "" || *event.ComplianceChecklist == "{}" {
+		return nil, errors.New("dokumen kepatuhan dan legalitas regulasi acara belum dilengkapi")
 	}
 
 	event.Status = model.EventStatusPendingReview
