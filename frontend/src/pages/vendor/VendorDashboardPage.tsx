@@ -36,6 +36,7 @@ import {
 import type { Booth } from '../../types/vendor';
 import { ConfirmActionModal } from '../../components/common/ConfirmActionModal';
 import { Pagination } from '../../components/common/Pagination';
+import UsageDashboardCard from '../../components/subscription/UsageDashboardCard';
 import { formatCurrency } from '../../utils';
 import {
   Store, QrCode, RefreshCw, CheckCircle2,
@@ -1273,6 +1274,13 @@ export const VendorDashboardPage = () => {
                   </div>
                 </div>
               </div>
+
+              {/* Entitlement & Subscription Quota Dashboard (Vendor) */}
+              <UsageDashboardCard
+                accountType="vendor"
+                accountName={user?.name}
+                email={user?.email}
+              />
 
               {/* Vendor Financial & Operational KPI Header Bar */}
               {isOverviewLoading ? (

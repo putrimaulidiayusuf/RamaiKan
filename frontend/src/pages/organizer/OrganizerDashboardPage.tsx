@@ -73,6 +73,7 @@ import { EventStudioModal, type EventStudioData, toDatetimeLocal, toTimeInputStr
 import { ConfirmActionModal } from '../../components/common/ConfirmActionModal';
 import { OrganizerPayoutsTab } from '../../components/organizer/OrganizerPayoutsTab';
 import { OrganizerPayoutModal } from '../../components/organizer/OrganizerPayoutModal';
+import UsageDashboardCard from '../../components/subscription/UsageDashboardCard';
 
 const getDefaultStartAt = () => new Date(Date.now() + 86400000).toISOString().slice(0, 16);
 const getDefaultEndAt = () => new Date(Date.now() + 172800000).toISOString().slice(0, 16);
@@ -2033,6 +2034,13 @@ export const OrganizerDashboardPage = () => {
               </div>
             </div>
           </div>
+
+          {/* Entitlement & Subscription Quota Dashboard */}
+          <UsageDashboardCard
+            accountType="organizer"
+            accountName={user?.name}
+            email={user?.email}
+          />
 
           {/* 4 Premium Metric Cards */}
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
