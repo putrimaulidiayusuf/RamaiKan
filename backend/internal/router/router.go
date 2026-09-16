@@ -262,6 +262,7 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			// Vendor Registration & Listing
 			orgGroup.POST("/vendors", vendorHandler.RegisterVendor)
 			orgGroup.GET("/vendors", vendorHandler.ListOrganizerVendors)
+			orgGroup.DELETE("/vendors/:vendorId", vendorHandler.DeleteOrganizerVendor)
 			orgGroup.GET("/vendor-directory", vendorHandler.SearchVendorDirectory)
 			orgGroup.POST("/events/:id/vendor-invitations", vendorHandler.InviteVendorToEvent)
 			orgGroup.GET("/events/:id/vendors", vendorHandler.ListEventVendorsForOrganizer)

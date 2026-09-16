@@ -3362,17 +3362,17 @@ export const AdminDashboardPage = () => {
 
           {/* Metric Summary Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="rounded-3xl border border-emerald-200/80 bg-gradient-to-br from-emerald-500/10 via-emerald-500/5 to-transparent p-5 shadow-xs dark:border-emerald-900/60 dark:bg-emerald-950/20">
+            <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300 uppercase tracking-wider">Saldo Dompet Admin</span>
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500 text-white shadow-md shadow-emerald-500/30">
+                <span className="text-xs font-bold text-red-800 dark:text-red-400 uppercase tracking-wider">Saldo Dompet Admin</span>
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-600 text-white shadow-md shadow-red-600/30">
                   <Wallet className="h-5 w-5" />
                 </div>
               </div>
-              <p className="mt-3 text-2xl font-black text-emerald-700 dark:text-emerald-400">
+              <p className="mt-3 text-2xl font-black text-red-600 dark:text-red-400">
                 {formatCurrency(adminWalletData?.balance ?? 0)}
               </p>
-              <p className="mt-1 text-[11px] text-emerald-600/80 dark:text-emerald-400/80 font-medium">
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-[#decbaa] font-medium">
                 Saldo aktif kas platform
               </p>
             </div>
@@ -3387,7 +3387,7 @@ export const AdminDashboardPage = () => {
               <p className="mt-3 text-2xl font-black text-slate-900 dark:text-white">
                 {formatCurrency(adminWalletData?.totalRevenue ?? 0)}
               </p>
-              <p className="mt-1 text-[11px] text-slate-500 font-medium">
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-[#decbaa] font-medium">
                 Akumulasi seluruh pemasukan
               </p>
             </div>
@@ -3402,7 +3402,7 @@ export const AdminDashboardPage = () => {
               <p className="mt-3 text-2xl font-black text-amber-700 dark:text-amber-400">
                 {formatCurrency(adminWalletData?.organizerFeeRevenue ?? 0)}
               </p>
-              <p className="mt-1 text-[11px] text-amber-700/80 dark:text-amber-400/80 font-medium">
+              <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400 font-medium">
                 Dari pesanan tiket konser/acara
               </p>
             </div>
@@ -3417,7 +3417,7 @@ export const AdminDashboardPage = () => {
               <p className="mt-3 text-2xl font-black text-indigo-700 dark:text-indigo-400">
                 {formatCurrency(adminWalletData?.vendorFeeRevenue ?? 0)}
               </p>
-              <p className="mt-1 text-[11px] text-indigo-700/80 dark:text-indigo-400/80 font-medium">
+              <p className="mt-1 text-[11px] text-indigo-700 dark:text-indigo-400 font-medium">
                 Dari sewa stan & komisi booth
               </p>
             </div>

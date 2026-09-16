@@ -474,7 +474,7 @@ func ReconcileRoleIntegrity(db *gorm.DB) {
 			_ = db.Create(&model.Vendor{
 				ID:          uuid.New().String(),
 				TenantID:    tid,
-				OrganizerID: masterOrganizer.ID,
+				OrganizerID: "",
 				OwnerID:     &u.ID,
 				Name:        u.Name + " Store",
 				Phone:       u.Phone,
