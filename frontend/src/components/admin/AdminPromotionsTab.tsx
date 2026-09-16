@@ -197,7 +197,7 @@ export const AdminPromotionsTab = ({
                     <div className="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors flex items-center justify-center">
                       <button
                         onClick={() => setPreviewEvent(ev)}
-                        className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5 rounded-xl bg-white px-4 py-2 text-xs font-bold text-slate-900 shadow-lg cursor-pointer"
+                        className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5 rounded-xl bg-white dark:bg-[#200c10] px-4 py-2 text-xs font-bold text-[#2c1710] dark:text-[#decbaa] shadow-lg cursor-pointer"
                       >
                         <Eye className="h-3.5 w-3.5" />
                         <span>Detail & Simulasi</span>

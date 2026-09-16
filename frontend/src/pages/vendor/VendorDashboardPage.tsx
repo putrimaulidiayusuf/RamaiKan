@@ -1249,7 +1249,7 @@ export const VendorDashboardPage = () => {
                     <button
                       type="button"
                       onClick={() => setShowCreateProductModal(true)}
-                      className="flex items-center space-x-1.5 rounded-2xl bg-white px-4 py-2.5 text-xs font-black text-red-700 shadow-md transition hover:bg-rose-50 hover:scale-[1.02] active:scale-95 cursor-pointer"
+                      className="flex items-center space-x-1.5 rounded-2xl bg-white dark:bg-[#fffdf8] px-4 py-2.5 text-xs font-black text-red-700 shadow-md transition hover:bg-rose-50 hover:scale-[1.02] active:scale-95 cursor-pointer"
                     >
                       <Plus className="h-4 w-4" />
                       <span>Tambah Produk</span>

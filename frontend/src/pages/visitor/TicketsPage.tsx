@@ -596,13 +596,13 @@ export const TicketsPage = () => {
                 </div>
 
                 {isQrOpen ? (
-                  <div className="rounded-3xl border-2 border-dashed border-red-400 bg-white p-5 text-center space-y-3 shadow-inner">
+                  <div className="rounded-3xl border-2 border-dashed border-red-400 bg-[#fffdf8] dark:bg-[#1a0a0d] p-5 text-center space-y-3 shadow-inner">
                     {isDetailLoading && !activeTicket.dynamicQrToken ? (
                       <div className="h-44 flex items-center justify-center">
                         <Loader2 className="h-8 w-8 animate-spin text-red-600" />
                       </div>
                     ) : (
-                      <div className="inline-flex flex-col items-center justify-center p-3 bg-white rounded-2xl shadow-md border border-slate-100">
+                      <div className="inline-flex flex-col items-center justify-center p-3 bg-white rounded-2xl shadow-md border border-[#ebdcc4] dark:border-[#45141b]">
                         <QRCodeSVG
                           value={activeTicket.dynamicQrToken || activeTicket.ticketCode}
                           size={180}

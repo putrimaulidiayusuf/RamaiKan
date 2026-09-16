@@ -451,38 +451,71 @@
   color: #decbaa !important;
 }
 
-/* Translucent Glassmorphism for RamaiKan Card Surfaces */
-/* Allows the vibrant visitor background blobs and grid to shine seamlessly behind every card across all roles */
+/* ✅ Solid Card Surfaces — 100% Opacity, No Glassmorphism on Cards */
+/* Only the floating .glass-dock uses backdrop-filter. All card surfaces are fully opaque. */
 .bg-\[\#fffdfa\],
 .bg-\[\#fffdf8\] {
-  background-color: rgba(255, 253, 248, 0.86) !important;
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background-color: #fffdf8 !important;
 }
 
-/* Dark mode overrides for light bg literals — needed because !important above blocks dark: variants */
+/* Dark mode overrides for light bg literals */
 .dark .bg-\[\#fffdfa\],
 .dark .bg-\[\#fffdf8\] {
-  background-color: rgba(28, 11, 14, 0.82) !important;
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background-color: #1c0b0e !important;
 }
 
 .dark .bg-\[\#1a0a0d\] {
-  background-color: rgba(26, 10, 13, 0.86) !important;
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background-color: #1a0a0d !important;
 }
 
 .dark .bg-\[\#200c10\] {
-  background-color: rgba(32, 12, 16, 0.86) !important;
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background-color: #200c10 !important;
 }
 
-/* Ensure bg-[#fffdf9] and related variants also get dark treatment */
+.dark .bg-\[\#140709\] {
+  background-color: #140709 !important;
+}
+
 .dark .bg-\[\#fffcf5\],
 .dark .bg-\[\#faf6ee\] {
-  background-color: rgba(20, 7, 9, 0.88) !important;
+  background-color: #140709 !important;
+}
+
+/* Dark mode partial-opacity card variants → solid equivalents */
+.dark .dark\:bg-\[\#200c10\]\/50,
+.dark .dark\:bg-\[\#200c10\]\/60,
+.dark .dark\:bg-\[\#200c10\]\/70,
+.dark .dark\:bg-\[\#200c10\]\/80,
+.dark .dark\:bg-\[\#200c10\]\/90,
+.dark [class*="dark:bg-[#200c10]/"] {
+  background-color: #200c10 !important;
+}
+
+.dark .dark\:bg-\[\#1a0a0d\]\/50,
+.dark .dark\:bg-\[\#1a0a0d\]\/60,
+.dark .dark\:bg-\[\#1a0a0d\]\/80,
+.dark [class*="dark:bg-[#1a0a0d]/"] {
+  background-color: #1a0a0d !important;
+}
+
+/* Light mode partial-opacity card variants → solid */
+.bg-\[\#fffdfa\]\/80,
+.bg-\[\#fffdf8\]\/80,
+.bg-\[\#fffdfa\]\/90,
+.bg-\[\#fffdf8\]\/90,
+[class*="bg-[#fffdfa]/"],
+[class*="bg-[#fffdf8]/"] {
+  background-color: #fffdf8 !important;
+}
+
+.bg-\[\#f7edd9\]\/50,
+.bg-\[\#f7edd9\]\/60,
+.bg-\[\#f7edd9\]\/70,
+[class*="bg-[#f7edd9]/"] {
+  background-color: #f7edd9 !important;
+}
+
+.dark [class*="dark:bg-[#f7edd9]/"] {
+  background-color: #1a0a0d !important;
 }
 
