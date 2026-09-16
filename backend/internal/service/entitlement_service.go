@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/entitlement"
@@ -85,6 +86,45 @@ func NewEntitlementService(db *gorm.DB) EntitlementService {
 	return &entitlementService{db: db}
 }
 
+func (s *entitlementService) resolveDynamicPlanConfig(accountType string, planIdentifier string) entitlement.PlanConfig {
+	var dbPlan model.Plan
+	// 1. Try finding by ID
+	err := s.db.Where("id = ?", planIdentifier).First(&dbPlan).Error
+	if err != nil {
+		// 2. Try finding by Code (e.g. ORGANIZER_BASIC, VENDOR_PRO, etc.)
+		code := strings.ToUpper(planIdentifier)
+		if !strings.HasPrefix(code, strings.ToUpper(accountType)) {
+			code = strings.ToUpper(accountType) + "_" + code
+		}
+		err = s.db.Where("code = ?", code).First(&dbPlan).Error
+	}
+
+	if err == nil && dbPlan.ID != "" {
+		return entitlement.PlanConfig{
+			PlanType:      string(dbPlan.AccountType),
+			Tier:          dbPlan.Code,
+			Name:          dbPlan.Name,
+			Tagline:       dbPlan.Tagline,
+			MonthlyPrice:  int64(dbPlan.PriceMonthly),
+			Duration:      fmt.Sprintf("%d Bulan", dbPlan.DurationMonths),
+			EventLimit:    dbPlan.MaxEvents,
+			StaffLimit:    dbPlan.MaxStaff,
+			AttendeeLimit: dbPlan.MaxPaxPerEvent,
+			VenueLimit:    dbPlan.MaxVenues,
+			GateLimit:     dbPlan.MaxGates,
+			BoothLimit:    dbPlan.MaxBooths,
+			ProductLimit:  dbPlan.MaxProducts,
+			Features:      strings.Split(dbPlan.Features, ","),
+		}
+	}
+
+	// Fallback to static config if DB lookup fails
+	if accountType == entitlement.PlanTypeVendor {
+		return entitlement.GetVendorPlan(planIdentifier)
+	}
+	return entitlement.GetOrganizerPlan(planIdentifier)
+}
+
 // resolveSubscription finds the active subscription or provides a default active BASIC tier.
 func (s *entitlementService) resolveSubscription(userID string, accountType string, tenantID *string) (*model.Subscription, entitlement.PlanConfig, error) {
 	var sub model.Subscription
@@ -102,12 +142,7 @@ func (s *entitlementService) resolveSubscription(userID string, accountType stri
 			now := time.Now()
 			future := now.AddDate(1, 0, 0)
 			tier := entitlement.TierBasic
-			var planCfg entitlement.PlanConfig
-			if accountType == entitlement.PlanTypeVendor {
-				planCfg = entitlement.GetVendorPlan(tier)
-			} else {
-				planCfg = entitlement.GetOrganizerPlan(tier)
-			}
+			planCfg := s.resolveDynamicPlanConfig(accountType, tier)
 
 			return &model.Subscription{
 				ID:          "virtual-basic-default",
@@ -123,13 +158,8 @@ func (s *entitlementService) resolveSubscription(userID string, accountType stri
 		return nil, entitlement.PlanConfig{}, err
 	}
 
-	// Determine plan config based on account type
-	var planCfg entitlement.PlanConfig
-	if accountType == entitlement.PlanTypeVendor {
-		planCfg = entitlement.GetVendorPlan(sub.Plan)
-	} else {
-		planCfg = entitlement.GetOrganizerPlan(sub.Plan)
-	}
+	// Determine plan config based on dynamic DB lookup
+	planCfg := s.resolveDynamicPlanConfig(accountType, sub.Plan)
 
 	// Check expiration
 	now := time.Now()

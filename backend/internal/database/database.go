@@ -130,8 +130,14 @@ func Connect(cfg *config.Config) (*gorm.DB, error) {
 		&model.WalletTransaction{},
 		&model.Favorite{},
 		&model.OrganizerRating{},
+		&model.Plan{},
 	); err != nil {
 		log.Printf("[DB] AutoMigrate warning (tables may already exist): %v", err)
+	}
+
+	// Seed default plans if empty
+	if err := model.SeedDefaultPlans(db); err != nil {
+		log.Printf("[DB] SeedDefaultPlans warning: %v", err)
 	}
 
 	// Reconcile role database integrity on startup
