@@ -36,6 +36,7 @@ import {
 import type { Booth } from '../../types/vendor';
 import { ConfirmActionModal } from '../../components/common/ConfirmActionModal';
 import { Pagination } from '../../components/common/Pagination';
+import UsageDashboardCard from '../../components/subscription/UsageDashboardCard';
 import { formatCurrency } from '../../utils';
 import {
   Store, QrCode, RefreshCw, CheckCircle2,
@@ -992,7 +993,7 @@ export const VendorDashboardPage = () => {
       {isSidebarExpanded && (
         <div
           onClick={() => setIsSidebarExpanded(false)}
-          className="fixed inset-0 z-40 bg-[#140709]/40 dark:bg-black/60 backdrop-blur-md transition-all duration-300 animate-fadeIn cursor-pointer lg:hidden"
+          className="fixed inset-0 z-40 bg-[#140709]/40 dark:bg-[#140709]/80 backdrop-blur-md transition-all duration-300 animate-fadeIn cursor-pointer lg:hidden"
           aria-label="Tutup Menu"
         />
       )}
@@ -1249,7 +1250,7 @@ export const VendorDashboardPage = () => {
                     <button
                       type="button"
                       onClick={() => setShowCreateProductModal(true)}
-                      className="flex items-center space-x-1.5 rounded-2xl bg-white px-4 py-2.5 text-xs font-black text-red-700 shadow-md transition hover:bg-rose-50 hover:scale-[1.02] active:scale-95 cursor-pointer"
+                      className="flex items-center space-x-1.5 rounded-2xl bg-white dark:bg-[#fffdf8] px-4 py-2.5 text-xs font-black text-red-700 shadow-md transition hover:bg-rose-50 hover:scale-[1.02] active:scale-95 cursor-pointer"
                     >
                       <Plus className="h-4 w-4" />
                       <span>Tambah Produk</span>
@@ -1273,6 +1274,13 @@ export const VendorDashboardPage = () => {
                   </div>
                 </div>
               </div>
+
+              {/* Entitlement & Subscription Quota Dashboard (Vendor) */}
+              <UsageDashboardCard
+                accountType="vendor"
+                accountName={user?.name}
+                email={user?.email}
+              />
 
               {/* Vendor Financial & Operational KPI Header Bar */}
               {isOverviewLoading ? (
@@ -3127,7 +3135,7 @@ export const VendorDashboardPage = () => {
                                       inv.status === 'APPROVED'
                                         ? 'bg-emerald-500/15 text-emerald-700 border-emerald-500/20 dark:text-emerald-300'
                                         : inv.status === 'CANCELLED'
-                                        ? 'bg-slate-200 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-300'
+                                        ? 'bg-slate-200 text-slate-700 border-slate-300 dark:bg-[#200c10] dark:text-[#decbaa]'
                                         : 'bg-amber-500/15 text-amber-800 border-amber-500/20 dark:text-amber-300'
                                     }`}
                                   >
@@ -3219,7 +3227,7 @@ export const VendorDashboardPage = () => {
                                   Telah Diterima ✓
                                 </div>
                               ) : (
-                                <div className="rounded-2xl bg-slate-100 p-2.5 text-center text-xs font-bold text-slate-600 dark:bg-slate-900 dark:text-slate-400">
+                                <div className="rounded-2xl bg-slate-100 p-2.5 text-center text-xs font-bold text-slate-600 dark:bg-[#1a0a0d] dark:text-[#decbaa]">
                                   Telah Ditolak / Dibatalkan
                                 </div>
                               )}
@@ -3298,7 +3306,7 @@ export const VendorDashboardPage = () => {
 
       {/* Modal: Refund Booth Transaction */}
       {selectedRefundTx && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/50 dark:bg-black/70 p-4 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/80 p-4 backdrop-blur-sm animate-fadeIn">
           <form
             onSubmit={handleRefundSubmit}
             className="glass-card relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa]/98 p-6 sm:p-7 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d]/98 space-y-4"
@@ -3352,7 +3360,7 @@ export const VendorDashboardPage = () => {
 
       {/* Modal: Apply to Event */}
       {applyModalEvent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/50 dark:bg-black/70 p-4 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/80 p-4 backdrop-blur-sm animate-fadeIn">
           <form
             onSubmit={handleApplySubmit}
             className="glass-card relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa]/98 p-6 sm:p-7 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d]/98 space-y-4"
@@ -3480,7 +3488,7 @@ export const VendorDashboardPage = () => {
               <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Scan QR ini di aplikasi Kasir Flutter untuk login otomatis</p>
             </div>
 
-            <div className="flex flex-col items-center gap-3 p-5 rounded-2xl bg-white dark:bg-neutral-950 border-2 border-dashed border-[#EC5B13]/40">
+            <div className="flex flex-col items-center gap-3 p-5 rounded-2xl bg-white dark:bg-[#140709] border-2 border-dashed border-[#EC5B13]/40">
               <div className="p-3 bg-white rounded-xl shadow-sm">
                 <QRCodeSVG
                   value={JSON.stringify({
@@ -3532,7 +3540,7 @@ export const VendorDashboardPage = () => {
 
       {/* Modal: Register Vendor Gate */}
       {showCreateGateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/50 dark:bg-black/70 p-4 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/80 p-4 backdrop-blur-sm animate-fadeIn">
           <form
             onSubmit={handleCreateGateSubmit}
             className="glass-card relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa]/98 p-6 sm:p-7 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d]/98 space-y-4"
@@ -3665,7 +3673,7 @@ export const VendorDashboardPage = () => {
             </div>
 
             {/* Visual Barcode Token Box */}
-            <div className="p-4 rounded-2xl bg-white dark:bg-black/40 border-2 border-dashed border-amber-500/40 space-y-3">
+            <div className="p-4 rounded-2xl bg-white dark:bg-[#200c10] border-2 border-dashed border-amber-500/40 space-y-3">
               <div className="p-3 bg-neutral-950 rounded-xl flex flex-col items-center justify-center text-amber-400 font-mono">
                 <div className="text-2xl tracking-widest font-black py-2 select-all">
                   ||||| | |||| ||| |||| |
@@ -3732,7 +3740,7 @@ export const VendorDashboardPage = () => {
       {/* MODAL 1: TAMBAH PRODUK BARU                               */}
       {/* ========================================================= */}
       {showCreateProductModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/50 dark:bg-black/70 p-4 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/80 p-4 backdrop-blur-sm animate-fadeIn">
           <form
             onSubmit={handleCreateProductSubmit}
             className="glass-card relative w-full max-w-lg rounded-3xl border border-[#ebdcc4] bg-[#fffdfa]/98 p-6 sm:p-7 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d]/98 space-y-4 max-h-[90vh] overflow-y-auto"
@@ -4020,7 +4028,7 @@ export const VendorDashboardPage = () => {
       {/* MODAL 2: EDIT PRODUK                                      */}
       {/* ========================================================= */}
       {editingProduct && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/50 dark:bg-black/70 p-4 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/80 p-4 backdrop-blur-sm animate-fadeIn">
           <form
             onSubmit={handleUpdateProductSubmit}
             className="glass-card relative w-full max-w-lg rounded-3xl border border-[#ebdcc4] bg-[#fffdfa]/98 p-6 sm:p-7 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d]/98 space-y-4 max-h-[90vh] overflow-y-auto"
@@ -4316,7 +4324,7 @@ export const VendorDashboardPage = () => {
       {/* MODAL 3: ATUR STOK CEPAT (RESTOCK / ADJUSTMENT)           */}
       {/* ========================================================= */}
       {adjustingProduct && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/50 dark:bg-black/70 p-4 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/80 p-4 backdrop-blur-sm animate-fadeIn">
           <form
             onSubmit={handleAdjustStockSubmit}
             className="glass-card relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa]/98 p-6 sm:p-7 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d]/98 space-y-4"
@@ -4455,7 +4463,7 @@ export const VendorDashboardPage = () => {
       {/* MODAL: ALOKASIKAN PRODUK DARI MASTER KATALOG KE BOOTH    */}
       {/* ========================================================= */}
       {(assignBoothTarget || assignFromMasterProduct) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/50 dark:bg-black/70 p-4 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/80 p-4 backdrop-blur-sm animate-fadeIn">
           <form
             onSubmit={handleAssignProductSubmit}
             className="glass-card relative w-full max-w-lg rounded-3xl border border-[#ebdcc4] bg-[#fffdfa]/98 p-6 sm:p-7 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d]/98 space-y-4 max-h-[90vh] overflow-y-auto"
@@ -4795,7 +4803,7 @@ export const VendorDashboardPage = () => {
       {/* MODAL: DETAIL EVENT LENGKAP SEBELUM JOIN                 */}
       {/* ========================================================= */}
       {selectedEventForDetail && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/50 dark:bg-black/70 p-4 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/80 p-4 backdrop-blur-sm animate-fadeIn">
           <div className="glass-card relative w-full max-w-2xl rounded-3xl border border-[#ebdcc4] bg-[#fffdfa]/98 p-6 sm:p-7 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d]/98 space-y-4 max-h-[90vh] overflow-y-auto">
             <button
               type="button"
@@ -5074,7 +5082,7 @@ export const VendorDashboardPage = () => {
       {/* MODAL: BUAT / EDIT BOOTH VENDOR                           */}
       {/* ========================================================= */}
       {(showCreateBoothModal || editingBooth) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/50 dark:bg-black/70 p-4 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/80 p-4 backdrop-blur-sm animate-fadeIn">
           <form
             onSubmit={editingBooth ? handleUpdateBoothSubmit : handleCreateBoothSubmit}
             className="glass-card relative w-full max-w-lg rounded-3xl border border-[#ebdcc4] bg-[#fffdfa]/98 p-6 sm:p-7 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d]/98 space-y-4 max-h-[90vh] overflow-y-auto"

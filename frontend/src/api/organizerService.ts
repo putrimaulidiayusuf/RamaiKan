@@ -157,8 +157,13 @@ export const organizerService = {
   },
 
   listOrganizerVendors: async () => {
-    const response = await apiClient.get<ApiResponse<Array<{ id: string; name: string; status: string }>>>('/organizer/vendors');
+    const response = await apiClient.get<ApiResponse<Array<{ id: string; name: string; status: string; type?: string; phone?: string; email?: string; owner?: any }>>>('/organizer/vendors');
     return response.data.data;
+  },
+
+  deleteOrganizerVendor: async (vendorId: string) => {
+    const response = await apiClient.delete<ApiResponse<any>>(`/organizer/vendors/${vendorId}`);
+    return response.data;
   },
 
   // Ticket Categories

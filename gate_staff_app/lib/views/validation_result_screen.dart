@@ -29,6 +29,11 @@ class ValidationResultScreen extends StatelessWidget {
       iconData = Icons.warning_amber_rounded;
       headerTitle = 'ALREADY USED';
       headerSubtitle = 'Tiket Sudah Dipakai Sebelumnya!';
+    } else if (status == 'WRONG_EVENT') {
+      themeColor = const Color(0xFF8B5CF6); // Violet / Purple
+      iconData = Icons.wrong_location_rounded;
+      headerTitle = 'WRONG EVENT';
+      headerSubtitle = 'Tiket Terdaftar di Acara Lain!';
     } else {
       themeColor = const Color(0xFFEF4444); // Red
       iconData = Icons.cancel_rounded;

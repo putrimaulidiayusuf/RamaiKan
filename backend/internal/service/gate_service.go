@@ -138,14 +138,20 @@ type GateService interface {
 	UpdateGate(organizerUserID string, gateID string, req *UpdateGateRequest) (*model.Gate, error)
 	DeleteGate(organizerUserID string, gateID string) error
 	GetGateReport(organizerUserID string, eventID string) (*repository.GateScanReportData, error)
+	SetEntitlementService(entitlementSvc EntitlementService)
 }
 
 type gateService struct {
-	gateRepo      repository.GateRepository
-	ticketRepo    repository.TicketRepository
-	userRepo      repository.UserRepository
-	organizerRepo repository.OrganizerRepository
-	cfg           *config.Config
+	gateRepo       repository.GateRepository
+	ticketRepo     repository.TicketRepository
+	userRepo       repository.UserRepository
+	organizerRepo  repository.OrganizerRepository
+	cfg            *config.Config
+	entitlementSvc EntitlementService
+}
+
+func (s *gateService) SetEntitlementService(entitlementSvc EntitlementService) {
+	s.entitlementSvc = entitlementSvc
 }
 
 func NewGateService(
@@ -745,6 +751,13 @@ func (s *gateService) CreateOrganizerStaff(organizerUserID string, req *CreateOr
 	}
 	if org == nil {
 		return nil, errors.New("organizer profile not found")
+	}
+
+	// 0. Entitlement & Subscription Limit check
+	if s.entitlementSvc != nil {
+		if err := s.entitlementSvc.CheckOrganizerLimit(organizerUserID, "staffs", 1); err != nil {
+			return nil, err
+		}
 	}
 
 	// Check if email already exists

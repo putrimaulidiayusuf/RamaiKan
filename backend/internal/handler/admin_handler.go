@@ -2127,7 +2127,8 @@ func (h *AdminHandler) UpdateUser(c *gin.Context) {
 	}
 
 	// Manage SaaS Subscription for Organizer or Vendor
-	if user.Role == model.RoleOrganizer || user.Role == model.RoleVendor {
+	switch user.Role {
+	case model.RoleOrganizer, model.RoleVendor:
 		var sub model.Subscription
 		errSub := h.db.Where("user_id = ?", user.ID).Order("created_at DESC").First(&sub).Error
 
@@ -2228,7 +2229,7 @@ func (h *AdminHandler) UpdateUser(c *gin.Context) {
 			}
 			_ = h.db.Create(&newSub).Error
 		}
-	} else if user.Role == model.RoleVisitor {
+	case model.RoleVisitor:
 		// Inactivate active subscription if user role is VISITOR
 		_ = h.db.Model(&model.Subscription{}).Where("user_id = ? AND status = ?", user.ID, model.SubscriptionStatusActive).
 			Update("status", model.SubscriptionStatusInactive).Error

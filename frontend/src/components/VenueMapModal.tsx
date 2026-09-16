@@ -10,9 +10,9 @@ export const VenueMapModal = ({ isOpen, onClose }: VenueMapModalProps) => {
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md bg-black/60 animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 backdrop-blur-md bg-[#140709]/80 animate-in fade-in duration-200">
       <div
-        className="w-full max-w-3xl rounded-3xl bg-[#fffdfa] dark:bg-[#1a080c] border border-[#ebdcc4] dark:border-[#45141b] shadow-2xl overflow-hidden flex flex-col max-h-[90vh] transition-all"
+        className="w-full max-w-3xl rounded-3xl bg-[#fffdfa] dark:bg-[#1a0a0d] border border-[#ebdcc4] dark:border-[#45141b] shadow-2xl overflow-hidden flex flex-col max-h-[90vh] transition-all"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -33,7 +33,7 @@ export const VenueMapModal = ({ isOpen, onClose }: VenueMapModalProps) => {
           <button
             type="button"
             onClick={onClose}
-            className="rounded-full p-2 text-[#a88d7b] hover:bg-[#f7edd9] hover:text-[#2c1710] dark:hover:bg-[#381015] dark:hover:text-white transition"
+            className="rounded-full p-2 text-[#a88d7b] hover:bg-[#f7edd9] hover:text-[#2c1710] dark:hover:bg-[#381015] dark:hover:text-white transition cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
@@ -42,7 +42,7 @@ export const VenueMapModal = ({ isOpen, onClose }: VenueMapModalProps) => {
         {/* Content: Interactive Arena Diagram */}
         <div className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-6">
           {/* Visual SVG Stage & Zone Layout */}
-          <div className="rounded-3xl border-2 border-[#ebdcc4] dark:border-[#45141b] bg-slate-950 p-6 text-white space-y-6 shadow-inner relative overflow-hidden">
+          <div className="rounded-3xl border-2 border-[#ebdcc4] dark:border-[#45141b] bg-[#140709] p-6 text-white space-y-6 shadow-inner relative overflow-hidden">
             {/* Background Atmosphere glow */}
             <div className="absolute top-0 left-1/2 -translate-x-1/2 w-96 h-36 bg-red-600/20 blur-3xl pointer-events-none" />
 
@@ -149,7 +149,7 @@ export const VenueMapModal = ({ isOpen, onClose }: VenueMapModalProps) => {
           <button
             type="button"
             onClick={onClose}
-            className="rounded-2xl border border-[#ebdcc4] dark:border-[#45141b] bg-white dark:bg-black/30 px-5 py-2.5 text-xs font-bold text-[#5a3825] dark:text-[#decbaa] hover:bg-[#f7edd9] transition"
+            className="rounded-2xl border border-[#ebdcc4] dark:border-[#45141b] bg-white dark:bg-[#200c10] px-5 py-2.5 text-xs font-bold text-[#5a3825] dark:text-[#decbaa] hover:bg-[#f7edd9] transition"
           >
             Tutup
           </button>

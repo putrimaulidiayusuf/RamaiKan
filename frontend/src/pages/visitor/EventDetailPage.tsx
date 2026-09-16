@@ -159,9 +159,9 @@ export const EventDetailPage = () => {
   if (isLoading || isCategoriesLoading) {
     return (
       <div className="space-y-6">
-        <div className="h-64 animate-pulse rounded-3xl bg-slate-200 dark:bg-slate-800" />
-        <div className="h-20 animate-pulse rounded-3xl bg-slate-200 dark:bg-slate-800" />
-        <div className="h-80 animate-pulse rounded-3xl bg-slate-200 dark:bg-slate-800" />
+        <div className="h-64 animate-pulse rounded-3xl bg-slate-200 dark:bg-[#200c10]" />
+        <div className="h-20 animate-pulse rounded-3xl bg-slate-200 dark:bg-[#200c10]" />
+        <div className="h-80 animate-pulse rounded-3xl bg-slate-200 dark:bg-[#200c10]" />
       </div>
     );
   }
@@ -451,17 +451,17 @@ export const EventDetailPage = () => {
 
                   {/* Perks / Benefits Grid */}
                   <div className="grid grid-cols-3 gap-2 sm:gap-3 pt-1 text-[11px]">
-                    <div className="rounded-2xl bg-white/70 dark:bg-slate-900/70 p-3 border border-white/50 dark:border-slate-800 space-y-1">
+                    <div className="rounded-2xl bg-white dark:bg-[#200c10] p-3 border border-[#ebdcc4] dark:border-[#381015] space-y-1">
                       <span className="font-bold text-slate-900 dark:text-white block">🚪 Akses Gate</span>
-                      <p className="text-slate-500 text-[10px] leading-tight">Jalur QR dynamic pass</p>
+                      <p className="text-slate-500 dark:text-[#a88d7b] text-[10px] leading-tight">Jalur QR dynamic pass</p>
                     </div>
-                    <div className="rounded-2xl bg-white/70 dark:bg-slate-900/70 p-3 border border-white/50 dark:border-slate-800 space-y-1">
+                    <div className="rounded-2xl bg-white dark:bg-[#200c10] p-3 border border-[#ebdcc4] dark:border-[#381015] space-y-1">
                       <span className="font-bold text-slate-900 dark:text-white block">👀 Sudut Stage</span>
-                      <p className="text-slate-500 text-[10px] leading-tight">Optimal pandangan panggung</p>
+                      <p className="text-slate-500 dark:text-[#a88d7b] text-[10px] leading-tight">Optimal pandangan panggung</p>
                     </div>
-                    <div className="rounded-2xl bg-white/70 dark:bg-slate-900/70 p-3 border border-white/50 dark:border-slate-800 space-y-1">
+                    <div className="rounded-2xl bg-white dark:bg-[#200c10] p-3 border border-[#ebdcc4] dark:border-[#381015] space-y-1">
                       <span className="font-bold text-slate-900 dark:text-white block">💳 Cashless</span>
-                      <p className="text-slate-500 text-[10px] leading-tight">Belanja tenant instan</p>
+                      <p className="text-slate-500 dark:text-[#a88d7b] text-[10px] leading-tight">Belanja tenant instan</p>
                     </div>
                   </div>
                 </div>
@@ -505,7 +505,7 @@ export const EventDetailPage = () => {
                 <button
                   type="button"
                   onClick={handlePrevSlide}
-                  className="absolute left-1 sm:left-4 lg:left-8 top-1/2 -translate-y-1/2 z-30 flex h-11 w-11 sm:h-14 sm:w-14 items-center justify-center rounded-full backdrop-blur-2xl bg-white/40 dark:bg-black/50 border border-white/60 dark:border-white/20 text-[#2c1710] dark:text-white shadow-2xl hover:bg-white/70 dark:hover:bg-black/70 hover:scale-110 active:scale-95 transition-all cursor-pointer"
+                  className="absolute left-1 sm:left-4 lg:left-8 top-1/2 -translate-y-1/2 z-30 flex h-11 w-11 sm:h-14 sm:w-14 items-center justify-center rounded-full backdrop-blur-2xl bg-white/40 dark:bg-[#200c10]/60 border border-white/60 dark:border-white/20 text-[#2c1710] dark:text-white shadow-2xl hover:bg-white/70 dark:hover:bg-[#2d1218] hover:scale-110 active:scale-95 transition-all cursor-pointer"
                   aria-label="Kategori Sebelumnya"
                   title="Kategori Sebelumnya"
                 >
@@ -515,7 +515,7 @@ export const EventDetailPage = () => {
                 <button
                   type="button"
                   onClick={handleNextSlide}
-                  className="absolute right-1 sm:right-4 lg:right-8 top-1/2 -translate-y-1/2 z-30 flex h-11 w-11 sm:h-14 sm:w-14 items-center justify-center rounded-full backdrop-blur-2xl bg-white/40 dark:bg-black/50 border border-white/60 dark:border-white/20 text-[#2c1710] dark:text-white shadow-2xl hover:bg-white/70 dark:hover:bg-black/70 hover:scale-110 active:scale-95 transition-all cursor-pointer"
+                  className="absolute right-1 sm:right-4 lg:right-8 top-1/2 -translate-y-1/2 z-30 flex h-11 w-11 sm:h-14 sm:w-14 items-center justify-center rounded-full backdrop-blur-2xl bg-white/40 dark:bg-[#200c10]/60 border border-white/60 dark:border-white/20 text-[#2c1710] dark:text-white shadow-2xl hover:bg-white/70 dark:hover:bg-[#2d1218] hover:scale-110 active:scale-95 transition-all cursor-pointer"
                   aria-label="Kategori Berikutnya"
                   title="Kategori Berikutnya"
                 >
@@ -569,7 +569,7 @@ export const EventDetailPage = () => {
                   <Timer className="h-5 w-5 text-amber-600 animate-pulse shrink-0" />
                   <span>Penjualan Tiket Dibuka Dalam:</span>
                 </div>
-                <div className="flex items-center space-x-1.5 font-mono text-xs sm:text-sm font-black text-red-600 dark:text-amber-400 bg-white dark:bg-black/40 px-3 py-1.5 rounded-xl border border-amber-200 dark:border-amber-900 shadow-xs">
+                <div className="flex items-center space-x-1.5 font-mono text-xs sm:text-sm font-black text-red-600 dark:text-amber-400 bg-white dark:bg-[#200c10] px-3 py-1.5 rounded-xl border border-amber-200 dark:border-amber-900 shadow-xs">
                   <span>{String(timeLeft.days).padStart(2, '0')}h</span>
                   <span>:</span>
                   <span>{String(timeLeft.hours).padStart(2, '0')}j</span>
@@ -764,7 +764,7 @@ export const EventDetailPage = () => {
                           </div>
 
                           {cat.whatsIncluded && (
-                            <p className="mt-2 text-[10px] text-neutral-500 dark:text-neutral-400 line-clamp-1 border-t border-neutral-100 dark:border-neutral-800/80 pt-1.5">
+                            <p className="mt-2 text-[10px] text-neutral-500 dark:text-neutral-400 line-clamp-1 border-t border-neutral-100 dark:border-[#381015]/80 pt-1.5">
                               🎁 {cat.whatsIncluded}
                             </p>
                           )}

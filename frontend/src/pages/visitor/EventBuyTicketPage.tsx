@@ -197,8 +197,8 @@ export const EventBuyTicketPage = () => {
   if (isLoading || isCategoriesLoading) {
     return (
       <div className="space-y-6">
-        <div className="h-32 animate-pulse rounded-3xl bg-slate-200 dark:bg-slate-800" />
-        <div className="h-80 animate-pulse rounded-3xl bg-slate-200 dark:bg-slate-800" />
+        <div className="h-32 animate-pulse rounded-3xl bg-slate-200 dark:bg-[#200c10]" />
+        <div className="h-80 animate-pulse rounded-3xl bg-slate-200 dark:bg-[#200c10]" />
       </div>
     );
   }
@@ -371,12 +371,12 @@ export const EventBuyTicketPage = () => {
 
                   <div className="pt-2.5 border-t border-[#ebdcc4]/60 dark:border-[#45141b]/60 flex items-center justify-between gap-1">
                     <span className="text-[10px] font-bold text-[#7a5c48] dark:text-[#decbaa]">Jumlah:</span>
-                    <div className="flex items-center space-x-2 bg-white/90 dark:bg-slate-900/90 px-2 py-1 rounded-xl border border-[#ebdcc4] dark:border-[#45141b] shadow-xs">
+                    <div className="flex items-center space-x-2 bg-white/90 dark:bg-[#200c10]/90 px-2 py-1 rounded-xl border border-[#ebdcc4] dark:border-[#45141b] shadow-xs">
                       <button
                         type="button"
                         onClick={() => handleUpdateQty(cat.id, -1)}
                         disabled={!qty}
-                        className="flex h-6 w-6 items-center justify-center rounded-lg bg-slate-100 text-slate-700 font-bold hover:bg-slate-200 disabled:opacity-30 dark:bg-slate-800 dark:text-slate-200 transition"
+                        className="flex h-6 w-6 items-center justify-center rounded-lg bg-slate-100 text-slate-700 font-bold hover:bg-slate-200 disabled:opacity-30 dark:bg-[#200c10] dark:text-[#decbaa] transition"
                       >
                         -
                       </button>
@@ -401,14 +401,14 @@ export const EventBuyTicketPage = () => {
 
         {/* Right Column: Order Summary & Checkout Card */}
         <div className="lg:col-span-5 space-y-6">
-          <div className="glass-card rounded-3xl p-6 sm:p-7 space-y-6 border border-slate-200/80 dark:border-slate-800 sticky top-24 shadow-xl">
-            <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center space-x-2 border-b border-slate-100 dark:border-slate-800 pb-3">
+          <div className="glass-card rounded-3xl p-6 sm:p-7 space-y-6 border border-slate-200/80 dark:border-[#381015] sticky top-24 shadow-xl">
+            <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center space-x-2 border-b border-slate-100 dark:border-[#381015] pb-3">
               <span>🧾 Ringkasan Pemesanan Tiket</span>
             </h3>
 
             {/* Selected Breakdown List */}
             {totalSelectedTickets === 0 ? (
-              <div className="rounded-2xl bg-slate-50 dark:bg-slate-800/60 p-6 text-center space-y-2 border border-slate-200/60 dark:border-slate-700/60">
+              <div className="rounded-2xl bg-slate-50 dark:bg-[#200c10]/60 p-6 text-center space-y-2 border border-slate-200/60 dark:border-[#381015]/60">
                 <span className="text-3xl block">🎟️</span>
                 <p className="text-xs font-bold text-slate-700 dark:text-slate-300">Belum Ada Tiket yang Dipilih</p>
                 <p className="text-[11px] text-slate-500">Pilih kategori di sebelah kiri dan tambahkan jumlah tiket yang diinginkan.</p>

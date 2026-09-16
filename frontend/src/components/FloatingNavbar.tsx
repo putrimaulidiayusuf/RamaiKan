@@ -4,22 +4,21 @@ import useThemeStore from '../stores/useThemeStore';
 import { useMyActiveTickets } from '../hooks/useTicketing';
 import {
   Compass, Ticket, Wallet, Home, Sun, Moon,
-  Store, Shield, Settings, Building2
 } from 'lucide-react';
 import type { Ticket as TicketType } from '../types';
 
 export const FloatingNavbar = () => {
   const location = useLocation();
-  const { isAuthenticated, user } = useAuthStore();
+  const { isAuthenticated } = useAuthStore();
   const { theme, toggleTheme } = useThemeStore();
 
-  // Fetch ticket count if visitor is logged in (up to 100 items across all tickets)
+  // Fetch ticket count for badge
   const { data: ticketData } = useMyActiveTickets({ enabled: isAuthenticated });
   const activeTicketsCount = (ticketData?.data || []).filter(
     (t: TicketType) => t.status === 'UNUSED' || t.status === 'ISSUED'
   ).length;
 
-  // Inside operational portals (which use dedicated full-height sidebars), hide floating bottom dock
+  // Hide inside operational portals (they have their own sidebar navigation)
   const isInsideOperationalPortal =
     location.pathname.startsWith('/organizer') ||
     location.pathname.startsWith('/vendor') ||
@@ -35,8 +34,8 @@ export const FloatingNavbar = () => {
     return location.pathname.startsWith(path);
   };
 
-  // Nav Items configured specifically based on role
-  let navItems: Array<{
+  // Universal 4-item nav — same for ALL roles
+  const navItems: Array<{
     label: string;
     shortLabel: string;
     path: string;
@@ -59,7 +58,7 @@ export const FloatingNavbar = () => {
       activeBg: 'bg-amber-500/15 text-amber-700 dark:bg-amber-500/25 dark:text-amber-300',
     },
     {
-      label: 'Tiket Saya',
+      label: 'Tiket',
       shortLabel: 'Tiket',
       path: '/tickets',
       icon: Ticket,
@@ -74,43 +73,6 @@ export const FloatingNavbar = () => {
       activeBg: 'bg-yellow-500/15 text-yellow-800 dark:bg-yellow-500/25 dark:text-yellow-300',
     },
   ];
-
-    if (user?.role === 'VENDOR') {
-      navItems.push({
-        label: 'Vendor',
-        shortLabel: 'POS',
-        path: '/vendor',
-        icon: Store,
-        activeBg: 'bg-amber-600/15 text-amber-800 dark:bg-amber-600/25 dark:text-amber-300',
-      });
-    } else if (user?.role === 'ORGANIZER') {
-      navItems.push({
-        label: 'Organizer',
-        shortLabel: 'Event',
-        path: '/organizer',
-        icon: Building2,
-        activeBg: 'bg-amber-600/15 text-amber-800 dark:bg-amber-600/25 dark:text-amber-300',
-      });
-    } else if (user?.role === 'GATE_STAFF' || user?.role === 'SUPER_ADMIN') {
-      navItems.push({
-        label: user.role === 'GATE_STAFF' ? 'Gate' : 'Admin',
-        shortLabel: user.role === 'GATE_STAFF' ? 'Gate' : 'Admin',
-        path: user.role === 'GATE_STAFF' ? '/gate' : '/admin',
-        icon: Shield,
-        activeBg: 'bg-red-600/15 text-red-700 dark:bg-red-600/25 dark:text-red-300',
-      });
-    }
-
-    // Settings shortcut for VISITOR, ORGANIZER, VENDOR
-    if (user?.role === 'VISITOR' || user?.role === 'ORGANIZER' || user?.role === 'VENDOR') {
-      navItems.push({
-        label: 'Pengaturan',
-        shortLabel: 'Atur',
-        path: '/settings',
-        icon: Settings,
-        activeBg: 'bg-amber-500/15 text-amber-700 dark:bg-amber-500/25 dark:text-amber-300',
-      });
-    }
 
   return (
     <div className="fixed bottom-3 sm:bottom-5 inset-x-0 z-50 flex justify-center px-2 sm:px-4 pointer-events-none">

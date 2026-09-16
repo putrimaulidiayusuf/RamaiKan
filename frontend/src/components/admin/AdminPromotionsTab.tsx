@@ -106,7 +106,7 @@ export const AdminPromotionsTab = ({
         </div>
         <button
           onClick={() => refetchPromotions()}
-          className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-xs hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 transition active:scale-95 cursor-pointer"
+          className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-xs hover:bg-slate-50 dark:border-[#381015] dark:bg-[#1a0a0d] dark:text-[#fff8eb] transition active:scale-95 cursor-pointer"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${isPromotionsLoading ? 'animate-spin' : ''}`} />
           <span>Refresh</span>
@@ -115,19 +115,19 @@ export const AdminPromotionsTab = ({
 
       {/* ── Metric Cards ── */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-700 dark:bg-slate-900">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-[#45141b] dark:bg-[#1a0a0d]">
           <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Total</span>
           <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">{totalCount}</p>
         </div>
-        <div className="rounded-2xl border border-amber-200 bg-white p-4 shadow-sm dark:border-amber-900/60 dark:bg-slate-900">
+        <div className="rounded-2xl border border-amber-200 bg-white p-4 shadow-sm dark:border-amber-900/60 dark:bg-[#1a0a0d]">
           <span className="text-[11px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">Menunggu Review</span>
           <p className="text-2xl font-black text-amber-600 dark:text-amber-400 mt-1">{pendingCount}</p>
         </div>
-        <div className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm dark:border-emerald-900/60 dark:bg-slate-900">
+        <div className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm dark:border-emerald-900/60 dark:bg-[#1a0a0d]">
           <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-600 dark:text-emerald-400">Disetujui</span>
           <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400 mt-1">{approvedCount}</p>
         </div>
-        <div className="rounded-2xl border border-red-200 bg-white p-4 shadow-sm dark:border-red-900/60 dark:bg-slate-900">
+        <div className="rounded-2xl border border-red-200 bg-white p-4 shadow-sm dark:border-red-900/60 dark:bg-[#1a0a0d]">
           <span className="text-[11px] font-bold uppercase tracking-wider text-red-500 dark:text-red-400">Ditolak</span>
           <p className="text-2xl font-black text-red-500 dark:text-red-400 mt-1">{rejectedCount}</p>
         </div>
@@ -142,7 +142,7 @@ export const AdminPromotionsTab = ({
             placeholder="Cari judul event atau nama organizer..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-10 pr-4 text-xs dark:border-slate-800 dark:bg-slate-900 dark:text-white"
+            className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-10 pr-4 text-xs dark:border-[#381015] dark:bg-[#1a0a0d] dark:text-white"
           />
         </div>
         <div className="flex gap-1.5">
@@ -153,7 +153,7 @@ export const AdminPromotionsTab = ({
               className={`rounded-lg px-3 py-1.5 text-[11px] font-bold transition cursor-pointer ${
                 statusFilter === f.value
                   ? 'bg-rose-600 text-white shadow-sm'
-                  : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400'
+                  : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#decbaa]'
               }`}
             >
               {f.label}
@@ -169,7 +169,7 @@ export const AdminPromotionsTab = ({
           Memuat pengajuan promosi...
         </div>
       ) : filtered.length === 0 ? (
-        <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center dark:border-slate-800 dark:bg-slate-900">
+        <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center dark:border-[#381015] dark:bg-[#1a0a0d]">
           <Megaphone className="mx-auto h-12 w-12 text-slate-300 mb-3" />
           <h3 className="text-base font-bold text-slate-900 dark:text-white">Tidak Ada Pengajuan Promosi</h3>
           <p className="text-xs text-slate-500 mt-1">Belum ada Organizer yang mengajukan materi promosi saat ini.</p>
@@ -179,12 +179,12 @@ export const AdminPromotionsTab = ({
           {filtered.map((ev: any) => (
             <div
               key={ev.id}
-              className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm dark:border-slate-800 dark:bg-slate-900 flex flex-col justify-between group"
+              className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm dark:border-[#381015] dark:bg-[#1a0a0d] flex flex-col justify-between group"
             >
               <div>
                 {/* Poster 3:4 */}
                 {ev.promotionBannerUrl ? (
-                  <div className="aspect-[3/4] w-full overflow-hidden bg-slate-100 dark:bg-slate-800 relative">
+                  <div className="aspect-[3/4] w-full overflow-hidden bg-slate-100 dark:bg-[#200c10] relative">
                     <img
                       src={ev.promotionBannerUrl}
                       alt={ev.title}
@@ -197,7 +197,7 @@ export const AdminPromotionsTab = ({
                     <div className="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors flex items-center justify-center">
                       <button
                         onClick={() => setPreviewEvent(ev)}
-                        className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5 rounded-xl bg-white px-4 py-2 text-xs font-bold text-slate-900 shadow-lg cursor-pointer"
+                        className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5 rounded-xl bg-white dark:bg-[#200c10] px-4 py-2 text-xs font-bold text-[#2c1710] dark:text-[#decbaa] shadow-lg cursor-pointer"
                       >
                         <Eye className="h-3.5 w-3.5" />
                         <span>Detail & Simulasi</span>
@@ -205,7 +205,7 @@ export const AdminPromotionsTab = ({
                     </div>
                   </div>
                 ) : (
-                  <div className="aspect-[3/4] w-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center">
+                  <div className="aspect-[3/4] w-full bg-slate-100 dark:bg-[#200c10] flex items-center justify-center">
                     <div className="text-center">
                       <ImageIcon className="mx-auto h-10 w-10 text-slate-300 mb-2" />
                       <span className="text-xs text-slate-400">Tidak ada banner</span>
@@ -217,10 +217,10 @@ export const AdminPromotionsTab = ({
                 <div className="p-5 space-y-2">
                   <h4 className="font-black text-slate-900 dark:text-white text-base line-clamp-1">{ev.title}</h4>
                   <p className="text-xs text-slate-500">
-                    Organizer: <span className="font-semibold text-slate-700 dark:text-slate-300">{ev.organizer?.companyName || '-'}</span>
+                    Organizer: <span className="font-semibold text-slate-700 dark:text-[#fff8eb]">{ev.organizer?.companyName || '-'}</span>
                   </p>
                   {ev.promotionDescription && (
-                    <p className="text-xs text-slate-600 dark:text-slate-400 line-clamp-2 italic">
+                    <p className="text-xs text-slate-600 dark:text-[#decbaa] line-clamp-2 italic">
                       "{ev.promotionDescription}"
                     </p>
                   )}
@@ -249,7 +249,7 @@ export const AdminPromotionsTab = ({
                 ) : (
                   <button
                     onClick={() => setPreviewEvent(ev)}
-                    className="flex-1 flex items-center justify-center gap-1 rounded-xl border border-slate-200 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-400 transition cursor-pointer"
+                    className="flex-1 flex items-center justify-center gap-1 rounded-xl border border-slate-200 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50 dark:border-[#45141b] dark:text-[#decbaa] transition cursor-pointer"
                   >
                     <Eye className="h-3.5 w-3.5" />
                     <span>Lihat Detail</span>
@@ -264,10 +264,10 @@ export const AdminPromotionsTab = ({
       {/* ── Poster Preview & Simulation Modal ── */}
       {previewEvent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm overflow-y-auto">
-          <div className="relative w-full max-w-2xl rounded-2xl bg-white shadow-2xl dark:bg-slate-900 border border-slate-200 dark:border-slate-800 my-8 overflow-hidden">
+          <div className="relative w-full max-w-2xl rounded-2xl bg-white shadow-2xl dark:bg-[#1a0a0d] border border-slate-200 dark:border-[#381015] my-8 overflow-hidden">
             <button
               onClick={() => { setPreviewEvent(null); setShowSimulation(false); }}
-              className="absolute right-4 top-4 z-10 rounded-full p-1.5 bg-white text-slate-500 hover:bg-slate-100 shadow-md cursor-pointer dark:bg-slate-800 dark:text-slate-400"
+              className="absolute right-4 top-4 z-10 rounded-full p-1.5 bg-white text-slate-500 hover:bg-slate-100 shadow-md cursor-pointer dark:bg-[#200c10] dark:text-[#decbaa]"
             >
               <X className="h-5 w-5" />
             </button>
@@ -276,7 +276,7 @@ export const AdminPromotionsTab = ({
               /* ── Detail View ── */
               <div className="flex flex-col sm:flex-row">
                 {/* Poster */}
-                <div className="sm:w-1/2 bg-slate-100 dark:bg-slate-800">
+                <div className="sm:w-1/2 bg-slate-100 dark:bg-[#200c10]">
                   {previewEvent.promotionBannerUrl ? (
                     <img
                       src={previewEvent.promotionBannerUrl}
@@ -296,28 +296,28 @@ export const AdminPromotionsTab = ({
                     {getStatusBadge(previewEvent.promotionStatus)}
                     <h3 className="text-lg font-black text-slate-900 dark:text-white mt-3">{previewEvent.title}</h3>
                     <p className="text-xs text-slate-500 mt-1">
-                      oleh <strong className="text-slate-700 dark:text-slate-300">{previewEvent.organizer?.companyName || '-'}</strong>
+                      oleh <strong className="text-slate-700 dark:text-[#fff8eb]">{previewEvent.organizer?.companyName || '-'}</strong>
                     </p>
                   </div>
 
                   {/* Event Details */}
-                  <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-700 dark:bg-slate-800/50">
+                  <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-[#45141b] dark:bg-[#200c10]/50">
                     {previewEvent.category && (
                       <div className="flex items-center gap-2 text-xs">
                         <Sparkles className="h-3.5 w-3.5 text-slate-400" />
-                        <span className="text-slate-600 dark:text-slate-300">{previewEvent.category}</span>
+                        <span className="text-slate-600 dark:text-[#fff8eb]">{previewEvent.category}</span>
                       </div>
                     )}
                     {previewEvent.startAt && (
                       <div className="flex items-center gap-2 text-xs">
                         <Calendar className="h-3.5 w-3.5 text-slate-400" />
-                        <span className="text-slate-600 dark:text-slate-300">{formatDate(previewEvent.startAt)} - {formatDate(previewEvent.endAt)}</span>
+                        <span className="text-slate-600 dark:text-[#fff8eb]">{formatDate(previewEvent.startAt)} - {formatDate(previewEvent.endAt)}</span>
                       </div>
                     )}
                     {previewEvent.venue?.name && (
                       <div className="flex items-center gap-2 text-xs">
                         <MapPin className="h-3.5 w-3.5 text-slate-400" />
-                        <span className="text-slate-600 dark:text-slate-300">{previewEvent.venue.name}</span>
+                        <span className="text-slate-600 dark:text-[#fff8eb]">{previewEvent.venue.name}</span>
                       </div>
                     )}
                   </div>
@@ -326,7 +326,7 @@ export const AdminPromotionsTab = ({
                   {previewEvent.promotionDescription && (
                     <div>
                       <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Deskripsi Promosi</span>
-                      <p className="text-xs text-slate-700 dark:text-slate-300 mt-1 leading-relaxed italic">
+                      <p className="text-xs text-slate-700 dark:text-[#fff8eb] mt-1 leading-relaxed italic">
                         "{previewEvent.promotionDescription}"
                       </p>
                     </div>
@@ -390,11 +390,11 @@ export const AdminPromotionsTab = ({
                 </p>
 
                 {/* Simulated Hero Banner */}
-                <div className="rounded-2xl border-2 border-dashed border-slate-300 bg-slate-100 dark:border-slate-700 dark:bg-slate-800 p-4 space-y-3">
+                <div className="rounded-2xl border-2 border-dashed border-slate-300 bg-slate-100 dark:border-[#45141b] dark:bg-[#200c10] p-4 space-y-3">
                   <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 text-center">
                     ── Beranda RamaiKan ──
                   </div>
-                  <div className="relative rounded-xl overflow-hidden shadow-lg aspect-[16/9] bg-slate-200 dark:bg-slate-700">
+                  <div className="relative rounded-xl overflow-hidden shadow-lg aspect-[16/9] bg-slate-200 dark:bg-[#2d1218]">
                     {previewEvent.promotionBannerUrl ? (
                       <img
                         src={previewEvent.promotionBannerUrl}
@@ -429,7 +429,7 @@ export const AdminPromotionsTab = ({
       {/* ── Approve Confirmation Modal ── */}
       {approveEvent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-center">
+          <div className="w-full max-w-sm rounded-2xl bg-white p-6 shadow-2xl dark:bg-[#1a0a0d] border border-slate-200 dark:border-[#381015] text-center">
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-emerald-100 dark:bg-emerald-900/50 mb-4">
               <CheckCircle2 className="h-7 w-7 text-emerald-600 dark:text-emerald-400" />
             </div>
@@ -441,7 +441,7 @@ export const AdminPromotionsTab = ({
             <div className="mt-5 flex gap-2">
               <button
                 onClick={() => setApproveEvent(null)}
-                className="flex-1 rounded-xl border border-slate-200 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 cursor-pointer"
+                className="flex-1 rounded-xl border border-slate-200 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-[#45141b] dark:text-[#fff8eb] cursor-pointer"
               >
                 Batal
               </button>
@@ -464,7 +464,7 @@ export const AdminPromotionsTab = ({
       {/* ── Reject Promotion Modal ── */}
       {rejectEvent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl dark:bg-[#1a0a0d] border border-slate-200 dark:border-[#381015]">
             <div className="flex items-center gap-2 mb-1">
               <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-red-100 dark:bg-red-900/50">
                 <XCircle className="h-4 w-4 text-red-500" />
@@ -485,7 +485,7 @@ export const AdminPromotionsTab = ({
                   className={`rounded-lg border px-2.5 py-1.5 text-[10px] font-bold transition cursor-pointer ${
                     rejectReason === reason
                       ? 'border-red-300 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950/40 dark:text-red-300'
-                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa]'
                   }`}
                 >
                   {reason}
@@ -494,20 +494,20 @@ export const AdminPromotionsTab = ({
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">Alasan Penolakan</label>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-[#fff8eb] mb-1">Alasan Penolakan</label>
               <textarea
                 rows={3}
                 placeholder="Tulis alasan penolakan atau pilih dari opsi di atas..."
                 value={rejectReason}
                 onChange={(e) => setRejectReason(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                className="w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-white"
               />
             </div>
 
             <div className="mt-5 flex justify-end gap-2">
               <button
                 onClick={() => setRejectEvent(null)}
-                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 cursor-pointer"
+                className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-[#45141b] dark:text-[#fff8eb] cursor-pointer"
               >
                 Batal
               </button>

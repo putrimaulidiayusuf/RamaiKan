@@ -1,16 +1,19 @@
 'use client';
 
 import React, { useState } from 'react';
-import { PRICING_PLANS, PricingPlan } from '@/config/pricingPlans';
+import { ORGANIZER_PLANS, VENDOR_PLANS, PricingPlan, AccountType } from '@/config/pricingPlans';
 import { DURATION_OPTIONS, DurationOption, calculatePrice, formatRupiah } from '@/config/durationOptions';
-import { Check, Sparkles, ArrowRight, ShieldCheck, Zap } from 'lucide-react';
+import { Check, Sparkles, ArrowRight, ShieldCheck, Zap, Store, Calendar } from 'lucide-react';
 
 interface PricingSectionProps {
   onSelectPlan: (plan: PricingPlan, duration: DurationOption) => void;
 }
 
 export default function PricingSection({ onSelectPlan }: PricingSectionProps) {
+  const [accountType, setAccountType] = useState<AccountType>('organizer');
   const [selectedDuration, setSelectedDuration] = useState<DurationOption>(DURATION_OPTIONS[1]); // Default 6 bulan
+
+  const currentPlans = accountType === 'organizer' ? ORGANIZER_PLANS : VENDOR_PLANS;
 
   return (
     <section id="harga" className="relative py-24 sm:py-32 overflow-hidden border-t border-stone-200/80 dark:border-white/5 bg-stone-50/70 dark:bg-[#080305]">
@@ -20,22 +23,50 @@ export default function PricingSection({ onSelectPlan }: PricingSectionProps) {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
         
         {/* Section Header */}
-        <div className="text-center max-w-3xl mx-auto space-y-4 mb-12">
+        <div className="text-center max-w-3xl mx-auto space-y-4 mb-8">
           <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-white/80 dark:bg-white/5 border border-stone-200/80 dark:border-white/10 text-orange-600 dark:text-orange-400 text-xs font-bold uppercase tracking-wider">
             <Sparkles className="w-3.5 h-3.5 text-[#EC5B13]" />
-            <span>Paket Akun Penyelenggara</span>
+            <span>Transparansi Biaya & Berlangganan</span>
           </div>
 
           <h2 className="text-3xl sm:text-5xl font-black text-stone-950 dark:text-white tracking-tight leading-tight">
             Investasi Transparan.{' '}
             <span className="text-gradient-coral">
-              Pilih Skala Acara Anda.
+              Pilih Skala Bisnis Anda.
             </span>
           </h2>
 
           <p className="text-base sm:text-lg text-stone-600 dark:text-slate-300">
             Dapatkan akses penuh ke platform web, gate scanner mobile, dan kasir POS tanpa komisi tersembunyi.
           </p>
+        </div>
+
+        {/* Account Role Selector Tabs (Organizer vs Tenant/Vendor) */}
+        <div className="flex justify-center mb-10">
+          <div className="inline-flex p-1.5 rounded-2xl bg-stone-200/70 dark:bg-white/5 border border-stone-300/80 dark:border-white/10 backdrop-blur-xl">
+            <button
+              onClick={() => setAccountType('organizer')}
+              className={`flex items-center gap-2.5 px-6 py-3 rounded-xl text-xs sm:text-sm font-bold transition-all duration-300 ${
+                accountType === 'organizer'
+                  ? 'bg-gradient-to-r from-[#EC5B13] to-[#DC2626] text-white shadow-lg shadow-orange-600/30 scale-[1.02]'
+                  : 'text-stone-700 dark:text-slate-400 hover:text-stone-950 dark:hover:text-white'
+              }`}
+            >
+              <Calendar className="w-4 h-4" />
+              <span>Paket Penyelenggara (Organizer)</span>
+            </button>
+            <button
+              onClick={() => setAccountType('vendor')}
+              className={`flex items-center gap-2.5 px-6 py-3 rounded-xl text-xs sm:text-sm font-bold transition-all duration-300 ${
+                accountType === 'vendor'
+                  ? 'bg-gradient-to-r from-[#EC5B13] to-[#DC2626] text-white shadow-lg shadow-orange-600/30 scale-[1.02]'
+                  : 'text-stone-700 dark:text-slate-400 hover:text-stone-950 dark:hover:text-white'
+              }`}
+            >
+              <Store className="w-4 h-4" />
+              <span>Paket Tenant & Merchant (Vendor)</span>
+            </button>
+          </div>
         </div>
 
         {/* Duration Selector Switcher (1 Bulan, 6 Bulan, 12 Bulan) */}
@@ -78,7 +109,7 @@ export default function PricingSection({ onSelectPlan }: PricingSectionProps) {
 
         {/* Pricing Cards Grid (3 Tiers) */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-stretch">
-          {PRICING_PLANS.map((plan) => {
+          {currentPlans.map((plan) => {
             const pricing = calculatePrice(plan.monthlyBasePrice, selectedDuration);
 
             return (
