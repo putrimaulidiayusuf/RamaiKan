@@ -38,6 +38,7 @@ import {
 } from '../../hooks/useAdmin';
 import { AdminPayoutsTab } from '../../components/admin/AdminPayoutsTab';
 import { AdminPromotionsTab } from '../../components/admin/AdminPromotionsTab';
+import AdminPlanManagementTab from '../../components/admin/AdminPlanManagementTab';
 import adminService from '../../api/adminService';
 import type { SubscriptionAdmin, UserAdmin, AccessCodeUser, CreateUserPayload, VenueAdmin, CreateVenueAdminPayload, UpdateVenueAdminPayload } from '../../types';
 import { COMPLIANCE_RULES, type ComplianceRequirement } from '../../constants/eventCompliance';
@@ -57,7 +58,7 @@ import {
   Eye, EyeOff, LayoutGrid, Trash2, Edit3, AlertTriangle, KeyRound, UserPlus, Ticket, MapPin,
   ChevronLeft, Menu, ExternalLink, Download, Clock,
   Sun, Moon, LogOut, Copy, CheckCheck, Sparkles, RotateCcw,
-  Wallet, TrendingUp,
+  Wallet, TrendingUp, Zap,
 } from 'lucide-react';
 
 const formatDate = (iso?: string) =>
@@ -78,7 +79,7 @@ export const AdminDashboardPage = () => {
   };
 
   const [activeNav, setActiveNav] = useState<
-    'overview' | 'events' | 'promotions' | 'organizers' | 'vendors' | 'venues' | 'subscriptions' | 'access-codes' | 'users' | 'revenue' | 'payouts' | 'health' | 'audit'
+    'overview' | 'events' | 'promotions' | 'organizers' | 'vendors' | 'venues' | 'plans' | 'subscriptions' | 'access-codes' | 'users' | 'revenue' | 'payouts' | 'health' | 'audit'
   >('overview');
   const [isSidebarExpanded, setIsSidebarExpanded] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
@@ -838,6 +839,11 @@ export const AdminDashboardPage = () => {
       label: 'Master Lokasi',
       icon: MapPin,
       badge: venuesData?.pagination?.totalItems ?? overview?.totalVenues,
+    },
+    {
+      id: 'plans',
+      label: 'Paket & Limit Platform',
+      icon: Zap,
     },
     {
       id: 'subscriptions',
@@ -2516,6 +2522,13 @@ export const AdminDashboardPage = () => {
             )}
           </div>
         </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* 6.5. MANAJEMEN PAKET & LIMIT PLATFORM (ADMIN CONTROL) */}
+      {/* ========================================================================= */}
+      {activeNav === 'plans' && (
+        <AdminPlanManagementTab />
       )}
 
       {/* ========================================================================= */}

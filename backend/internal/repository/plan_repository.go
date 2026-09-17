@@ -1,0 +1,77 @@
+package repository
+
+import (
+	"errors"
+	"strings"
+
+	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/model"
+	"gorm.io/gorm"
+)
+
+type PlanRepository interface {
+	ListPlans(accountType string, onlyActive bool) ([]model.Plan, error)
+	GetPlanByID(id string) (*model.Plan, error)
+	GetPlanByCode(code string) (*model.Plan, error)
+	CreatePlan(plan *model.Plan) error
+	UpdatePlan(id string, updates map[string]interface{}) error
+	DeletePlan(id string) error
+}
+
+type planRepository struct {
+	db *gorm.DB
+}
+
+func NewPlanRepository(db *gorm.DB) PlanRepository {
+	return &planRepository{db: db}
+}
+
+func (r *planRepository) ListPlans(accountType string, onlyActive bool) ([]model.Plan, error) {
+	var plans []model.Plan
+	query := r.db.Model(&model.Plan{})
+
+	if accountType != "" {
+		query = query.Where("account_type = ?", strings.ToUpper(accountType))
+	}
+	if onlyActive {
+		query = query.Where("status = ?", "ACTIVE")
+	}
+
+	err := query.Order("account_type ASC, display_order ASC, price_monthly ASC").Find(&plans).Error
+	return plans, err
+}
+
+func (r *planRepository) GetPlanByID(id string) (*model.Plan, error) {
+	var plan model.Plan
+	err := r.db.First(&plan, "id = ?", id).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &plan, nil
+}
+
+func (r *planRepository) GetPlanByCode(code string) (*model.Plan, error) {
+	var plan model.Plan
+	err := r.db.First(&plan, "code = ?", strings.ToUpper(code)).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &plan, nil
+}
+
+func (r *planRepository) CreatePlan(plan *model.Plan) error {
+	return r.db.Create(plan).Error
+}
+
+func (r *planRepository) UpdatePlan(id string, updates map[string]interface{}) error {
+	return r.db.Model(&model.Plan{}).Where("id = ?", id).Updates(updates).Error
+}
+
+func (r *planRepository) DeletePlan(id string) error {
+	return r.db.Delete(&model.Plan{}, "id = ?", id).Error
+}
