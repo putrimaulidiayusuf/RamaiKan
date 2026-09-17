@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { useCreateOrder, useInitiatePayment } from '../../hooks/useTicketing';
+import { useCreateOrder, useInitiatePayment, useHoldDetails } from '../../hooks/useTicketing';
 import { useAuthStore } from '../../stores/useAuthStore';
 import { formatCurrency, loadMidtransSnapScript, openMidtransSnap } from '../../utils';
 import {
@@ -8,6 +8,8 @@ import {
   AlertCircle, ArrowLeft, Loader2, CheckCircle2, Ticket
 } from 'lucide-react';
 import type { Order, PaymentMethod } from '../../types';
+import { WarQueueWaitingRoom } from '../../components/visitor/WarQueueWaitingRoom';
+import { warQueueService, type WarQueueStatus } from '../../api/warQueueService';
 
 export const CheckoutPage = () => {
   const { holdId = '' } = useParams<{ holdId: string }>();
@@ -15,9 +17,18 @@ export const CheckoutPage = () => {
   const user = useAuthStore((state) => state.user);
   const isNonVisitor = !!(user && user.role !== 'VISITOR');
 
+  const { data: holdDetails } = useHoldDetails(holdId);
+
   const [order, setOrder] = useState<Order | null>(null);
   const [selectedMethod, setSelectedMethod] = useState<PaymentMethod>('VIRTUAL_ACCOUNT');
   const [timeLeft, setTimeLeft] = useState<number>(600); // 10 minutes default countdown
+
+  // War Ticket Concurrency Queue States
+  const [waitingQueue, setWaitingQueue] = useState<WarQueueStatus | null>(null);
+  const [isInQueueWaitingRoom, setIsInQueueWaitingRoom] = useState<boolean>(false);
+  const [isQueueLoading, setIsQueueLoading] = useState<boolean>(false);
+  const [hasActivePaymentSession, setHasActivePaymentSession] = useState<boolean>(false);
+  const [paymentTimeLeft, setPaymentTimeLeft] = useState<number>(180); // Strict 3 minutes (180s)
 
   // War Tiket Attendee Form State (KTP, NIK, Email, Phone, Emergency)
   const [holderName, setHolderName] = useState(user?.name || '');
@@ -41,11 +52,29 @@ export const CheckoutPage = () => {
 
   // Countdown timer effect
   useEffect(() => {
+    if (holdDetails?.expiresAt) {
+      const expiresMs = new Date(holdDetails.expiresAt).getTime();
+      const nowMs = Date.now();
+      const diffSec = Math.max(0, Math.floor((expiresMs - nowMs) / 1000));
+      setTimeLeft(diffSec);
+    }
+  }, [holdDetails?.expiresAt]);
+
+  useEffect(() => {
     const timer = setInterval(() => {
       setTimeLeft((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => clearInterval(timer);
   }, []);
+
+  // Strict 3-Minute (180s) War Ticket Payment Timer
+  useEffect(() => {
+    if (!hasActivePaymentSession) return;
+    const timer = setInterval(() => {
+      setPaymentTimeLeft((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [hasActivePaymentSession]);
 
   const formatCountdown = (seconds: number) => {
     const m = Math.floor(seconds / 60);
@@ -53,29 +82,8 @@ export const CheckoutPage = () => {
     return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   };
 
-  // Step 1: Create Order from Hold with Attendee Details (Email, KTP, NIK, Emergency Contact)
-  const handleCreateOrder = () => {
-    if (!holdId) return;
-
-    if (!holderName.trim()) {
-      alert('Nama lengkap penonton sesuai KTP wajib diisi!');
-      return;
-    }
-
+  const executeCreateOrder = () => {
     const cleanNik = holderNik.trim().replace(/\D/g, '');
-    if (cleanNik.length !== 16) {
-      setNikError('NIK penonton wajib 16 digit sesuai KTP.');
-      return;
-    }
-    setNikError('');
-
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!holderEmail.trim() || !emailRegex.test(holderEmail.trim())) {
-      setEmailError('Alamat email penonton valid wajib diisi untuk pengiriman detail & e-ticket.');
-      return;
-    }
-    setEmailError('');
-
     const idempotencyKey = `ord_${holdId}_${Date.now()}`;
     createOrderMutation.mutate(
       {
@@ -102,6 +110,52 @@ export const CheckoutPage = () => {
     );
   };
 
+  // Step 1: Validate details then enter War Concurrency Queue before payment
+  const handleCreateOrder = async () => {
+    if (!holdId) return;
+
+    if (!holderName.trim()) {
+      alert('Nama lengkap penonton sesuai KTP wajib diisi!');
+      return;
+    }
+
+    const cleanNik = holderNik.trim().replace(/\D/g, '');
+    if (cleanNik.length !== 16) {
+      setNikError('NIK penonton wajib 16 digit sesuai KTP.');
+      return;
+    }
+    setNikError('');
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!holderEmail.trim() || !emailRegex.test(holderEmail.trim())) {
+      setEmailError('Alamat email penonton valid wajib diisi untuk pengiriman detail & e-ticket.');
+      return;
+    }
+    setEmailError('');
+
+    // Check War Concurrency Queue
+    setIsQueueLoading(true);
+    try {
+      const qRes = await warQueueService.enterQueue(holdId, Date.now());
+      setIsQueueLoading(false);
+
+      if (qRes.status === 'WAITING') {
+        setWaitingQueue(qRes);
+        setIsInQueueWaitingRoom(true);
+        return;
+      }
+
+      // If immediately ACTIVE
+      setHasActivePaymentSession(true);
+      setPaymentTimeLeft(qRes.remainingSeconds || 180);
+      executeCreateOrder();
+    } catch {
+      setIsQueueLoading(false);
+      setHasActivePaymentSession(true);
+      executeCreateOrder();
+    }
+  };
+
   // Preload Midtrans Snap SDK script
   useEffect(() => {
     loadMidtransSnapScript();
@@ -122,6 +176,9 @@ export const CheckoutPage = () => {
       },
       {
         onSuccess: async (payment) => {
+          // Free queue slot
+          warQueueService.completeQueue(holdId, order.id).catch(() => {});
+
           if (payment.snapToken) {
             // Open Midtrans Snap UI popup
             await openMidtransSnap(payment.snapToken, {
@@ -145,6 +202,44 @@ export const CheckoutPage = () => {
       }
     );
   };
+
+  // Render Waiting Room when user is queued
+  if (isInQueueWaitingRoom) {
+    return (
+      <WarQueueWaitingRoom
+        holdId={holdId}
+        initialQueue={waitingQueue}
+        onPromotedToActive={(activeQueue) => {
+          setIsInQueueWaitingRoom(false);
+          setHasActivePaymentSession(true);
+          setPaymentTimeLeft(activeQueue.remainingSeconds || 180);
+          executeCreateOrder();
+        }}
+        onCancel={() => {
+          setIsInQueueWaitingRoom(false);
+          navigate('/events');
+        }}
+      />
+    );
+  }
+
+  // 3-Minute Payment Timer Expired
+  if (hasActivePaymentSession && paymentTimeLeft <= 0) {
+    return (
+      <div className="flex min-h-[50vh] flex-col items-center justify-center space-y-4 text-center">
+        <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-red-100 text-red-600 dark:bg-red-950 dark:text-red-400">
+          <Clock className="h-8 w-8" />
+        </div>
+        <h2 className="text-xl font-bold text-[#2c1710] dark:text-[#fff8eb]">Waktu Pembayaran Habis (3 Menit)</h2>
+        <p className="max-w-md text-sm text-[#7a5c48] dark:text-[#decbaa]">
+          Batas waktu pembayaran 3 menit untuk sesi transaksi Anda telah berakhir. Antrean pembayaran telah dialihkan ke pembeli berikutnya.
+        </p>
+        <Link to="/events" className="rounded-xl bg-gradient-to-r from-red-600 to-amber-600 px-5 py-2.5 text-xs font-bold text-white shadow-md">
+          ← Kembali ke Jelajah Acara
+        </Link>
+      </div>
+    );
+  }
 
   if (timeLeft <= 0) {
     return (
@@ -203,14 +298,54 @@ export const CheckoutPage = () => {
           </div>
 
           <div className="rounded-2xl bg-[#f7edd9]/70 p-4 dark:bg-[#200c10]/60 space-y-3 text-sm border border-[#ebdcc4]/60 dark:border-[#45141b]/60">
-            <div className="flex justify-between text-[#7a5c48] dark:text-[#decbaa]">
-              <span>Status Penahanan</span>
-              <span className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">Telah Terkunci (Redis Lock)</span>
-            </div>
-            <div className="flex justify-between text-[#7a5c48] dark:text-[#decbaa]">
-              <span>Biaya Penanganan</span>
-              <span className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">Rp 0 (Termasuk)</span>
-            </div>
+            {holdDetails ? (
+              <>
+                <div className="flex justify-between items-start text-[#7a5c48] dark:text-[#decbaa]">
+                  <span>Event</span>
+                  <span className="font-bold text-[#2c1710] dark:text-[#fff8eb] text-right max-w-[60%]">{holdDetails.eventTitle}</span>
+                </div>
+                <div className="flex justify-between text-[#7a5c48] dark:text-[#decbaa]">
+                  <span>Kategori Tiket</span>
+                  <span className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">{holdDetails.categoryName}</span>
+                </div>
+                <div className="flex justify-between text-[#7a5c48] dark:text-[#decbaa]">
+                  <span>Jumlah & Kursi</span>
+                  <span className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">
+                    {holdDetails.seatCount} Tiket {holdDetails.seatNumbers?.length ? `(${holdDetails.seatNumbers.join(', ')})` : ''}
+                  </span>
+                </div>
+                <div className="flex justify-between text-[#7a5c48] dark:text-[#decbaa]">
+                  <span>Harga Satuan</span>
+                  <span className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">{formatCurrency(holdDetails.pricePerSeat)}</span>
+                </div>
+                <div className="border-t border-[#ebdcc4] pt-2.5 dark:border-[#45141b] flex justify-between text-[#7a5c48] dark:text-[#decbaa]">
+                  <span>Subtotal Tiket</span>
+                  <span className="font-bold text-[#2c1710] dark:text-[#fff8eb]">{formatCurrency(holdDetails.subtotal)}</span>
+                </div>
+                <div className="flex justify-between text-[#7a5c48] dark:text-[#decbaa]">
+                  <span className="flex items-center gap-1.5">
+                    <span>Biaya Penanganan (5%)</span>
+                    <span className="text-[10px] rounded bg-amber-500/10 px-1.5 py-0.5 text-amber-700 dark:text-amber-400 font-bold">Platform</span>
+                  </span>
+                  <span className="font-semibold text-red-600 dark:text-amber-400">+{formatCurrency(holdDetails.taxAmount)}</span>
+                </div>
+                <div className="border-t border-[#ebdcc4] pt-2.5 dark:border-[#45141b] flex justify-between items-baseline text-base font-extrabold text-[#2c1710] dark:text-[#fff8eb]">
+                  <span>Total Pembayaran</span>
+                  <span className="text-xl font-black text-red-600 dark:text-amber-400">{formatCurrency(holdDetails.totalAmount)}</span>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="flex justify-between text-[#7a5c48] dark:text-[#decbaa]">
+                  <span>Status Penahanan</span>
+                  <span className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">Telah Terkunci (Redis Lock)</span>
+                </div>
+                <div className="flex justify-between text-[#7a5c48] dark:text-[#decbaa]">
+                  <span>Biaya Penanganan</span>
+                  <span className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">5% Platform Fee</span>
+                </div>
+              </>
+            )}
           </div>
 
           {/* Identitas Penonton War Tiket (KTP & NIK) */}
@@ -339,24 +474,55 @@ export const CheckoutPage = () => {
 
           <button
             onClick={handleCreateOrder}
-            disabled={createOrderMutation.isPending || isNonVisitor}
-            className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 py-3.5 px-4 text-sm font-bold text-white transition-opacity hover:opacity-95 disabled:opacity-50 shadow-md shadow-red-500/25"
+            disabled={createOrderMutation.isPending || isQueueLoading || isNonVisitor}
+            className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 py-3.5 px-4 text-sm font-bold text-white transition-opacity hover:opacity-95 disabled:opacity-50 shadow-md shadow-red-500/25 cursor-pointer"
           >
-            {createOrderMutation.isPending ? (
+            {isQueueLoading ? (
               <>
                 <Loader2 className="h-4 w-4 animate-spin" />
-                <span>Membuat Pesanan (Idempotent Request)...</span>
+                <span>Memeriksa Antrean War Tiket (Fair Concurrency)...</span>
+              </>
+            ) : createOrderMutation.isPending ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span>Membuat Pesanan...</span>
               </>
             ) : isNonVisitor ? (
               <span>Hanya untuk Akun Visitor</span>
             ) : (
-              <span>Konfirmasi & Buat Pesanan →</span>
+              <span>Lanjut ke Pembayaran War Tiket →</span>
             )}
           </button>
         </div>
       ) : (
         /* Step 2: Order Created & Payment Method Selector */
         <div className="space-y-6">
+          {/* Strict 3-Minute Payment Timer Banner */}
+          <div className="p-4 rounded-3xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-600 text-white shadow-xl shadow-red-600/20 space-y-2">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Clock className="w-5 h-5 animate-pulse" />
+                <span className="font-black text-xs sm:text-sm uppercase tracking-wider">
+                  Sesi Pembayaran War Tiket Aktif (Batas 3 Menit)
+                </span>
+              </div>
+              <div className="font-mono text-base font-black px-3.5 py-1 rounded-xl bg-black/40 border border-white/20">
+                {formatCountdown(paymentTimeLeft)}
+              </div>
+            </div>
+            <div className="w-full bg-black/25 rounded-full h-2 overflow-hidden">
+              <div
+                className={`h-full transition-all duration-1000 ${
+                  paymentTimeLeft <= 60 ? 'bg-red-300 animate-pulse' : 'bg-amber-300'
+                }`}
+                style={{ width: `${Math.min(100, (paymentTimeLeft / 180) * 100)}%` }}
+              />
+            </div>
+            <p className="text-[11px] text-white/90">
+              Selesaikan pembayaran Anda dalam <b>{formatCountdown(paymentTimeLeft)}</b> sebelum sesi kedaluwarsa dan dialihkan ke antrean berikutnya.
+            </p>
+          </div>
+
           {/* Order Summary Card */}
           <div className="rounded-3xl border border-amber-300 bg-amber-50/70 p-6 dark:border-amber-900/50 dark:bg-[#200c10]/40 space-y-4">
             <div className="flex items-center justify-between">
@@ -381,6 +547,19 @@ export const CheckoutPage = () => {
               </div>
             )}
 
+            {holdDetails && (
+              <>
+                <div className="flex justify-between items-center text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                  <span>Subtotal Tiket</span>
+                  <span className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">{formatCurrency(holdDetails.subtotal)}</span>
+                </div>
+                <div className="flex justify-between items-center text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                  <span>Biaya Penanganan Platform (5%)</span>
+                  <span className="font-semibold text-red-600 dark:text-amber-400">+{formatCurrency(holdDetails.taxAmount)}</span>
+                </div>
+              </>
+            )}
+
             <div className="flex justify-between items-baseline border-t border-amber-200/60 pt-3 dark:border-amber-900/40">
               <span className="text-sm font-medium text-[#5a3825] dark:text-[#decbaa]">Total Pembayaran</span>
               <span className="text-2xl font-black text-red-600 dark:text-amber-400">
@@ -393,55 +572,67 @@ export const CheckoutPage = () => {
           <div className="glass-card rounded-3xl p-6 shadow-xs border border-[#ebdcc4] dark:border-[#45141b] space-y-4">
             <h3 className="font-bold text-[#2c1710] dark:text-[#fff8eb]">Pilih Metode Pembayaran</h3>
 
-            <div className="grid gap-3 sm:grid-cols-2">
-              <button
-                type="button"
-                onClick={() => setSelectedMethod('VIRTUAL_ACCOUNT')}
-                className={`flex items-center space-x-3 rounded-2xl border p-4 text-left transition-all ${
-                  selectedMethod === 'VIRTUAL_ACCOUNT'
-                    ? 'border-red-500 bg-red-50/60 ring-2 ring-red-200 dark:border-red-500 dark:bg-red-950/40'
-                    : 'border-[#ebdcc4] bg-[#fffdfa] hover:border-red-300 dark:border-[#45141b] dark:bg-[#200c10]/60'
-                }`}
-              >
-                <Building2 className="h-6 w-6 text-red-600 dark:text-amber-400" />
+            {order.totalAmount <= 0 ? (
+              <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-xs font-bold text-emerald-800 dark:text-emerald-300 flex items-center space-x-3">
+                <CheckCircle2 className="h-6 w-6 shrink-0 text-emerald-600" />
                 <div>
-                  <p className="text-sm font-bold text-[#2c1710] dark:text-[#fff8eb]">Virtual Account (VA)</p>
-                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">BCA, Mandiri, BNI, BRI</p>
+                  <p className="font-black text-sm">Tiket Bebas Biaya (Gratis / Rp 0)</p>
+                  <p className="font-normal text-[11px] mt-0.5 text-emerald-700 dark:text-emerald-300">
+                    Acara ini tidak memungut biaya masuk. Langsung konfirmasi reservasi Anda di bawah untuk menerbitkan e-ticket resmi dan mengirimkannya ke email Anda.
+                  </p>
                 </div>
-              </button>
+              </div>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedMethod('VIRTUAL_ACCOUNT')}
+                  className={`flex items-center space-x-3 rounded-2xl border p-4 text-left transition-all ${
+                    selectedMethod === 'VIRTUAL_ACCOUNT'
+                      ? 'border-red-500 bg-red-50/60 ring-2 ring-red-200 dark:border-red-500 dark:bg-red-950/40'
+                      : 'border-[#ebdcc4] bg-[#fffdfa] hover:border-red-300 dark:border-[#45141b] dark:bg-[#200c10]/60'
+                  }`}
+                >
+                  <Building2 className="h-6 w-6 text-red-600 dark:text-amber-400" />
+                  <div>
+                    <p className="text-sm font-bold text-[#2c1710] dark:text-[#fff8eb]">Virtual Account (VA)</p>
+                    <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">BCA, Mandiri, BNI, BRI</p>
+                  </div>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => setSelectedMethod('QRIS')}
-                className={`flex items-center space-x-3 rounded-2xl border p-4 text-left transition-all ${
-                  selectedMethod === 'QRIS'
-                    ? 'border-red-500 bg-red-50/60 ring-2 ring-red-200 dark:border-red-500 dark:bg-red-950/40'
-                    : 'border-[#ebdcc4] bg-[#fffdfa] hover:border-red-300 dark:border-[#45141b] dark:bg-[#200c10]/60'
-                }`}
-              >
-                <Smartphone className="h-6 w-6 text-amber-600 dark:text-amber-400" />
-                <div>
-                  <p className="text-sm font-bold text-[#2c1710] dark:text-[#fff8eb]">QRIS Instant</p>
-                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">GoPay, OVO, Dana, ShopeePay</p>
-                </div>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedMethod('QRIS')}
+                  className={`flex items-center space-x-3 rounded-2xl border p-4 text-left transition-all ${
+                    selectedMethod === 'QRIS'
+                      ? 'border-red-500 bg-red-50/60 ring-2 ring-red-200 dark:border-red-500 dark:bg-red-950/40'
+                      : 'border-[#ebdcc4] bg-[#fffdfa] hover:border-red-300 dark:border-[#45141b] dark:bg-[#200c10]/60'
+                  }`}
+                >
+                  <Smartphone className="h-6 w-6 text-amber-600 dark:text-amber-400" />
+                  <div>
+                    <p className="text-sm font-bold text-[#2c1710] dark:text-[#fff8eb]">QRIS Instant</p>
+                    <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">GoPay, OVO, Dana, ShopeePay</p>
+                  </div>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => setSelectedMethod('CREDIT_CARD')}
-                className={`flex items-center space-x-3 rounded-2xl border p-4 text-left transition-all ${
-                  selectedMethod === 'CREDIT_CARD'
-                    ? 'border-red-500 bg-red-50/60 ring-2 ring-red-200 dark:border-red-500 dark:bg-red-950/40'
-                    : 'border-[#ebdcc4] bg-[#fffdfa] hover:border-red-300 dark:border-[#45141b] dark:bg-[#200c10]/60'
-                }`}
-              >
-                <CreditCard className="h-6 w-6 text-rose-600 dark:text-rose-400" />
-                <div>
-                  <p className="text-sm font-bold text-[#2c1710] dark:text-[#fff8eb]">Kartu Kredit / Debit</p>
-                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Visa, MasterCard, JCB</p>
-                </div>
-              </button>
-            </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedMethod('CREDIT_CARD')}
+                  className={`flex items-center space-x-3 rounded-2xl border p-4 text-left transition-all ${
+                    selectedMethod === 'CREDIT_CARD'
+                      ? 'border-red-500 bg-red-50/60 ring-2 ring-red-200 dark:border-red-500 dark:bg-red-950/40'
+                      : 'border-[#ebdcc4] bg-[#fffdfa] hover:border-red-300 dark:border-[#45141b] dark:bg-[#200c10]/60'
+                  }`}
+                >
+                  <CreditCard className="h-6 w-6 text-rose-600 dark:text-rose-400" />
+                  <div>
+                    <p className="text-sm font-bold text-[#2c1710] dark:text-[#fff8eb]">Kartu Kredit / Debit</p>
+                    <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Visa, MasterCard, JCB</p>
+                  </div>
+                </button>
+              </div>
+            )}
 
             {initiatePaymentMutation.isError && (
               <div className="rounded-xl bg-red-50 p-3 text-xs text-red-600 dark:bg-red-950/40 dark:text-red-400 flex items-center space-x-2">
@@ -453,13 +644,15 @@ export const CheckoutPage = () => {
             <button
               onClick={handleInitiatePayment}
               disabled={initiatePaymentMutation.isPending}
-              className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 py-3.5 px-4 text-sm font-bold text-white transition-opacity hover:opacity-95 disabled:opacity-50 shadow-md shadow-red-500/25"
+              className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 py-3.5 px-4 text-sm font-bold text-white transition-opacity hover:opacity-95 disabled:opacity-50 shadow-md shadow-red-500/25 cursor-pointer"
             >
               {initiatePaymentMutation.isPending ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>Memproses Pembayaran...</span>
+                  <span>Memproses Reservasi...</span>
                 </>
+              ) : order.totalAmount <= 0 ? (
+                <span>Konfirmasi Tiket Gratis (Rp 0) →</span>
               ) : (
                 <span>Bayar Sekarang ({selectedMethod}) →</span>
               )}
@@ -467,7 +660,7 @@ export const CheckoutPage = () => {
 
             <div className="flex items-center justify-center space-x-2 text-xs text-[#7a5c48] dark:text-[#decbaa] pt-2">
               <ShieldCheck className="h-4 w-4 text-emerald-600" />
-              <span>Pembayaran diproses dengan enkripsi 256-bit aman</span>
+              <span>Transaksional aman dengan proteksi sistem RamaiKan</span>
             </div>
           </div>
         </div>
