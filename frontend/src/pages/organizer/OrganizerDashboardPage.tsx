@@ -22,15 +22,19 @@ import {
   useEventGates,
   useRegisterVendor,
   useOrganizerVendors,
+  useDeleteOrganizerVendor,
   useCreateSeatMap,
   useVenueSeatMaps,
   useBulkCreateSeats,
   useEventCategories,
   useCreateTicketCategory,
+  useUpdateTicketCategory,
   useDeleteTicketCategory,
   useEventSchedules,
   useCreateEventSchedule,
+  useUpdateEventSchedule,
   useDeleteEventSchedule,
+  useDeleteEvent,
   useOrganizerStaffs,
   useCreateOrganizerStaff,
   useDeleteOrganizerStaff,
@@ -56,17 +60,20 @@ import { formatCurrency } from '../../utils';
 import { useEventSeats } from '../../hooks/useEvents';
 import {
   Calendar, Plus, DollarSign, Users,
-  Building2, Shield, Store, Grid3X3, AlertCircle, X,
+  Building2, Shield, Store, Grid3X3, X,
   ChevronLeft, LayoutDashboard, Ticket, Clock,
   Trash2, Menu, Sparkles, Sun, Moon, LogOut,
   Search, Check, CheckCircle2, XCircle, Send, Inbox, MapPin, Maximize2,
   QrCode, Phone, FileText, Megaphone, Image as ImageIcon,
-  Smartphone, Copy, UserPlus, Eye, EyeOff, Settings,
+  Smartphone, Copy, UserPlus, Eye, EyeOff, Settings, Edit3, Zap,
 } from 'lucide-react';
 import { Pagination } from '../../components/common/Pagination';
 import organizerService from '../../api/organizerService';
-import { EventStudioModal, type EventStudioData, toDatetimeLocal } from '../../components/organizer/EventStudioModal';
+import { EventStudioModal, type EventStudioData, toDatetimeLocal, toTimeInputString } from '../../components/organizer/EventStudioModal';
 import { ConfirmActionModal } from '../../components/common/ConfirmActionModal';
+import { OrganizerPayoutsTab } from '../../components/organizer/OrganizerPayoutsTab';
+import { OrganizerPayoutModal } from '../../components/organizer/OrganizerPayoutModal';
+import UsageDashboardCard from '../../components/subscription/UsageDashboardCard';
 
 const getDefaultStartAt = () => new Date(Date.now() + 86400000).toISOString().slice(0, 16);
 const getDefaultEndAt = () => new Date(Date.now() + 172800000).toISOString().slice(0, 16);
@@ -190,6 +197,15 @@ export const OrganizerDashboardPage = () => {
   const activeEventId = selectedEventId || (eventsSortedRecent.length > 0 ? eventsSortedRecent[0].id : '');
   const activeEvent = eventsSortedRecent.find((e) => e.id === activeEventId) || (eventsSortedRecent.length > 0 ? eventsSortedRecent[0] : null);
   const activeEventVenue = activeEvent?.venue || venues.find((v) => v.id === activeEvent?.venueId);
+  const activeEventSeatingConfig = useMemo(() => {
+    if (!activeEvent?.complianceChecklist) return null;
+    try {
+      const parsed = JSON.parse(activeEvent.complianceChecklist);
+      return parsed?.seating || null;
+    } catch {
+      return null;
+    }
+  }, [activeEvent?.complianceChecklist]);
 
   const { data: salesReport } = useEventSalesReport(activeEventId);
   const { data: analytics } = useEventAnalytics(activeEventId);
@@ -199,6 +215,7 @@ export const OrganizerDashboardPage = () => {
   const { data: schedulesData, isLoading: isSchedulesLoading } = useEventSchedules(activeEventId);
   const { data: gatesData, isLoading: isGatesLoading } = useEventGates(activeEventId);
   const { data: vendorsData, isLoading: isVendorsLoading } = useOrganizerVendors();
+  const deleteVendorMutation = useDeleteOrganizerVendor();
   const { data: payoutsData, isLoading: isPayoutsLoading } = useOrganizerPayouts(payoutPage, 10);
   const { data: venueSeatMaps } = useVenueSeatMaps(activeEvent?.venueId || (venues.length > 0 ? venues[0].id : ''));
   const { data: staffsData } = useOrganizerStaffs();
@@ -229,7 +246,6 @@ export const OrganizerDashboardPage = () => {
   });
 
   const attendeesPagination = attendeesData?.pagination;
-  const payoutsPagination = payoutsData?.pagination;
 
   // Vendor Ecosystem Subtabs & Modals
   const [vendorSubTab, setVendorSubTab] = useState<'approved' | 'applications' | 'invitations' | 'directory' | 'all'>('approved');
@@ -264,6 +280,7 @@ export const OrganizerDashboardPage = () => {
   // Mutations
   const createEventMutation = useCreateEvent();
   const updateEventMutation = useUpdateEvent();
+  const deleteEventMutation = useDeleteEvent();
   const createVenueMutation = useCreateVenue();
   const createPayoutMutation = useCreatePayout();
   const createSeatMapMutation = useCreateSeatMap();
@@ -271,8 +288,10 @@ export const OrganizerDashboardPage = () => {
   const deleteGateMutation = useDeleteGate();
   const registerVendorMutation = useRegisterVendor();
   const createCategoryMutation = useCreateTicketCategory();
+  const updateCategoryMutation = useUpdateTicketCategory();
   const deleteCategoryMutation = useDeleteTicketCategory();
   const createScheduleMutation = useCreateEventSchedule();
+  const updateScheduleMutation = useUpdateEventSchedule();
   const deleteScheduleMutation = useDeleteEventSchedule();
   const bulkCreateSeatsMutation = useBulkCreateSeats();
 
@@ -338,6 +357,25 @@ export const OrganizerDashboardPage = () => {
   const [bulkRow, setBulkRow] = useState('A');
   const [bulkCount, setBulkCount] = useState(10);
   const [bulkCatId, setBulkCatId] = useState('');
+
+  // Inline Edit Category state
+  const [editingCategory, setEditingCategory] = useState<any | null>(null);
+  const [showEditCategoryModal, setShowEditCategoryModal] = useState(false);
+  const [editCatName, setEditCatName] = useState('');
+  const [editCatDesc, setEditCatDesc] = useState('');
+  const [editCatPrice, setEditCatPrice] = useState<number | string>(0);
+  const [editCatCapacity, setEditCatCapacity] = useState<number | string>(100);
+  const [editCatIsRefundable, setEditCatIsRefundable] = useState(false);
+  const [editCatWhatsIncluded, setEditCatWhatsIncluded] = useState('');
+  const [editCatSaleStart, setEditCatSaleStart] = useState('');
+  const [editCatSaleEnd, setEditCatSaleEnd] = useState('');
+
+  // Inline Edit Schedule state
+  const [editingSchedule, setEditingSchedule] = useState<any | null>(null);
+  const [showEditScheduleModal, setShowEditScheduleModal] = useState(false);
+  const [editSchedName, setEditSchedName] = useState('');
+  const [editSchedStart, setEditSchedStart] = useState('');
+  const [editSchedEnd, setEditSchedEnd] = useState('');
 
   // Ensure default venue is set when venues are loaded – eventForm is stable, no need in deps
   useEffect(() => {
@@ -422,13 +460,19 @@ export const OrganizerDashboardPage = () => {
     setSelectedEventId(event.id);
     let complianceMap: Record<string, boolean> = {};
     let complianceUploadsMap: Record<string, any> = {};
+    let loadedSeatRows = 10;
+    let loadedSeatCols = 20;
+    let loadedSeatLayoutUrl = event.seatLayoutUrl || '/layouts/seating_blueprint_3_4.jpg';
     if (event.complianceChecklist) {
       try {
         const parsed = JSON.parse(event.complianceChecklist);
         if (parsed && typeof parsed === 'object') {
-          if (parsed.checklist || parsed.uploads) {
+          if (parsed.checklist || parsed.uploads || parsed.seating) {
             complianceMap = parsed.checklist || {};
             complianceUploadsMap = parsed.uploads || {};
+            if (parsed.seating?.seatRows) loadedSeatRows = Number(parsed.seating.seatRows);
+            if (parsed.seating?.seatCols) loadedSeatCols = Number(parsed.seating.seatCols);
+            if (parsed.seating?.seatLayoutUrl) loadedSeatLayoutUrl = parsed.seating.seatLayoutUrl;
           } else {
             complianceMap = parsed;
           }
@@ -466,33 +510,51 @@ export const OrganizerDashboardPage = () => {
       title: event.title,
       description: event.description || '',
       bannerUrl: event.bannerUrl || '',
-      seatLayoutUrl: event.seatLayoutUrl || '/layouts/seating_blueprint_3_4.jpg',
+      seatLayoutUrl: loadedSeatLayoutUrl,
+      seatRows: loadedSeatRows,
+      seatCols: loadedSeatCols,
       scale: event.scale || 'LARGE',
       category: event.category || 'CONCERT',
       complianceChecklist: complianceMap,
       complianceUploads: complianceUploadsMap,
+      barcodeType: (event as any).barcodeType || 'DYNAMIC',
       venueId: event.venueId,
       startAt: event.startAt,
       endAt: event.endAt,
       status: event.status,
-      ticketCategories: loadedCategories.map((c: any) => ({
-        id: c.id,
-        name: c.name,
-        price: Number(c.price) || 0,
-        capacity: Number(c.capacity) || 0,
-        section: c.section || 'General Area',
-        posture: c.posture || (c.description?.includes('BERDIRI') ? 'BERDIRI' : 'DUDUK'),
-        perks: c.whatsIncluded || c.description || 'Akses Masuk Event',
-        whatsIncluded: c.whatsIncluded || c.description || 'Akses Masuk Event',
-        isRefundable: c.isRefundable ?? false,
-        saleStartAt: toDatetimeLocal(c.saleStartAt || event.startAt),
-        saleEndAt: toDatetimeLocal(c.saleEndAt || event.endAt),
-      })),
+      ticketCategories: loadedCategories.map((c: any) => {
+        let section = c.section || 'General Area';
+        let posture: 'DUDUK' | 'BERDIRI' = 'DUDUK';
+        let perks = c.whatsIncluded || 'Akses Masuk Event';
+        if (c.description) {
+          const descMatch = c.description.match(/^(.*?)\s*\((DUDUK|BERDIRI)\)(?:\s*-\s*Perks:\s*(.*))?$/i);
+          if (descMatch) {
+            section = descMatch[1]?.trim() || section;
+            posture = descMatch[2]?.toUpperCase() === 'BERDIRI' ? 'BERDIRI' : 'DUDUK';
+            if (descMatch[3]?.trim()) perks = descMatch[3].trim();
+          } else if (c.description.includes('BERDIRI')) {
+            posture = 'BERDIRI';
+          }
+        }
+        return {
+          id: c.id,
+          name: c.name,
+          price: Number(c.price) || 0,
+          capacity: Number(c.capacity) || 0,
+          section,
+          posture,
+          perks: c.whatsIncluded || perks,
+          whatsIncluded: c.whatsIncluded || perks,
+          isRefundable: c.isRefundable ?? false,
+          saleStartAt: toDatetimeLocal(c.saleStartAt || event.startAt),
+          saleEndAt: toDatetimeLocal(c.saleEndAt || event.endAt),
+        };
+      }),
       schedules: loadedSchedules.map((s: any) => ({
         id: s.id,
         name: s.name,
-        startTime: s.startTime || event.startAt,
-        endTime: s.endTime || event.endAt,
+        startTime: toTimeInputString(s.startTime, '18:00'),
+        endTime: toTimeInputString(s.endTime, '21:00'),
       })),
       gates: loadedGates.map((g: any) => ({
         id: g.id,
@@ -508,12 +570,76 @@ export const OrganizerDashboardPage = () => {
     setShowEventStudioModal(true);
   };
 
+  const handleVerifyDraftEvent = async (event: any) => {
+    const missing: string[] = [];
+    if (!event.venueId) missing.push('Master Venue belum dipilih');
+    if (!event.bannerUrl) missing.push('Banner / poster acara belum diunggah');
+    if (!event.description?.trim()) missing.push('Deskripsi acara belum diisi');
+
+    try {
+      const [cats, gates, scheds] = await Promise.all([
+        organizerService.listEventCategories(event.id),
+        organizerService.listEventGates(event.id),
+        organizerService.listEventSchedules(event.id),
+      ]);
+
+      if (!cats || cats.length === 0) {
+        missing.push('Belum ada kategori tiket (minimal 1 kategori tiket)');
+      } else if (cats.some((c: any) => !c.capacity || Number(c.capacity) <= 0)) {
+        missing.push('Setiap kategori tiket harus memiliki kuota kapasitas > 0 kursi/pax');
+      }
+      if (!gates || gates.length === 0) {
+        missing.push('Pintu akses masuk (Gate Scanner) belum didaftarkan (minimal 1 gate)');
+      }
+      if (!scheds || scheds.length === 0) {
+        missing.push('Jadwal rundown panggung belum dibuat (minimal 1 sesi acara)');
+      }
+    } catch (err) {
+      console.warn('Pre-check review error:', err);
+    }
+
+    if (!event.complianceChecklist || event.complianceChecklist === '{}') {
+      missing.push('Dokumen kepatuhan & legalitas regulasi acara belum dilengkapi');
+    }
+
+    if (missing.length > 0) {
+      alert(`Event "${event.title}" belum dapat diajukan verifikasi karena data belum lengkap:\n\n• ${missing.join('\n• ')}\n\nSilakan lengkapi data melalui Studio Pengaturan Event terlebih dahulu.`);
+      handleOpenEditStudio(event);
+      return;
+    }
+
+    setSelectedEventId(event.id);
+    setConfirmModalConfig({
+      isOpen: true,
+      title: 'Ajukan Verifikasi ke Superadmin',
+      description: `Event "${event.title}" akan diajukan ke Superadmin untuk verifikasi dokumen dan kelayakan publikasi.`,
+      expectedPhrase: `saya yakin ajukan review event "${event.title}"`,
+      confirmButtonLabel: 'Ajukan Verifikasi',
+      variant: 'primary',
+      onConfirm: async () => {
+        try {
+          await organizerService.requestEventReview(event.id);
+          await refetchEvents();
+          setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
+          alert(`🚀 Berhasil! Event "${event.title}" telah diajukan ke Superadmin untuk direview. Status event kini MENUNGGU REVIEW.`);
+        } catch (err: any) {
+          alert(err?.response?.data?.error?.message || err.message || 'Gagal mengajukan review');
+        }
+      },
+    });
+  };
+
   const handleStudioSave = async (studioData: EventStudioData, isPublish: boolean) => {
     const targetStatus = studioData.status || (isPublish ? 'PENDING_REVIEW' : 'DRAFT');
 
     const compliancePayload = JSON.stringify({
       checklist: studioData.complianceChecklist || {},
       uploads: studioData.complianceUploads || {},
+      seating: {
+        seatRows: studioData.seatRows || 10,
+        seatCols: studioData.seatCols || 20,
+        seatLayoutUrl: studioData.seatLayoutUrl || '/layouts/seating_blueprint_3_4.jpg',
+      },
     });
 
     const formatIsoDate = (val?: string) => {
@@ -523,6 +649,29 @@ export const OrganizerDashboardPage = () => {
       } catch {
         return undefined;
       }
+    };
+
+    const toFullIsoTime = (timeStr?: string, baseDateStr?: string) => {
+      if (!timeStr) return baseDateStr || new Date().toISOString();
+      if (timeStr.includes('T')) {
+        try {
+          const parsed = new Date(timeStr);
+          if (!isNaN(parsed.getTime())) return parsed.toISOString();
+        } catch {}
+      }
+      const timeMatch = timeStr.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+      if (timeMatch) {
+        const hours = timeMatch[1].padStart(2, '0');
+        const minutes = timeMatch[2];
+        const baseDate = (baseDateStr || new Date().toISOString()).split('T')[0];
+        try {
+          const combined = new Date(`${baseDate}T${hours}:${minutes}:00`);
+          if (!isNaN(combined.getTime())) {
+            return combined.toISOString();
+          }
+        } catch {}
+      }
+      return baseDateStr || new Date().toISOString();
     };
 
     if (studioData.id) {
@@ -539,6 +688,7 @@ export const OrganizerDashboardPage = () => {
           scale: studioData.scale,
           category: studioData.category,
           complianceChecklist: compliancePayload,
+          barcodeType: studioData.barcodeType,
           venueId: studioData.venueId,
           startAt: studioData.startAt,
           endAt: studioData.endAt,
@@ -546,74 +696,202 @@ export const OrganizerDashboardPage = () => {
         },
       });
 
-      // Synchronize Categories: Update existing and create newly added categories
+      // Synchronize Categories: Update existing, create new, and delete removed categories
       try {
-        const existingCats = await organizerService.listEventCategories(eventId);
+        const existingCats = (await organizerService.listEventCategories(eventId)) || [];
+        const keptCategoryIds = new Set<string>();
+
         for (const tc of studioData.ticketCategories) {
-          const matchedCat = (existingCats || []).find(
+          const tcId = (tc as any).id;
+          const matchedCat = existingCats.find(
             (c: any) =>
-              ((tc as any).id && c.id === (tc as any).id) ||
+              (tcId && c.id === tcId) ||
               c.name.trim().toLowerCase() === tc.name.trim().toLowerCase()
           );
 
+          let saleStart = formatIsoDate(tc.saleStartAt) || formatIsoDate(studioData.startAt) || new Date().toISOString();
+          let saleEnd = formatIsoDate(tc.saleEndAt) || formatIsoDate(studioData.endAt) || new Date(Date.now() + 86400000 * 30).toISOString();
+          if (new Date(saleStart).getTime() >= new Date(saleEnd).getTime()) {
+            saleEnd = new Date(new Date(saleStart).getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();
+          }
+
           const catPayload = {
-            name: tc.name,
-            description: `${tc.section || 'General Area'} (${tc.posture || 'DUDUK'}) - Perks: ${tc.perks || 'Akses'}`,
-            price: tc.price,
-            capacity: tc.capacity,
+            name: tc.name.trim(),
+            description: `${tc.section || 'General Area'} (${tc.posture || 'DUDUK'}) - Perks: ${tc.perks || tc.whatsIncluded || 'Akses'}`,
+            price: Math.max(0, Number(tc.price) || 0),
+            capacity: Math.max(1, Number(tc.capacity) || 1),
             isRefundable: tc.isRefundable ?? false,
             whatsIncluded: tc.whatsIncluded || tc.perks || 'Akses masuk event',
-            saleStartAt: formatIsoDate(tc.saleStartAt) || formatIsoDate(studioData.startAt),
-            saleEndAt: formatIsoDate(tc.saleEndAt) || formatIsoDate(studioData.endAt),
+            saleStartAt: saleStart,
+            saleEndAt: saleEnd,
           };
 
           if (matchedCat) {
+            keptCategoryIds.add(matchedCat.id);
             await organizerService.updateTicketCategory(eventId, matchedCat.id, catPayload);
           } else {
-            await createCategoryMutation.mutateAsync({
+            const created = await createCategoryMutation.mutateAsync({
               eventId,
               payload: catPayload,
             });
+            if ((created as any)?.id) {
+              keptCategoryIds.add((created as any).id);
+            }
+          }
+        }
+
+        // Delete removed categories
+        for (const oldCat of existingCats) {
+          if (!keptCategoryIds.has(oldCat.id)) {
+            try {
+              await organizerService.deleteTicketCategory(eventId, oldCat.id);
+            } catch (delErr) {
+              console.warn(`Could not delete removed category ${oldCat.id}:`, delErr);
+            }
           }
         }
       } catch (e) {
-        console.warn('Sync categories note:', e);
+        console.error('Error synchronizing categories:', e);
       }
 
-      // Synchronize Schedules: Create newly added schedules
+      // Synchronize Schedules: Update existing, create new, and delete removed schedules
       try {
-        const existingScheds = await organizerService.listEventSchedules(eventId);
-        const existingSchedNames = new Set((existingScheds || []).map((s: any) => s.name.toLowerCase()));
+        const existingScheds = (await organizerService.listEventSchedules(eventId)) || [];
+        const keptScheduleIds = new Set<string>();
+        const baseDate = studioData.startAt ? studioData.startAt.split('T')[0] : new Date().toISOString().split('T')[0];
+
         for (const sc of studioData.schedules) {
-          if (!existingSchedNames.has(sc.name.toLowerCase())) {
-            await createScheduleMutation.mutateAsync({
-              eventId,
-              payload: {
-                name: sc.name,
-                startTime: sc.startTime || studioData.startAt,
-                endTime: sc.endTime || studioData.endAt,
-              },
-            });
+          const scId = (sc as any).id;
+          const matchedSched = existingScheds.find(
+            (s: any) =>
+              (scId && s.id === scId) ||
+              s.name.trim().toLowerCase() === sc.name.trim().toLowerCase()
+          );
+
+          const schedStartIso = toFullIsoTime(sc.startTime, `${baseDate}T18:00:00.000Z`);
+          let schedEndIso = toFullIsoTime(sc.endTime, `${baseDate}T21:00:00.000Z`);
+          if (new Date(schedEndIso).getTime() <= new Date(schedStartIso).getTime()) {
+            schedEndIso = new Date(new Date(schedStartIso).getTime() + 60 * 60 * 1000).toISOString();
+          }
+
+          const schedPayload = {
+            name: sc.name.trim() || 'Sesi Acara',
+            startTime: schedStartIso,
+            endTime: schedEndIso,
+          };
+
+          if (matchedSched) {
+            keptScheduleIds.add(matchedSched.id);
+            await organizerService.updateEventSchedule(eventId, matchedSched.id, schedPayload);
+          } else {
+            const created = await organizerService.createEventSchedule(eventId, schedPayload);
+            if ((created as any)?.id) {
+              keptScheduleIds.add((created as any).id);
+            }
+          }
+        }
+
+        // Delete removed schedules
+        for (const oldSched of existingScheds) {
+          if (!keptScheduleIds.has(oldSched.id)) {
+            try {
+              await organizerService.deleteEventSchedule(eventId, oldSched.id);
+            } catch (delErr) {
+              console.warn(`Could not delete removed schedule ${oldSched.id}:`, delErr);
+            }
           }
         }
       } catch (e) {
-        console.warn('Sync schedules note:', e);
+        console.error('Error synchronizing schedules:', e);
       }
 
-      // Synchronize Gates: Register newly added gates
+      // Synchronize Gates & Staff: Update existing gates, register new gates, auto-create gate staff accounts, and clean up removed gates
       try {
-        const existingGates = await organizerService.listEventGates(eventId);
-        const existingGateNames = new Set((existingGates || []).map((g: any) => g.name.toLowerCase()));
+        const existingGates = (await organizerService.listEventGates(eventId)) || [];
+        const existingStaffs = (await organizerService.listOrganizerStaffs()) || [];
+        const keptGateIds = new Set<string>();
+
         for (const gt of studioData.gates) {
-          if (!existingGateNames.has(gt.name.toLowerCase())) {
-            await registerGateMutation.mutateAsync({
+          const gtId = (gt as any).id;
+          const matchedGate = existingGates.find(
+            (g: any) =>
+              (gtId && !String(gtId).startsWith('gate-custom-') && g.id === gtId) ||
+              g.name.trim().toLowerCase() === gt.name.trim().toLowerCase()
+          );
+
+          let currentGateId: string | undefined;
+          const gatePayload = {
+            name: gt.name.trim(),
+            location: gt.location || 'Area Entrance Acara',
+            accessCode: gt.accessCode || `GATE-${gt.name.trim().toUpperCase().replace(/[^A-Z0-9]/g, '-').slice(0, 10)}-${Math.floor(100 + Math.random() * 900)}`,
+            currentStaffName: gt.staffName || 'Staff Scanner Gate',
+            staffPhone: gt.staffPhone || '08123456789',
+            scanStartTime: gt.scanStartTime || '16:00',
+            scanEndTime: gt.scanEndTime || '23:00',
+          };
+
+          if (matchedGate) {
+            currentGateId = matchedGate.id;
+            keptGateIds.add(matchedGate.id);
+            try {
+              await organizerService.updateGate(matchedGate.id, gatePayload);
+            } catch (upErr) {
+              console.warn(`Could not update gate ${matchedGate.id}:`, upErr);
+            }
+          } else {
+            const registered = await organizerService.registerGate({
               eventId,
-              name: gt.name,
-              location: gt.location,
-              accessCode: gt.accessCode,
-              scanStartTime: gt.scanStartTime,
-              scanEndTime: gt.scanEndTime,
+              ...gatePayload,
             });
+            if ((registered as any)?.id) {
+              const regId = String((registered as any).id);
+              currentGateId = regId;
+              keptGateIds.add(regId);
+            }
+          }
+
+          // Ensure Staff Account for this Gate exists
+          if (currentGateId) {
+            const staffName = (gt.staffName || '').trim();
+            if (staffName) {
+              const existingStaff = (existingStaffs || []).find((s: any) => s.gateId === currentGateId);
+              if (!existingStaff) {
+                const sanitizedName = staffName.toLowerCase().replace(/[^a-z0-9]/g, '') || 'staff';
+                const staffCode = `STF-${Math.floor(1000 + Math.random() * 9000)}`;
+                const staffEmail = `${sanitizedName}.${currentGateId.slice(0, 6)}@ramaikan.com`;
+                try {
+                  await organizerService.createOrganizerStaff({
+                    name: staffName,
+                    email: staffEmail,
+                    password: 'password123',
+                    staffCode: staffCode,
+                    position: 'Petugas Scanner Gate',
+                    gateId: currentGateId,
+                  });
+                } catch (staffErr) {
+                  console.warn('Could not auto-create staff for gate:', staffErr);
+                }
+              }
+            }
+          }
+        }
+
+        // Delete removed gates and their associated staff
+        for (const oldGate of existingGates) {
+          if (!keptGateIds.has(oldGate.id) && oldGate.id) {
+            try {
+              const assignedStaff = (existingStaffs || []).find((s: any) => s.gateId === oldGate.id);
+              if (assignedStaff) {
+                try {
+                  await organizerService.deleteOrganizerStaff(assignedStaff.id);
+                } catch {
+                  // ignore
+                }
+              }
+              await organizerService.deleteGate(oldGate.id);
+            } catch (delErr) {
+              console.warn(`Could not delete gate ${oldGate.id}:`, delErr);
+            }
           }
         }
       } catch (e) {
@@ -629,9 +907,14 @@ export const OrganizerDashboardPage = () => {
       }
 
       await queryClient.invalidateQueries({ queryKey: ['organizer-events'] });
+      await queryClient.invalidateQueries({ queryKey: ['organizer-event', eventId] });
+      await queryClient.invalidateQueries({ queryKey: ['events'] });
       await queryClient.invalidateQueries({ queryKey: ['event-categories', eventId] });
       await queryClient.invalidateQueries({ queryKey: ['event-schedules', eventId] });
+      await queryClient.invalidateQueries({ queryKey: ['event-gates'] });
       await queryClient.invalidateQueries({ queryKey: ['event-gates', eventId] });
+      await queryClient.invalidateQueries({ queryKey: ['organizer-staffs'] });
+      await queryClient.invalidateQueries({ queryKey: ['event-seats'] });
       await refetchEvents();
     } else {
       const newEvent = await createEventMutation.mutateAsync({
@@ -642,6 +925,7 @@ export const OrganizerDashboardPage = () => {
         scale: studioData.scale,
         category: studioData.category,
         complianceChecklist: compliancePayload,
+        barcodeType: studioData.barcodeType,
         venueId: studioData.venueId,
         startAt: studioData.startAt,
         endAt: studioData.endAt,
@@ -655,17 +939,23 @@ export const OrganizerDashboardPage = () => {
         // Batch create ticket categories
         for (const tc of studioData.ticketCategories) {
           try {
+            let saleStart = formatIsoDate(tc.saleStartAt) || formatIsoDate(studioData.startAt) || new Date().toISOString();
+            let saleEnd = formatIsoDate(tc.saleEndAt) || formatIsoDate(studioData.endAt) || new Date(Date.now() + 86400000 * 30).toISOString();
+            if (new Date(saleStart).getTime() >= new Date(saleEnd).getTime()) {
+              saleEnd = new Date(new Date(saleStart).getTime() + 7 * 24 * 60 * 60 * 1000).toISOString();
+            }
+
             await createCategoryMutation.mutateAsync({
               eventId: createdEventId,
               payload: {
-                name: tc.name,
-                description: `${tc.section || 'General Area'} (${tc.posture || 'DUDUK'}) - Perks: ${tc.perks || 'Akses'}`,
-                price: tc.price,
-                capacity: tc.capacity,
+                name: tc.name.trim(),
+                description: `${tc.section || 'General Area'} (${tc.posture || 'DUDUK'}) - Perks: ${tc.perks || tc.whatsIncluded || 'Akses'}`,
+                price: Math.max(0, Number(tc.price) || 0),
+                capacity: Math.max(1, Number(tc.capacity) || 1),
                 isRefundable: tc.isRefundable ?? false,
                 whatsIncluded: tc.whatsIncluded || tc.perks || 'Akses masuk event',
-                saleStartAt: formatIsoDate(tc.saleStartAt) || formatIsoDate(studioData.startAt),
-                saleEndAt: formatIsoDate(tc.saleEndAt) || formatIsoDate(studioData.endAt),
+                saleStartAt: saleStart,
+                saleEndAt: saleEnd,
               },
             });
           } catch (e) {
@@ -674,14 +964,21 @@ export const OrganizerDashboardPage = () => {
         }
 
         // Batch create schedules
+        const baseDate = studioData.startAt ? studioData.startAt.split('T')[0] : new Date().toISOString().split('T')[0];
         for (const sc of studioData.schedules) {
           try {
+            const schedStartIso = toFullIsoTime(sc.startTime, `${baseDate}T18:00:00.000Z`);
+            let schedEndIso = toFullIsoTime(sc.endTime, `${baseDate}T21:00:00.000Z`);
+            if (new Date(schedEndIso).getTime() <= new Date(schedStartIso).getTime()) {
+              schedEndIso = new Date(new Date(schedStartIso).getTime() + 60 * 60 * 1000).toISOString();
+            }
+
             await createScheduleMutation.mutateAsync({
               eventId: createdEventId,
               payload: {
-                name: sc.name,
-                startTime: sc.startTime || studioData.startAt,
-                endTime: sc.endTime || studioData.endAt,
+                name: sc.name.trim() || 'Sesi Acara',
+                startTime: schedStartIso,
+                endTime: schedEndIso,
               },
             });
           } catch (e) {
@@ -689,17 +986,37 @@ export const OrganizerDashboardPage = () => {
           }
         }
 
-        // Batch register gates
+        // Batch register gates and staff
         for (const gt of studioData.gates) {
           try {
-            await registerGateMutation.mutateAsync({
+            const createdGate = await organizerService.registerGate({
               eventId: createdEventId,
-              name: gt.name,
-              location: gt.location,
-              accessCode: gt.accessCode,
-              scanStartTime: gt.scanStartTime,
-              scanEndTime: gt.scanEndTime,
+              name: gt.name.trim(),
+              location: gt.location || 'Area Entrance Acara',
+              accessCode: gt.accessCode || `GATE-${gt.name.trim().toUpperCase().replace(/[^A-Z0-9]/g, '-').slice(0, 10)}-${Math.floor(100 + Math.random() * 900)}`,
+              currentStaffName: gt.staffName || 'Staff Scanner Gate',
+              staffPhone: gt.staffPhone || '08123456789',
+              scanStartTime: gt.scanStartTime || '16:00',
+              scanEndTime: gt.scanEndTime || '23:00',
             });
+            const newGateId = (createdGate as any)?.id;
+            if (newGateId && gt.staffName && gt.staffName.trim()) {
+              const sanitizedName = gt.staffName.trim().toLowerCase().replace(/[^a-z0-9]/g, '') || 'staff';
+              const staffCode = `STF-${Math.floor(1000 + Math.random() * 9000)}`;
+              const staffEmail = `${sanitizedName}.${newGateId.slice(0, 6)}@ramaikan.com`;
+              try {
+                await organizerService.createOrganizerStaff({
+                  name: gt.staffName.trim(),
+                  email: staffEmail,
+                  password: 'password123',
+                  staffCode: staffCode,
+                  position: 'Petugas Scanner Gate',
+                  gateId: newGateId,
+                });
+              } catch (staffErr) {
+                console.warn('Error creating staff for new event gate:', staffErr);
+              }
+            }
           } catch (e) {
             console.error('Error creating gate:', e);
           }
@@ -714,9 +1031,14 @@ export const OrganizerDashboardPage = () => {
         }
 
         await queryClient.invalidateQueries({ queryKey: ['organizer-events'] });
+        await queryClient.invalidateQueries({ queryKey: ['organizer-event', createdEventId] });
+        await queryClient.invalidateQueries({ queryKey: ['events'] });
         await queryClient.invalidateQueries({ queryKey: ['event-categories', createdEventId] });
         await queryClient.invalidateQueries({ queryKey: ['event-schedules', createdEventId] });
+        await queryClient.invalidateQueries({ queryKey: ['event-gates'] });
         await queryClient.invalidateQueries({ queryKey: ['event-gates', createdEventId] });
+        await queryClient.invalidateQueries({ queryKey: ['organizer-staffs'] });
+        await queryClient.invalidateQueries({ queryKey: ['event-seats'] });
         await refetchEvents();
       }
     }
@@ -810,19 +1132,91 @@ export const OrganizerDashboardPage = () => {
     });
   };
 
+  const handleOpenEditCategory = (cat: any) => {
+    setEditingCategory(cat);
+    setEditCatName(cat.name || '');
+    setEditCatDesc(cat.description || '');
+    setEditCatPrice(cat.price ?? 0);
+    setEditCatCapacity(cat.capacity ?? 100);
+    setEditCatIsRefundable(cat.isRefundable ?? false);
+    setEditCatWhatsIncluded(cat.whatsIncluded || '');
+    setEditCatSaleStart(cat.saleStartAt ? new Date(cat.saleStartAt).toISOString().slice(0, 16) : getDefaultStartAt());
+    setEditCatSaleEnd(cat.saleEndAt ? new Date(cat.saleEndAt).toISOString().slice(0, 16) : getDefaultEndAt());
+    setShowEditCategoryModal(true);
+  };
+
+  const handleUpdateCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeEventId || !editingCategory) return;
+    try {
+      await updateCategoryMutation.mutateAsync({
+        eventId: activeEventId,
+        categoryId: editingCategory.id,
+        payload: {
+          name: editCatName.trim(),
+          description: editCatDesc.trim(),
+          price: Number(editCatPrice),
+          capacity: Number(editCatCapacity),
+          isRefundable: editCatIsRefundable,
+          whatsIncluded: editCatWhatsIncluded.trim(),
+          saleStartAt: editCatSaleStart ? new Date(editCatSaleStart).toISOString() : undefined,
+          saleEndAt: editCatSaleEnd ? new Date(editCatSaleEnd).toISOString() : undefined,
+        },
+      });
+      setShowEditCategoryModal(false);
+      setEditingCategory(null);
+      await queryClient.invalidateQueries({ queryKey: ['event-categories', activeEventId] });
+      await queryClient.invalidateQueries({ queryKey: ['event-sales', activeEventId] });
+      alert('Kategori tiket berhasil diperbarui!');
+    } catch (err: any) {
+      alert('Gagal memperbarui kategori tiket: ' + (err.response?.data?.error?.message || err.message));
+    }
+  };
+
+  const handleOpenEditSchedule = (sched: any) => {
+    setEditingSchedule(sched);
+    setEditSchedName(sched.name || '');
+    setEditSchedStart(sched.startTime ? new Date(sched.startTime).toISOString().slice(0, 16) : getDefaultStartAt());
+    setEditSchedEnd(sched.endTime ? new Date(sched.endTime).toISOString().slice(0, 16) : getDefaultEndAt());
+    setShowEditScheduleModal(true);
+  };
+
+  const handleUpdateSchedule = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeEventId || !editingSchedule) return;
+    try {
+      await updateScheduleMutation.mutateAsync({
+        eventId: activeEventId,
+        scheduleId: editingSchedule.id,
+        payload: {
+          name: editSchedName.trim(),
+          startTime: editSchedStart ? new Date(editSchedStart).toISOString() : undefined,
+          endTime: editSchedEnd ? new Date(editSchedEnd).toISOString() : undefined,
+        },
+      });
+      setShowEditScheduleModal(false);
+      setEditingSchedule(null);
+      await queryClient.invalidateQueries({ queryKey: ['event-schedules', activeEventId] });
+      alert('Jadwal sesi rundown berhasil diperbarui!');
+    } catch (err: any) {
+      alert('Gagal memperbarui jadwal: ' + (err.response?.data?.error?.message || err.message));
+    }
+  };
+
   const handleBulkCreateSeats = (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeEventId) {
       alert('Silakan pilih event terlebih dahulu.');
       return;
     }
-    if (!bulkSeatMapId) {
-      alert('Silakan pilih Denah Venue. Jika belum ada denah venue, buat template denah di menu Master Venue.');
-      return;
-    }
     if (!bulkCatId) {
       alert('Silakan pilih Kategori Tiket untuk dihubungkan ke kursi penonton.');
       return;
+    }
+
+    let targetSeatMapId = bulkSeatMapId;
+    if (!targetSeatMapId && venueSeatMaps && venueSeatMaps.length > 0) {
+      targetSeatMapId = venueSeatMaps[0].id;
     }
 
     const seats = Array.from({ length: Number(bulkCount) }, (_, i) => ({
@@ -835,12 +1229,17 @@ export const OrganizerDashboardPage = () => {
     bulkCreateSeatsMutation.mutate({
       eventId: activeEventId,
       payload: {
-        seatMapId: bulkSeatMapId,
+        seatMapId: targetSeatMapId || '',
         seats,
       },
     }, {
       onSuccess: () => {
         setShowBulkSeatsModal(false);
+        queryClient.invalidateQueries({ queryKey: ['event-seats', activeEventId] });
+        alert(`Berhasil generate ${bulkCount} kursi untuk baris ${bulkRow}!`);
+      },
+      onError: (err: any) => {
+        alert('Gagal generate kursi: ' + (err?.response?.data?.error?.message || err.message));
       },
     });
   };
@@ -862,6 +1261,7 @@ export const OrganizerDashboardPage = () => {
         eventId: activeEventId,
         name: gateName.trim(),
         location: gateLocation.trim() || 'Pintu Masuk Utama',
+        currentStaffName: gateStaffName.trim() || undefined,
         scanStartTime: gateScanStartTime,
         scanEndTime: gateScanEndTime,
       });
@@ -924,6 +1324,10 @@ export const OrganizerDashboardPage = () => {
           setShowVendorModal(false);
           setVendorName('');
           setVendorEmail('');
+          alert('Tenant Vendor berhasil didaftarkan dan dihubungkan!');
+        },
+        onError: (err: any) => {
+          alert(err?.response?.data?.message || err?.message || 'Gagal mendaftarkan vendor');
         },
       }
     );
@@ -966,6 +1370,17 @@ export const OrganizerDashboardPage = () => {
   const totalEventsCount = eventsData?.pagination?.totalItems ?? events.length;
   const totalVenuesCount = venuesData?.pagination?.totalItems ?? venues.length;
 
+  const pendingVendorApplicationsCount = useMemo(() => {
+    return (eventVendorsData || []).filter((ev: any) => ev.type === 'APPLICATION' && ev.status === 'PENDING').length;
+  }, [eventVendorsData]);
+
+  const totalVendorsCount = useMemo(() => {
+    if (pendingVendorApplicationsCount > 0) return pendingVendorApplicationsCount;
+    return (eventVendorsData && eventVendorsData.length > 0)
+      ? eventVendorsData.length
+      : ((vendorsData || []).length || 0);
+  }, [pendingVendorApplicationsCount, eventVendorsData, vendorsData]);
+
   // Navigation Items for the unified Organizer Sidebar
   const organizerNavItems = [
     { id: 'overview', label: 'Ringkasan', icon: LayoutDashboard, count: attendeesData?.pagination?.totalItems ?? (attendeesData?.data || []).length },
@@ -973,15 +1388,21 @@ export const OrganizerDashboardPage = () => {
     { id: 'tickets', label: 'Tiket, Kursi & Jadwal', icon: Ticket, count: (categoriesData || []).length },
     { id: 'venues', label: 'Venue & Denah', icon: Building2, count: totalVenuesCount },
     { id: 'gates', label: 'Pintu & Staff Gate', icon: Shield, count: (gatesData || []).length + (staffsData || []).length },
-    { id: 'vendors', label: 'Tenant Vendor', icon: Store, count: (vendorsData || []).length },
-    { id: 'payouts', label: 'Pencairan Dana', icon: DollarSign, count: payoutsData?.pagination?.totalItems ?? (payoutsData?.data || []).length },
+    {
+      id: 'vendors',
+      label: 'Tenant Vendor',
+      icon: Store,
+      count: totalVendorsCount,
+      isPendingAlert: pendingVendorApplicationsCount > 0,
+    },
+    { id: 'payouts', label: '🔒 Pencairan Dana', icon: DollarSign },
   ];
 
   return (
-    <div className="flex min-h-screen w-full relative bg-[#faf6ee] text-[#2c1710] dark:bg-[#140709] dark:text-[#fff8eb]">
+    <div className="flex min-h-screen w-full relative bg-transparent text-[#2c1710] dark:text-[#fff8eb]">
       {/* Left Full-Height Sidebar: Fixed edge-to-edge from top to bottom (lurus dari atas sampai bawah, nempel pinggir) */}
       <aside
-        className={`fixed inset-y-0 left-0 h-screen z-30 shrink-0 border-r border-[#ebdcc4] dark:border-[#381015] bg-[#fffdfa]/95 dark:bg-[#1a0a0d]/95 backdrop-blur-xl transition-all duration-300 hidden lg:flex flex-col justify-between shadow-xs ${
+        className={`fixed inset-y-0 left-0 h-screen z-30 shrink-0 border-r border-[#ebdcc4] dark:border-[#381015] bg-[#fffdfa]/90 dark:bg-[#1a0a0d]/90 backdrop-blur-2xl transition-all duration-300 hidden lg:flex flex-col justify-between shadow-xs ${
           isSidebarExpanded ? 'w-64 xl:w-72' : 'w-20'
         }`}
       >
@@ -1054,7 +1475,11 @@ export const OrganizerDashboardPage = () => {
                     <div className="relative shrink-0 flex items-center justify-center">
                       <Icon className={`h-4.5 w-4.5 shrink-0 transition-transform ${isActive ? 'scale-110' : 'group-hover:scale-110'}`} />
                       {!isSidebarExpanded && item.count !== undefined && item.count > 0 && (
-                        <span className="absolute -top-1.5 -right-2 flex h-4 min-w-4 px-1 items-center justify-center rounded-full bg-gradient-to-r from-red-600 to-amber-500 text-[9px] font-black text-white shadow-xs">
+                        <span className={`absolute -top-1.5 -right-2 flex h-4 min-w-4 px-1 items-center justify-center rounded-full ${
+                          item.isPendingAlert
+                            ? 'bg-red-600 animate-pulse ring-2 ring-red-400'
+                            : 'bg-gradient-to-r from-red-600 to-amber-500'
+                        } text-[9px] font-black text-white shadow-xs`}>
                           {item.count > 99 ? '99+' : item.count}
                         </span>
                       )}
@@ -1067,11 +1492,13 @@ export const OrganizerDashboardPage = () => {
                   {/* Badge */}
                   {isSidebarExpanded && item.count !== undefined && item.count > 0 && (
                     <span className={`rounded-full px-2 py-0.5 text-[10px] font-black shrink-0 ${
-                      isActive
-                        ? 'bg-white/20 text-white'
-                        : 'bg-[#ebdcc4]/60 text-[#5a3825] dark:bg-[#381015] dark:text-[#decbaa]'
+                      item.isPendingAlert
+                        ? 'bg-red-600 text-white animate-pulse shadow-xs shadow-red-500/50 ring-2 ring-red-400 dark:ring-red-900'
+                        : isActive
+                          ? 'bg-white/20 text-white'
+                          : 'bg-[#ebdcc4]/60 text-[#5a3825] dark:bg-[#381015] dark:text-[#decbaa]'
                     }`}>
-                      {item.count}
+                      {item.isPendingAlert ? `🔴 ${item.count} Baru` : item.count}
                     </span>
                   )}
 
@@ -1115,18 +1542,18 @@ export const OrganizerDashboardPage = () => {
           <div className="relative group">
             <button
               type="button"
-              onClick={() => setShowPayoutModal(true)}
-              title="Tarik Saldo (Payout)"
+              onClick={() => setActiveTab('payouts')}
+              title="🔒 Pencairan Dana (Segera Hadir)"
               className={`flex w-full items-center ${
                 isSidebarExpanded ? 'justify-center space-x-2 px-3.5 py-2' : 'justify-center p-2'
-              } rounded-xl border border-emerald-300 bg-emerald-50 text-xs font-black text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 active:scale-95 cursor-pointer`}
+              } rounded-xl border border-amber-300 bg-amber-50 text-xs font-black text-amber-800 transition hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300 active:scale-95 cursor-pointer`}
             >
               <DollarSign className="h-4 w-4 shrink-0" />
-              {isSidebarExpanded && <span>Tarik Saldo</span>}
+              {isSidebarExpanded && <span>🔒 Pencairan Dana</span>}
             </button>
             {!isSidebarExpanded && (
-              <div className="pointer-events-none absolute left-full ml-3.5 top-1/2 -translate-y-1/2 z-50 whitespace-nowrap rounded-xl bg-[#2c1710] px-3 py-1.5 text-xs font-black text-white shadow-2xl opacity-0 invisible transition-all duration-200 group-hover:opacity-100 group-hover:visible dark:bg-[#fff8eb] dark:text-[#2c1710] border border-emerald-500/30">
-                Tarik Saldo (Payout)
+              <div className="pointer-events-none absolute left-full ml-3.5 top-1/2 -translate-y-1/2 z-50 whitespace-nowrap rounded-xl bg-[#2c1710] px-3 py-1.5 text-xs font-black text-white shadow-2xl opacity-0 invisible transition-all duration-200 group-hover:opacity-100 group-hover:visible dark:bg-[#fff8eb] dark:text-[#2c1710] border border-amber-500/30">
+                🔒 Pencairan Dana (Segera Hadir)
               </div>
             )}
           </div>
@@ -1154,7 +1581,7 @@ export const OrganizerDashboardPage = () => {
       {isSidebarExpanded && (
         <div
           onClick={() => setIsSidebarExpanded(false)}
-          className="fixed inset-0 z-40 bg-[#140709]/35 dark:bg-black/55 backdrop-blur-md transition-all duration-300 animate-fadeIn cursor-pointer lg:hidden"
+          className="fixed inset-0 z-40 bg-[#140709]/35 dark:bg-[#140709]/80 backdrop-blur-md transition-all duration-300 animate-fadeIn cursor-pointer lg:hidden"
           aria-label="Tutup Menu Keterangan"
         />
       )}
@@ -1215,11 +1642,13 @@ export const OrganizerDashboardPage = () => {
                   </div>
                   {item.count !== undefined && item.count > 0 && (
                     <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${
-                      isActive
-                        ? 'bg-white/20 text-white'
-                        : 'bg-[#ebdcc4]/60 text-[#5a3825] dark:bg-[#381015] dark:text-[#decbaa]'
+                      item.isPendingAlert
+                        ? 'bg-red-600 text-white animate-pulse ring-2 ring-red-400'
+                        : isActive
+                          ? 'bg-white/20 text-white'
+                          : 'bg-[#ebdcc4]/60 text-[#5a3825] dark:bg-[#381015] dark:text-[#decbaa]'
                     }`}>
-                      {item.count}
+                      {item.isPendingAlert ? `🔴 ${item.count} Baru` : item.count}
                     </span>
                   )}
                 </button>
@@ -1243,13 +1672,13 @@ export const OrganizerDashboardPage = () => {
           <button
             type="button"
             onClick={() => {
-              setShowPayoutModal(true);
+              setActiveTab('payouts');
               setIsSidebarExpanded(false);
             }}
-            className="flex w-full items-center justify-center space-x-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-black text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 active:scale-95 cursor-pointer"
+            className="flex w-full items-center justify-center space-x-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-black text-amber-800 transition hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300 active:scale-95 cursor-pointer"
           >
             <DollarSign className="h-4 w-4" />
-            <span>Tarik Saldo (Payout)</span>
+            <span>🔒 Pencairan Dana (Segera)</span>
           </button>
           <Link
             to="/settings"
@@ -1272,15 +1701,20 @@ export const OrganizerDashboardPage = () => {
         <header className="sticky top-0 z-20 h-16 border-b border-[#ebdcc4]/80 bg-[#fffdfa]/85 dark:border-[#381015]/80 dark:bg-[#1a0a0d]/85 backdrop-blur-xl flex items-center justify-between px-4 sm:px-6 lg:px-8">
           <div className="flex items-center space-x-3 truncate">
             {/* Mobile Hamburger to trigger Drawer */}
-            <button
-              type="button"
-              onClick={() => setIsSidebarExpanded(true)}
-              title="Buka Menu Operasional"
-              aria-label="Buka Menu"
-              className="lg:hidden flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] shadow-xs hover:bg-[#f7edd9] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] transition active:scale-95 cursor-pointer"
-            >
-              <Menu className="h-4.5 w-4.5" />
-            </button>
+            <div className="relative lg:hidden">
+              <button
+                type="button"
+                onClick={() => setIsSidebarExpanded(true)}
+                title="Buka Menu Operasional"
+                aria-label="Buka Menu"
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#ebdcc4] bg-[#fffdf8] text-[#5a3825] shadow-xs hover:bg-[#f7edd9] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] transition active:scale-95 cursor-pointer"
+              >
+                <Menu className="h-4.5 w-4.5" />
+              </button>
+              {pendingVendorApplicationsCount > 0 && (
+                <span className="absolute -top-1 -right-1 flex h-3 w-3 rounded-full bg-red-600 ring-2 ring-white dark:ring-[#1a0a0d] animate-pulse" />
+              )}
+            </div>
             <div className="flex items-center space-x-2 truncate">
               <span className="hidden sm:inline-flex rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-black text-amber-800 dark:text-amber-300">
                 🏢 Portal Organizer
@@ -1365,17 +1799,17 @@ export const OrganizerDashboardPage = () => {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   onClick={handleOpenCreateStudio}
-                  className="flex items-center space-x-1.5 rounded-2xl bg-white px-4 py-2.5 text-xs font-black text-red-600 shadow-md transition hover:bg-amber-50 cursor-pointer"
+                  className="flex items-center space-x-1.5 rounded-2xl bg-white dark:bg-[#fffdf8] px-4 py-2.5 text-xs font-black text-red-600 shadow-md transition hover:bg-amber-50 cursor-pointer"
                 >
                   <Plus className="h-4 w-4" />
                   <span>Buat Event Baru</span>
                 </button>
                 <button
-                  onClick={() => setShowPayoutModal(true)}
+                  onClick={() => setActiveTab('payouts')}
                   className="flex items-center space-x-1.5 rounded-2xl bg-red-950/40 px-4 py-2.5 text-xs font-black text-amber-200 backdrop-blur-md transition hover:bg-red-950/60 cursor-pointer"
                 >
                   <DollarSign className="h-4 w-4" />
-                  <span>Ajukan Payout</span>
+                  <span>🔒 Pencairan Dana</span>
                 </button>
               </div>
             </div>
@@ -1450,16 +1884,26 @@ export const OrganizerDashboardPage = () => {
                   <span className="text-[10px] font-black uppercase tracking-wider text-red-600 dark:text-rose-400 bg-red-500/10 px-2 py-0.5 rounded-md">
                     Event yang Sedang Dikelola
                   </span>
-                  <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
+                  <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider border ${
                     activeEvent.status === 'PUBLISHED'
-                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/90 dark:text-emerald-300'
+                      ? (activeEvent.isVerified
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/90 dark:text-emerald-300 border-emerald-300/40'
+                          : 'bg-amber-100 text-amber-900 dark:bg-amber-950/90 dark:text-amber-300 border-amber-400')
+                      : activeEvent.status === 'PENDING_REVIEW'
+                      ? 'bg-amber-100 text-amber-900 border border-amber-400 dark:bg-amber-950/90 dark:text-amber-300'
                       : activeEvent.status === 'COMPLETED'
-                      ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/90 dark:text-blue-300'
+                      ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/90 dark:text-blue-300 border-blue-300/40'
                       : activeEvent.status === 'CANCELLED'
-                      ? 'bg-red-100 text-red-800 dark:bg-red-950/90 dark:text-red-300'
-                      : 'bg-amber-100 text-amber-800 dark:bg-amber-950/90 dark:text-amber-300'
+                      ? 'bg-red-100 text-red-800 dark:bg-red-950/90 dark:text-red-300 border-red-300/40'
+                      : 'bg-neutral-100 text-neutral-800 dark:bg-[#200c10] dark:text-[#decbaa] border-neutral-300'
                   }`}>
-                    {activeEvent.status}
+                    {activeEvent.status === 'PUBLISHED'
+                      ? (activeEvent.isVerified ? '🛡️ Terverifikasi Resmi' : '⚡ Terbit (Belum Terverifikasi)')
+                      : activeEvent.status === 'PENDING_REVIEW'
+                      ? '⏳ Menunggu Review Admin (PENDING)'
+                      : activeEvent.status === 'DRAFT'
+                      ? '💾 DRAFT'
+                      : activeEvent.status}
                   </span>
                 </div>
                 <h3 className="text-base sm:text-lg font-black text-[#2c1710] dark:text-[#fff8eb] truncate">
@@ -1496,13 +1940,78 @@ export const OrganizerDashboardPage = () => {
                 >
                   {events.map((e) => (
                     <option key={e.id} value={e.id}>
-                      {e.title} ({e.status})
+                      {e.title} ({e.status === 'PUBLISHED' ? (e.isVerified ? 'Terverifikasi' : 'Terbit-Unverified') : e.status})
                     </option>
                   ))}
                 </select>
               </div>
 
-              <div className="flex items-center gap-1.5 pt-3 sm:pt-4">
+              <div className="flex flex-wrap items-center gap-1.5 pt-3 sm:pt-4">
+                {(activeEvent.status === 'DRAFT' || activeEvent.status === 'PENDING_REVIEW') && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmModalConfig({
+                        isOpen: true,
+                        title: 'Publikasikan Event ke Publik',
+                        description: `Event "${activeEvent.title}" akan langsung DITERBITKAN ke publik tanpa menunggu ACC Superadmin. Status event akan menjadi "Terbit (Belum Terverifikasi)". Anda tetap dapat mengajukan verifikasi ke Superadmin kapan saja.`,
+                        expectedPhrase: `saya yakin publikasikan event "${activeEvent.title}"`,
+                        confirmButtonLabel: '⚡ Publikasikan Sekarang',
+                        variant: 'warning',
+                        onConfirm: async () => {
+                          try {
+                            await updateEventMutation.mutateAsync({
+                              eventId: activeEvent.id,
+                              payload: { status: 'PUBLISHED' },
+                            });
+                            setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
+                            refetchEvents();
+                            alert(`⚡ Event "${activeEvent.title}" berhasil dipublikasikan langsung!`);
+                          } catch (err: any) {
+                            alert(err?.response?.data?.error?.message || err.message || 'Gagal mempublikasikan event');
+                          }
+                        },
+                      });
+                    }}
+                    className="flex items-center gap-1 rounded-xl bg-amber-500 hover:bg-amber-600 px-3 py-2 text-xs font-black text-white shadow-xs transition cursor-pointer"
+                    title="Publikasikan event langsung ke publik tanpa menunggu ACC admin"
+                  >
+                    <Zap className="h-3.5 w-3.5 fill-white" />
+                    <span>⚡ Publikasikan</span>
+                  </button>
+                )}
+
+                {!activeEvent.isVerified && activeEvent.status !== 'PENDING_REVIEW' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmModalConfig({
+                        isOpen: true,
+                        title: 'Ajukan Verifikasi ke Superadmin',
+                        description: `Event "${activeEvent.title}" akan diajukan ke Superadmin untuk verifikasi resmi. Setelah di-ACC, event Anda akan mendapatkan status "Terverifikasi Resmi" (Verified).`,
+                        expectedPhrase: `saya yakin ajukan review event "${activeEvent.title}"`,
+                        confirmButtonLabel: '🛡️ Ajukan Verifikasi',
+                        variant: 'primary',
+                        onConfirm: async () => {
+                          try {
+                            await organizerService.requestEventReview(activeEvent.id);
+                            refetchEvents();
+                            setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
+                            alert(`Event "${activeEvent.title}" berhasil diajukan ke Superadmin untuk verifikasi resmi!`);
+                          } catch (err: any) {
+                            alert(err?.response?.data?.error?.message || err.message || 'Gagal mengajukan review');
+                          }
+                        },
+                      });
+                    }}
+                    className="flex items-center gap-1 rounded-xl border border-blue-300/80 bg-blue-50 hover:bg-blue-100 text-blue-700 dark:border-blue-800/60 dark:bg-blue-950/50 dark:text-blue-300 px-3 py-2 text-xs font-bold shadow-xs transition cursor-pointer"
+                    title="Ajukan ke Superadmin agar mendapatkan status Verified"
+                  >
+                    <Shield className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                    <span>🛡️ Ajukan Verifikasi</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => setActiveTab('tickets')}
@@ -1537,55 +2046,144 @@ export const OrganizerDashboardPage = () => {
 
       {/* TAB 1: OVERVIEW / RINGKASAN */}
       {activeTab === 'overview' && (
-        <div className="space-y-6">
-          {/* 4 Metric Cards */}
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-2">
-              <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa]">
-                <span className="text-xs font-bold uppercase tracking-wider">Total Event Saya</span>
-                <Calendar className="h-5 w-5 text-amber-500" />
+        <div className="space-y-6 animate-fadeIn">
+          {/* Executive Organizer Command Banner */}
+          <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 p-6 sm:p-7 text-white shadow-xl shadow-red-500/15 border border-red-500/20">
+            <div className="absolute -right-10 -bottom-10 h-56 w-56 rounded-full bg-white/10 blur-2xl pointer-events-none" />
+            <div className="absolute right-36 -top-12 h-36 w-36 rounded-full bg-amber-300/20 blur-xl pointer-events-none" />
+
+            <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-1.5">
+                <div className="flex items-center space-x-2.5">
+                  <span className="rounded-full bg-white/20 px-3 py-0.5 text-xs font-black uppercase tracking-wider backdrop-blur-md">
+                    🎪 Command Center Promotor
+                  </span>
+                  <span className="text-xs text-white/80">· Manajemen Event & Tiket Terpadu</span>
+                </div>
+                <h1 className="text-2xl sm:text-3xl font-black tracking-tight">
+                  Ringkasan Eksekutif Promotor
+                </h1>
+                <p className="text-xs sm:text-sm text-white/90 max-w-2xl leading-relaxed">
+                  Pantau penjualan tiket real-time, tingkat okupansi kursi arena, presensi check-in gate scanner, dan koordinasi operasional seluruh event Anda.
+                </p>
               </div>
-              <p className="text-3xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('events')}
+                  className="flex items-center space-x-1.5 rounded-2xl bg-white dark:bg-[#fffdf8] px-4 py-2.5 text-xs font-black text-red-700 shadow-md transition hover:bg-rose-50 hover:scale-[1.02] active:scale-95 cursor-pointer"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Kelola Event</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('tickets')}
+                  className="flex items-center space-x-1.5 rounded-2xl bg-white/20 px-4 py-2.5 text-xs font-bold text-white backdrop-blur-md transition hover:bg-white/30 active:scale-95 cursor-pointer"
+                >
+                  <Ticket className="h-4 w-4" />
+                  <span>Katalog Tiket</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('gates')}
+                  className="flex items-center space-x-1.5 rounded-2xl bg-white/20 px-4 py-2.5 text-xs font-bold text-white backdrop-blur-md transition hover:bg-white/30 active:scale-95 cursor-pointer"
+                >
+                  <Shield className="h-4 w-4" />
+                  <span>Staf Gate</span>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Entitlement & Subscription Quota Dashboard */}
+          <UsageDashboardCard
+            accountType="organizer"
+            accountName={user?.name}
+            email={user?.email}
+          />
+
+          {/* 4 Premium Metric Cards */}
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {/* Card 1: Total Events */}
+            <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-2 hover:-translate-y-1 hover:shadow-lg transition-all duration-300 relative overflow-hidden group">
+              <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa]">
+                <span className="text-xs font-extrabold uppercase tracking-wider">Total Event Saya</span>
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-amber-500 to-yellow-400 text-white shadow-xs group-hover:scale-110 transition-transform">
+                  <Calendar className="h-4 w-4" />
+                </div>
+              </div>
+              <p className="text-3xl font-black text-[#2c1710] dark:text-[#fff8eb] tracking-tight">
                 {totalEventsCount}
               </p>
-              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Event di bawah akun organizer</p>
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Event di bawah akun</span>
+                <span className="rounded-full bg-amber-100 dark:bg-amber-950/80 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:text-amber-300">
+                  {events.filter((e) => e.status === 'PUBLISHED').length} Tayang
+                </span>
+              </div>
             </div>
 
-            <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-2">
+            {/* Card 2: Tickets Sold */}
+            <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-2 hover:-translate-y-1 hover:shadow-lg transition-all duration-300 relative overflow-hidden group">
               <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa]">
-                <span className="text-xs font-bold uppercase tracking-wider">Tiket Terjual</span>
-                <Ticket className="h-5 w-5 text-rose-500" />
+                <span className="text-xs font-extrabold uppercase tracking-wider">Tiket Terjual</span>
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-rose-500 to-red-600 text-white shadow-xs group-hover:scale-110 transition-transform">
+                  <Ticket className="h-4 w-4" />
+                </div>
               </div>
-              <p className="text-3xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+              <p className="text-3xl font-black text-[#2c1710] dark:text-[#fff8eb] tracking-tight">
                 {ticketsSoldOverall.toLocaleString('id-ID')}
               </p>
-              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                Kapasitas: {targetCapacityOverall.toLocaleString('id-ID')} kursi
-              </p>
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                  Target: {targetCapacityOverall.toLocaleString('id-ID')} kursi
+                </span>
+                <span className="rounded-full bg-rose-100 dark:bg-rose-950/80 px-2 py-0.5 text-[10px] font-bold text-rose-800 dark:text-rose-300">
+                  {targetCapacityOverall > 0 ? ((ticketsSoldOverall / targetCapacityOverall) * 100).toFixed(0) : 0}% Okupansi
+                </span>
+              </div>
             </div>
 
-            <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-2">
+            {/* Card 3: Ticket Revenue */}
+            <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-2 hover:-translate-y-1 hover:shadow-lg transition-all duration-300 relative overflow-hidden group">
               <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa]">
-                <span className="text-xs font-bold uppercase tracking-wider">Total Pendapatan Tiket</span>
-                <DollarSign className="h-5 w-5 text-emerald-500" />
+                <span className="text-xs font-extrabold uppercase tracking-wider">Total Pendapatan</span>
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-emerald-500 to-teal-600 text-white shadow-xs group-hover:scale-110 transition-transform">
+                  <DollarSign className="h-4 w-4" />
+                </div>
               </div>
-              <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400">
+              <p className="text-2xl sm:text-3xl font-black text-emerald-600 dark:text-emerald-400 tracking-tight">
                 {formatCurrency(totalSalesOverall)}
               </p>
-              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Gross revenue tiket lunas</p>
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Gross revenue tiket lunas</span>
+                <span className="rounded-full bg-emerald-100 dark:bg-emerald-950/80 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:text-emerald-300">
+                  Real-time
+                </span>
+              </div>
             </div>
 
-            <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-2">
+            {/* Card 4: Attendees */}
+            <div className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-2 hover:-translate-y-1 hover:shadow-lg transition-all duration-300 relative overflow-hidden group">
               <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa]">
-                <span className="text-xs font-bold uppercase tracking-wider">Pengunjung Hadir</span>
-                <Users className="h-5 w-5 text-indigo-500" />
+                <span className="text-xs font-extrabold uppercase tracking-wider">Pengunjung Hadir</span>
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-indigo-500 to-blue-600 text-white shadow-xs group-hover:scale-110 transition-transform">
+                  <Users className="h-4 w-4" />
+                </div>
               </div>
-              <p className="text-3xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+              <p className="text-3xl font-black text-[#2c1710] dark:text-[#fff8eb] tracking-tight">
                 {totalAttendeesOverall.toLocaleString('id-ID')}
               </p>
-              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                Check-in: {(analytics?.checkInPercentage ?? 0).toFixed(1)}%
-              </p>
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                  Check-in: {(analytics?.checkInPercentage ?? 0).toFixed(1)}%
+                </span>
+                <span className="rounded-full bg-indigo-100 dark:bg-indigo-950/80 px-2 py-0.5 text-[10px] font-bold text-indigo-800 dark:text-indigo-300">
+                  Gate Scanner
+                </span>
+              </div>
             </div>
           </div>
 
@@ -1755,13 +2353,16 @@ export const OrganizerDashboardPage = () => {
                           }) + ' WIB'
                         : '-';
                       const validatedAtStr = att.validatedAt
-                        ? new Date(att.validatedAt).toLocaleTimeString('id-ID', {
+                        ? new Date(att.validatedAt).toLocaleDateString('id-ID', {
+                            day: 'numeric',
+                            month: 'short',
+                            year: 'numeric',
                             hour: '2-digit',
                             minute: '2-digit',
                             second: '2-digit',
                           }) + ' WIB'
                         : att.status === 'USED'
-                        ? '18:45:12 WIB'
+                        ? '13 Sep 2026, 18:45:12 WIB'
                         : '-';
 
                       return (
@@ -1799,7 +2400,7 @@ export const OrganizerDashboardPage = () => {
                           </td>
                           <td className="p-3.5 space-y-0.5">
                             <p className="font-semibold text-[#2c1710] dark:text-[#fff8eb]">{categoryName}</p>
-                            <span className="inline-block text-[10px] px-1.5 py-0.2 rounded bg-neutral-200 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300">
+                            <span className="inline-block text-[10px] px-1.5 py-0.2 rounded bg-neutral-200 dark:bg-[#200c10] text-neutral-700 dark:text-neutral-300">
                               {sessionName}
                             </span>
                             {whatsIncluded !== '-' && (
@@ -1817,7 +2418,7 @@ export const OrganizerDashboardPage = () => {
                                 Bisa Refund
                               </span>
                             ) : (
-                              <span className="inline-block rounded-full bg-neutral-100 dark:bg-neutral-800 px-2 py-0.2 text-[9px] font-bold text-neutral-600 dark:text-neutral-400">
+                              <span className="inline-block rounded-full bg-neutral-100 dark:bg-[#200c10] px-2 py-0.2 text-[9px] font-bold text-neutral-600 dark:text-neutral-400">
                                 Non-Refund
                               </span>
                             )}
@@ -1977,29 +2578,41 @@ export const OrganizerDashboardPage = () => {
                             </p>
                           </td>
                           <td className="p-4">
-                            <span
-                              className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider ${
-                                event.status === 'PUBLISHED'
-                                  ? (event.isVerified
-                                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300/40'
-                                      : 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300 border border-amber-400')
-                                  : event.status === 'PENDING_REVIEW'
-                                  ? 'bg-amber-100 text-amber-900 border border-amber-400 dark:bg-amber-950 dark:text-amber-300'
-                                  : event.status === 'COMPLETED'
-                                  ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 border border-blue-300/40'
-                                  : event.status === 'CANCELLED'
-                                  ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 border border-red-300/40'
-                                  : 'bg-neutral-100 text-neutral-800 dark:bg-neutral-800 dark:text-neutral-300'
-                              }`}
-                            >
-                              {event.status === 'PENDING_REVIEW'
-                                ? '⏳ Menunggu Review'
-                                : event.status === 'PUBLISHED'
-                                ? (event.isVerified ? '🛡️ Terverifikasi' : '⚡ Terbit')
-                                : event.status === 'DRAFT'
-                                ? '💾 DRAFT'
-                                : event.status}
-                            </span>
+                            <div className="space-y-1">
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider border ${
+                                  event.status === 'PUBLISHED'
+                                    ? (event.isVerified
+                                        ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border-emerald-300/40'
+                                        : 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300 border-amber-400')
+                                    : event.status === 'PENDING_REVIEW'
+                                    ? 'bg-amber-100 text-amber-900 border-amber-400 dark:bg-amber-950 dark:text-amber-300'
+                                    : event.status === 'COMPLETED'
+                                    ? 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 border-blue-300/40'
+                                    : event.status === 'CANCELLED'
+                                    ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 border-red-300/40'
+                                    : 'bg-neutral-100 text-neutral-800 dark:bg-[#200c10] dark:text-[#decbaa] border-neutral-300'
+                                }`}
+                              >
+                                {event.status === 'PENDING_REVIEW'
+                                  ? '⏳ Menunggu Review'
+                                  : event.status === 'PUBLISHED'
+                                  ? (event.isVerified ? '🛡️ Terverifikasi' : '⚡ Terbit (Belum Verif)')
+                                  : event.status === 'DRAFT'
+                                  ? '💾 DRAFT'
+                                  : event.status}
+                              </span>
+                              {event.status === 'PUBLISHED' && !event.isVerified && (
+                                <p className="text-[10px] text-amber-700 dark:text-amber-400 font-semibold">
+                                  Belum di-ACC Admin
+                                </p>
+                              )}
+                              {event.status === 'PENDING_REVIEW' && (
+                                <p className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">
+                                  Menunggu Review Admin
+                                </p>
+                              )}
+                            </div>
                           </td>
                           <td className="p-4 text-right whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                             <div className="inline-flex items-center justify-end gap-1.5 p-1 rounded-xl bg-[#f7f2e8]/80 dark:bg-[#200c10]/70 border border-[#ebdcc4]/70 dark:border-[#45141b]/70 shadow-2xs">
@@ -2047,36 +2660,75 @@ export const OrganizerDashboardPage = () => {
                                 Promosi
                               </button>
 
-                              {event.status === 'DRAFT' && (
+                              {/* Button 1: Publikasikan Langsung (Tersedia jika DRAFT atau PENDING_REVIEW) */}
+                              {(event.status === 'DRAFT' || event.status === 'PENDING_REVIEW') && (
                                 <button
                                   type="button"
                                   onClick={() => {
                                     setSelectedEventId(event.id);
                                     setConfirmModalConfig({
                                       isOpen: true,
-                                      title: 'Ajukan Verifikasi ke Superadmin',
-                                      description: `Event "${event.title}" akan diajukan ke Superadmin untuk verifikasi dokumen dan kelayakan publikasi.`,
-                                      expectedPhrase: `saya yakin ajukan review event "${event.title}"`,
-                                      confirmButtonLabel: 'Ajukan Verifikasi',
-                                      variant: 'primary',
+                                      title: 'Publikasikan Event ke Publik',
+                                      description: `Event "${event.title}" akan langsung DITERBITKAN ke publik tanpa menunggu ACC Superadmin. Status event akan menjadi "Terbit (Belum Terverifikasi)". Anda tetap dapat mengajukan verifikasi ke Superadmin kapan saja.`,
+                                      expectedPhrase: `saya yakin publikasikan event "${event.title}"`,
+                                      confirmButtonLabel: '⚡ Publikasikan',
+                                      variant: 'warning',
                                       onConfirm: async () => {
                                         try {
-                                          await organizerService.requestEventReview(event.id);
-                                          refetchEvents();
+                                          await updateEventMutation.mutateAsync({
+                                            eventId: event.id,
+                                            payload: { status: 'PUBLISHED' },
+                                          });
                                           setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
-                                          alert(`Event "${event.title}" berhasil diajukan ke Superadmin!`);
+                                          refetchEvents();
+                                          alert(`⚡ Event "${event.title}" berhasil dipublikasikan langsung!`);
                                         } catch (err: any) {
-                                          alert(err?.response?.data?.error?.message || err.message || 'Gagal mengajukan review');
+                                          alert(err?.response?.data?.error?.message || err.message || 'Gagal mempublikasikan event');
                                         }
                                       },
                                     });
                                   }}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-amber-400 bg-amber-500 hover:bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white transition cursor-pointer shadow-2xs"
+                                  title="Publikasikan event ke publik langsung tanpa menunggu verifikasi admin"
+                                >
+                                  <Zap className="h-3 w-3 fill-white" />
+                                  Publikasikan
+                                </button>
+                              )}
+
+                              {/* Button 2: Ajukan Verifikasi ke Superadmin (Tersedia jika belum verified dan tidak sedang pending) */}
+                              {!event.isVerified && event.status !== 'PENDING_REVIEW' && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleVerifyDraftEvent(event)}
                                   className="inline-flex items-center gap-1 rounded-lg border border-blue-300/80 bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-100 hover:border-blue-400 dark:border-blue-800/60 dark:bg-blue-950/50 dark:text-blue-300 dark:hover:bg-blue-900/50 transition cursor-pointer shadow-2xs"
-                                  title="Ajukan verifikasi event ke Superadmin"
+                                  title="Ajukan verifikasi event ke Superadmin agar status event menjadi Verified"
                                 >
                                   <Shield className="h-3 w-3 text-blue-600 dark:text-blue-400" />
                                   Verifikasi
                                 </button>
+                              )}
+
+                              {/* Status Info: Menunggu ACC Superadmin */}
+                              {event.status === 'PENDING_REVIEW' && (
+                                <span
+                                  className="inline-flex items-center gap-1 rounded-lg border border-amber-300/80 bg-amber-50 dark:bg-amber-950/40 px-2 py-1 text-[10px] font-bold text-amber-700 dark:text-amber-300"
+                                  title="Event ini sedang menunggu proses review/ACC dari Superadmin"
+                                >
+                                  <Clock className="h-3 w-3 text-amber-600" />
+                                  Menunggu ACC
+                                </span>
+                              )}
+
+                              {/* Status Info: Terverifikasi */}
+                              {event.isVerified && (
+                                <span
+                                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-300/80 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300"
+                                  title="Event ini telah diverifikasi resmi oleh Superadmin"
+                                >
+                                  <Check className="h-3 w-3 text-emerald-600 stroke-[2.5]" />
+                                  Terverifikasi
+                                </span>
                               )}
 
                               {event.status === 'PUBLISHED' && (
@@ -2130,6 +2782,36 @@ export const OrganizerDashboardPage = () => {
                                   Batalkan
                                 </button>
                               )}
+
+                              <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSelectedEventId(event.id);
+                                    setConfirmModalConfig({
+                                      isOpen: true,
+                                      title: 'Hapus Event Permanen',
+                                      description: `Apakah Anda yakin ingin menghapus event "${event.title}" secara permanen? Semua data tiket, jadwal, dan kursi terkait akan ikut terhapus.`,
+                                      expectedPhrase: `saya yakin hapus event "${event.title}"`,
+                                      confirmButtonLabel: 'Hapus Permanen',
+                                      variant: 'danger',
+                                      onConfirm: async () => {
+                                        try {
+                                          await deleteEventMutation.mutateAsync(event.id);
+                                          refetchEvents();
+                                          setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
+                                          alert(`Event "${event.title}" berhasil dihapus.`);
+                                        } catch (err: any) {
+                                          alert('Gagal menghapus event: ' + (err?.response?.data?.error?.message || err.message));
+                                        }
+                                      },
+                                    });
+                                  }}
+                                  className="inline-flex items-center gap-1 rounded-lg border border-red-300 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100 dark:border-red-900/50 dark:bg-red-950/40 dark:text-red-300 dark:hover:bg-red-900/60 transition cursor-pointer shadow-2xs"
+                                  title="Hapus Event Permanen"
+                                >
+                                  <Trash2 className="h-3 w-3 text-red-600 dark:text-red-400" />
+                                  Hapus
+                                </button>
                             </div>
                           </td>
                         </tr>
@@ -2169,13 +2851,27 @@ export const OrganizerDashboardPage = () => {
                   Atur nama tier (VIP, Regular, Festival), harga jual, kuota tiket, dan periode Sesi War Tiket.
                 </p>
               </div>
-              <button
-                onClick={() => setShowCreateCategoryModal(true)}
-                className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 cursor-pointer"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Tambah Kategori Tiket</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activeEvent) handleOpenEditStudio(activeEvent);
+                  }}
+                  className="flex items-center space-x-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-bold text-amber-800 shadow-xs hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 cursor-pointer transition"
+                  title="Buka Event Studio untuk mengedit tiket, denah, dan jadwal lengkap"
+                >
+                  <Edit3 className="h-4 w-4" />
+                  <span>Edit di Event Studio</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowCreateCategoryModal(true)}
+                  className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 cursor-pointer transition"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Tambah Kategori Tiket</span>
+                </button>
+              </div>
             </div>
 
             {/* Event Selector Sorted by Recent */}
@@ -2230,17 +2926,28 @@ export const OrganizerDashboardPage = () => {
                       <div className="flex-1 space-y-2">
                         <div className="flex items-center justify-between">
                           <h4 className="font-black text-base text-[#2c1710] dark:text-[#fff8eb]">{cat.name}</h4>
-                          <button
-                            onClick={() => {
-                              if (confirm(`Hapus kategori tiket "${cat.name}"?`)) {
-                                deleteCategoryMutation.mutate({ eventId: activeEventId, categoryId: cat.id });
-                              }
-                            }}
-                            title="Hapus Kategori"
-                            className="text-red-500 hover:text-red-700 p-1 cursor-pointer"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditCategory(cat)}
+                              title="Edit Kategori Tiket"
+                              className="rounded-lg p-1 text-amber-600 hover:bg-amber-100 hover:text-amber-800 dark:text-amber-400 dark:hover:bg-amber-950/50 cursor-pointer transition"
+                            >
+                              <Edit3 className="h-4 w-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (confirm(`Hapus kategori tiket "${cat.name}"?`)) {
+                                  deleteCategoryMutation.mutate({ eventId: activeEventId, categoryId: cat.id });
+                                }
+                              }}
+                              title="Hapus Kategori"
+                              className="rounded-lg p-1 text-red-500 hover:bg-red-100 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950/50 cursor-pointer transition"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
                         </div>
                         <div className="flex items-center justify-between">
                           <p className="text-lg font-black text-emerald-600 dark:text-emerald-400">
@@ -2251,7 +2958,7 @@ export const OrganizerDashboardPage = () => {
                               🟢 Bisa Refund
                             </span>
                           ) : (
-                            <span className="rounded-full bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 text-[10px] font-bold text-neutral-600 dark:text-neutral-400">
+                            <span className="rounded-full bg-neutral-100 dark:bg-[#200c10] px-2 py-0.5 text-[10px] font-bold text-neutral-600 dark:text-neutral-400">
                               🔴 Non-Refundable
                             </span>
                           )}
@@ -2271,7 +2978,7 @@ export const OrganizerDashboardPage = () => {
 
                         {/* What's Included / Fasilitas Tiket */}
                         {cat.whatsIncluded && (
-                          <div className="rounded-xl bg-neutral-50 dark:bg-neutral-900/60 p-2 text-[11px] border border-neutral-200 dark:border-neutral-800 text-[#5a3825] dark:text-[#decbaa]">
+                          <div className="rounded-xl bg-neutral-50 dark:bg-[#200c10]/60 p-2 text-[11px] border border-neutral-200 dark:border-[#381015] text-[#5a3825] dark:text-[#decbaa]">
                             <span className="font-bold text-[#2c1710] dark:text-[#fff8eb] block">✨ Fasilitas (What's Included):</span>
                             <span>{cat.whatsIncluded}</span>
                           </div>
@@ -2337,12 +3044,28 @@ export const OrganizerDashboardPage = () => {
                 <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] mt-1">
                   Event: <span className="font-bold text-[#2c1710] dark:text-white">{activeEvent?.title || 'Pilih Event'}</span> • Bangun kursi terhubung ke tier tiket pengunjung dengan visualisasi layout rasio 3:4.
                 </p>
+                {activeEventSeatingConfig && (
+                  <p className="text-[11px] font-mono text-amber-700 dark:text-amber-400 mt-1 font-bold">
+                    📐 Estimasi Denah: {activeEventSeatingConfig.seatRows || 10} Baris × {activeEventSeatingConfig.seatCols || 20} Kolom ({(activeEventSeatingConfig.seatRows || 10) * (activeEventSeatingConfig.seatCols || 20)} Kursi)
+                  </p>
+                )}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activeEvent) handleOpenEditStudio(activeEvent);
+                  }}
+                  className="flex items-center space-x-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-bold text-amber-800 shadow-xs hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 cursor-pointer transition"
+                  title="Ubah denah blueprint dan dimensi kursi di Event Studio"
+                >
+                  <Edit3 className="h-4 w-4" />
+                  <span>Ubah Denah di Studio</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => setShowLayoutImageModal(true)}
-                  className="flex items-center space-x-1.5 rounded-xl border border-[#ebdcc4] bg-white px-3.5 py-2.5 text-xs font-bold text-[#5a3825] shadow-xs hover:bg-amber-50 dark:border-[#381015] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:bg-[#2a1015]"
+                  className="flex items-center space-x-1.5 rounded-xl border border-[#ebdcc4] bg-white px-3.5 py-2.5 text-xs font-bold text-[#5a3825] shadow-xs hover:bg-amber-50 dark:border-[#381015] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:bg-[#2a1015] cursor-pointer"
                 >
                   <Maximize2 className="h-4 w-4 text-amber-600" />
                   <span>Lihat Full Blueprint (3:4)</span>
@@ -2350,7 +3073,7 @@ export const OrganizerDashboardPage = () => {
                 <button
                   type="button"
                   onClick={() => setShowBulkSeatsModal(true)}
-                  className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 transition"
+                  className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 transition cursor-pointer"
                 >
                   <Plus className="h-4 w-4" />
                   <span>Bulk Generate Kursi</span>
@@ -2384,7 +3107,7 @@ export const OrganizerDashboardPage = () => {
                   title="Klik untuk memperbesar denah layout 3:4"
                 >
                   <img
-                    src="/images/seating_layout_3_4.jpg"
+                    src={activeEvent?.seatLayoutUrl || '/layouts/seating_blueprint_3_4.jpg'}
                     alt="Gambaran Layout Kursi Arena Rasio 3:4"
                     className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
                   />
@@ -2614,13 +3337,27 @@ export const OrganizerDashboardPage = () => {
                   Atur sesi penampilan panggung konser / multi-session rundown untuk pengunjung.
                 </p>
               </div>
-              <button
-                onClick={() => setShowCreateScheduleModal(true)}
-                className="flex items-center space-x-1.5 rounded-xl bg-amber-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-amber-700"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Tambah Sesi Rundown</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activeEvent) handleOpenEditStudio(activeEvent);
+                  }}
+                  className="flex items-center space-x-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-bold text-amber-800 shadow-xs hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 cursor-pointer transition"
+                  title="Buka Event Studio untuk mengedit rundown jadwal sesi acara"
+                >
+                  <Edit3 className="h-4 w-4" />
+                  <span>Edit Jadwal di Studio</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowCreateScheduleModal(true)}
+                  className="flex items-center space-x-1.5 rounded-xl bg-amber-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-amber-700 cursor-pointer transition"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Tambah Sesi Rundown</span>
+                </button>
+              </div>
             </div>
 
             {isSchedulesLoading ? (
@@ -2648,16 +3385,27 @@ export const OrganizerDashboardPage = () => {
                           </p>
                         </div>
                       </div>
-                      <button
-                        onClick={() => {
-                          if (confirm(`Hapus jadwal "${sched.name}"?`)) {
-                            deleteScheduleMutation.mutate({ eventId: activeEventId, scheduleId: sched.id });
-                          }
-                        }}
-                        className="text-red-500 hover:text-red-700 p-1 shrink-0 cursor-pointer"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenEditSchedule(sched)}
+                          title="Edit Jadwal Sesi Rundown"
+                          className="rounded-lg p-1 text-amber-600 hover:bg-amber-100 hover:text-amber-800 dark:text-amber-400 dark:hover:bg-amber-950/50 cursor-pointer transition"
+                        >
+                          <Edit3 className="h-4 w-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (confirm(`Hapus jadwal "${sched.name}"?`)) {
+                              deleteScheduleMutation.mutate({ eventId: activeEventId, scheduleId: sched.id });
+                            }
+                          }}
+                          className="rounded-lg p-1 text-red-500 hover:bg-red-100 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950/50 shrink-0 cursor-pointer transition"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -2786,22 +3534,78 @@ export const OrganizerDashboardPage = () => {
                 Event: <strong className="text-[#2c1710] dark:text-[#fff8eb]">{activeEvent?.title || 'Belum dipilih'}</strong> · Daftarkan pintu gerbang fisik scanner tiket beserta akun petugas scanner Flutter Mobile dalam satu kesatuan.
               </p>
             </div>
-            <button
-              onClick={() => {
-                const randCode = `STF-${Math.floor(1000 + Math.random() * 9000)}`;
-                setGateName(`Gate ${(gatesData || []).length + 1} - Pintu Utama`);
-                setGateLocation('Pintu Masuk Utama');
-                setGateStaffCode(randCode);
-                setGateStaffName('');
-                setGateStaffEmail('');
-                setGateStaffPassword('');
-                setShowGateModal(true);
-              }}
-              className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 cursor-pointer self-start sm:self-auto"
-            >
-              <Plus className="h-4 w-4" />
-              <span>Daftarkan Gate & Petugas Scanner</span>
-            </button>
+          </div>
+
+          {/* Event Selector & Actions */}
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-4 rounded-3xl bg-[#fffdfa] dark:bg-[#1a0a0d] border border-[#ebdcc4] dark:border-[#381015] shadow-xs">
+            <div className="space-y-1">
+              <span className="text-[10px] font-black text-[#7a5c48] dark:text-[#decbaa] uppercase tracking-wider">
+                Kelola Pintu Gate untuk Event:
+              </span>
+              <div className="flex items-center gap-2">
+                <select
+                  value={activeEventId}
+                  onChange={(e) => setSelectedEventId(e.target.value)}
+                  className="font-bold text-xs rounded-xl border border-[#ebdcc4] bg-[#fffdf8] px-3 py-2 text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                >
+                  {eventsSortedRecent.map((ev) => (
+                    <option key={ev.id} value={ev.id}>
+                      {ev.title} ({ev.status})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (activeEvent) handleOpenEditStudio(activeEvent);
+                }}
+                className="flex items-center space-x-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-bold text-amber-800 shadow-xs hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 cursor-pointer transition"
+                title="Buka Event Studio untuk konfigurasi gate dan legalitas"
+              >
+                <Edit3 className="h-4 w-4" />
+                <span>Edit di Event Studio</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNewStaffForm({
+                    name: '',
+                    email: '',
+                    password: '',
+                    staffCode: `STF-${Math.floor(1000 + Math.random() * 9000)}`,
+                    position: 'Petugas Scanner Gate',
+                    gateId: '',
+                  });
+                  setShowStaffModal(true);
+                }}
+                className="flex items-center space-x-1.5 rounded-xl border border-orange-300 bg-orange-50 px-3.5 py-2.5 text-xs font-bold text-orange-800 shadow-xs hover:bg-orange-100 dark:border-orange-800 dark:bg-orange-950/40 dark:text-orange-200 cursor-pointer transition"
+                title="Daftarkan akun petugas gate staff secara mandiri"
+              >
+                <UserPlus className="h-4 w-4" />
+                <span>+ Akun Staff Baru</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const randCode = `STF-${Math.floor(1000 + Math.random() * 9000)}`;
+                  setGateName(`Gate ${(gatesData || []).length + 1} - Pintu Utama`);
+                  setGateLocation('Pintu Masuk Utama');
+                  setGateStaffCode(randCode);
+                  setGateStaffName('');
+                  setGateStaffEmail('');
+                  setGateStaffPassword('');
+                  setShowGateModal(true);
+                }}
+                className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 cursor-pointer transition"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Daftarkan Gate & Petugas</span>
+              </button>
+            </div>
           </div>
 
           {isGatesLoading ? (
@@ -2824,9 +3628,9 @@ export const OrganizerDashboardPage = () => {
                   
                   // Find staff assigned to this gate
                   const assignedStaff = (staffsData || []).find((s: any) => s.gateId === gate.id);
-                  const staffName = assignedStaff?.name || gate.currentStaffName || 'Petugas Scanner Lapangan';
+                  const staffName = assignedStaff?.user?.name || assignedStaff?.name || gate.currentStaffName || 'Petugas Scanner Lapangan';
                   const staffCode = assignedStaff?.staffCode || '-';
-                  const staffEmail = assignedStaff?.email || '-';
+                  const staffEmail = assignedStaff?.user?.email || assignedStaff?.email || '-';
 
                   return (
                     <div key={gate.id} className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3">
@@ -2950,6 +3754,138 @@ export const OrganizerDashboardPage = () => {
               )}
             </div>
           )}
+
+          {/* Section: Daftar Akun Petugas Scanner Lapangan (Mobile Staff) */}
+          <div className="space-y-4 border-t border-[#ebdcc4] dark:border-[#381015] pt-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h4 className="text-base font-black text-[#2c1710] dark:text-[#fff8eb] flex items-center gap-2">
+                  <Users className="h-5 w-5 text-orange-600" />
+                  <span>Daftar Akun Petugas Scanner Lapangan ({(staffsData || []).length} Petugas)</span>
+                </h4>
+                <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                  Akun staf ini digunakan untuk masuk ke Aplikasi Flutter Scanner Mobile dengan kode staff masing-masing.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setNewStaffForm({
+                    name: '',
+                    email: '',
+                    password: '',
+                    staffCode: `STF-${Math.floor(1000 + Math.random() * 9000)}`,
+                    position: 'Petugas Scanner Gate',
+                    gateId: '',
+                  });
+                  setShowStaffModal(true);
+                }}
+                className="flex items-center space-x-1.5 rounded-xl bg-orange-600 px-3.5 py-2 text-xs font-bold text-white shadow-xs hover:bg-orange-700 cursor-pointer self-start sm:self-auto transition"
+              >
+                <UserPlus className="h-4 w-4" />
+                <span>Tambah Akun Petugas Scanner</span>
+              </button>
+            </div>
+
+            {(!staffsData || staffsData.length === 0) ? (
+              <div className="rounded-2xl border border-dashed border-[#ebdcc4] dark:border-[#381015] p-6 text-center text-xs text-[#7a5c48] dark:text-[#decbaa] space-y-1">
+                <Users className="mx-auto h-7 w-7 opacity-40 text-orange-500" />
+                <p className="font-bold">Belum ada akun petugas staff scanner yang terdaftar.</p>
+                <p className="text-[11px] text-neutral-500">
+                  Daftarkan gate di atas atau klik "Tambah Akun Petugas Scanner" untuk membuat akun scanner.
+                </p>
+              </div>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {staffsData.map((staff: any) => {
+                  const assignedGate = (gatesData || []).find((g: any) => g.id === staff.gateId) || staff.gate;
+                  return (
+                    <div
+                      key={staff.id}
+                      className="flex flex-col justify-between gap-3 rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-start justify-between">
+                          <div className="flex items-center gap-2.5">
+                            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-orange-500 to-amber-500 text-white font-bold text-xs shadow-xs">
+                              <Users className="h-4 w-4" />
+                            </div>
+                            <div>
+                              <h5 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
+                                {staff.name || staff.user?.name || 'Petugas Scanner'}
+                              </h5>
+                              <p className="text-[11px] text-neutral-500 font-mono">
+                                {staff.user?.email || staff.email || '-'}
+                              </p>
+                            </div>
+                          </div>
+                          <span className="rounded-full bg-emerald-100 dark:bg-emerald-950 px-2 py-0.5 text-[9px] font-black text-emerald-800 dark:text-emerald-300">
+                            {staff.status || 'ACTIVE'}
+                          </span>
+                        </div>
+
+                        <div className="rounded-xl bg-neutral-100/70 dark:bg-[#200c10]/60 p-2.5 text-[11px] space-y-1">
+                          <div className="flex items-center justify-between">
+                            <span className="text-neutral-500">Kode Login Scanner:</span>
+                            <div className="flex items-center gap-1">
+                              <span className="font-mono font-black text-red-600 dark:text-red-400">
+                                {staff.staffCode || '-'}
+                              </span>
+                              {staff.staffCode && (
+                                <button
+                                  type="button"
+                                  title="Salin Kode Staff"
+                                  onClick={() => {
+                                    navigator.clipboard.writeText(staff.staffCode);
+                                    alert(`Kode staff ${staff.staffCode} disalin!`);
+                                  }}
+                                  className="p-0.5 text-amber-600 hover:text-amber-800 cursor-pointer"
+                                >
+                                  <Copy className="h-3 w-3" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between">
+                            <span className="text-neutral-500">Pintu Gate:</span>
+                            <span className="font-bold text-[#2c1710] dark:text-[#fff8eb]">
+                              {assignedGate?.name || (staff.gateId ? `Gate ID: ${staff.gateId.slice(0, 8)}` : 'Semua Gate')}
+                            </span>
+                          </div>
+                          {staff.position && (
+                            <div className="flex items-center justify-between">
+                              <span className="text-neutral-500">Posisi:</span>
+                              <span className="font-medium text-neutral-700 dark:text-neutral-300">{staff.position}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex justify-end pt-1 border-t border-neutral-100 dark:border-[#381015]">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (confirm(`Hapus akun staff "${staff.name || staff.user?.name || staff.staffCode}"?`)) {
+                              try {
+                                await deleteStaffMutation.mutateAsync(staff.id);
+                                alert('Akun staff berhasil dihapus!');
+                              } catch (e: any) {
+                                alert(e?.response?.data?.message || e.message || 'Gagal menghapus staff');
+                              }
+                            }
+                          }}
+                          className="flex items-center gap-1 px-2.5 py-1 text-[11px] font-bold text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg transition cursor-pointer"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Hapus Akun</span>
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       )}
 
@@ -3111,7 +4047,7 @@ export const OrganizerDashboardPage = () => {
                     <button
                       type="button"
                       onClick={() => setShowStaffModal(false)}
-                      className="px-4 py-2 rounded-xl border border-neutral-300 dark:border-neutral-700 text-xs font-bold text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer"
+                      className="px-4 py-2 rounded-xl border border-neutral-300 dark:border-[#45141b] text-xs font-bold text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-[#200c10] cursor-pointer"
                     >
                       Batal
                     </button>
@@ -3463,7 +4399,7 @@ export const OrganizerDashboardPage = () => {
                         onClick={() => setVendorSubTab('directory')}
                         className="rounded-xl bg-purple-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-purple-700 transition cursor-pointer"
                       >
-                        + Buat Undangan Baru
+                        Buat Undangan Baru
                       </button>
                     </div>
 
@@ -3501,7 +4437,7 @@ export const OrganizerDashboardPage = () => {
                                     ev.status === 'APPROVED'
                                       ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
                                       : ev.status === 'CANCELLED'
-                                      ? 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                                      ? 'bg-slate-200 text-slate-700 dark:bg-[#200c10] dark:text-[#decbaa]'
                                       : 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300'
                                   }`}
                                 >
@@ -3642,13 +4578,18 @@ export const OrganizerDashboardPage = () => {
                 {/* Sub-tab 5: ALL TENANT VENDORS */}
                 {vendorSubTab === 'all' && (
                   <div className="space-y-4">
-                    <div className="flex items-center justify-between">
-                      <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                        Semua merchant vendor yang terdaftar di akun organizer Anda.
-                      </p>
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                      <div>
+                        <h4 className="text-sm font-black text-[#2c1710] dark:text-[#fff8eb]">
+                          Mitra Merchant & Tenant Organizer
+                        </h4>
+                        <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] mt-0.5">
+                          Daftar merchant vendor terdaftar di akun organizer Anda yang dapat langsung ditugaskan ke booth atau diundang ke event.
+                        </p>
+                      </div>
                       <button
                         onClick={() => setShowVendorModal(true)}
-                        className="flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white shadow-md hover:bg-red-700 cursor-pointer"
+                        className="flex items-center justify-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white shadow-md hover:bg-red-700 active:scale-95 transition cursor-pointer shrink-0"
                       >
                         <Plus className="h-4 w-4" />
                         <span>Daftarkan Vendor Baru</span>
@@ -3658,31 +4599,109 @@ export const OrganizerDashboardPage = () => {
                     {isVendorsLoading ? (
                       <div className="h-24 animate-pulse rounded-2xl bg-[#ebdcc4]/40" />
                     ) : !vendorsData || vendorsData.length === 0 ? (
-                      <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-8 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa]">
-                        Belum ada vendor terdaftar.
+                      <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] space-y-3">
+                        <Store className="mx-auto h-8 w-8 text-[#ebdcc4] dark:text-[#45141b]" />
+                        <div>
+                          <p className="font-bold text-sm text-[#2c1710] dark:text-[#fff8eb]">Belum ada merchant terdaftar di akun Anda.</p>
+                          <p className="mt-1 text-[11px]">Daftarkan merchant vendor baru atau undang dari Katalog Vendor untuk berpartisipasi.</p>
+                        </div>
+                        <button
+                          onClick={() => setShowVendorModal(true)}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-red-700 transition cursor-pointer"
+                        >
+                          <Plus className="h-4 w-4" />
+                          <span>+ Daftarkan Vendor Baru</span>
+                        </button>
                       </div>
                     ) : (
                       <div className="space-y-4">
-                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                          {vendorsData.slice((registeredVendorPage - 1) * 10, registeredVendorPage * 10).map((vendor: any, index: number) => (
-                            <div key={vendor.id} className="flex gap-3 rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
-                              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 font-mono text-xs font-black text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
-                                #{(registeredVendorPage - 1) * 10 + index + 1}
-                              </div>
-                              <div className="flex-1 space-y-2">
-                                <div className="flex items-center justify-between">
-                                  <div className="flex items-center space-x-2">
-                                    <Store className="h-5 w-5 text-amber-600" />
-                                    <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">{vendor.name}</h4>
+                        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                          {vendorsData.slice((registeredVendorPage - 1) * 10, registeredVendorPage * 10).map((vendor: any, index: number) => {
+                            const isAssocWithEvent = (eventVendorsData || []).some((ev: any) => ev.vendorId === vendor.id);
+                            const vendorPhone = vendor.phone || vendor.owner?.phone || '';
+                            const cleanPhone = vendorPhone.replace(/\D/g, '') || '6281234567890';
+
+                            return (
+                              <div
+                                key={vendor.id}
+                                className="flex flex-col justify-between rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs transition hover:shadow-md dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4"
+                              >
+                                <div className="space-y-3">
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="flex items-start space-x-2.5">
+                                      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-xl bg-amber-500/10 font-mono text-xs font-black text-amber-700 dark:bg-amber-500/20 dark:text-amber-300">
+                                        #{(registeredVendorPage - 1) * 10 + index + 1}
+                                      </div>
+                                      <div>
+                                        <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
+                                          {vendor.name || 'Merchant Vendor'}
+                                        </h4>
+                                        <span className="inline-block rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-900 dark:bg-amber-950 dark:text-amber-300">
+                                          {vendor.type || 'FOOD & BEVERAGE'}
+                                        </span>
+                                      </div>
+                                    </div>
+                                    <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[10px] font-black text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                                      TERVERIFIKASI
+                                    </span>
                                   </div>
-                                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-black text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                                    TERVERIFIKASI
-                                  </span>
+
+                                  <div className="rounded-2xl bg-[#ebdcc4]/20 p-3 text-xs dark:bg-[#250d11]/50 space-y-1 text-[#5a3825] dark:text-[#decbaa]">
+                                    <p><span className="font-semibold">Email PIC:</span> {vendor.email || vendor.owner?.email || '-'}</p>
+                                    <p><span className="font-semibold">Kontak:</span> {vendorPhone || '0812-3456-7890'}</p>
+                                    {vendor.location && <p><span className="font-semibold">Lokasi:</span> {vendor.location}</p>}
+                                  </div>
                                 </div>
-                                <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">ID: {vendor.id}</p>
+
+                                <div className="space-y-2 pt-2 border-t border-[#ebdcc4]/40 dark:border-[#381015]/40">
+                                  <div className="flex items-center gap-2">
+                                    <a
+                                      href={`https://wa.me/${cleanPhone}?text=Halo%20${encodeURIComponent(vendor.name || 'Vendor')}%2C%20kami%20dari%20penyelenggara%20event%20${encodeURIComponent(activeEvent?.title || 'RamaiKan')}%20menghubungi%20terkait%20kemitraan%20merchant.`}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="flex-1 inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 transition cursor-pointer shadow-xs"
+                                    >
+                                      <Phone className="h-3.5 w-3.5" />
+                                      <span>WhatsApp</span>
+                                    </a>
+
+                                    <button
+                                      onClick={() => {
+                                        if (window.confirm(`Hapus merchant "${vendor.name}" dari daftar organizer?`)) {
+                                          deleteVendorMutation.mutate(vendor.id, {
+                                            onSuccess: () => alert('Merchant berhasil dihapus dari daftar organizer.'),
+                                            onError: (err: any) => alert(err?.response?.data?.message || 'Gagal menghapus merchant'),
+                                          });
+                                        }
+                                      }}
+                                      disabled={deleteVendorMutation.isPending}
+                                      className="p-2 rounded-xl border border-red-200 text-red-600 hover:bg-red-50 dark:border-[#45141b] dark:text-red-400 dark:hover:bg-red-950/30 transition cursor-pointer"
+                                      title="Hapus Merchant"
+                                    >
+                                      <Trash2 className="h-4 w-4" />
+                                    </button>
+                                  </div>
+
+                                  {!isAssocWithEvent && activeEvent && activeEvent.status === 'PUBLISHED' && (
+                                    <button
+                                      onClick={() =>
+                                        setInviteVendorModal({
+                                          isOpen: true,
+                                          vendorId: vendor.id,
+                                          vendorName: vendor.name,
+                                          notes: '',
+                                        })
+                                      }
+                                      className="w-full rounded-xl bg-purple-600 py-2 text-xs font-bold text-white shadow-xs hover:bg-purple-700 transition flex items-center justify-center space-x-1 cursor-pointer"
+                                    >
+                                      <Send className="h-3 w-3" />
+                                      <span>Undang ke Event Ini</span>
+                                    </button>
+                                  )}
+                                </div>
                               </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
 
                         {vendorsData.length > 10 && (
@@ -3707,95 +4726,15 @@ export const OrganizerDashboardPage = () => {
 
       {/* TAB 9: PAYOUT SETTLEMENT */}
       {activeTab === 'payouts' && (
-        <div className="space-y-6">
-          {/* Payout Summary Card */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-3xl border border-emerald-300 bg-emerald-50/50 p-6 shadow-xs dark:border-emerald-900/60 dark:bg-emerald-950/20">
-            <div>
-              <span className="text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">
-                Saldo Penjualan Event Tersedia ({activeEvent?.title || 'Semua Event'})
-              </span>
-              <p className="text-3xl font-black text-emerald-700 dark:text-emerald-400 mt-1">
-                {formatCurrency(totalSalesOverall)}
-              </p>
-              <p className="text-xs text-emerald-600 dark:text-emerald-300 mt-0.5">
-                Minimal penarikan dana payout adalah Rp100.000.
-              </p>
-            </div>
-            <button
-              onClick={() => setShowPayoutModal(true)}
-              className="flex items-center space-x-1.5 rounded-2xl bg-emerald-600 px-5 py-3 text-xs font-black text-white shadow-md hover:bg-emerald-700 transition"
-            >
-              <DollarSign className="h-4 w-4" />
-              <span>Aju Penarikan Dana Payout</span>
-            </button>
-          </div>
-
-          {/* Payout History Table */}
-          <div className="space-y-3">
-            <h3 className="text-base font-black text-[#2c1710] dark:text-[#fff8eb]">Riwayat Pengajuan Payout</h3>
-
-            {isPayoutsLoading ? (
-              <div className="h-32 animate-pulse rounded-2xl bg-[#ebdcc4]/40" />
-            ) : !payoutsData?.data || payoutsData.data.length === 0 ? (
-              <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-8 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa]">
-                Belum ada permohonan pencairan dana payout.
-              </div>
-            ) : (
-              <div className="overflow-x-auto rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
-                <table className="w-full text-left text-xs">
-                  <thead className="border-b border-[#ebdcc4] bg-amber-500/5 text-[#5a3825] dark:border-[#381015] dark:text-[#decbaa]">
-                    <tr>
-                      <th className="p-4 font-black">No.</th>
-                      <th className="p-4 font-black">ID Payout</th>
-                      <th className="p-4 font-black">Nominal</th>
-                      <th className="p-4 font-black">Bank Tujuan</th>
-                      <th className="p-4 font-black">Nomor Rekening</th>
-                      <th className="p-4 font-black">Status</th>
-                      <th className="p-4 font-black">Waktu Pengajuan</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#ebdcc4]/60 dark:divide-[#381015]">
-                    {payoutsData.data.map((payout: any, index: number) => (
-                      <tr key={payout.id}>
-                        <td className="p-4 font-mono font-bold text-[#7a5c48] dark:text-[#decbaa]">
-                          #{(payoutPage - 1) * 10 + index + 1}
-                        </td>
-                        <td className="p-4 font-mono font-bold text-[#2c1710] dark:text-[#fff8eb]">{payout.id.slice(0, 8)}</td>
-                        <td className="p-4 font-black text-emerald-600 dark:text-emerald-400">{formatCurrency(payout.amount)}</td>
-                        <td className="p-4 font-bold">{payout.destinationBank}</td>
-                        <td className="p-4 font-mono">{payout.destinationAccount}</td>
-                        <td className="p-4">
-                          <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
-                            payout.status === 'APPROVED'
-                              ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                              : payout.status === 'FAILED'
-                              ? 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300'
-                              : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                          }`}>
-                            {payout.status}
-                          </span>
-                        </td>
-                        <td className="p-4 text-[#7a5c48] dark:text-[#decbaa]">{new Date(payout.createdAt).toLocaleString('id-ID')}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
-            {/* Payouts Pagination */}
-            {payoutsPagination && (
-              <Pagination
-                totalItems={payoutsPagination.totalItems || 0}
-                currentPage={payoutPage}
-                totalPages={payoutsPagination.totalPages || 1}
-                onPageChange={setPayoutPage}
-                pageSize={10}
-                paginationId="org-payouts-pagination"
-              />
-            )}
-          </div>
-        </div>
+        <OrganizerPayoutsTab
+          payoutsData={payoutsData}
+          isPayoutsLoading={isPayoutsLoading}
+          payoutPage={payoutPage}
+          setPayoutPage={setPayoutPage}
+          totalSalesOverall={totalSalesOverall}
+          activeEventTitle={activeEvent?.title}
+          onOpenPayoutModal={() => setShowPayoutModal(true)}
+        />
       )}
         </div>
       </div>
@@ -3829,16 +4768,7 @@ export const OrganizerDashboardPage = () => {
             picName: ev.vendor?.user?.name || ev.picName || 'PIC Vendor',
             picPhone: ev.vendor?.phone || ev.picPhone || '628123456789',
           }))}
-        registeredGates={editingEventStudioData ? (gatesData || []).map((gt: any) => ({
-          id: gt.id,
-          name: gt.name,
-          location: gt.location || 'Area Entrance Acara',
-          accessCode: gt.accessCode || `GATE-${(gt.name || '01').toUpperCase().replace(/\s+/g, '-')}`,
-          staffName: gt.currentStaffName || gt.staffName || 'Staff Scanner Gate',
-          staffPhone: gt.staffPhone || '08123456789',
-          scanStartTime: gt.scanStartTime || '16:00',
-          scanEndTime: gt.scanEndTime || '23:00',
-        })) : []}
+        registeredGates={editingEventStudioData?.gates || []}
       />
 
       {/* GitHub-style Type to Confirm Action Modal */}
@@ -3882,7 +4812,7 @@ export const OrganizerDashboardPage = () => {
             </div>
 
             {/* Real QR Code */}
-            <div className="flex flex-col items-center gap-3 p-5 rounded-2xl bg-white dark:bg-neutral-950 border-2 border-dashed border-amber-500/40">
+            <div className="flex flex-col items-center gap-3 p-5 rounded-2xl bg-white dark:bg-[#140709] border-2 border-dashed border-amber-500/40">
               <div className="p-3 bg-white rounded-xl shadow-sm">
                 <QRCodeSVG
                   value={JSON.stringify({
@@ -4034,7 +4964,7 @@ export const OrganizerDashboardPage = () => {
                   onChange={(e) => setCatIsRefundable(e.target.checked)}
                   className="sr-only peer"
                 />
-                <div className="w-11 h-6 bg-neutral-300 peer-focus:outline-none rounded-full peer dark:bg-neutral-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-neutral-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-neutral-600 peer-checked:bg-emerald-600"></div>
+                <div className="w-11 h-6 bg-neutral-300 peer-focus:outline-none rounded-full peer dark:bg-[#381015] peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-neutral-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-neutral-600 peer-checked:bg-emerald-600"></div>
               </label>
             </div>
 
@@ -4067,6 +4997,147 @@ export const OrganizerDashboardPage = () => {
               className="w-full rounded-xl bg-red-600 py-3 text-xs font-black text-white hover:bg-red-700 transition disabled:opacity-50"
             >
               {createCategoryMutation.isPending ? 'Menyimpan...' : 'Simpan Kategori Tiket →'}
+            </button>
+          </form>
+        </div>
+      )}
+
+      {/* Modal: Edit Ticket Category */}
+      {showEditCategoryModal && editingCategory && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={handleUpdateCategory}
+            className="relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setShowEditCategoryModal(false);
+                setEditingCategory(null);
+              }}
+              className="absolute right-4 top-4 rounded-full p-1 text-[#7a5c48] hover:bg-amber-50 dark:hover:bg-amber-950"
+            >
+              <X className="h-5 w-5" />
+            </button>
+
+            <div>
+              <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Edit Kategori Tiket</h3>
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                Kategori: <span className="font-bold text-red-600 dark:text-rose-400">{editingCategory.name}</span>
+              </p>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Nama Kategori</label>
+              <input
+                type="text"
+                placeholder="Contoh: VIP Seated / Festival"
+                value={editCatName}
+                onChange={(e) => setEditCatName(e.target.value)}
+                required
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Harga Tiket (Rp)</label>
+              <input
+                type="number"
+                value={editCatPrice}
+                onChange={(e) => setEditCatPrice(Number(e.target.value))}
+                required
+                min={0}
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Kuota Kapasitas</label>
+              <input
+                type="number"
+                value={editCatCapacity}
+                onChange={(e) => setEditCatCapacity(Number(e.target.value))}
+                required
+                min={1}
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Deskripsi Singkat</label>
+              <input
+                type="text"
+                value={editCatDesc}
+                onChange={(e) => setEditCatDesc(e.target.value)}
+                placeholder="Akses baris depan..."
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                ✨ What's Included / Fasilitas Tiket (Dicetak di E-Ticket)
+              </label>
+              <input
+                type="text"
+                value={editCatWhatsIncluded}
+                onChange={(e) => setEditCatWhatsIncluded(e.target.value)}
+                placeholder="Contoh: Gelang Festival Wristband, Merchandise Resmi, Akses Fast-Track"
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              />
+            </div>
+
+            <div className="flex items-center justify-between rounded-xl bg-amber-500/5 p-3 border border-[#ebdcc4] dark:border-[#381015]">
+              <div>
+                <span className="text-xs font-bold text-[#2c1710] dark:text-[#fff8eb] block">
+                  Kebijakan Refund Tiket (ON / OFF)
+                </span>
+                <p className="text-[11px] text-neutral-500 mt-0.5">
+                  {editCatIsRefundable
+                    ? '🟢 Bisa Refund: Pengunjung diizinkan mengajukan pengembalian dana.'
+                    : '🔴 Non-Refundable: Tiket bersifat final dan tidak dapat direfund.'}
+                </p>
+              </div>
+              <label className="relative inline-flex items-center cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={editCatIsRefundable}
+                  onChange={(e) => setEditCatIsRefundable(e.target.checked)}
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-neutral-300 peer-focus:outline-none rounded-full peer dark:bg-[#381015] peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-neutral-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-neutral-600 peer-checked:bg-emerald-600"></div>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Mulai Penjualan</label>
+                <input
+                  type="datetime-local"
+                  value={editCatSaleStart}
+                  onChange={(e) => setEditCatSaleStart(e.target.value)}
+                  required
+                  className="mt-1 w-full rounded-xl border border-[#ebdcc4] p-2 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Selesai Penjualan</label>
+                <input
+                  type="datetime-local"
+                  value={editCatSaleEnd}
+                  onChange={(e) => setEditCatSaleEnd(e.target.value)}
+                  required
+                  className="mt-1 w-full rounded-xl border border-[#ebdcc4] p-2 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={updateCategoryMutation.isPending}
+              className="w-full rounded-xl bg-amber-600 py-3 text-xs font-black text-white hover:bg-amber-700 transition disabled:opacity-50"
+            >
+              {updateCategoryMutation.isPending ? 'Menyimpan Perubahan...' : 'Perbarui Kategori Tiket →'}
             </button>
           </form>
         </div>
@@ -4140,6 +5211,77 @@ export const OrganizerDashboardPage = () => {
         </div>
       )}
 
+      {/* Modal: Edit Schedule */}
+      {showEditScheduleModal && editingSchedule && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
+          <form
+            onSubmit={handleUpdateSchedule}
+            className="relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                setShowEditScheduleModal(false);
+                setEditingSchedule(null);
+              }}
+              className="absolute right-4 top-4 rounded-full p-1 text-[#7a5c48] hover:bg-amber-50 dark:hover:bg-amber-950"
+            >
+              <X className="h-5 w-5" />
+            </button>
+
+            <div>
+              <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Edit Sesi Rundown</h3>
+              <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                Sesi: <span className="font-bold text-amber-600 dark:text-amber-400">{editingSchedule.name}</span>
+              </p>
+            </div>
+
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Nama Sesi Acara</label>
+              <input
+                type="text"
+                placeholder="Contoh: Main Concert Session"
+                value={editSchedName}
+                onChange={(e) => setEditSchedName(e.target.value)}
+                required
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Mulai Sesi</label>
+                <input
+                  type="datetime-local"
+                  value={editSchedStart}
+                  onChange={(e) => setEditSchedStart(e.target.value)}
+                  required
+                  className="mt-1 w-full rounded-xl border border-[#ebdcc4] p-2 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Selesai Sesi</label>
+                <input
+                  type="datetime-local"
+                  value={editSchedEnd}
+                  onChange={(e) => setEditSchedEnd(e.target.value)}
+                  required
+                  className="mt-1 w-full rounded-xl border border-[#ebdcc4] p-2 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={updateScheduleMutation.isPending}
+              className="w-full rounded-xl bg-amber-600 py-3 text-xs font-black text-white hover:bg-amber-700 transition disabled:opacity-50"
+            >
+              {updateScheduleMutation.isPending ? 'Menyimpan Perubahan...' : 'Perbarui Sesi Rundown →'}
+            </button>
+          </form>
+        </div>
+      )}
+
       {/* Modal: Bulk Create Seats */}
       {showBulkSeatsModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
@@ -4162,36 +5304,34 @@ export const OrganizerDashboardPage = () => {
               </p>
             </div>
 
-            {(!venueSeatMaps || venueSeatMaps.length === 0) ? (
-              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300 space-y-2">
-                <p>Venue ini belum memiliki template denah kursi.</p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowBulkSeatsModal(false);
-                    setShowSeatMapModal(true);
-                  }}
-                  className="rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-700"
-                >
-                  + Buat Template Denah Venue
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-1">
-                <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Pilih Template Denah</label>
-                <select
-                  value={bulkSeatMapId}
-                  onChange={(e) => setBulkSeatMapId(e.target.value)}
-                  required
-                  className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-                >
-                  <option value="">-- Pilih Denah Venue --</option>
-                  {(venueSeatMaps || []).map((sm: any) => (
-                    <option key={sm.id} value={sm.id}>Denah ({sm.rows} Baris × {sm.cols} Kolom)</option>
-                  ))}
-                </select>
-              </div>
-            )}
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Pilih Template Denah (Opsional)</label>
+              <select
+                value={bulkSeatMapId}
+                onChange={(e) => setBulkSeatMapId(e.target.value)}
+                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+              >
+                <option value="">-- Denah Otomatis Venue (Default) --</option>
+                {(venueSeatMaps || []).map((sm: any) => (
+                  <option key={sm.id} value={sm.id}>Denah ({sm.rows} Baris × {sm.cols} Kolom)</option>
+                ))}
+              </select>
+              {(!venueSeatMaps || venueSeatMaps.length === 0) && (
+                <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+                  💡 Sistem akan membuat denah otomatis untuk venue ini, atau Anda dapat{' '}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowBulkSeatsModal(false);
+                      setShowSeatMapModal(true);
+                    }}
+                    className="font-bold text-amber-600 dark:text-amber-400 underline hover:no-underline"
+                  >
+                    buat denah kustom
+                  </button>.
+                </p>
+              )}
+            </div>
 
             {(!categoriesData || categoriesData.length === 0) ? (
               <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-800 dark:text-red-300 space-y-2">
@@ -4205,7 +5345,7 @@ export const OrganizerDashboardPage = () => {
                   }}
                   className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-700"
                 >
-                  + Buat Kategori Tiket
+                  Buat Kategori Tiket
                 </button>
               </div>
             ) : (
@@ -4220,12 +5360,35 @@ export const OrganizerDashboardPage = () => {
                   className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
                 >
                   <option value="">-- Pilih Tier Tiket Terhubung --</option>
-                  {(categoriesData || []).map((c: any) => (
-                    <option key={c.id} value={c.id}>{c.name} ({formatCurrency(c.price)})</option>
-                  ))}
+                  {(categoriesData || []).map((c: any) => {
+                    const isStanding = c.posture === 'BERDIRI' || ((c.name || '') + ' ' + (c.description || '')).toUpperCase().includes('BERDIRI') || ((c.name || '') + ' ' + (c.description || '')).toUpperCase().includes('FESTIVAL');
+                    return (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({formatCurrency(c.price)}) {isStanding ? '— 🧍 Festival Berdiri (Tanpa Kursi)' : '— 💺 Duduk Bernomor'}
+                      </option>
+                    );
+                  })}
                 </select>
               </div>
             )}
+
+            {bulkCatId && (() => {
+              const selectedC = (categoriesData || []).find((c: any) => c.id === bulkCatId);
+              const isStanding = selectedC && (selectedC.posture === 'BERDIRI' || ((selectedC.name || '') + ' ' + (selectedC.description || '')).toUpperCase().includes('BERDIRI') || ((selectedC.name || '') + ' ' + (selectedC.description || '')).toUpperCase().includes('FESTIVAL'));
+              if (isStanding) {
+                return (
+                  <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300 space-y-1">
+                    <p className="font-bold flex items-center gap-1.5">
+                      <span>⚠️ Kategori Tiket Berdiri Bebas (Free Standing)</span>
+                    </p>
+                    <p>
+                      Kategori tiket ini adalah tiket festival berdiri tanpa nomor kursi fisik. Penonton berdiri bebas di venue dan tidak memerlukan alokasi denah kursi bernomor.
+                    </p>
+                  </div>
+                );
+              }
+              return null;
+            })()}
 
             <div className="grid grid-cols-2 gap-3">
               <div>
@@ -4255,21 +5418,34 @@ export const OrganizerDashboardPage = () => {
               </div>
             </div>
 
-            {bulkCatId && (
-              <div className="rounded-xl bg-amber-500/10 p-3 text-xs text-[#5a3825] dark:text-[#decbaa]">
-                <p className="font-semibold">
-                  Akan membuat {bulkCount} kursi di Baris {bulkRow.toUpperCase()} (Nomor 1 s/d {bulkCount}) terhubung ke tier: <span className="font-bold text-red-600 dark:text-red-400">{(categoriesData || []).find((c: any) => c.id === bulkCatId)?.name}</span>.
-                </p>
-              </div>
-            )}
+            {bulkCatId && (() => {
+              const selectedC = (categoriesData || []).find((c: any) => c.id === bulkCatId);
+              const isStanding = selectedC && (selectedC.posture === 'BERDIRI' || ((selectedC.name || '') + ' ' + (selectedC.description || '')).toUpperCase().includes('BERDIRI') || ((selectedC.name || '') + ' ' + (selectedC.description || '')).toUpperCase().includes('FESTIVAL'));
+              if (!isStanding) {
+                return (
+                  <div className="rounded-xl bg-amber-500/10 p-3 text-xs text-[#5a3825] dark:text-[#decbaa]">
+                    <p className="font-semibold">
+                      Akan membuat {bulkCount} kursi di Baris {bulkRow.toUpperCase()} (Nomor 1 s/d {bulkCount}) terhubung ke tier: <span className="font-bold text-red-600 dark:text-red-400">{selectedC?.name}</span>.
+                    </p>
+                  </div>
+                );
+              }
+              return null;
+            })()}
 
-            <button
-              type="submit"
-              disabled={bulkCreateSeatsMutation.isPending || !bulkCatId || !bulkSeatMapId}
-              className="w-full rounded-xl bg-red-600 py-3 text-xs font-black text-white hover:bg-red-700 transition disabled:opacity-50"
-            >
-              {bulkCreateSeatsMutation.isPending ? 'Membuat Kursi...' : 'Generate Kursi Terhubung →'}
-            </button>
+            {(() => {
+              const selectedC = (categoriesData || []).find((c: any) => c.id === bulkCatId);
+              const isStanding = selectedC && (selectedC.posture === 'BERDIRI' || ((selectedC.name || '') + ' ' + (selectedC.description || '')).toUpperCase().includes('BERDIRI') || ((selectedC.name || '') + ' ' + (selectedC.description || '')).toUpperCase().includes('FESTIVAL'));
+              return (
+                <button
+                  type="submit"
+                  disabled={bulkCreateSeatsMutation.isPending || !bulkCatId || Boolean(isStanding)}
+                  className="w-full rounded-xl bg-red-600 py-3 text-xs font-black text-white hover:bg-red-700 transition disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  {bulkCreateSeatsMutation.isPending ? 'Membuat Kursi...' : isStanding ? '🚫 Kategori Berdiri Bebas (Tidak Butuh Kursi)' : 'Generate Kursi Terhubung →'}
+                </button>
+              );
+            })()}
           </form>
         </div>
       )}
@@ -4398,7 +5574,7 @@ export const OrganizerDashboardPage = () => {
 
             <div className="relative aspect-[3/4] w-full overflow-hidden rounded-2xl border-2 border-red-500/30 bg-black/90 shadow-lg">
               <img
-                src="/images/seating_layout_3_4.jpg"
+                src={activeEvent?.seatLayoutUrl || '/layouts/seating_blueprint_3_4.jpg'}
                 alt="Full Seating Layout 3:4"
                 className="h-full w-full object-contain"
               />
@@ -4474,84 +5650,17 @@ export const OrganizerDashboardPage = () => {
       )}
 
       {/* Modal: Payout Request */}
-      {showPayoutModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs">
-          <form
-            onSubmit={payoutForm.handleSubmit(handlePayoutSubmit)}
-            className="relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4"
-          >
-            <button
-              type="button"
-              onClick={() => setShowPayoutModal(false)}
-              className="absolute right-4 top-4 rounded-full p-1 text-[#7a5c48] hover:bg-amber-50 dark:hover:bg-amber-950"
-            >
-              <X className="h-5 w-5" />
-            </button>
+      <OrganizerPayoutModal
+        isOpen={showPayoutModal}
+        onClose={() => setShowPayoutModal(false)}
+        payoutForm={payoutForm}
+        onSubmit={handlePayoutSubmit}
+        isSubmitting={createPayoutMutation.isPending}
+        submitError={createPayoutMutation.isError ? ((createPayoutMutation.error as Error)?.message || 'Gagal mengajukan payout.') : null}
+        events={events.map((e: any) => ({ id: e.id, title: e.title }))}
+        totalSalesOverall={totalSalesOverall}
+      />
 
-            <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Pengajuan Payout Penjualan Event</h3>
-
-            <div className="space-y-1">
-              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Event Terkait</label>
-              <select
-                {...payoutForm.register('eventId')}
-                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-              >
-                {events.map((e) => (
-                  <option key={e.id} value={e.id}>{e.title}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-1">
-              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Bank Tujuan</label>
-              <select
-                {...payoutForm.register('bankCode')}
-                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-              >
-                <option value="BCA">Bank BCA</option>
-                <option value="MANDIRI">Bank Mandiri</option>
-                <option value="BRI">Bank BRI</option>
-                <option value="BNI">Bank BNI</option>
-              </select>
-            </div>
-
-            <div className="space-y-1">
-              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Nomor Rekening</label>
-              <input
-                {...payoutForm.register('bankAccountNumber')}
-                type="text"
-                placeholder="1234567890"
-                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-              />
-            </div>
-
-            <div className="space-y-1">
-              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Nominal Penarikan (Min Rp100.000)</label>
-              <input
-                {...payoutForm.register('amount')}
-                type="number"
-                min={100000}
-                className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-              />
-            </div>
-
-            {createPayoutMutation.isError && (
-              <div className="rounded-xl bg-red-50 p-3 text-xs text-red-600 dark:bg-red-950/40 dark:text-red-400 flex items-center space-x-2">
-                <AlertCircle className="h-4 w-4 shrink-0" />
-                <span>{(createPayoutMutation.error as Error)?.message || 'Gagal mengajukan payout.'}</span>
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={createPayoutMutation.isPending}
-              className="w-full rounded-xl bg-emerald-600 py-3 text-xs font-black text-white hover:bg-emerald-700 transition disabled:opacity-50"
-            >
-              {createPayoutMutation.isPending ? 'Mengajukan Payout...' : 'Kirim Permohonan Payout →'}
-            </button>
-          </form>
-        </div>
-      )}
 
       {/* Modal: Unified Register Gate & Staff Scanner */}
       {showGateModal && (
@@ -4946,7 +6055,7 @@ export const OrganizerDashboardPage = () => {
               />
 
               {/* 3:4 Preview Visualizer Box */}
-              <div className="flex items-center justify-center p-3 rounded-2xl bg-neutral-100 dark:bg-black/40 border border-[#ebdcc4] dark:border-[#381015]">
+              <div className="flex items-center justify-center p-3 rounded-2xl bg-neutral-100 dark:bg-[#200c10] border border-[#ebdcc4] dark:border-[#381015]">
                 <div className="relative aspect-[3/4] w-36 rounded-xl overflow-hidden border-2 border-purple-500/40 bg-neutral-900 shadow-md flex items-center justify-center">
                   {promotionBannerUrl ? (
                     <img
@@ -4997,7 +6106,7 @@ export const OrganizerDashboardPage = () => {
               <button
                 type="button"
                 onClick={() => setPromotionModalEvent(null)}
-                className="px-4 py-2 rounded-xl border border-neutral-300 dark:border-neutral-700 text-xs font-bold text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                className="px-4 py-2 rounded-xl border border-neutral-300 dark:border-[#45141b] text-xs font-bold text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-[#200c10]"
               >
                 Batal
               </button>

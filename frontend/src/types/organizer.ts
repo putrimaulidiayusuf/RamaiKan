@@ -11,6 +11,7 @@ export const createEventSchema = z.object({
   scale: z.enum(['LARGE', 'SMALL']).optional(),
   category: z.enum(['CONCERT', 'CULINARY', 'WORKSHOP', 'EXHIBITION', 'SPORTS']).optional(),
   complianceChecklist: z.string().optional(),
+  barcodeType: z.enum(['DYNAMIC', 'STATIC', 'BOTH']).optional(),
   venueId: z.string().min(1, 'Pilih venue event'),
   startAt: z.string().min(1, 'Waktu mulai wajib diisi'),
   endAt: z.string().min(1, 'Waktu selesai wajib diisi'),
@@ -87,12 +88,28 @@ export interface Attendee {
 
 export interface Payout {
   id: string;
+  tenantId?: string;
+  organizerId?: string;
+  organizerName?: string;
   eventId: string;
+  eventTitle?: string;
   amount: number;
-  bankCode: string;
-  bankAccountNumber: string;
-  status: 'PENDING' | 'SETTLED' | 'REJECTED';
+  bankCode?: string;
+  bankAccountNumber?: string;
+  destinationBank?: string;
+  destinationAccount?: string;
+  status: 'PENDING' | 'APPROVED' | 'FAILED' | 'SETTLED' | 'REJECTED' | string;
+  notes?: string | null;
+  requestedAt?: string;
+  processedAt?: string | null;
   createdAt: string;
+  updatedAt?: string;
+  event?: {
+    id: string;
+    title: string;
+    category?: string;
+    bannerUrl?: string;
+  };
 }
 
 export interface RegisterGatePayload {
@@ -100,6 +117,8 @@ export interface RegisterGatePayload {
   name: string;
   location?: string;
   accessCode?: string;
+  currentStaffName?: string;
+  staffPhone?: string;
   scanStartTime?: string;
   scanEndTime?: string;
 }
