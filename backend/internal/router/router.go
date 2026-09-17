@@ -49,6 +49,7 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			auth.POST("/login", authHandler.Login)
 			auth.POST("/refresh", authHandler.Refresh)
 			auth.POST("/cashier/login", cashierHandler.CashierLogin)
+			auth.POST("/staff/login", authHandler.StaffLogin)
 
 			// Real OAuth 2.0 routes (Google, Facebook, TikTok)
 			auth.GET("/oauth/:provider", authHandler.InitiateOAuth)
@@ -63,13 +64,14 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			}
 		}
 
-		// Event Management Setup
+		// Gate & Event Management Setup
+		gateRepo := repository.NewGateRepository(db)
 		eventRepo := repository.NewEventRepository(db)
 		organizerRepo := repository.NewOrganizerRepository(db)
 		eventScheduleRepo := repository.NewEventScheduleRepository(db)
 		ticketCategoryRepo := repository.NewTicketCategoryRepository(db)
 		payoutRepo := repository.NewPayoutRepository(db)
-		eventSvc := service.NewEventService(eventRepo, organizerRepo, eventScheduleRepo, ticketCategoryRepo, payoutRepo)
+		eventSvc := service.NewEventService(eventRepo, organizerRepo, eventScheduleRepo, ticketCategoryRepo, payoutRepo, gateRepo)
 		eventHandler := handler.NewEventHandler(eventSvc)
 
 		// Venue & Seat Management Setup
@@ -88,9 +90,15 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		ticketRepo := repository.NewTicketRepository(db)
 		paymentRepo := repository.NewPaymentRepository(db)
 
+		warQueueSvc := service.NewWarQueueService(db, seatRepo)
+		warQueueHandler := handler.NewWarQueueHandler(warQueueSvc)
+
 		// Cashless / Wallet Setup
 		walletRepo := repository.NewWalletRepository(db)
 		walletSvc := service.NewWalletService(walletRepo)
+		walletSvc.SetMidtransProvider(service.NewMidtransProvider(cfg))
+		walletSvc.SetUserRepository(userRepo)
+		cashierSvc.SetWalletRepository(walletRepo)
 		vendorSvc := service.NewVendorService(vendorRepo, walletRepo, userRepo, organizerRepo, cfg)
 		walletHandler := handler.NewWalletHandler(walletSvc, cache)
 		vendorHandler := handler.NewVendorHandler(vendorSvc, cache)
@@ -102,11 +110,24 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		ticketingHandler := handler.NewTicketingHandler(ticketingSvc)
 
 		// Gate Access Control — services & handler
-		gateRepo := repository.NewGateRepository(db)
 		gateSvc := service.NewGateService(gateRepo, ticketRepo, userRepo, organizerRepo, cfg)
 		gateHandler := handler.NewGateHandler(gateSvc)
 		adminHandler := handler.NewAdminHandler(db)
 		userHandler := handler.NewUserHandler(db)
+
+		// Plans & Entitlement Engine — centralized plan limit enforcement
+		planRepo := repository.NewPlanRepository(db)
+		adminPlanHandler := handler.NewAdminPlanHandler(planRepo)
+		entitlementSvc := service.NewEntitlementService(db)
+		entitlementHandler := handler.NewEntitlementHandler(entitlementSvc, planRepo)
+		eventSvc.SetEntitlementService(entitlementSvc)
+		gateSvc.SetEntitlementService(entitlementSvc)
+		vendorSvc.SetEntitlementService(entitlementSvc)
+		cashierSvc.SetEntitlementService(entitlementSvc)
+
+		// Payment Security — Owner-only payment settings with 6-digit PIN
+		paymentSecSvc := service.NewPaymentSecurityService(db)
+		paymentSecHandler := handler.NewPaymentSecurityHandler(paymentSecSvc)
 
 		// Organizer Rating & Profiles Setup
 		organizerRatingRepo := repository.NewOrganizerRatingRepository(db)
@@ -140,6 +161,9 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		v1.POST("/payments/callback", ticketingHandler.PaymentCallback)
 		v1.POST("/payments/midtrans/notification", ticketingHandler.MidtransNotification)
 
+		// Public Plans Endpoint (for Landing Page & frontend)
+		v1.GET("/plans", entitlementHandler.ListPlans)
+
 		// Authenticated Visitor Routes (JWT required, any role)
 		authed := v1.Group("")
 		authed.Use(middleware.AuthMiddleware(authSvc))
@@ -154,9 +178,13 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			authed.POST("/organizers/:id/ratings", organizerRatingHandler.SubmitRating)
 			authed.GET("/organizers/:id/rating-eligibility", organizerRatingHandler.CheckRatingEligibility)
 
-			// Ticket Holds
+			// Ticket Holds & War Queue
 			authed.POST("/ticket-holds", ticketingHandler.CreateHold)
+			authed.GET("/ticket-holds/:holdId", ticketingHandler.GetHoldDetails)
 			authed.DELETE("/ticket-holds/:holdId", ticketingHandler.ReleaseHold)
+			authed.POST("/tickets/war-queue/enter", warQueueHandler.EnterQueue)
+			authed.GET("/tickets/war-queue/status", warQueueHandler.GetQueueStatus)
+			authed.POST("/tickets/war-queue/leave", warQueueHandler.LeaveQueue)
 
 			// Orders
 			authed.POST("/orders", ticketingHandler.CreateOrder)
@@ -169,10 +197,12 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			// Payments
 			authed.POST("/payments", ticketingHandler.InitiatePayment)
 			authed.GET("/payments/:paymentId", ticketingHandler.GetPayment)
+			authed.POST("/payments/:paymentId/sync", ticketingHandler.SyncPaymentStatus)
 
 			// Wallet (any authenticated user)
 			authed.GET("/wallet", walletHandler.ViewWalletBalance)
 			authed.POST("/wallet/top-up", walletHandler.TopUpBalance)
+			authed.POST("/wallet/top-up/:txId/sync", walletHandler.SyncTopUp)
 			authed.GET("/wallet/transactions", walletHandler.ListTransactions)
 			authed.POST("/wallet/refund", walletHandler.RefundWalletBalance)
 
@@ -181,9 +211,16 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 
 			// User Settings & Profile (Visitor, Organizer, Vendor)
 			authed.POST("/users/verify-access-code", userHandler.VerifyAccessCode)
+			authed.POST("/users/verify-password", userHandler.VerifyPassword)
 			authed.GET("/users/settings", userHandler.GetSettings)
 			authed.PATCH("/users/settings", userHandler.UpdateSettings)
 			authed.PATCH("/users/settings/password", userHandler.ChangePassword)
+
+			// Payment Security Settings (Owner-only)
+			authed.GET("/settings/payment", paymentSecHandler.GetPaymentConfig)
+			authed.POST("/settings/payment/verify-code", paymentSecHandler.VerifySecurityCode)
+			authed.POST("/settings/payment/set-code", paymentSecHandler.SetSecurityCode)
+			authed.PATCH("/settings/payment", paymentSecHandler.UpdatePaymentConfig)
 		}
 
 		// Organizer Event Routes (authenticated + isolated)
@@ -245,6 +282,7 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 
 			// Gates (organizer creates gates for their events)
 			orgGroup.POST("/gates", gateHandler.RegisterGate)
+			orgGroup.PATCH("/gates/:id", gateHandler.UpdateGate)
 			orgGroup.DELETE("/gates/:id", gateHandler.DeleteGate)
 			orgGroup.GET("/staffs", gateHandler.ListOrganizerStaffs)
 			orgGroup.POST("/staffs", gateHandler.CreateOrganizerStaff)
@@ -253,6 +291,7 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			// Vendor Registration & Listing
 			orgGroup.POST("/vendors", vendorHandler.RegisterVendor)
 			orgGroup.GET("/vendors", vendorHandler.ListOrganizerVendors)
+			orgGroup.DELETE("/vendors/:vendorId", vendorHandler.DeleteOrganizerVendor)
 			orgGroup.GET("/vendor-directory", vendorHandler.SearchVendorDirectory)
 			orgGroup.POST("/events/:id/vendor-invitations", vendorHandler.InviteVendorToEvent)
 			orgGroup.GET("/events/:id/vendors", vendorHandler.ListEventVendorsForOrganizer)
@@ -265,6 +304,9 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 
 			// Pinned Reviews
 			orgGroup.PATCH("/ratings/:ratingId/pin", organizerRatingHandler.TogglePinReview)
+
+			// Entitlement Usage Dashboard
+			orgGroup.GET("/subscription/usage", entitlementHandler.GetOrganizerUsage)
 		}
 
 		// Vendor Routes (JWT + VENDOR role)
@@ -310,6 +352,9 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			vendorGroup.POST("/cashiers/:id/assign", cashierHandler.AssignCashierToBooth)
 			vendorGroup.POST("/cashiers/:id/unassign", cashierHandler.UnassignCashier)
 			vendorGroup.GET("/sales/overview", cashierHandler.GetVendorSalesReport)
+
+			// Entitlement Usage Dashboard (Vendor)
+			vendorGroup.GET("/subscription/usage", entitlementHandler.GetVendorUsage)
 		}
 
 		// Gate Staff Routes (JWT + GATE_STAFF role only for scanning and syncing)
@@ -382,12 +427,29 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			adminGroup.PATCH("/subscriptions/:id", adminHandler.UpdateSubscription)
 			adminGroup.POST("/contracts/upload", adminHandler.UploadContractFile)
 
+			// Admin Plan & Limit Management (Dynamic CRUD)
+			adminGroup.GET("/plans", adminPlanHandler.ListPlans)
+			adminGroup.POST("/plans", adminPlanHandler.CreatePlan)
+			adminGroup.GET("/plans/:id", adminPlanHandler.GetPlan)
+			adminGroup.PATCH("/plans/:id", adminPlanHandler.UpdatePlan)
+			adminGroup.PATCH("/plans/:id/status", adminPlanHandler.UpdatePlanStatus)
+			adminGroup.DELETE("/plans/:id", adminPlanHandler.DeletePlan)
+
 			// Account Settings Access Codes (CRUD & Random generator per account)
 			adminGroup.GET("/access-codes", adminHandler.ListAccessCodes)
 			adminGroup.PATCH("/access-codes/:userId", adminHandler.UpdateAccessCode)
 			adminGroup.POST("/access-codes/:userId/random", adminHandler.GenerateRandomAccessCode)
 			adminGroup.DELETE("/access-codes/:userId", adminHandler.DeleteAccessCode)
 			adminGroup.POST("/access-codes/batch-random", adminHandler.BatchGenerateAccessCodes)
+
+			// Platform Wallet & Revenue Breakdown (Organizer vs Vendor)
+			adminGroup.GET("/wallet", adminHandler.GetAdminWallet)
+			adminGroup.GET("/wallet/revenue", adminHandler.ListAdminRevenue)
+
+			// Payout Settlements (Organizer / Vendor Payout Management)
+			adminGroup.GET("/payouts", adminHandler.ListPayouts)
+			adminGroup.POST("/payouts/:id/approve", adminHandler.ApprovePayout)
+			adminGroup.POST("/payouts/:id/reject", adminHandler.RejectPayout)
 
 			// Event Reviews & Promotions
 			adminGroup.GET("/events", adminHandler.ListEventsForReview)
@@ -403,6 +465,15 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			// Audit Logs & System Health
 			adminGroup.GET("/audit-logs", adminHandler.ListAuditLogs)
 			adminGroup.GET("/system/health", adminHandler.SystemHealth)
+		}
+
+		// AI Chatbot & WhatsApp Customer Service routes (Public)
+		chatbotSvc := service.NewChatbotService(cfg)
+		chatbotHandler := handler.NewChatbotHandler(chatbotSvc)
+		chatbot := v1.Group("/chatbot")
+		{
+			chatbot.POST("/ask", chatbotHandler.AskChatbot)
+			chatbot.GET("/config", chatbotHandler.GetChatbotConfig)
 		}
 	}
 
