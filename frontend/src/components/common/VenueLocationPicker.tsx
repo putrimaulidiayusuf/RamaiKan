@@ -12,6 +12,9 @@ import {
   Compass,
   Check,
   Building2,
+  Link2,
+  Globe,
+  Info,
 } from 'lucide-react';
 
 // Fix Vite leaflet default icon marker assets
@@ -85,16 +88,25 @@ export const VenueLocationPicker: React.FC<VenueLocationPickerProps> = ({
   const [currentLng, setCurrentLng] = useState<number>(initialLng);
   const [isMapMoving, setIsMapMoving] = useState<boolean>(false);
 
-  // Search & Geocoding States
+  // Active Picker Method Tab: 'maps' (Peta/Search/GPS) or 'gmaps_link' (Tautan Google Maps)
+  const [activeMethod, setActiveMethod] = useState<'maps' | 'gmaps_link'>('maps');
+
+  // Method 1: Place Search State
   const [searchInput, setSearchInput] = useState<string>('');
   const [searchResults, setSearchResults] = useState<SearchResultItem[]>([]);
   const [isSearching, setIsSearching] = useState<boolean>(false);
+  const [isDropdownOpen, setIsDropdownOpen] = useState<boolean>(false);
+
+  // Method 2: Google Maps Link Input State
+  const [gmapsLinkInput, setGmapsLinkInput] = useState<string>('');
+  const [gmapsLinkError, setGmapsLinkError] = useState<string | null>(null);
+
+  // General Status & Geocoding States
   const [isLocating, setIsLocating] = useState<boolean>(false);
   const [isReverseGeocoding, setIsReverseGeocoding] = useState<boolean>(false);
   const [detectedAddress, setDetectedAddress] = useState<string>(defaultAddress || '');
   const [detectedCity, setDetectedCity] = useState<string>(defaultCity || '');
   const [statusMessage, setStatusMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
-  const [isDropdownOpen, setIsDropdownOpen] = useState<boolean>(false);
 
   const reverseGeocodeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -109,7 +121,7 @@ export const VenueLocationPicker: React.FC<VenueLocationPickerProps> = ({
         clearTimeout(reverseGeocodeTimeoutRef.current);
       }
 
-      // Reverse geocode debounced (300ms) after panning stops
+      // Reverse geocode debounced (350ms) after panning stops
       setIsReverseGeocoding(true);
       reverseGeocodeTimeoutRef.current = setTimeout(() => {
         fetch(
@@ -213,30 +225,45 @@ export const VenueLocationPicker: React.FC<VenueLocationPickerProps> = ({
     };
   }, []);
 
-  // Parse Google Maps URL or raw coordinates
+  // Parse Google Maps URL, raw coordinates, or DMS
   const parseGoogleMapsOrCoords = (rawText: string): { lat: number; lng: number } | null => {
     const raw = rawText.trim();
     if (!raw) return null;
 
-    // Pattern 1: Raw coordinates like "-6.2183, 106.8025"
-    const coordMatch = raw.match(/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/);
+    // Pattern 1: Raw decimal coordinates "-6.2183, 106.8025" or "-6.2183 106.8025"
+    const coordMatch = raw.match(/(-?\d+\.\d+)\s*[, ]\s*(-?\d+\.\d+)/);
     if (coordMatch) {
-      return { lat: parseFloat(coordMatch[1]), lng: parseFloat(coordMatch[2]) };
+      const lat = parseFloat(coordMatch[1]);
+      const lng = parseFloat(coordMatch[2]);
+      if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+        return { lat, lng };
+      }
     }
 
-    // Pattern 2: Google Maps @lat,lng
+    // Pattern 2: DMS (Degrees Minutes Seconds) e.g. 6°13'05.9"S 106°48'09.0"E
+    const dmsRegex = /(\d+)[°\s]+(\d+)['\s]+([\d.]+)?["\s]*([NSns])\s*[,]?\s*(\d+)[°\s]+(\d+)['\s]+([\d.]+)?["\s]*([EWew])/;
+    const dmsMatch = raw.match(dmsRegex);
+    if (dmsMatch) {
+      let lat = parseInt(dmsMatch[1], 10) + parseInt(dmsMatch[2], 10) / 60 + parseFloat(dmsMatch[3] || '0') / 3600;
+      if (dmsMatch[4].toUpperCase() === 'S') lat = -lat;
+      let lng = parseInt(dmsMatch[5], 10) + parseInt(dmsMatch[6], 10) / 60 + parseFloat(dmsMatch[7] || '0') / 3600;
+      if (dmsMatch[8].toUpperCase() === 'W') lng = -lng;
+      return { lat, lng };
+    }
+
+    // Pattern 3: Google Maps @lat,lng (e.g. /@ -6.2183387,106.8018375,17z)
     const atMatch = raw.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
     if (atMatch) {
       return { lat: parseFloat(atMatch[1]), lng: parseFloat(atMatch[2]) };
     }
 
-    // Pattern 3: Google Maps ?q=lat,lng or &query=lat,lng
+    // Pattern 4: Google Maps query ?q=lat,lng or &query=lat,lng or ll=lat,lng
     const qMatch = raw.match(/[?&](?:q|query|ll)=(-?\d+\.\d+),(-?\d+\.\d+)/);
     if (qMatch) {
       return { lat: parseFloat(qMatch[1]), lng: parseFloat(qMatch[2]) };
     }
 
-    // Pattern 4: Place URL with !3dlat!4dlng
+    // Pattern 5: Place URL with !3dlat!4dlng
     const dMatch = raw.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/);
     if (dMatch) {
       return { lat: parseFloat(dMatch[1]), lng: parseFloat(dMatch[2]) };
@@ -245,7 +272,19 @@ export const VenueLocationPicker: React.FC<VenueLocationPickerProps> = ({
     return null;
   };
 
-  // Perform search query (Nominatim or Google Maps URL / coordinates)
+  // Fly to specific location
+  const flyToLocation = (lat: number, lng: number, addressHint?: string, cityHint?: string) => {
+    if (mapInstanceRef.current) {
+      mapInstanceRef.current.flyTo([lat, lng], 16, { duration: 1.2 });
+    }
+    setCurrentLat(lat);
+    setCurrentLng(lng);
+    if (addressHint) setDetectedAddress(addressHint);
+    if (cityHint) setDetectedCity(cityHint);
+    handleLocationSettled(lat, lng);
+  };
+
+  // Perform search query (Nominatim Place Search)
   const performSearch = (query: string) => {
     const trimmed = query.trim();
     if (!trimmed) {
@@ -254,12 +293,12 @@ export const VenueLocationPicker: React.FC<VenueLocationPickerProps> = ({
       return;
     }
 
-    // 1. Check if user pasted a Google Maps URL or raw coordinates
+    // Check if user accidentally pasted a Google Maps link or coordinates into search bar
     const parsedCoords = parseGoogleMapsOrCoords(trimmed);
     if (parsedCoords) {
       flyToLocation(parsedCoords.lat, parsedCoords.lng);
       setStatusMessage({
-        text: `Koordinat terdeteksi: (${parsedCoords.lat.toFixed(5)}, ${parsedCoords.lng.toFixed(5)})`,
+        text: `Koordinat terdeteksi dari link/angka: (${parsedCoords.lat.toFixed(5)}, ${parsedCoords.lng.toFixed(5)})`,
         type: 'success',
       });
       setIsDropdownOpen(false);
@@ -267,7 +306,7 @@ export const VenueLocationPicker: React.FC<VenueLocationPickerProps> = ({
       return;
     }
 
-    // 2. Query Nominatim Place Search API
+    // Query Nominatim Place Search API
     setIsSearching(true);
     fetch(
       `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(
@@ -284,7 +323,7 @@ export const VenueLocationPicker: React.FC<VenueLocationPickerProps> = ({
           setSearchResults([]);
           setIsDropdownOpen(false);
           setStatusMessage({
-            text: `Lokasi "${trimmed}" tidak ditemukan. Coba gunakan nama gedung, jalan, atau koordinat.`,
+            text: `Lokasi "${trimmed}" tidak ditemukan. Coba nama gedung, stadion, atau gunakan link Google Maps.`,
             type: 'error',
           });
           setTimeout(() => setStatusMessage(null), 4000);
@@ -315,18 +354,6 @@ export const VenueLocationPicker: React.FC<VenueLocationPickerProps> = ({
     }
   };
 
-  // Fly to specific location
-  const flyToLocation = (lat: number, lng: number, addressHint?: string, cityHint?: string) => {
-    if (mapInstanceRef.current) {
-      mapInstanceRef.current.flyTo([lat, lng], 16, { duration: 1.2 });
-    }
-    setCurrentLat(lat);
-    setCurrentLng(lng);
-    if (addressHint) setDetectedAddress(addressHint);
-    if (cityHint) setDetectedCity(cityHint);
-    handleLocationSettled(lat, lng);
-  };
-
   // Select search result
   const handleSelectResult = (item: SearchResultItem) => {
     const lat = parseFloat(item.lat);
@@ -347,6 +374,43 @@ export const VenueLocationPicker: React.FC<VenueLocationPickerProps> = ({
       type: 'success',
     });
     setTimeout(() => setStatusMessage(null), 3500);
+  };
+
+  // Method 2: Handle Explicit Google Maps Link Extraction
+  const handleApplyGoogleMapsLink = (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    setGmapsLinkError(null);
+
+    const raw = gmapsLinkInput.trim();
+    if (!raw) {
+      setGmapsLinkError('Silakan tempel tautan Google Maps atau koordinat terlebih dahulu.');
+      return;
+    }
+
+    // Detect if shortlink without coords
+    if ((raw.includes('maps.app.goo.gl') || raw.includes('goo.gl/maps')) && !raw.includes('@') && !raw.match(/\d+\.\d+/)) {
+      setGmapsLinkError(
+        'Tautan pendek Google Maps terdeteksi. Silakan buka tautan tersebut di peramban Anda, lalu salin URL lengkapnya (yang memuat format @koordinat) atau salin angka koordinatnya.'
+      );
+      return;
+    }
+
+    const parsed = parseGoogleMapsOrCoords(raw);
+    if (parsed) {
+      flyToLocation(parsed.lat, parsed.lng);
+      setStatusMessage({
+        text: `Sukses! Koordinat (${parsed.lat.toFixed(5)}, ${parsed.lng.toFixed(5)}) berhasil diterapkan dari link Google Maps.`,
+        type: 'success',
+      });
+      setGmapsLinkInput('');
+      // Auto-switch to map view so user can immediately see their pin
+      setActiveMethod('maps');
+      setTimeout(() => setStatusMessage(null), 4500);
+    } else {
+      setGmapsLinkError(
+        'Format link Google Maps tidak dikenali. Pastikan URL memuat koordinat (contoh: .../@-6.2183,106.8025) atau gunakan format koordinat: -6.2183, 106.8025'
+      );
+    }
   };
 
   // "Gunakan Lokasi Saya" (Device GPS Geolocation)
@@ -391,44 +455,28 @@ export const VenueLocationPicker: React.FC<VenueLocationPickerProps> = ({
   const googleMapsUrl = `https://www.google.com/maps?q=${currentLat},${currentLng}`;
 
   return (
-    <div className="space-y-3 rounded-2xl border border-stone-200 dark:border-white/10 bg-stone-50/70 dark:bg-black/20 p-4">
-      {/* Header Bar: Actions & Instructions */}
+    <div className="space-y-3.5 rounded-3xl border border-stone-200 dark:border-white/10 bg-stone-50/70 dark:bg-black/25 p-4 sm:p-5 shadow-xs">
+      {/* Header Bar: Title & Global Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-red-500 to-rose-600 text-white shadow-sm">
-            <Compass className="h-4.5 w-4.5" />
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-br from-red-600 to-rose-600 text-white shadow-md">
+            <Compass className="h-5 w-5" />
           </div>
           <div>
             <h4 className="text-xs font-black text-stone-900 dark:text-white uppercase tracking-wider flex items-center gap-1.5">
-              <span>Peta Interaktif & Pencari Lokasi Venue</span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 font-bold">
-                Leaflet + GPS + OSM
+              <span>Peta Lokasi & Koordinat Venue</span>
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300 font-black">
+                Leaflet + Google Maps
               </span>
             </h4>
             <p className="text-[11px] text-stone-500 dark:text-slate-400">
-              Geser peta ke titik lokasi atau cari alamat/nama gedung secara instan.
+              Bisa geser & cari lewat peta, atau tempel tautan Google Maps langsung.
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          {/* "Gunakan Lokasi Saya" GPS Button */}
-          <button
-            type="button"
-            onClick={handleUseCurrentLocation}
-            disabled={isLocating}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/40 text-[11px] font-bold text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/60 transition cursor-pointer shadow-2xs disabled:opacity-60"
-            title="Deteksi lokasi fisik perangkat Anda saat ini menggunakan GPS"
-          >
-            {isLocating ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin text-red-600" />
-            ) : (
-              <LocateFixed className="h-3.5 w-3.5 text-red-600" />
-            )}
-            <span>{isLocating ? 'Mencari GPS...' : 'Lokasi Saya'}</span>
-          </button>
-
-          {/* External Google Maps Link */}
+          {/* External Google Maps Link Button */}
           <a
             href={googleMapsUrl}
             target="_blank"
@@ -436,114 +484,219 @@ export const VenueLocationPicker: React.FC<VenueLocationPickerProps> = ({
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-stone-300 dark:border-white/15 bg-white dark:bg-white/5 text-[11px] font-bold text-stone-700 dark:text-slate-200 hover:bg-stone-100 dark:hover:bg-white/10 transition shadow-2xs"
             title="Buka titik koordinat saat ini di Google Maps"
           >
-            <ExternalLink className="h-3 w-3 text-red-500" />
-            <span className="hidden xs:inline">Buka di</span>
-            <span>Google Maps</span>
+            <ExternalLink className="h-3.5 w-3.5 text-red-500" />
+            <span>Buka Google Maps</span>
           </a>
         </div>
       </div>
 
-      {/* Unified Search Bar: Place Search / Google Maps URL / Coordinates */}
-      <div className="relative">
-        <div className="flex gap-2">
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-2.5 h-4 w-4 text-stone-400" />
-            <input
-              type="text"
-              placeholder="Ketik nama venue, gedung, jalan, atau paste link Google Maps..."
-              value={searchInput}
-              onChange={handleSearchInputChange}
-              onFocus={() => {
-                if (searchResults.length > 0) setIsDropdownOpen(true);
-              }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  performSearch(searchInput);
-                }
-              }}
-              className="w-full pl-9 pr-8 py-2 text-xs rounded-xl border border-stone-300 dark:border-white/10 bg-white dark:bg-[#1a0a0d] text-stone-900 dark:text-white placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-red-500 shadow-2xs"
-            />
-            {searchInput && (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchInput('');
-                  setSearchResults([]);
-                  setIsDropdownOpen(false);
-                }}
-                className="absolute right-2.5 top-2.5 text-stone-400 hover:text-stone-600 dark:hover:text-stone-200"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => performSearch(searchInput)}
-            disabled={isSearching}
-            className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 active:scale-95 text-white font-bold text-xs transition cursor-pointer flex items-center gap-1.5 shrink-0 shadow-sm disabled:opacity-60"
-          >
-            {isSearching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}
-            <span>Cari</span>
-          </button>
-        </div>
+      {/* Dual Method Tabs: 1. Lewat Maps | 2. Lewat Link Google Maps */}
+      <div className="grid grid-cols-2 p-1 rounded-2xl bg-stone-200/70 dark:bg-white/10 gap-1 text-xs">
+        <button
+          type="button"
+          onClick={() => setActiveMethod('maps')}
+          className={`flex items-center justify-center gap-2 py-2 px-3 rounded-xl font-bold transition cursor-pointer ${
+            activeMethod === 'maps'
+              ? 'bg-white dark:bg-[#1f0d11] text-red-600 dark:text-red-400 shadow-sm'
+              : 'text-stone-600 dark:text-slate-400 hover:text-stone-900 dark:hover:text-white'
+          }`}
+        >
+          <Compass className="h-4 w-4" />
+          <span>1. Lewat Peta (Geser / Cari / GPS)</span>
+        </button>
 
-        {/* Autocomplete Search Results Dropdown */}
-        {isDropdownOpen && searchResults.length > 0 && (
-          <div className="absolute left-0 right-0 top-full mt-1.5 z-40 max-h-56 overflow-y-auto rounded-2xl border border-stone-200 dark:border-white/15 bg-white dark:bg-[#1f0d11] p-1.5 shadow-2xl space-y-1">
-            <div className="px-2.5 py-1 text-[10px] font-bold text-stone-400 uppercase tracking-wider flex items-center justify-between">
-              <span>Hasil Pencarian ({searchResults.length})</span>
-              <button
-                type="button"
-                onClick={() => setIsDropdownOpen(false)}
-                className="text-stone-400 hover:text-stone-600 dark:hover:text-white"
-              >
-                Tutup
-              </button>
-            </div>
-            {searchResults.map((item) => (
-              <button
-                key={item.place_id}
-                type="button"
-                onClick={() => handleSelectResult(item)}
-                className="w-full text-left p-2.5 rounded-xl hover:bg-red-50 dark:hover:bg-red-950/40 transition cursor-pointer flex items-start gap-2.5 group"
-              >
-                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-stone-100 dark:bg-white/10 text-stone-600 dark:text-slate-300 group-hover:bg-red-600 group-hover:text-white transition">
-                  <Building2 className="h-3.5 w-3.5" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-xs font-bold text-stone-900 dark:text-white group-hover:text-red-600 dark:group-hover:text-red-400 truncate">
-                    {item.name || item.display_name.split(',')[0]}
-                  </p>
-                  <p className="text-[11px] text-stone-500 dark:text-slate-400 truncate">
-                    {item.display_name}
-                  </p>
-                </div>
-              </button>
-            ))}
-          </div>
-        )}
-
-        {statusMessage && (
-          <p
-            className={`text-[11px] font-semibold mt-1.5 flex items-center gap-1 ${
-              statusMessage.type === 'success'
-                ? 'text-emerald-600 dark:text-emerald-400'
-                : 'text-rose-600 dark:text-rose-400'
-            }`}
-          >
-            {statusMessage.type === 'success' ? <Check className="h-3 w-3" /> : <X className="h-3 w-3" />}
-            <span>{statusMessage.text}</span>
-          </p>
-        )}
+        <button
+          type="button"
+          onClick={() => setActiveMethod('gmaps_link')}
+          className={`flex items-center justify-center gap-2 py-2 px-3 rounded-xl font-bold transition cursor-pointer ${
+            activeMethod === 'gmaps_link'
+              ? 'bg-white dark:bg-[#1f0d11] text-red-600 dark:text-red-400 shadow-sm'
+              : 'text-stone-600 dark:text-slate-400 hover:text-stone-900 dark:hover:text-white'
+          }`}
+        >
+          <Link2 className="h-4 w-4" />
+          <span>2. Lewat Link Google Maps</span>
+        </button>
       </div>
+
+      {/* Method 1 View: Search Bar & GPS Button */}
+      {activeMethod === 'maps' && (
+        <div className="space-y-2">
+          <div className="flex gap-2">
+            <div className="relative flex-1">
+              <Search className="absolute left-3 top-2.5 h-4 w-4 text-stone-400" />
+              <input
+                type="text"
+                placeholder="Cari nama venue, gedung, stadion, atau alamat jalan..."
+                value={searchInput}
+                onChange={handleSearchInputChange}
+                onFocus={() => {
+                  if (searchResults.length > 0) setIsDropdownOpen(true);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    performSearch(searchInput);
+                  }
+                }}
+                className="w-full pl-9 pr-8 py-2.5 text-xs rounded-xl border border-stone-300 dark:border-white/10 bg-white dark:bg-[#1a0a0d] text-stone-900 dark:text-white placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-red-500 shadow-2xs"
+              />
+              {searchInput && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchInput('');
+                    setSearchResults([]);
+                    setIsDropdownOpen(false);
+                  }}
+                  className="absolute right-2.5 top-2.5 text-stone-400 hover:text-stone-600 dark:hover:text-stone-200"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => performSearch(searchInput)}
+              disabled={isSearching}
+              className="px-4 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 active:scale-95 text-white font-bold text-xs transition cursor-pointer flex items-center gap-1.5 shrink-0 shadow-sm disabled:opacity-60"
+            >
+              {isSearching ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Search className="h-3.5 w-3.5" />}
+              <span>Cari</span>
+            </button>
+
+            {/* "Gunakan Lokasi Saya" GPS Button */}
+            <button
+              type="button"
+              onClick={handleUseCurrentLocation}
+              disabled={isLocating}
+              className="px-3.5 py-2.5 rounded-xl border border-red-200 dark:border-red-900/50 bg-red-50 dark:bg-red-950/40 text-[11px] font-bold text-red-700 dark:text-red-300 hover:bg-red-100 dark:hover:bg-red-900/60 transition cursor-pointer flex items-center gap-1.5 shrink-0 shadow-2xs disabled:opacity-60"
+              title="Gunakan lokasi GPS perangkat saya saat ini"
+            >
+              {isLocating ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-red-600" />
+              ) : (
+                <LocateFixed className="h-3.5 w-3.5 text-red-600" />
+              )}
+              <span className="hidden xs:inline">Lokasi Saya</span>
+            </button>
+          </div>
+
+          {/* Autocomplete Search Results Dropdown */}
+          {isDropdownOpen && searchResults.length > 0 && (
+            <div className="relative z-40">
+              <div className="absolute left-0 right-0 top-0 mt-1 max-h-56 overflow-y-auto rounded-2xl border border-stone-200 dark:border-white/15 bg-white dark:bg-[#1f0d11] p-1.5 shadow-2xl space-y-1">
+                <div className="px-2.5 py-1 text-[10px] font-bold text-stone-400 uppercase tracking-wider flex items-center justify-between">
+                  <span>Hasil Pencarian ({searchResults.length})</span>
+                  <button
+                    type="button"
+                    onClick={() => setIsDropdownOpen(false)}
+                    className="text-stone-400 hover:text-stone-600 dark:hover:text-white"
+                  >
+                    Tutup
+                  </button>
+                </div>
+                {searchResults.map((item) => (
+                  <button
+                    key={item.place_id}
+                    type="button"
+                    onClick={() => handleSelectResult(item)}
+                    className="w-full text-left p-2.5 rounded-xl hover:bg-red-50 dark:hover:bg-red-950/40 transition cursor-pointer flex items-start gap-2.5 group"
+                  >
+                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-stone-100 dark:bg-white/10 text-stone-600 dark:text-slate-300 group-hover:bg-red-600 group-hover:text-white transition">
+                      <Building2 className="h-3.5 w-3.5" />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-xs font-bold text-stone-900 dark:text-white group-hover:text-red-600 dark:group-hover:text-red-400 truncate">
+                        {item.name || item.display_name.split(',')[0]}
+                      </p>
+                      <p className="text-[11px] text-stone-500 dark:text-slate-400 truncate">
+                        {item.display_name}
+                      </p>
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Method 2 View: Dedicated Google Maps Link / URL Parser */}
+      {activeMethod === 'gmaps_link' && (
+        <div className="rounded-2xl border border-red-200/80 dark:border-red-900/40 bg-red-50/50 dark:bg-red-950/20 p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <label className="block text-xs font-bold text-stone-800 dark:text-slate-200 flex items-center gap-1.5">
+              <Globe className="h-3.5 w-3.5 text-red-600" />
+              <span>Tempel Tautan Google Maps (URL / Share Link)</span>
+            </label>
+            <a
+              href="https://www.google.com/maps"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[11px] font-bold text-red-600 dark:text-red-400 hover:underline flex items-center gap-1"
+            >
+              <span>Buka Google Maps</span>
+              <ExternalLink className="h-2.5 w-2.5" />
+            </a>
+          </div>
+
+          <form onSubmit={handleApplyGoogleMapsLink} className="flex gap-2">
+            <div className="relative flex-1">
+              <Link2 className="absolute left-3 top-2.5 h-4 w-4 text-stone-400" />
+              <input
+                type="text"
+                placeholder="Contoh: https://www.google.com/maps/place/.../@-6.2183,106.8025 atau -6.2183, 106.8025"
+                value={gmapsLinkInput}
+                onChange={(e) => {
+                  setGmapsLinkInput(e.target.value);
+                  setGmapsLinkError(null);
+                }}
+                className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-stone-300 dark:border-white/10 bg-white dark:bg-[#1a0a0d] text-stone-900 dark:text-white placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-red-500 shadow-2xs"
+              />
+            </div>
+            <button
+              type="submit"
+              className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 active:scale-95 text-white font-bold text-xs transition cursor-pointer flex items-center gap-1.5 shrink-0 shadow-sm"
+            >
+              <Check className="h-3.5 w-3.5" />
+              <span>Terapkan dari Link</span>
+            </button>
+          </form>
+
+          {gmapsLinkError ? (
+            <div className="rounded-xl bg-rose-100 dark:bg-rose-950/60 p-2.5 text-[11px] text-rose-800 dark:text-rose-300 flex items-start gap-1.5">
+              <Info className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+              <p>{gmapsLinkError}</p>
+            </div>
+          ) : (
+            <p className="text-[10px] text-stone-500 dark:text-slate-400">
+              💡 Format didukung: Tautan Google Maps lengkap (memuat koordinat <span className="font-mono font-bold">/@lat,lng</span> atau <span className="font-mono font-bold">?q=lat,lng</span>), format DMS (<span className="font-mono font-bold">6°13'05.9"S 106°48'09.0"E</span>), dan koordinat desimal (<span className="font-mono font-bold">-6.2183, 106.8025</span>).
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Global Status Message */}
+      {statusMessage && (
+        <p
+          className={`text-[11px] font-semibold flex items-center gap-1 px-1 ${
+            statusMessage.type === 'success'
+              ? 'text-emerald-600 dark:text-emerald-400'
+              : 'text-rose-600 dark:text-rose-400'
+          }`}
+        >
+          {statusMessage.type === 'success' ? <Check className="h-3 w-3" /> : <X className="h-3 w-3" />}
+          <span>{statusMessage.text}</span>
+        </p>
+      )}
 
       {/* Quick Preset Badges (Popular Indonesian Venues) */}
       <div>
         <div className="flex items-center gap-1 text-[10px] font-bold text-stone-500 dark:text-slate-400 uppercase tracking-wider mb-1.5">
           <Sparkles className="h-3 w-3 text-amber-500" />
-          <span>Venue Populer Indonesia (Sekali Klik):</span>
+          <span>Preset Venue Populer Indonesia:</span>
         </div>
         <div className="flex flex-wrap gap-1.5">
           {POPULAR_VENUES.map((preset) => {
