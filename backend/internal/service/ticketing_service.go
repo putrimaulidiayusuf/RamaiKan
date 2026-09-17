@@ -769,6 +769,10 @@ func (s *ticketingService) InitiatePayment(userID string, req *InitiatePaymentRe
 		}
 
 		if s.emailSvc != nil {
+			enrichedTickets, errEnrich := s.ticketRepo.FindAllByOrderID(order.ID)
+			if errEnrich == nil && len(enrichedTickets) > 0 {
+				tickets = enrichedTickets
+			}
 			_, evTitle, _ := s.orderRepo.FindEventOrganizerUserID(order.EventID)
 			if evTitle == "" {
 				evTitle = "Event RamaiKan"
@@ -967,6 +971,10 @@ func (s *ticketingService) ProcessPaymentCallback(req *PaymentCallbackRequest, s
 
 		// Dispatch real ticket email notification
 		if s.emailSvc != nil {
+			enrichedTickets, errEnrich := s.ticketRepo.FindAllByOrderID(order.ID)
+			if errEnrich == nil && len(enrichedTickets) > 0 {
+				tickets = enrichedTickets
+			}
 			_, eventTitle, _ := s.orderRepo.FindEventOrganizerUserID(order.EventID)
 			if eventTitle == "" {
 				eventTitle = "Event RamaiKan"

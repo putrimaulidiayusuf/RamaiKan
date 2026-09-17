@@ -11,6 +11,7 @@ type TicketRepository interface {
 	Create(tickets []model.Ticket) error
 	FindByID(id string, userID string) (*model.Ticket, error)
 	FindAllByUserID(userID string, page, limit int) ([]model.Ticket, int64, error)
+	FindAllByOrderID(orderID string) ([]model.Ticket, error)
 	Update(ticket *model.Ticket) error
 	FindByToken(token string) (*model.Ticket, error)
 	FindByCode(code string) (*model.Ticket, error)
@@ -130,6 +131,44 @@ func (r *ticketRepository) FindAllByUserID(userID string, page, limit int) ([]mo
 	}
 
 	return tickets, total, nil
+}
+
+func (r *ticketRepository) FindAllByOrderID(orderID string) ([]model.Ticket, error) {
+	var tickets []model.Ticket
+	err := r.db.Table("tickets").
+		Select(`
+			tickets.*,
+			COALESCE(NULLIF(tickets.barcode_type, ''), e.barcode_type, 'DYNAMIC') as barcode_type,
+			tc.name as category_name,
+			tc.description as category_desc,
+			tc.price as price,
+			tc.is_refundable as is_refundable,
+			tc.whats_included as whats_included,
+			s.row_label as seat_row,
+			s.seat_number as seat_number,
+			e.id as event_id,
+			e.title as event_title,
+			e.banner_url as event_banner_url,
+			e.category as event_category,
+			v.name as venue_name,
+			v.address as venue_address,
+			e.start_at as event_start_at,
+			e.end_at as event_end_at,
+			org.id as organizer_id,
+			org.company_name as organizer_name,
+			org.logo_url as organizer_logo_url,
+			org.phone as organizer_phone,
+			COALESCE((SELECT AVG(rating) FROM organizer_ratings WHERE organizer_id = e.organizer_id), 4.9) as organizer_rating
+		`).
+		Joins("JOIN orders o ON o.id = tickets.order_id").
+		Joins("JOIN events e ON e.id = o.event_id").
+		Joins("LEFT JOIN venues v ON v.id = e.venue_id").
+		Joins("LEFT JOIN organizers org ON org.id = e.organizer_id").
+		Joins("LEFT JOIN ticket_categories tc ON tc.id = tickets.ticket_category_id").
+		Joins("LEFT JOIN seats s ON s.id = tickets.seat_id").
+		Where("tickets.order_id = ?", orderID).
+		Find(&tickets).Error
+	return tickets, err
 }
 
 func (r *ticketRepository) Update(ticket *model.Ticket) error {
