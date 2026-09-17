@@ -402,19 +402,36 @@ func (h *AdminHandler) CreateOrganizer(c *gin.Context) {
 	if plan == "" {
 		plan = "PRO"
 	}
+	barcodeType := "ALL"
+	allowCustomCats := true
+	allowedCats := "CONCERT,CULINARY,WORKSHOP,EXHIBITION,SPORTS"
+	var planModel model.Plan
+	if h.db.Where("code = ?", plan).First(&planModel).Error == nil {
+		if planModel.AllowedBarcodeType != "" {
+			barcodeType = planModel.AllowedBarcodeType
+		}
+		allowCustomCats = planModel.AllowCustomCategories
+		if planModel.AllowedCategories != "" {
+			allowedCats = planModel.AllowedCategories
+		}
+	}
+
 	subscription := model.Subscription{
-		ID:               uuid.New().String(),
-		TenantID:         &tenant.ID,
-		UserID:           &userID,
-		AccountType:      "ORGANIZER",
-		Plan:             plan,
-		StartDate:        parseFlexibleDate(req.StartDate),
-		EndDate:          parsedEnd,
-		ContractDuration: &req.SubscriptionDuration,
-		ContractFile:     req.ContractFile,
-		Status:           subStatus,
-		CreatedAt:        now,
-		UpdatedAt:        now,
+		ID:                    uuid.New().String(),
+		TenantID:              &tenant.ID,
+		UserID:                &userID,
+		AccountType:           "ORGANIZER",
+		Plan:                  plan,
+		BarcodeType:           barcodeType,
+		AllowCustomCategories: allowCustomCats,
+		AllowedCategories:     allowedCats,
+		StartDate:             parseFlexibleDate(req.StartDate),
+		EndDate:               parsedEnd,
+		ContractDuration:      &req.SubscriptionDuration,
+		ContractFile:          req.ContractFile,
+		Status:                subStatus,
+		CreatedAt:             now,
+		UpdatedAt:             now,
 	}
 	if err := h.db.Create(&subscription).Error; err != nil {
 		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal mencatat subscription: "+err.Error())
@@ -1099,8 +1116,10 @@ type UpdateSubscriptionRequest struct {
 	EndDate          *time.Time `json:"endDate"`
 	ContractDuration *string    `json:"contractDuration"`
 	ContractFile     *string    `json:"contractFile"`
-	Plan             *string    `json:"plan"`
-	Status           *string    `json:"status"` // ACTIVE, EXPIRED, INACTIVE
+	Plan                  *string    `json:"plan"`
+	BarcodeType           *string    `json:"barcodeType"`
+	AllowCustomCategories *bool      `json:"allowCustomCategories"`
+	Status                *string    `json:"status"` // ACTIVE, EXPIRED, INACTIVE
 }
 
 // UpdateSubscription updates or renews an existing subscription and handles account status sync.
@@ -1134,6 +1153,12 @@ func (h *AdminHandler) UpdateSubscription(c *gin.Context) {
 	}
 	if req.Plan != nil && *req.Plan != "" {
 		sub.Plan = *req.Plan
+	}
+	if req.BarcodeType != nil && *req.BarcodeType != "" {
+		sub.BarcodeType = strings.ToUpper(strings.TrimSpace(*req.BarcodeType))
+	}
+	if req.AllowCustomCategories != nil {
+		sub.AllowCustomCategories = *req.AllowCustomCategories
 	}
 
 	// Handle status renewal & account reconciliation
@@ -1602,9 +1627,12 @@ type CreateUserRequest struct {
 	AccessCode           *string `json:"accessCode"`
 	SubscriptionPlan     *string `json:"subscriptionPlan"`
 	SubscriptionDuration *string `json:"subscriptionDuration"`
-	StartDate            *string `json:"startDate"`
-	EndDate              *string `json:"endDate"`
-	ContractFile         *string `json:"contractFile"`
+	BarcodeType          *string `json:"barcodeType"`
+	AllowCustomCategories *bool    `json:"allowCustomCategories"`
+	AllowedCategories    []string `json:"allowedCategories"`
+	StartDate            *string  `json:"startDate"`
+	EndDate              *string  `json:"endDate"`
+	ContractFile         *string  `json:"contractFile"`
 }
 
 // UpdateUserRequest defines body for editing user details or status.
@@ -1618,9 +1646,12 @@ type UpdateUserRequest struct {
 	AccessCode           *string `json:"accessCode"`
 	SubscriptionPlan     *string `json:"subscriptionPlan"`
 	SubscriptionDuration *string `json:"subscriptionDuration"`
-	StartDate            *string `json:"startDate"`
-	EndDate              *string `json:"endDate"`
-	ContractFile         *string `json:"contractFile"`
+	BarcodeType          *string `json:"barcodeType"`
+	AllowCustomCategories *bool    `json:"allowCustomCategories"`
+	AllowedCategories    []string `json:"allowedCategories"`
+	StartDate            *string  `json:"startDate"`
+	EndDate              *string  `json:"endDate"`
+	ContractFile         *string  `json:"contractFile"`
 }
 
 // UserWithSubscriptionDTO holds user info combined with latest subscription.
@@ -1859,6 +1890,38 @@ func (h *AdminHandler) CreateUser(c *gin.Context) {
 		subStatus = model.SubscriptionStatusExpired
 	}
 
+	barcodeType := "ALL"
+	if req.BarcodeType != nil && strings.TrimSpace(*req.BarcodeType) != "" {
+		barcodeType = strings.ToUpper(strings.TrimSpace(*req.BarcodeType))
+	} else if req.Role == model.RoleOrganizer || req.Role == model.RoleVendor {
+		var planModel model.Plan
+		if h.db.Where("code = ?", plan).First(&planModel).Error == nil && planModel.AllowedBarcodeType != "" {
+			barcodeType = planModel.AllowedBarcodeType
+		}
+	}
+
+	allowCustomCategories := true
+	if req.AllowCustomCategories != nil {
+		allowCustomCategories = *req.AllowCustomCategories
+	} else if req.Role == model.RoleOrganizer || req.Role == model.RoleVendor {
+		var planModel model.Plan
+		if h.db.Where("code = ?", plan).First(&planModel).Error == nil {
+			allowCustomCategories = planModel.AllowCustomCategories
+		}
+	}
+
+	allowedCategories := ""
+	if req.AllowedCategories != nil {
+		allowedCategories = strings.Join(req.AllowedCategories, ",")
+	} else if req.Role == model.RoleOrganizer {
+		var planModel model.Plan
+		if h.db.Where("code = ?", plan).First(&planModel).Error == nil && planModel.AllowedCategories != "" {
+			allowedCategories = planModel.AllowedCategories
+		} else {
+			allowedCategories = "CONCERT,CULINARY,WORKSHOP,EXHIBITION,SPORTS"
+		}
+	}
+
 	if req.Role == model.RoleOrganizer && createdTenant != nil {
 		organizer := model.Organizer{
 			ID:          uuid.New().String(),
@@ -1873,18 +1936,21 @@ func (h *AdminHandler) CreateUser(c *gin.Context) {
 		_ = h.db.Create(&organizer).Error
 
 		_ = h.db.Create(&model.Subscription{
-			ID:               uuid.New().String(),
-			TenantID:         &createdTenant.ID,
-			UserID:           &newUser.ID,
-			AccountType:      "ORGANIZER",
-			Plan:             plan,
-			ContractDuration: &dur,
-			StartDate:        startDate,
-			EndDate:          endDate,
-			ContractFile:     req.ContractFile,
-			Status:           subStatus,
-			CreatedAt:        now,
-			UpdatedAt:        now,
+			ID:                    uuid.New().String(),
+			TenantID:              &createdTenant.ID,
+			UserID:                &newUser.ID,
+			AccountType:           "ORGANIZER",
+			Plan:                  plan,
+			BarcodeType:           barcodeType,
+			AllowCustomCategories: allowCustomCategories,
+			AllowedCategories:     allowedCategories,
+			ContractDuration:      &dur,
+			StartDate:             startDate,
+			EndDate:               endDate,
+			ContractFile:          req.ContractFile,
+			Status:                subStatus,
+			CreatedAt:             now,
+			UpdatedAt:             now,
 		}).Error
 	} else if req.Role == model.RoleVendor {
 		var masterTenant model.Tenant
@@ -1918,13 +1984,16 @@ func (h *AdminHandler) CreateUser(c *gin.Context) {
 		}
 
 		_ = h.db.Create(&model.Subscription{
-			ID:               uuid.New().String(),
-			TenantID:         newUser.TenantID,
-			UserID:           &newUser.ID,
-			AccountType:      "VENDOR",
-			Plan:             plan,
-			ContractDuration: &dur,
-			StartDate:        startDate,
+			ID:                    uuid.New().String(),
+			TenantID:              newUser.TenantID,
+			UserID:                &newUser.ID,
+			AccountType:           "VENDOR",
+			Plan:                  plan,
+			BarcodeType:           barcodeType,
+			AllowCustomCategories: allowCustomCategories,
+			AllowedCategories:     allowedCategories,
+			ContractDuration:      &dur,
+			StartDate:             startDate,
 			EndDate:          endDate,
 			ContractFile:     req.ContractFile,
 			Status:           subStatus,
@@ -2191,15 +2260,56 @@ func (h *AdminHandler) UpdateUser(c *gin.Context) {
 			subStatus = model.SubscriptionStatusExpired
 		}
 
+		barcodeType := "ALL"
+		if req.BarcodeType != nil && strings.TrimSpace(*req.BarcodeType) != "" {
+			barcodeType = strings.ToUpper(strings.TrimSpace(*req.BarcodeType))
+		} else if errSub == nil && sub.BarcodeType != "" {
+			barcodeType = sub.BarcodeType
+		} else {
+			var planModel model.Plan
+			if h.db.Where("code = ?", plan).First(&planModel).Error == nil && planModel.AllowedBarcodeType != "" {
+				barcodeType = planModel.AllowedBarcodeType
+			}
+		}
+
+		allowCustomCategories := true
+		if req.AllowCustomCategories != nil {
+			allowCustomCategories = *req.AllowCustomCategories
+		} else if errSub == nil {
+			allowCustomCategories = sub.AllowCustomCategories
+		} else {
+			var planModel model.Plan
+			if h.db.Where("code = ?", plan).First(&planModel).Error == nil {
+				allowCustomCategories = planModel.AllowCustomCategories
+			}
+		}
+
+		allowedCategories := ""
+		if req.AllowedCategories != nil {
+			allowedCategories = strings.Join(req.AllowedCategories, ",")
+		} else {
+			var planModel model.Plan
+			if h.db.Where("code = ?", plan).First(&planModel).Error == nil && planModel.AllowedCategories != "" {
+				allowedCategories = planModel.AllowedCategories
+			} else if errSub == nil && sub.AllowedCategories != "" {
+				allowedCategories = sub.AllowedCategories
+			} else if accountType == "ORGANIZER" {
+				allowedCategories = "CONCERT,CULINARY,WORKSHOP,EXHIBITION,SPORTS"
+			}
+		}
+
 		if errSub == nil {
 			updates := map[string]interface{}{
-				"account_type":      accountType,
-				"plan":              plan,
-				"contract_duration": dur,
-				"start_date":        startDate,
-				"end_date":          endDate,
-				"status":            subStatus,
-				"updated_at":        now,
+				"account_type":            accountType,
+				"plan":                    plan,
+				"barcode_type":            barcodeType,
+				"allow_custom_categories": allowCustomCategories,
+				"allowed_categories":      allowedCategories,
+				"contract_duration":       dur,
+				"start_date":              startDate,
+				"end_date":                endDate,
+				"status":                  subStatus,
+				"updated_at":              now,
 			}
 			if req.ContractFile != nil {
 				updates["contract_file"] = req.ContractFile
@@ -2218,8 +2328,11 @@ func (h *AdminHandler) UpdateUser(c *gin.Context) {
 				TenantID:         tenantID,
 				UserID:           &user.ID,
 				AccountType:      accountType,
-				Plan:             plan,
-				ContractDuration: &dur,
+				Plan:                  plan,
+				BarcodeType:           barcodeType,
+				AllowCustomCategories: allowCustomCategories,
+				AllowedCategories:     allowedCategories,
+				ContractDuration:      &dur,
 				StartDate:        startDate,
 				EndDate:          endDate,
 				ContractFile:     req.ContractFile,

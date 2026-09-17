@@ -24,6 +24,7 @@ var (
 	ErrGateNotOpenYet    = errors.New("gate belum dibuka untuk pemindaian tiket")
 	ErrGateAlreadyClosed = errors.New("gate pemindaian telah ditutup")
 	ErrEventMismatch     = errors.New("tiket bukan untuk event penugasan Anda")
+	ErrDynamicBarcodeRequired = errors.New("event ini mewajibkan pemindaian barcode dinamis (30 detik)")
 )
 
 // Request/Response DTOs
@@ -388,10 +389,22 @@ func (s *gateService) ValidateTicketOnline(userID string, req *OnlineValidateReq
 		}, ErrGateAlreadyClosed
 	}
 
-	// 4. Lookup ticket by dynamic QR token
+	// 4. Lookup ticket by dynamic QR token or fallback to static ticket code
 	ticket, err := s.ticketRepo.FindByToken(req.DynamicQRToken)
 	if err != nil {
 		return nil, err
+	}
+
+	isStaticScan := false
+	if ticket == nil {
+		// Fallback: try finding ticket by ticket_code (static barcode scan)
+		ticket, err = s.ticketRepo.FindByCode(req.DynamicQRToken)
+		if err != nil {
+			return nil, err
+		}
+		if ticket != nil {
+			isStaticScan = true
+		}
 	}
 
 	if ticket == nil {
@@ -404,6 +417,22 @@ func (s *gateService) ValidateTicketOnline(userID string, req *OnlineValidateReq
 			DeviceName:     device.DeviceName,
 			ErrorReason:    &reason,
 		}, ErrInvalidQRToken
+	}
+
+	// 4a. Check barcode type constraint:
+	// If the ticket/event requires dynamic barcode ONLY (ticket.BarcodeType == "DYNAMIC"),
+	// and the visitor scanned with a static code, reject it.
+	if isStaticScan && ticket.BarcodeType == "DYNAMIC" {
+		reason := "DYNAMIC_BARCODE_REQUIRED: Event ini mewajibkan barcode dinamis (refresh 30 detik). Barcode statis ditolak!"
+		s.logGateScan(ticket.ID, req.DeviceID, req.GateID, &userID, model.ActionReject, model.ResultFailed, now)
+		return &GateValidationResponse{
+			TicketCode:     ticket.TicketCode,
+			IsValid:        false,
+			ValidationTime: now,
+			GateName:       gate.Name,
+			DeviceName:     device.DeviceName,
+			ErrorReason:    &reason,
+		}, ErrDynamicBarcodeRequired
 	}
 
 	// 4b. Verify event scoping: staff cannot scan tickets for an event they are not assigned to
@@ -420,9 +449,9 @@ func (s *gateService) ValidateTicketOnline(userID string, req *OnlineValidateReq
 		}, ErrEventMismatch
 	}
 
-	// 5. Check token expiration
-	if ticket.ExpiresAt != nil && now.After(*ticket.ExpiresAt) {
-		reason := "INVALID_QR_TOKEN"
+	// 5. Check token expiration for dynamic scan (with 30s grace period for clock skew / network latency)
+	if !isStaticScan && ticket.ExpiresAt != nil && now.Add(-30*time.Second).After(*ticket.ExpiresAt) {
+		reason := "INVALID_QR_TOKEN: Token barcode dinamis telah kedaluwarsa"
 		s.logGateScan(ticket.ID, req.DeviceID, req.GateID, &userID, model.ActionReject, model.ResultFailed, now)
 		return &GateValidationResponse{
 			TicketCode:     ticket.TicketCode,

@@ -523,7 +523,7 @@ func (s *ticketingService) CreateOrder(userID string, req *CreateOrderRequest, i
 		TaxAmount:      adminFee,
 		DiscountAmount: 0.00,
 		TotalAmount:    totalAmount,
-		ExpiresAt:      time.Now().Add(15 * time.Minute),
+		ExpiresAt:      time.Now().Add(3 * time.Minute),
 	}
 
 	items := make([]model.OrderItem, totalQty)

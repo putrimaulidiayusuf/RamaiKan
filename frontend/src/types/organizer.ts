@@ -11,6 +11,7 @@ export const createEventSchema = z.object({
   scale: z.enum(['LARGE', 'SMALL']).optional(),
   category: z.enum(['CONCERT', 'CULINARY', 'WORKSHOP', 'EXHIBITION', 'SPORTS']).optional(),
   complianceChecklist: z.string().optional(),
+  barcodeType: z.enum(['DYNAMIC', 'STATIC', 'BOTH']).optional(),
   venueId: z.string().min(1, 'Pilih venue event'),
   startAt: z.string().min(1, 'Waktu mulai wajib diisi'),
   endAt: z.string().min(1, 'Waktu selesai wajib diisi'),

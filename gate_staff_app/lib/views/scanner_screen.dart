@@ -10,6 +10,7 @@ import '../services/auth_service.dart';
 import '../services/gate_service.dart';
 import '../services/sync_service.dart';
 import 'validation_result_screen.dart';
+import 'help_support_screen.dart';
 
 class ScannerScreen extends StatefulWidget {
   final GateAssignment? assignment;
@@ -236,6 +237,16 @@ class _ScannerScreenState extends State<ScannerScreen> {
                     },
                   ),
                   onPressed: () => _cameraController.toggleTorch(),
+                ),
+                IconButton(
+                  tooltip: 'Bantuan AI & CS WhatsApp',
+                  icon: const Icon(Icons.support_agent_rounded, color: Colors.white),
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const HelpSupportScreen()),
+                    );
+                  },
                 ),
                 IconButton(
                   tooltip: _isFrontCamera ? 'Ganti ke Kamera Belakang' : 'Ganti ke Kamera Depan',

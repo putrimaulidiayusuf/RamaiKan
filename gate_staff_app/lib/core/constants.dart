@@ -12,6 +12,10 @@ class AppConstants {
     return 'http://localhost:8080/api/v1';
   }
 
+  // Chatbot & Customer Service WhatsApp
+  static const String whatsAppCSNumber = ''; // Masukkan nomor WA CS resmi (contoh: '6281234567890')
+  static const String geminiApiKey = '';     // Masukkan API Key Gemini jika ingin panggil langsung dari mobile
+
   // Storage Keys
   static const String keyAccessToken = 'access_token';
   static const String keyRefreshToken = 'refresh_token';

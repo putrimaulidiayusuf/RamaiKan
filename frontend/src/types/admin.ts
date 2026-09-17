@@ -147,6 +147,9 @@ export interface SubscriptionAdmin {
   userId?: string;
   accountType: 'ORGANIZER' | 'VENDOR';
   plan: string;
+  barcodeType?: 'STATIC' | 'DYNAMIC' | 'ALL';
+  allowCustomCategories?: boolean;
+  allowedCategories?: string;
   status: string;
   startDate?: string;
   endDate?: string;
@@ -193,6 +196,7 @@ export interface CreateOrganizerPayload {
   password: string;
   subscriptionPlan: string;
   subscriptionDuration: string;
+  barcodeType?: string;
   startDate?: string;
   endDate?: string;
   contractFile?: string;
@@ -220,6 +224,7 @@ export interface UpdateSubscriptionPayload {
   contractDuration?: string;
   contractFile?: string;
   plan?: string;
+  barcodeType?: string;
   status?: string;
 }
 
@@ -250,6 +255,8 @@ export interface CreateUserPayload {
   accessCode?: string;
   subscriptionPlan?: string;
   subscriptionDuration?: string;
+  barcodeType?: string;
+  allowedCategories?: string[];
   startDate?: string;
   endDate?: string;
   contractFile?: string;
@@ -265,6 +272,8 @@ export interface UpdateUserPayload {
   accessCode?: string;
   subscriptionPlan?: string;
   subscriptionDuration?: string;
+  barcodeType?: string;
+  allowedCategories?: string[];
   startDate?: string;
   endDate?: string;
   contractFile?: string;

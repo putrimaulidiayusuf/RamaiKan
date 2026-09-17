@@ -19,6 +19,9 @@ export interface AdminPlanModel {
   maxProducts: number;
   storageGb: number;
   features: string;
+  allowedBarcodeType?: 'STATIC' | 'DYNAMIC' | 'ALL';
+  allowCustomCategories?: boolean;
+  allowedCategories?: string[] | string;
   badge?: string;
   isPopular: boolean;
   displayOrder: number;
@@ -45,6 +48,9 @@ export interface CreateAdminPlanPayload {
   maxProducts?: number;
   storageGb?: number;
   features?: string[];
+  allowedBarcodeType?: 'STATIC' | 'DYNAMIC' | 'ALL';
+  allowCustomCategories?: boolean;
+  allowedCategories?: string[];
   badge?: string;
   isPopular?: boolean;
   displayOrder?: number;

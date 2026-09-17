@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useMyTickets, useTicket } from '../../hooks/useTicketing';
 import { useSubmitOrganizerRating } from '../../hooks/useOrganizers';
 import { QRCodeSVG } from 'qrcode.react';
@@ -8,7 +9,7 @@ import {
   XCircle, QrCode, X, Search, AlertCircle, ChevronLeft, ChevronRight,
   Loader2, MapPin, Download, Eye, EyeOff, ShieldCheck,
   Armchair, Footprints, Sparkles, Printer, Star,
-  MessageSquarePlus, Check, LayoutGrid, Mail
+  MessageSquarePlus, Check, LayoutGrid, Mail, RefreshCw
 } from 'lucide-react';
 import type { Ticket, TicketStatus } from '../../types';
 
@@ -80,9 +81,47 @@ export const TicketsPage = () => {
   const { data: detailedTicket, isLoading: isDetailLoading } = useTicket(selectedTicket?.id || '');
   const submitRatingMutation = useSubmitOrganizerRating();
 
+  const queryClient = useQueryClient();
+  const [barcodeDisplayMode, setBarcodeDisplayMode] = useState<'DYNAMIC' | 'STATIC'>('DYNAMIC');
+  const [countdownSeconds, setCountdownSeconds] = useState<number>(() => {
+    const sec = Math.floor(Date.now() / 1000) % 30;
+    return 30 - sec;
+  });
+  const [isManualRefreshing, setIsManualRefreshing] = useState(false);
+
   const tickets = data?.data ?? [];
   const pagination = data?.pagination;
   const activeTicket = detailedTicket || selectedTicket;
+
+  // Auto-refresh 30-second countdown for dynamic barcode
+  useEffect(() => {
+    if (!selectedTicket || !isQrOpen) return;
+    const currentType = activeTicket?.barcodeType || 'DYNAMIC';
+    const isDynamic = currentType === 'DYNAMIC' || (currentType === 'BOTH' && barcodeDisplayMode === 'DYNAMIC');
+    if (!isDynamic) return;
+
+    const interval = setInterval(() => {
+      const sec = Math.floor(Date.now() / 1000) % 30;
+      const remaining = 30 - sec;
+      setCountdownSeconds(remaining);
+
+      // On new 30s window boundary, refetch rotating dynamic token
+      if (remaining === 30 || remaining === 29) {
+        queryClient.invalidateQueries({ queryKey: ['ticket', selectedTicket.id] });
+      }
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [selectedTicket?.id, isQrOpen, activeTicket?.barcodeType, barcodeDisplayMode, queryClient]);
+
+  const handleManualRefresh = async () => {
+    if (!selectedTicket?.id || isManualRefreshing) return;
+    setIsManualRefreshing(true);
+    await queryClient.invalidateQueries({ queryKey: ['ticket', selectedTicket.id] });
+    const sec = Math.floor(Date.now() / 1000) % 30;
+    setCountdownSeconds(30 - sec);
+    setTimeout(() => setIsManualRefreshing(false), 500);
+  };
 
   const filteredTickets = tickets.filter(
     (t) =>
@@ -596,15 +635,50 @@ export const TicketsPage = () => {
                 </div>
 
                 {isQrOpen ? (
-                  <div className="rounded-3xl border-2 border-dashed border-red-400 bg-[#fffdf8] dark:bg-[#1a0a0d] p-5 text-center space-y-3 shadow-inner">
+                  <div className="rounded-3xl border-2 border-dashed border-red-400 bg-[#fffdf8] dark:bg-[#1a0a0d] p-5 text-center space-y-3.5 shadow-inner">
+                    {/* Segmented Switch if event allows BOTH */}
+                    {activeTicket.barcodeType === 'BOTH' && (
+                      <div className="inline-flex p-1 rounded-2xl bg-stone-100 dark:bg-white/10 border border-stone-200 dark:border-white/10 text-xs font-bold">
+                        <button
+                          type="button"
+                          onClick={() => setBarcodeDisplayMode('DYNAMIC')}
+                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl transition cursor-pointer ${
+                            barcodeDisplayMode === 'DYNAMIC'
+                              ? 'bg-orange-600 text-white shadow-sm'
+                              : 'text-stone-600 dark:text-slate-300 hover:text-stone-900 dark:hover:text-white'
+                          }`}
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          <span>Dinamis (30s)</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setBarcodeDisplayMode('STATIC')}
+                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl transition cursor-pointer ${
+                            barcodeDisplayMode === 'STATIC'
+                              ? 'bg-orange-600 text-white shadow-sm'
+                              : 'text-stone-600 dark:text-slate-300 hover:text-stone-900 dark:hover:text-white'
+                          }`}
+                        >
+                          <QrCode className="w-3.5 h-3.5" />
+                          <span>Statis</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {/* QR Code Display */}
                     {isDetailLoading && !activeTicket.dynamicQrToken ? (
                       <div className="h-44 flex items-center justify-center">
                         <Loader2 className="h-8 w-8 animate-spin text-red-600" />
                       </div>
                     ) : (
-                      <div className="inline-flex flex-col items-center justify-center p-3 bg-white rounded-2xl shadow-md border border-[#ebdcc4] dark:border-[#45141b]">
+                      <div className="inline-flex flex-col items-center justify-center p-3 bg-white rounded-2xl shadow-md border border-[#ebdcc4] dark:border-[#45141b] relative">
                         <QRCodeSVG
-                          value={activeTicket.dynamicQrToken || activeTicket.ticketCode}
+                          value={
+                            (activeTicket.barcodeType === 'STATIC' || (activeTicket.barcodeType === 'BOTH' && barcodeDisplayMode === 'STATIC'))
+                              ? activeTicket.ticketCode
+                              : (activeTicket.dynamicQrToken || activeTicket.ticketCode)
+                          }
                           size={180}
                           level="H"
                           includeMargin
@@ -612,15 +686,74 @@ export const TicketsPage = () => {
                       </div>
                     )}
 
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-center space-x-1 text-xs font-mono font-black text-[#2c1710]">
-                        <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-                        <span>KODE TIKET: {activeTicket.ticketCode}</span>
+                    {/* Barcode Type Specific Banner & Refresh Timer */}
+                    {(activeTicket.barcodeType === 'DYNAMIC' || (activeTicket.barcodeType === 'BOTH' && barcodeDisplayMode === 'DYNAMIC') || !activeTicket.barcodeType) ? (
+                      <div className="space-y-2.5 max-w-sm mx-auto">
+                        {/* Live 30s Countdown Bar */}
+                        <div className="p-3 rounded-2xl bg-purple-50 dark:bg-purple-950/30 border border-purple-200/80 dark:border-purple-800/40 text-xs text-left">
+                          <div className="flex items-center justify-between font-bold text-purple-900 dark:text-purple-300">
+                            <span className="flex items-center gap-1.5">
+                              <RefreshCw className={`w-3.5 h-3.5 text-purple-600 ${isManualRefreshing ? 'animate-spin' : ''}`} />
+                              <span>Auto-refresh dalam:</span>
+                            </span>
+                            <span className="font-mono font-black text-sm text-purple-700 dark:text-purple-300">
+                              {countdownSeconds} detik
+                            </span>
+                          </div>
+
+                          {/* Progress bar */}
+                          <div className="mt-2 h-1.5 w-full rounded-full bg-purple-200 dark:bg-purple-900/50 overflow-hidden">
+                            <div
+                              className="h-full bg-gradient-to-r from-purple-500 to-indigo-600 transition-all duration-1000 ease-linear rounded-full"
+                              style={{ width: `${(countdownSeconds / 30) * 100}%` }}
+                            />
+                          </div>
+
+                          <div className="mt-2.5 flex items-center justify-between text-[11px]">
+                            <span className="text-purple-700/80 dark:text-purple-400 flex items-center gap-1 font-semibold">
+                              <ShieldCheck className="w-3.5 h-3.5 text-purple-600" />
+                              <span>Anti-Screenshot Aktif</span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={handleManualRefresh}
+                              disabled={isManualRefreshing}
+                              className="font-bold text-purple-700 dark:text-purple-300 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                            >
+                              <RefreshCw className={`w-3 h-3 ${isManualRefreshing ? 'animate-spin' : ''}`} />
+                              <span>Segarkan Sekarang</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="space-y-1 text-center">
+                          <div className="flex items-center justify-center space-x-1 text-xs font-mono font-black text-[#2c1710] dark:text-white">
+                            <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                            <span>KODE TIKET: {activeTicket.ticketCode}</span>
+                          </div>
+                          <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+                            Tunjukkan QR dinamis ini kepada petugas scanner di gate masuk. Barcode diperbarui tiap 30 detik untuk keamanan tiket Anda.
+                          </p>
+                        </div>
                       </div>
-                      <p className="text-[11px] text-[#7a5c48]">
-                        Tunjukkan layar barcode / QR ini kepada petugas scan tiket di pintu masuk acara.
-                      </p>
-                    </div>
+                    ) : (
+                      <div className="space-y-2 max-w-sm mx-auto">
+                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 text-xs font-bold border border-blue-200 dark:border-blue-800">
+                          <QrCode className="w-3.5 h-3.5" />
+                          <span>Barcode Biasa (Statis Standar)</span>
+                        </div>
+
+                        <div className="space-y-1 text-center">
+                          <div className="flex items-center justify-center space-x-1 text-xs font-mono font-black text-[#2c1710] dark:text-white">
+                            <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                            <span>KODE TIKET: {activeTicket.ticketCode}</span>
+                          </div>
+                          <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+                            Barcode statis standar. Tunjukkan kepada petugas scanner di gate saat memasuki area acara.
+                          </p>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ) : (
                   <div className="rounded-3xl border border-[#ebdcc4] bg-[#f7edd9]/50 dark:border-[#45141b] dark:bg-[#200c10]/50 p-5 text-center space-y-2">

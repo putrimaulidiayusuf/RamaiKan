@@ -27,27 +27,33 @@ type PlanConfig struct {
 	VenueLimit     int             `json:"venueLimit"`
 	GateLimit      int             `json:"gateLimit"`
 	BoothLimit     int             `json:"boothLimit"`
-	ProductLimit   int             `json:"productLimit"`
-	Features       []string        `json:"features"`
-	FeatureFlags   map[string]bool `json:"featureFlags"`
+	ProductLimit       int             `json:"productLimit"`
+	AllowedBarcodeType    string          `json:"allowedBarcodeType"`
+	AllowCustomCategories bool            `json:"allowCustomCategories"`
+	AllowedCategories     string          `json:"allowedCategories"`
+	Features              []string        `json:"features"`
+	FeatureFlags          map[string]bool `json:"featureFlags"`
 }
 
 // OrganizerPlans central source of truth for Organizer subscriptions
 var OrganizerPlans = map[string]PlanConfig{
 	TierBasic: {
-		PlanType:      PlanTypeOrganizer,
-		Tier:          TierBasic,
-		Name:          "Organizer Basic",
-		Tagline:       "Ideal untuk komunitas dan penyelenggara acara mandiri.",
-		MonthlyPrice:  299000,
-		Duration:      "1 Bulan",
-		EventLimit:    3,
-		StaffLimit:    3,
-		AttendeeLimit: 500, // 500 Peserta / Event
-		VenueLimit:    1,
-		GateLimit:     2,
-		BoothLimit:    0,
-		ProductLimit:  0,
+		PlanType:              PlanTypeOrganizer,
+		Tier:                  TierBasic,
+		Name:                  "Organizer Basic",
+		Tagline:               "Ideal untuk komunitas dan penyelenggara acara mandiri.",
+		MonthlyPrice:          299000,
+		Duration:              "1 Bulan",
+		EventLimit:            3,
+		StaffLimit:            3,
+		AttendeeLimit:         500, // 500 Peserta / Event
+		VenueLimit:            1,
+		GateLimit:             2,
+		BoothLimit:            0,
+		ProductLimit:          0,
+		AllowedBarcodeType:    "STATIC",
+		AllowCustomCategories: false,
+		AllowedCategories:     "CONCERT,CULINARY,WORKSHOP,EXHIBITION,SPORTS",
 		Features: []string{
 			"3 Event Aktif",
 			"3 Akun Gate Staff",
@@ -67,19 +73,22 @@ var OrganizerPlans = map[string]PlanConfig{
 		},
 	},
 	TierPro: {
-		PlanType:      PlanTypeOrganizer,
-		Tier:          TierPro,
-		Name:          "Organizer Pro",
-		Tagline:       "Solusi lengkap ekosistem festival, konser musik, dan pameran.",
-		MonthlyPrice:  799000,
-		Duration:      "1 Bulan",
-		EventLimit:    10,
-		StaffLimit:    10,
-		AttendeeLimit: 3000, // 3.000 Peserta / Event
-		VenueLimit:    3,
-		GateLimit:     10,
-		BoothLimit:    0,
-		ProductLimit:  0,
+		PlanType:              PlanTypeOrganizer,
+		Tier:                  TierPro,
+		Name:                  "Organizer Pro",
+		Tagline:               "Solusi lengkap ekosistem festival, konser musik, dan pameran.",
+		MonthlyPrice:          799000,
+		Duration:              "1 Bulan",
+		EventLimit:            10,
+		StaffLimit:            10,
+		AttendeeLimit:         3000, // 3.000 Peserta / Event
+		VenueLimit:            3,
+		GateLimit:             10,
+		BoothLimit:            0,
+		ProductLimit:          0,
+		AllowedBarcodeType:    "DYNAMIC",
+		AllowCustomCategories: true,
+		AllowedCategories:     "CONCERT,CULINARY,WORKSHOP,EXHIBITION,SPORTS",
 		Features: []string{
 			"10 Event Aktif",
 			"10 Akun Gate Staff",
@@ -100,19 +109,22 @@ var OrganizerPlans = map[string]PlanConfig{
 		},
 	},
 	TierEnterprise: {
-		PlanType:      PlanTypeOrganizer,
-		Tier:          TierEnterprise,
-		Name:          "Organizer Enterprise",
-		Tagline:       "Skala stadion, promotor festival akbar nasional, & multi-day events.",
-		MonthlyPrice:  2500000,
-		Duration:      "1 Bulan",
-		EventLimit:    30,
-		StaffLimit:    30,
-		AttendeeLimit: 10000, // 10.000 Peserta / Event
-		VenueLimit:    10,
-		GateLimit:     30,
-		BoothLimit:    0,
-		ProductLimit:  0,
+		PlanType:              PlanTypeOrganizer,
+		Tier:                  TierEnterprise,
+		Name:                  "Organizer Enterprise",
+		Tagline:               "Skala stadion, promotor festival akbar nasional, & multi-day events.",
+		MonthlyPrice:          2500000,
+		Duration:              "1 Bulan",
+		EventLimit:            30,
+		StaffLimit:            30,
+		AttendeeLimit:         10000, // 10.000 Peserta / Event
+		VenueLimit:            10,
+		GateLimit:             30,
+		BoothLimit:            0,
+		ProductLimit:          0,
+		AllowedBarcodeType:    "ALL",
+		AllowCustomCategories: true,
+		AllowedCategories:     "CONCERT,CULINARY,WORKSHOP,EXHIBITION,SPORTS",
 		Features: []string{
 			"30 Event Aktif",
 			"30 Akun Gate Staff",

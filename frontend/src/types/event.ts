@@ -35,6 +35,7 @@ export interface Event {
   scale?: EventScale;
   category?: EventCategoryType;
   complianceChecklist?: string | null;
+  barcodeType?: 'STATIC' | 'DYNAMIC' | 'BOTH';
   promotionBannerUrl?: string | null;
   promotionDescription?: string | null;
   promotionStatus?: 'NONE' | 'REQUESTED' | 'APPROVED' | 'REJECTED';

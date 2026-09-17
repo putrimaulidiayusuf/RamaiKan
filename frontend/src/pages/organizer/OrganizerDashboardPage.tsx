@@ -517,6 +517,7 @@ export const OrganizerDashboardPage = () => {
       category: event.category || 'CONCERT',
       complianceChecklist: complianceMap,
       complianceUploads: complianceUploadsMap,
+      barcodeType: (event as any).barcodeType || 'DYNAMIC',
       venueId: event.venueId,
       startAt: event.startAt,
       endAt: event.endAt,
@@ -687,6 +688,7 @@ export const OrganizerDashboardPage = () => {
           scale: studioData.scale,
           category: studioData.category,
           complianceChecklist: compliancePayload,
+          barcodeType: studioData.barcodeType,
           venueId: studioData.venueId,
           startAt: studioData.startAt,
           endAt: studioData.endAt,
@@ -923,6 +925,7 @@ export const OrganizerDashboardPage = () => {
         scale: studioData.scale,
         category: studioData.category,
         complianceChecklist: compliancePayload,
+        barcodeType: studioData.barcodeType,
         venueId: studioData.venueId,
         startAt: studioData.startAt,
         endAt: studioData.endAt,
@@ -1392,7 +1395,7 @@ export const OrganizerDashboardPage = () => {
       count: totalVendorsCount,
       isPendingAlert: pendingVendorApplicationsCount > 0,
     },
-    { id: 'payouts', label: 'Pencairan Dana', icon: DollarSign, count: payoutsData?.pagination?.totalItems ?? (payoutsData?.data || []).length },
+    { id: 'payouts', label: '🔒 Pencairan Dana', icon: DollarSign },
   ];
 
   return (
@@ -1539,18 +1542,18 @@ export const OrganizerDashboardPage = () => {
           <div className="relative group">
             <button
               type="button"
-              onClick={() => setShowPayoutModal(true)}
-              title="Tarik Saldo (Payout)"
+              onClick={() => setActiveTab('payouts')}
+              title="🔒 Pencairan Dana (Segera Hadir)"
               className={`flex w-full items-center ${
                 isSidebarExpanded ? 'justify-center space-x-2 px-3.5 py-2' : 'justify-center p-2'
-              } rounded-xl border border-emerald-300 bg-emerald-50 text-xs font-black text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 active:scale-95 cursor-pointer`}
+              } rounded-xl border border-amber-300 bg-amber-50 text-xs font-black text-amber-800 transition hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300 active:scale-95 cursor-pointer`}
             >
               <DollarSign className="h-4 w-4 shrink-0" />
-              {isSidebarExpanded && <span>Tarik Saldo</span>}
+              {isSidebarExpanded && <span>🔒 Pencairan Dana</span>}
             </button>
             {!isSidebarExpanded && (
-              <div className="pointer-events-none absolute left-full ml-3.5 top-1/2 -translate-y-1/2 z-50 whitespace-nowrap rounded-xl bg-[#2c1710] px-3 py-1.5 text-xs font-black text-white shadow-2xl opacity-0 invisible transition-all duration-200 group-hover:opacity-100 group-hover:visible dark:bg-[#fff8eb] dark:text-[#2c1710] border border-emerald-500/30">
-                Tarik Saldo (Payout)
+              <div className="pointer-events-none absolute left-full ml-3.5 top-1/2 -translate-y-1/2 z-50 whitespace-nowrap rounded-xl bg-[#2c1710] px-3 py-1.5 text-xs font-black text-white shadow-2xl opacity-0 invisible transition-all duration-200 group-hover:opacity-100 group-hover:visible dark:bg-[#fff8eb] dark:text-[#2c1710] border border-amber-500/30">
+                🔒 Pencairan Dana (Segera Hadir)
               </div>
             )}
           </div>
@@ -1669,13 +1672,13 @@ export const OrganizerDashboardPage = () => {
           <button
             type="button"
             onClick={() => {
-              setShowPayoutModal(true);
+              setActiveTab('payouts');
               setIsSidebarExpanded(false);
             }}
-            className="flex w-full items-center justify-center space-x-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-black text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 active:scale-95 cursor-pointer"
+            className="flex w-full items-center justify-center space-x-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-black text-amber-800 transition hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300 active:scale-95 cursor-pointer"
           >
             <DollarSign className="h-4 w-4" />
-            <span>Tarik Saldo (Payout)</span>
+            <span>🔒 Pencairan Dana (Segera)</span>
           </button>
           <Link
             to="/settings"
@@ -1802,11 +1805,11 @@ export const OrganizerDashboardPage = () => {
                   <span>Buat Event Baru</span>
                 </button>
                 <button
-                  onClick={() => setShowPayoutModal(true)}
+                  onClick={() => setActiveTab('payouts')}
                   className="flex items-center space-x-1.5 rounded-2xl bg-red-950/40 px-4 py-2.5 text-xs font-black text-amber-200 backdrop-blur-md transition hover:bg-red-950/60 cursor-pointer"
                 >
                   <DollarSign className="h-4 w-4" />
-                  <span>Ajukan Payout</span>
+                  <span>🔒 Pencairan Dana</span>
                 </button>
               </div>
             </div>
@@ -2697,27 +2700,7 @@ export const OrganizerDashboardPage = () => {
                               {!event.isVerified && event.status !== 'PENDING_REVIEW' && (
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    setSelectedEventId(event.id);
-                                    setConfirmModalConfig({
-                                      isOpen: true,
-                                      title: 'Ajukan Verifikasi ke Superadmin',
-                                      description: `Event "${event.title}" akan diajukan ke Superadmin untuk verifikasi kelayakan. Setelah di-ACC, event Anda akan mendapatkan status "Terverifikasi Resmi".`,
-                                      expectedPhrase: `saya yakin ajukan review event "${event.title}"`,
-                                      confirmButtonLabel: '🛡️ Ajukan Verifikasi',
-                                      variant: 'primary',
-                                      onConfirm: async () => {
-                                        try {
-                                          await organizerService.requestEventReview(event.id);
-                                          refetchEvents();
-                                          setConfirmModalConfig((prev) => ({ ...prev, isOpen: false }));
-                                          alert(`Event "${event.title}" berhasil diajukan ke Superadmin!`);
-                                        } catch (err: any) {
-                                          alert(err?.response?.data?.error?.message || err.message || 'Gagal mengajukan review');
-                                        }
-                                      },
-                                    });
-                                  }}
+                                  onClick={() => handleVerifyDraftEvent(event)}
                                   className="inline-flex items-center gap-1 rounded-lg border border-blue-300/80 bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-700 hover:bg-blue-100 hover:border-blue-400 dark:border-blue-800/60 dark:bg-blue-950/50 dark:text-blue-300 dark:hover:bg-blue-900/50 transition cursor-pointer shadow-2xs"
                                   title="Ajukan verifikasi event ke Superadmin agar status event menjadi Verified"
                                 >

@@ -151,6 +151,14 @@ func (h *GateHandler) ValidateTicketOnline(c *gin.Context) {
 			})
 			return
 		}
+		if errors.Is(err, service.ErrDynamicBarcodeRequired) {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"success":   false,
+				"error":     gin.H{"code": "DYNAMIC_BARCODE_REQUIRED", "message": err.Error()},
+				"requestId": uuid.New().String(),
+			})
+			return
+		}
 		if errors.Is(err, service.ErrTicketAlreadyUsed) {
 			c.JSON(http.StatusConflict, gin.H{
 				"success":   false,

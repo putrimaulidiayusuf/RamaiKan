@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Pagination } from '../../components/common/Pagination';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -40,8 +40,10 @@ import { AdminPayoutsTab } from '../../components/admin/AdminPayoutsTab';
 import { AdminPromotionsTab } from '../../components/admin/AdminPromotionsTab';
 import AdminPlanManagementTab from '../../components/admin/AdminPlanManagementTab';
 import adminService from '../../api/adminService';
-import type { SubscriptionAdmin, UserAdmin, AccessCodeUser, CreateUserPayload, VenueAdmin, CreateVenueAdminPayload, UpdateVenueAdminPayload } from '../../types';
-import { COMPLIANCE_RULES, type ComplianceRequirement } from '../../constants/eventCompliance';
+import authService from '../../api/authService';
+import { adminPlanService, type AdminPlanModel } from '../../api/adminPlanService';
+import type { SubscriptionAdmin, UserAdmin, AccessCodeUser, CreateUserPayload, UpdateUserPayload, VenueAdmin, CreateVenueAdminPayload, UpdateVenueAdminPayload } from '../../types';
+import { COMPLIANCE_RULES, EVENT_CATEGORIES, type ComplianceRequirement } from '../../constants/eventCompliance';
 import type { EventScale, EventCategoryType } from '../../types/event';
 import useAuthStore from '../../stores/useAuthStore';
 import useThemeStore from '../../stores/useThemeStore';
@@ -55,7 +57,7 @@ import {
   Plus, Search,
   Upload, Store,
   FileCheck, ArrowUpRight, Check,
-  Eye, EyeOff, LayoutGrid, Trash2, Edit3, AlertTriangle, KeyRound, UserPlus, Ticket, MapPin,
+  Eye, EyeOff, LayoutGrid, Trash2, Edit3, AlertTriangle, AlertCircle, KeyRound, UserPlus, Ticket, MapPin, Lock, Loader2,
   ChevronLeft, Menu, ExternalLink, Download, Clock,
   Sun, Moon, LogOut, Copy, CheckCheck, Sparkles, RotateCcw,
   Wallet, TrendingUp, Zap,
@@ -87,6 +89,15 @@ export const AdminDashboardPage = () => {
     }
     return true;
   });
+
+  // Dynamic Plans (synced from Admin Plan Management)
+  const [availablePlans, setAvailablePlans] = useState<AdminPlanModel[]>([]);
+  useEffect(() => {
+    adminPlanService.listPlans(undefined, true).then(setAvailablePlans).catch(() => {});
+  }, []);
+  const refetchPlans = () => adminPlanService.listPlans(undefined, true).then(setAvailablePlans).catch(() => {});
+  const getPlansForRole = (role: string) => availablePlans.filter(p => p.accountType === role && p.status === 'ACTIVE');
+  const getSelectedPlanInfo = (code: string) => availablePlans.find(p => p.code === code);
 
   // Overview stats
   const { data: overview, isLoading: isOverviewLoading, refetch: refetchOverview } = useAdminDashboardOverview();
@@ -264,6 +275,8 @@ export const AdminDashboardPage = () => {
     accessCode: '',
     subscriptionPlan: 'PRO',
     subscriptionDuration: '1 Month',
+    barcodeType: 'ALL',
+    allowedCategories: ['CONCERT', 'CULINARY', 'WORKSHOP', 'EXHIBITION', 'SPORTS'] as string[],
     startDate: new Date().toISOString().split('T')[0],
     endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
     contractFile: '',
@@ -281,11 +294,20 @@ export const AdminDashboardPage = () => {
     accessCode: '',
     subscriptionPlan: 'PRO',
     subscriptionDuration: '1 Month',
+    barcodeType: 'ALL',
+    allowedCategories: ['CONCERT', 'CULINARY', 'WORKSHOP', 'EXHIBITION', 'SPORTS'] as string[],
     startDate: new Date().toISOString().split('T')[0],
     endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
     contractFile: '',
   });
   const [deleteUserTarget, setDeleteUserTarget] = useState<UserAdmin | null>(null);
+
+  // Trash Password Gate
+  const [isTrashPasswordModalOpen, setIsTrashPasswordModalOpen] = useState(false);
+  const [trashPassword, setTrashPassword] = useState('');
+  const [trashPasswordError, setTrashPasswordError] = useState('');
+  const [isVerifyingTrashPassword, setIsVerifyingTrashPassword] = useState(false);
+  const [showTrashPassword, setShowTrashPassword] = useState(false);
 
   // Grid layout toggle for Event Reviews (1 vs 2 cols)
   const [eventGridCols, setEventGridCols] = useState<1 | 2>(() => {
@@ -497,6 +519,10 @@ export const AdminDashboardPage = () => {
       if (userForm.role === 'ORGANIZER' || userForm.role === 'VENDOR') {
         payload.subscriptionPlan = userForm.subscriptionPlan;
         payload.subscriptionDuration = userForm.subscriptionDuration;
+        payload.barcodeType = userForm.barcodeType;
+        if (userForm.role === 'ORGANIZER') {
+          payload.allowedCategories = userForm.allowedCategories;
+        }
         if (userForm.startDate) {
           const s = new Date(userForm.startDate);
           if (!isNaN(s.getTime())) payload.startDate = s.toISOString();
@@ -523,6 +549,8 @@ export const AdminDashboardPage = () => {
         accessCode: '',
         subscriptionPlan: 'PRO',
         subscriptionDuration: '1 Month',
+        barcodeType: 'ALL',
+        allowedCategories: ['CONCERT', 'CULINARY', 'WORKSHOP', 'EXHIBITION', 'SPORTS'],
         startDate: new Date().toISOString().split('T')[0],
         endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
         contractFile: '',
@@ -552,6 +580,10 @@ export const AdminDashboardPage = () => {
       if (editUserForm.role === 'ORGANIZER' || editUserForm.role === 'VENDOR') {
         payload.subscriptionPlan = editUserForm.subscriptionPlan;
         payload.subscriptionDuration = editUserForm.subscriptionDuration;
+        payload.barcodeType = editUserForm.barcodeType;
+        if (editUserForm.role === 'ORGANIZER') {
+          payload.allowedCategories = editUserForm.allowedCategories;
+        }
         if (editUserForm.startDate) {
           const s = new Date(editUserForm.startDate);
           if (!isNaN(s.getTime())) payload.startDate = s.toISOString();
@@ -853,15 +885,13 @@ export const AdminDashboardPage = () => {
     },
     {
       id: 'revenue',
-      label: 'Dompet & Pendapatan',
+      label: '🔒 Dompet & Pendapatan',
       icon: Wallet,
-      badge: adminWalletData?.balance ? formatCurrency(adminWalletData.balance) : undefined,
     },
     {
       id: 'payouts',
-      label: 'Pencairan Dana (Payouts)',
+      label: '🔒 Pencairan Dana (Payouts)',
       icon: TrendingUp,
-      badge: adminPayoutsData?.pagination?.totalItems,
     },
     { id: 'health', label: 'System Health', icon: Database },
     { id: 'audit', label: 'Audit Logs', icon: FileText },
@@ -2528,7 +2558,7 @@ export const AdminDashboardPage = () => {
       {/* 6.5. MANAJEMEN PAKET & LIMIT PLATFORM (ADMIN CONTROL) */}
       {/* ========================================================================= */}
       {activeNav === 'plans' && (
-        <AdminPlanManagementTab />
+        <AdminPlanManagementTab onPlansChange={refetchPlans} />
       )}
 
       {/* ========================================================================= */}
@@ -2557,6 +2587,8 @@ export const AdminDashboardPage = () => {
                   accessCode: '',
                   subscriptionPlan: 'PRO',
                   subscriptionDuration: '1 Month',
+                  barcodeType: 'ALL',
+                  allowedCategories: ['CONCERT', 'CULINARY', 'WORKSHOP', 'EXHIBITION', 'SPORTS'],
                   startDate: new Date().toISOString().split('T')[0],
                   endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
                   contractFile: '',
@@ -2627,10 +2659,14 @@ export const AdminDashboardPage = () => {
                   onClick={() => {
                     if (userStatusFilter === 'TRASH') {
                       setUserStatusFilter('ALL');
+                      setUserPage(1);
                     } else {
-                      setUserStatusFilter('TRASH');
+                      // Open password confirmation modal before entering trash mode
+                      setTrashPassword('');
+                      setTrashPasswordError('');
+                      setShowTrashPassword(false);
+                      setIsTrashPasswordModalOpen(true);
                     }
-                    setUserPage(1);
                   }}
                   title={
                     userStatusFilter === 'TRASH'
@@ -2736,11 +2772,25 @@ export const AdminDashboardPage = () => {
                             >
                               {user.role}
                             </span>
-                            {user.subscription && (
-                              <span className="inline-block rounded-md bg-amber-100 dark:bg-amber-950/80 px-1.5 py-0.5 text-[9px] font-black text-amber-800 dark:text-amber-300 border border-amber-300/40 uppercase tracking-wider" title={`Subscription: ${user.subscription.plan} (${user.subscription.status})`}>
+                            {user.subscription ? (
+                              <span
+                                className={`inline-block rounded-md px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider ${
+                                  user.subscription.status === 'ACTIVE'
+                                    ? 'bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-300/40'
+                                    : 'bg-stone-200 dark:bg-white/10 text-stone-600 dark:text-slate-400'
+                                }`}
+                                title={`Subscription: ${user.subscription.plan} (${user.subscription.status})`}
+                              >
                                 {user.subscription.plan}
                               </span>
-                            )}
+                            ) : (user.role === 'ORGANIZER' || user.role === 'VENDOR') ? (
+                              <span
+                                className="inline-flex items-center gap-1 rounded-md bg-rose-100 dark:bg-rose-950/80 px-1.5 py-0.5 text-[9px] font-black text-rose-700 dark:text-rose-300 border border-rose-300/40 uppercase tracking-wider"
+                                title="Akun ini belum memiliki paket subscription aktif (Not Found)"
+                              >
+                                ⚠️ Not Found
+                              </span>
+                            ) : null}
                           </div>
                         </td>
                         <td className="px-5 py-4">
@@ -2870,6 +2920,10 @@ export const AdminDashboardPage = () => {
                                 type="button"
                                 onClick={() => {
                                   const existingSub = user.subscription || subsData?.data?.find((s: any) => s.userId === user.id || s.user?.id === user.id);
+                                  let cats = ['CONCERT', 'CULINARY', 'WORKSHOP', 'EXHIBITION', 'SPORTS'];
+                                  if (existingSub?.allowedCategories && existingSub.allowedCategories.trim()) {
+                                    cats = existingSub.allowedCategories.split(',').map((c: string) => c.trim().toUpperCase()).filter(Boolean);
+                                  }
                                   setSelectedEditUser(user);
                                   setEditUserForm({
                                     name: user.name,
@@ -2881,6 +2935,8 @@ export const AdminDashboardPage = () => {
                                     accessCode: user.accessCode || '',
                                     subscriptionPlan: existingSub?.plan || 'PRO',
                                     subscriptionDuration: existingSub?.contractDuration || '1 Month',
+                                    barcodeType: existingSub?.barcodeType || 'ALL',
+                                    allowedCategories: cats,
                                     startDate: existingSub?.startDate
                                       ? existingSub.startDate.split('T')[0]
                                       : new Date().toISOString().split('T')[0],
@@ -3346,212 +3402,67 @@ export const AdminDashboardPage = () => {
       )}
 
       {/* ========================================================================= */}
-      {/* 10. DOMPET & PENDAPATAN PLATFORM TAB */}
+      {/* 10. DOMPET & PENDAPATAN PLATFORM TAB — LOCKED (UNDER DEVELOPMENT) */}
       {/* ========================================================================= */}
       {activeNav === 'revenue' && (
         <div className="space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div>
-              <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <Wallet className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />
-                <span>Dompet & Pendapatan Platform</span>
-              </h2>
-              <p className="text-xs text-slate-500 mt-1">
-                Akumulasi saldo kas platform dari biaya penanganan tiket (5%) dan biaya layanan tenant vendor secara transparan.
-              </p>
-            </div>
+          <div className="relative overflow-hidden rounded-3xl border border-amber-200/60 bg-gradient-to-br from-[#fffdf8] via-[#fef9ef] to-[#fdf1db] p-8 shadow-xl dark:border-[#45141b] dark:from-[#1a0a0d] dark:via-[#200c10] dark:to-[#2d1218]">
+            <div className="absolute right-0 top-0 -mr-16 -mt-16 h-72 w-72 rounded-full bg-amber-400/10 blur-3xl pointer-events-none dark:bg-amber-500/5" />
+            <div className="absolute left-0 bottom-0 -ml-10 -mb-10 h-48 w-48 rounded-full bg-red-400/10 blur-3xl pointer-events-none dark:bg-red-500/5" />
 
-            <button
-              onClick={() => {
-                refetchAdminWallet();
-                refetchAdminRevenue();
-              }}
-              className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-xs hover:bg-slate-50 dark:border-[#381015] dark:bg-[#1a0a0d] dark:text-[#fff8eb] dark:hover:bg-[#200c10] transition active:scale-95 cursor-pointer"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${isAdminWalletLoading || isAdminRevenueLoading ? 'animate-spin' : ''}`} />
-              <span>Refresh Data</span>
-            </button>
-          </div>
-
-          {/* Metric Summary Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-red-800 dark:text-red-400 uppercase tracking-wider">Saldo Dompet Admin</span>
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-600 text-white shadow-md shadow-red-600/30">
-                  <Wallet className="h-5 w-5" />
+            <div className="relative z-10 flex flex-col items-center text-center space-y-6">
+              <div className="relative">
+                <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-br from-amber-100 via-amber-50 to-yellow-100 shadow-lg shadow-amber-200/50 dark:from-amber-950/60 dark:via-[#2d1218] dark:to-amber-950/40 dark:shadow-amber-950/30 ring-1 ring-amber-200/50 dark:ring-amber-800/40">
+                  <Lock className="h-9 w-9 text-amber-600 dark:text-amber-400" />
+                </div>
+                <div className="absolute -right-1 -top-1 flex h-7 w-7 items-center justify-center rounded-full bg-red-500 shadow-md shadow-red-500/30 animate-pulse">
+                  <Sparkles className="h-3.5 w-3.5 text-white" />
                 </div>
               </div>
-              <p className="mt-3 text-2xl font-black text-red-600 dark:text-red-400">
-                {formatCurrency(adminWalletData?.balance ?? 0)}
-              </p>
-              <p className="mt-1 text-[11px] text-slate-500 dark:text-[#decbaa] font-medium">
-                Saldo aktif kas platform
-              </p>
-            </div>
 
-            <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-600 dark:text-[#decbaa] uppercase tracking-wider">Total Pendapatan</span>
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-700 dark:bg-[#200c10] dark:text-[#fff8eb]">
-                  <TrendingUp className="h-5 w-5" />
+              <div className="max-w-lg space-y-3">
+                <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-[11px] font-black uppercase tracking-wider text-amber-700 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                  <Lock className="h-3 w-3" />
+                  <span>Segera Hadir — Under Development</span>
+                </div>
+
+                <h2 className="text-xl font-bold text-slate-900 dark:text-white sm:text-2xl leading-tight flex items-center justify-center gap-2">
+                  <Wallet className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />
+                  <span>Dompet & Pendapatan Platform</span>
+                </h2>
+
+                <p className="text-sm text-slate-500 dark:text-[#decbaa] leading-relaxed">
+                  Fitur dompet internal platform (saldo admin, mutasi pendapatan, dan riwayat transaksi keuangan) sedang dalam tahap pengembangan.
+                  Pencatatan pendapatan dari biaya tiket 5% dan komisi vendor akan tersedia secara otomatis di rilis mendatang.
+                </p>
+              </div>
+
+              <div className="w-full max-w-lg grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm dark:border-emerald-900/50 dark:bg-[#1a0a0d]">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 dark:bg-emerald-900/40">
+                      <CreditCard className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+                    </div>
+                    <div className="text-left">
+                      <p className="text-xs font-black text-slate-900 dark:text-white">Beli Tiket Event</p>
+                      <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold">✓ Aktif via Midtrans</p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm dark:border-emerald-900/50 dark:bg-[#1a0a0d]">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 dark:bg-emerald-900/40">
+                      <Store className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
+                    </div>
+                    <div className="text-left">
+                      <p className="text-xs font-black text-slate-900 dark:text-white">Beli Makanan / F&B</p>
+                      <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold">✓ Aktif via Kasir App</p>
+                    </div>
+                  </div>
                 </div>
               </div>
-              <p className="mt-3 text-2xl font-black text-slate-900 dark:text-white">
-                {formatCurrency(adminWalletData?.totalRevenue ?? 0)}
-              </p>
-              <p className="mt-1 text-[11px] text-slate-500 dark:text-[#decbaa] font-medium">
-                Akumulasi seluruh pemasukan
-              </p>
             </div>
-
-            <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-amber-800 dark:text-amber-300 uppercase tracking-wider">5% Biaya Tiket Organizer</span>
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500 text-white shadow-md shadow-amber-500/30">
-                  <Ticket className="h-5 w-5" />
-                </div>
-              </div>
-              <p className="mt-3 text-2xl font-black text-amber-700 dark:text-amber-400">
-                {formatCurrency(adminWalletData?.organizerFeeRevenue ?? 0)}
-              </p>
-              <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400 font-medium">
-                Dari pesanan tiket konser/acara
-              </p>
-            </div>
-
-            <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-indigo-800 dark:text-indigo-300 uppercase tracking-wider">Pendapatan Vendor</span>
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-500 text-white shadow-md shadow-indigo-500/30">
-                  <Store className="h-5 w-5" />
-                </div>
-              </div>
-              <p className="mt-3 text-2xl font-black text-indigo-700 dark:text-indigo-400">
-                {formatCurrency(adminWalletData?.vendorFeeRevenue ?? 0)}
-              </p>
-              <p className="mt-1 text-[11px] text-indigo-700 dark:text-indigo-400 font-medium">
-                Dari sewa stan & komisi booth
-              </p>
-            </div>
-          </div>
-
-          {/* Filter & History Table */}
-          <div className="rounded-3xl border border-slate-200 bg-white shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] overflow-hidden">
-            <div className="p-5 border-b border-slate-100 dark:border-[#381015] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center space-x-2">
-                <span className="text-sm font-bold text-slate-800 dark:text-slate-200">Riwayat Mutasi Pendapatan</span>
-                <span className="rounded-full bg-slate-100 dark:bg-[#200c10] px-2 py-0.5 text-xs font-bold text-slate-600 dark:text-[#decbaa]">
-                  {adminRevenueData?.pagination?.totalItems ?? 0} Transaksi
-                </span>
-              </div>
-
-              {/* Category Filter Pills */}
-              <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-slate-100 dark:bg-[#200c10]/80">
-                <button
-                  type="button"
-                  onClick={() => { setRevenueCategory('ALL'); setRevenuePage(1); }}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${revenueCategory === 'ALL' ? 'bg-white dark:bg-[#2d1218] text-slate-900 dark:text-white shadow-xs' : 'text-slate-600 dark:text-[#decbaa] hover:text-slate-900'}`}
-                >
-                  Semua Sumber
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setRevenueCategory('ORGANIZER'); setRevenuePage(1); }}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${revenueCategory === 'ORGANIZER' ? 'bg-white dark:bg-[#2d1218] text-slate-900 dark:text-white shadow-xs' : 'text-slate-600 dark:text-[#decbaa] hover:text-slate-900'}`}
-                >
-                  5% Tiket Organizer
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setRevenueCategory('VENDOR'); setRevenuePage(1); }}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition ${revenueCategory === 'VENDOR' ? 'bg-white dark:bg-[#2d1218] text-slate-900 dark:text-white shadow-xs' : 'text-slate-600 dark:text-[#decbaa] hover:text-slate-900'}`}
-                >
-                  Tenant Vendor
-                </button>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs text-slate-600 dark:text-[#decbaa]">
-                <thead className="border-b border-slate-200 bg-slate-50 font-bold uppercase tracking-wider text-slate-500 dark:border-[#381015] dark:bg-[#200c10]/60">
-                  <tr>
-                    <th className="px-5 py-3.5">Waktu Transaksi</th>
-                    <th className="px-5 py-3.5">Sumber & Kategori</th>
-                    <th className="px-5 py-3.5">Deskripsi / Referensi</th>
-                    <th className="px-5 py-3.5 text-right">Nominal Masuk</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
-                  {isAdminRevenueLoading ? (
-                    <tr>
-                      <td colSpan={4} className="px-5 py-8 text-center text-slate-400">
-                        <RefreshCw className="h-5 w-5 animate-spin mx-auto mb-2" />
-                        Memuat riwayat transaksi dompet...
-                      </td>
-                    </tr>
-                  ) : !adminRevenueData?.data || adminRevenueData.data.length === 0 ? (
-                    <tr>
-                      <td colSpan={4} className="px-5 py-8 text-center text-slate-400">
-                        Belum ada transaksi pendapatan untuk kategori ini.
-                      </td>
-                    </tr>
-                  ) : (
-                    adminRevenueData.data.map((record) => (
-                      <tr key={record.id} className="hover:bg-slate-50/50 dark:hover:bg-[#200c10]/50 transition">
-                        <td className="px-5 py-4 whitespace-nowrap text-slate-500 font-mono">
-                          {formatDateTime(record.createdAt)}
-                        </td>
-                        <td className="px-5 py-4 whitespace-nowrap">
-                          {record.sourceType === 'ORGANIZER_FEE' ? (
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-black text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
-                              <Ticket className="h-3 w-3" />
-                              5% Tiket Organizer
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-100 px-2.5 py-0.5 text-[10px] font-black text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-800">
-                              <Store className="h-3 w-3" />
-                              Komisi Tenant Vendor
-                            </span>
-                          )}
-                        </td>
-                        <td className="px-5 py-4">
-                          <p className="font-semibold text-slate-900 dark:text-white line-clamp-1">{record.description}</p>
-                          <p className="text-[10px] text-slate-400 font-mono mt-0.5">Ref: {record.referenceId}</p>
-                        </td>
-                        <td className="px-5 py-4 whitespace-nowrap text-right font-black text-emerald-600 dark:text-emerald-400 text-sm">
-                          +{formatCurrency(record.amount)}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            {adminRevenueData?.pagination && adminRevenueData.pagination.totalPages > 1 && (
-              <div className="flex items-center justify-between border-t border-slate-100 px-5 py-3 dark:border-[#381015]">
-                <span className="text-xs text-slate-500">
-                  Total {adminRevenueData.pagination.totalItems} Catatan (Halaman {revenuePage} dari {adminRevenueData.pagination.totalPages})
-                </span>
-                <div className="flex gap-2">
-                  <button
-                    disabled={revenuePage <= 1}
-                    onClick={() => setRevenuePage((p) => Math.max(1, p - 1))}
-                    className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-bold text-slate-700 disabled:opacity-40 hover:bg-slate-50 cursor-pointer"
-                  >
-                    Prev
-                  </button>
-                  <button
-                    disabled={revenuePage >= adminRevenueData.pagination.totalPages}
-                    onClick={() => setRevenuePage((p) => p + 1)}
-                    className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-bold text-slate-700 disabled:opacity-40 hover:bg-slate-50 cursor-pointer"
-                  >
-                    Next
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
         </div>
       )}
@@ -3707,10 +3618,23 @@ export const AdminDashboardPage = () => {
                       onChange={(e) => setOrgForm({ ...orgForm, subscriptionPlan: e.target.value })}
                       className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-white"
                     >
-                      <option value="PRO">PRO</option>
-                      <option value="ENTERPRISE">ENTERPRISE</option>
-                      <option value="BASIC">BASIC</option>
+                      {getPlansForRole('ORGANIZER').length > 0 ? (
+                        getPlansForRole('ORGANIZER').map(p => (
+                          <option key={p.id} value={p.code}>{p.name} — {formatCurrency(p.priceMonthly)}/bln</option>
+                        ))
+                      ) : (
+                        <>
+                          <option value="PRO">PRO</option>
+                          <option value="ENTERPRISE">ENTERPRISE</option>
+                          <option value="BASIC">BASIC</option>
+                        </>
+                      )}
                     </select>
+                    {(() => { const info = getSelectedPlanInfo(orgForm.subscriptionPlan); return info ? (
+                      <p className="mt-1 text-[10px] text-slate-500 dark:text-[#cbb59d]">
+                        {info.tagline} • Max {info.maxEvents} Event, {info.maxPaxPerEvent} Pax, {info.maxStaff} Staff, {info.maxGates} Gate
+                      </p>
+                    ) : null; })()}
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 dark:text-[#fff8eb]">Durasi Kontrak</label>
@@ -3946,10 +3870,23 @@ export const AdminDashboardPage = () => {
                       onChange={(e) => setVendorForm({ ...vendorForm, subscriptionPlan: e.target.value })}
                       className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-white"
                     >
-                      <option value="PRO">PRO</option>
-                      <option value="ENTERPRISE">ENTERPRISE</option>
-                      <option value="BASIC">BASIC</option>
+                      {getPlansForRole('VENDOR').length > 0 ? (
+                        getPlansForRole('VENDOR').map(p => (
+                          <option key={p.id} value={p.code}>{p.name} — {formatCurrency(p.priceMonthly)}/bln</option>
+                        ))
+                      ) : (
+                        <>
+                          <option value="PRO">PRO</option>
+                          <option value="ENTERPRISE">ENTERPRISE</option>
+                          <option value="BASIC">BASIC</option>
+                        </>
+                      )}
                     </select>
+                    {(() => { const info = getSelectedPlanInfo(vendorForm.subscriptionPlan); return info ? (
+                      <p className="mt-1 text-[10px] text-slate-500 dark:text-[#cbb59d]">
+                        {info.tagline} • Max {info.maxBooths} Booth, {info.maxProducts} Produk, {info.maxStaff} Kasir
+                      </p>
+                    ) : null; })()}
                   </div>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 dark:text-[#fff8eb]">Durasi Kontrak</label>
@@ -4441,6 +4378,12 @@ export const AdminDashboardPage = () => {
 
                 const complianceRequirements = dynamicRules.length > 0 ? dynamicRules : fallbackRequirements;
 
+                const uploadedEntries = Object.entries(complianceUploadsMap);
+                const allKnownRulesMap: Record<string, ComplianceRequirement> = {};
+                complianceRequirements.forEach((r) => {
+                  allKnownRulesMap[r.id] = r;
+                });
+
                 return (
                   <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#45141b] dark:bg-[#200c10] space-y-4">
                     <div className="flex items-center justify-between pb-2 border-b border-[#ebdcc4] dark:border-[#45141b]">
@@ -4527,7 +4470,7 @@ export const AdminDashboardPage = () => {
                           📋 Verifikasi Poin Kepatuhan & Regulasi
                         </p>
                         <span className="text-[10px] font-bold text-[#7a5c48] dark:text-[#decbaa]">
-                          Kategori: {eventCat} · Skala: {eventScale}
+                          Kategori: {evCategory} · Skala: {evScale}
                         </span>
                       </div>
                       {complianceRequirements.map((req) => {
@@ -5128,17 +5071,48 @@ export const AdminDashboardPage = () => {
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
                     <div>
                       <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Paket Plan *</label>
                       <select
                         value={userForm.subscriptionPlan}
-                        onChange={(e) => setUserForm({ ...userForm, subscriptionPlan: e.target.value })}
+                        onChange={(e) => {
+                          const pCode = e.target.value;
+                          const pInfo = getSelectedPlanInfo(pCode);
+                          setUserForm({
+                            ...userForm,
+                            subscriptionPlan: pCode,
+                            barcodeType: pInfo?.allowedBarcodeType || userForm.barcodeType || 'ALL',
+                          });
+                        }}
                         className="mt-1 w-full rounded-xl border border-amber-200 bg-white p-2.5 text-xs font-bold text-[#2c1710] dark:border-amber-900/50 dark:bg-[#200c10] dark:text-white"
                       >
-                        <option value="PRO">PRO (Rekomendasi)</option>
-                        <option value="ENTERPRISE">ENTERPRISE (Skala Besar)</option>
-                        <option value="BASIC">BASIC (Standar)</option>
+                        {getPlansForRole(userForm.role).length > 0 ? (
+                          getPlansForRole(userForm.role).map(p => (
+                            <option key={p.id} value={p.code}>
+                              {p.name} — {formatCurrency(p.priceMonthly)}/bln{p.isPopular ? ' ⭐' : ''}
+                            </option>
+                          ))
+                        ) : (
+                          <>
+                            <option value="PRO">PRO (Rekomendasi)</option>
+                            <option value="ENTERPRISE">ENTERPRISE (Skala Besar)</option>
+                            <option value="BASIC">BASIC (Standar)</option>
+                          </>
+                        )}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Ketentuan Barcode Tiket *</label>
+                      <select
+                        value={userForm.barcodeType || 'ALL'}
+                        onChange={(e) => setUserForm({ ...userForm, barcodeType: e.target.value })}
+                        className="mt-1 w-full rounded-xl border border-amber-200 bg-white p-2.5 text-xs font-bold text-[#2c1710] dark:border-amber-900/50 dark:bg-[#200c10] dark:text-white"
+                      >
+                        <option value="ALL">ALL (Bebas: Statis & Dinamis)</option>
+                        <option value="STATIC">STATIC (Hanya Barcode Statis)</option>
+                        <option value="DYNAMIC">DYNAMIC (Wajib Dinamis 30s)</option>
                       </select>
                     </div>
 
@@ -5204,6 +5178,102 @@ export const AdminDashboardPage = () => {
                       />
                     </div>
                   </div>
+
+                  {/* Limit & Kuota Paket Terpilih */}
+                  {(() => {
+                    const info = getSelectedPlanInfo(userForm.subscriptionPlan);
+                    if (!info) return null;
+                    return (
+                      <div className="rounded-xl bg-amber-100/60 dark:bg-amber-950/40 p-3 border border-amber-200/80 dark:border-amber-900/40 space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-black text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+                            <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+                            Limit & Kuota Platform ({info.name}):
+                          </span>
+                          <span className="text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                            {info.tagline}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2 pt-1 text-[11px]">
+                          {userForm.role === 'ORGANIZER' ? (
+                            <>
+                              <div className="rounded-lg bg-white/80 dark:bg-[#1a0a0d] p-2 border border-amber-200/50 dark:border-amber-900/30">
+                                <span className="block text-[10px] text-slate-500 dark:text-slate-400">Maks. Event</span>
+                                <span className="font-black text-[#2c1710] dark:text-white">{info.maxEvents === -1 ? 'Unlimited' : `${info.maxEvents} Event`}</span>
+                              </div>
+                              <div className="rounded-lg bg-white/80 dark:bg-[#1a0a0d] p-2 border border-amber-200/50 dark:border-amber-900/30">
+                                <span className="block text-[10px] text-slate-500 dark:text-slate-400">Kuota Tiket/Event</span>
+                                <span className="font-black text-[#2c1710] dark:text-white">{info.maxPaxPerEvent === -1 ? 'Unlimited' : `${info.maxPaxPerEvent.toLocaleString('id-ID')} Pax`}</span>
+                              </div>
+                              <div className="rounded-lg bg-white/80 dark:bg-[#1a0a0d] p-2 border border-amber-200/50 dark:border-amber-900/30">
+                                <span className="block text-[10px] text-slate-500 dark:text-slate-400">Maks. Gate Staff</span>
+                                <span className="font-black text-[#2c1710] dark:text-white">{info.maxStaff === -1 ? 'Unlimited' : `${info.maxStaff} Staff`}</span>
+                              </div>
+                              <div className="rounded-lg bg-white/80 dark:bg-[#1a0a0d] p-2 border border-amber-200/50 dark:border-amber-900/30">
+                                <span className="block text-[10px] text-slate-500 dark:text-slate-400">Maks. Pintu Gate</span>
+                                <span className="font-black text-[#2c1710] dark:text-white">{info.maxGates === -1 ? 'Unlimited' : `${info.maxGates} Gate`}</span>
+                              </div>
+                              <div className="rounded-lg bg-white/80 dark:bg-[#1a0a0d] p-2 border border-amber-200/50 dark:border-amber-900/30">
+                                <span className="block text-[10px] text-slate-500 dark:text-slate-400">Maks. Mitra Vendor</span>
+                                <span className="font-black text-[#2c1710] dark:text-white">{info.maxVendors === -1 ? 'Unlimited' : `${info.maxVendors} Vendor`}</span>
+                              </div>
+                              <div className="rounded-lg bg-white/80 dark:bg-[#1a0a0d] p-2 border border-amber-200/50 dark:border-amber-900/30">
+                                <span className="block text-[10px] text-slate-500 dark:text-slate-400">Maks. Gedung/Venue</span>
+                                <span className="font-black text-[#2c1710] dark:text-white">{info.maxVenues === -1 ? 'Unlimited' : `${info.maxVenues} Venue`}</span>
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <div className="rounded-lg bg-white/80 dark:bg-[#1a0a0d] p-2 border border-amber-200/50 dark:border-amber-900/30">
+                                <span className="block text-[10px] text-slate-500 dark:text-slate-400">Maks. Booth Tenant</span>
+                                <span className="font-black text-[#2c1710] dark:text-white">{info.maxBooths === -1 ? 'Unlimited' : `${info.maxBooths} Booth`}</span>
+                              </div>
+                              <div className="rounded-lg bg-white/80 dark:bg-[#1a0a0d] p-2 border border-amber-200/50 dark:border-amber-900/30">
+                                <span className="block text-[10px] text-slate-500 dark:text-slate-400">Maks. Produk Menu</span>
+                                <span className="font-black text-[#2c1710] dark:text-white">{info.maxProducts === -1 ? 'Unlimited' : `${info.maxProducts} Produk`}</span>
+                              </div>
+                              <div className="rounded-lg bg-white/80 dark:bg-[#1a0a0d] p-2 border border-amber-200/50 dark:border-amber-900/30">
+                                <span className="block text-[10px] text-slate-500 dark:text-slate-400">Maks. Kasir Staff</span>
+                                <span className="font-black text-[#2c1710] dark:text-white">{info.maxStaff === -1 ? 'Unlimited' : `${info.maxStaff} Kasir`}</span>
+                              </div>
+                            </>
+                          )}
+                        </div>
+
+                        {userForm.role === 'ORGANIZER' && (
+                          <div className="pt-2 border-t border-amber-200/60 dark:border-amber-900/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <span className="text-[10px] font-bold text-amber-900 dark:text-amber-200">
+                              🎯 Kategori Event Diizinkan (Dikonfigurasi di Paket & Limit):
+                            </span>
+                            <div className="flex flex-wrap gap-1">
+                              {(() => {
+                                const pCats = typeof info.allowedCategories === 'string'
+                                  ? (info.allowedCategories ? info.allowedCategories.split(',').map(s => s.trim().toUpperCase()).filter(Boolean) : ['CONCERT', 'CULINARY', 'WORKSHOP', 'EXHIBITION', 'SPORTS'])
+                                  : (info.allowedCategories || ['CONCERT', 'CULINARY', 'WORKSHOP', 'EXHIBITION', 'SPORTS']);
+                                return EVENT_CATEGORIES.map(c => {
+                                  const isAllowed = pCats.includes(c.id);
+                                  return (
+                                    <span
+                                      key={c.id}
+                                      className={`px-2 py-0.5 rounded-md text-[9px] font-black flex items-center gap-1 ${
+                                        isAllowed
+                                          ? 'bg-amber-200/90 dark:bg-amber-900/70 text-amber-950 dark:text-amber-100 border border-amber-400/50'
+                                          : 'bg-stone-200/60 dark:bg-white/5 text-stone-400 dark:text-slate-600 line-through opacity-50'
+                                      }`}
+                                      title={isAllowed ? `Diizinkan: ${c.name}` : `Terkunci: ${c.name}`}
+                                    >
+                                      <span>{c.icon}</span>
+                                      <span>{c.name.split(' ')[0]}</span>
+                                    </span>
+                                  );
+                                });
+                              })()}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {/* Upload Dokumen Kontrak (Opsional) */}
                   <div className="pt-1">
@@ -5473,17 +5543,61 @@ export const AdminDashboardPage = () => {
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  {/* Warning if no subscription attached / Not Found */}
+                  {(editUserForm.role === 'ORGANIZER' || editUserForm.role === 'VENDOR') && !selectedEditUser?.subscription && (
+                    <div className="rounded-xl border border-rose-300/80 bg-rose-50/80 dark:border-rose-900/50 dark:bg-rose-950/40 p-3 flex items-start gap-2.5">
+                      <AlertCircle className="h-4 w-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
+                      <div className="text-xs">
+                        <span className="font-bold text-rose-900 dark:text-rose-200">Status Langganan: Not Found (Belum Ada Paket Aktif)</span>
+                        <p className="text-[11px] text-rose-700/90 dark:text-rose-300/80 mt-0.5">
+                          Akun {editUserForm.role} ini belum terhubung ke paket langganan aktif. Silakan pilih dan simpan Paket Langganan di bawah agar pengguna dapat beroperasi secara normal.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
                     <div>
                       <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Paket Plan *</label>
                       <select
                         value={editUserForm.subscriptionPlan}
-                        onChange={(e) => setEditUserForm({ ...editUserForm, subscriptionPlan: e.target.value })}
+                        onChange={(e) => {
+                          const pCode = e.target.value;
+                          const pInfo = getSelectedPlanInfo(pCode);
+                          setEditUserForm({
+                            ...editUserForm,
+                            subscriptionPlan: pCode,
+                            barcodeType: pInfo?.allowedBarcodeType || editUserForm.barcodeType || 'ALL',
+                          });
+                        }}
                         className="mt-1 w-full rounded-xl border border-amber-200 bg-white p-2.5 text-xs font-bold text-[#2c1710] dark:border-amber-900/50 dark:bg-[#200c10] dark:text-white"
                       >
-                        <option value="PRO">PRO (Rekomendasi)</option>
-                        <option value="ENTERPRISE">ENTERPRISE (Skala Besar)</option>
-                        <option value="BASIC">BASIC (Standar)</option>
+                        {getPlansForRole(editUserForm.role).length > 0 ? (
+                          getPlansForRole(editUserForm.role).map(p => (
+                            <option key={p.id} value={p.code}>
+                              {p.name} — {formatCurrency(p.priceMonthly)}/bln{p.isPopular ? ' ⭐' : ''}
+                            </option>
+                          ))
+                        ) : (
+                          <>
+                            <option value="PRO">PRO (Rekomendasi)</option>
+                            <option value="ENTERPRISE">ENTERPRISE (Skala Besar)</option>
+                            <option value="BASIC">BASIC (Standar)</option>
+                          </>
+                        )}
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Ketentuan Barcode Tiket *</label>
+                      <select
+                        value={editUserForm.barcodeType || 'ALL'}
+                        onChange={(e) => setEditUserForm({ ...editUserForm, barcodeType: e.target.value })}
+                        className="mt-1 w-full rounded-xl border border-amber-200 bg-white p-2.5 text-xs font-bold text-[#2c1710] dark:border-amber-900/50 dark:bg-[#200c10] dark:text-white"
+                      >
+                        <option value="ALL">ALL (Bebas: Statis & Dinamis)</option>
+                        <option value="STATIC">STATIC (Hanya Barcode Statis)</option>
+                        <option value="DYNAMIC">DYNAMIC (Wajib Dinamis 30s)</option>
                       </select>
                     </div>
 
@@ -5549,6 +5663,102 @@ export const AdminDashboardPage = () => {
                       />
                     </div>
                   </div>
+
+                  {/* Limit & Kuota Paket Terpilih */}
+                  {(() => {
+                    const info = getSelectedPlanInfo(editUserForm.subscriptionPlan);
+                    if (!info) return null;
+                    return (
+                      <div className="rounded-xl bg-amber-100/60 dark:bg-amber-950/40 p-3 border border-amber-200/80 dark:border-amber-900/40 space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-black text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
+                            <Sparkles className="h-3.5 w-3.5 text-amber-600" />
+                            Limit & Kuota Platform ({info.name}):
+                          </span>
+                          <span className="text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                            {info.tagline}
+                          </span>
+                        </div>
+                        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2 pt-1 text-[11px]">
+                          {editUserForm.role === 'ORGANIZER' ? (
+                            <>
+                              <div className="rounded-lg bg-white/80 dark:bg-[#1a0a0d] p-2 border border-amber-200/50 dark:border-amber-900/30">
+                                <span className="block text-[10px] text-slate-500 dark:text-slate-400">Maks. Event</span>
+                                <span className="font-black text-[#2c1710] dark:text-white">{info.maxEvents === -1 ? 'Unlimited' : `${info.maxEvents} Event`}</span>
+                              </div>
+                              <div className="rounded-lg bg-white/80 dark:bg-[#1a0a0d] p-2 border border-amber-200/50 dark:border-amber-900/30">
+                                <span className="block text-[10px] text-slate-500 dark:text-slate-400">Kuota Tiket/Event</span>
+                                <span className="font-black text-[#2c1710] dark:text-white">{info.maxPaxPerEvent === -1 ? 'Unlimited' : `${info.maxPaxPerEvent.toLocaleString('id-ID')} Pax`}</span>
+                              </div>
+                              <div className="rounded-lg bg-white/80 dark:bg-[#1a0a0d] p-2 border border-amber-200/50 dark:border-amber-900/30">
+                                <span className="block text-[10px] text-slate-500 dark:text-slate-400">Maks. Gate Staff</span>
+                                <span className="font-black text-[#2c1710] dark:text-white">{info.maxStaff === -1 ? 'Unlimited' : `${info.maxStaff} Staff`}</span>
+                              </div>
+                              <div className="rounded-lg bg-white/80 dark:bg-[#1a0a0d] p-2 border border-amber-200/50 dark:border-amber-900/30">
+                                <span className="block text-[10px] text-slate-500 dark:text-slate-400">Maks. Pintu Gate</span>
+                                <span className="font-black text-[#2c1710] dark:text-white">{info.maxGates === -1 ? 'Unlimited' : `${info.maxGates} Gate`}</span>
+                              </div>
+                              <div className="rounded-lg bg-white/80 dark:bg-[#1a0a0d] p-2 border border-amber-200/50 dark:border-amber-900/30">
+                                <span className="block text-[10px] text-slate-500 dark:text-slate-400">Maks. Mitra Vendor</span>
+                                <span className="font-black text-[#2c1710] dark:text-white">{info.maxVendors === -1 ? 'Unlimited' : `${info.maxVendors} Vendor`}</span>
+                              </div>
+                              <div className="rounded-lg bg-white/80 dark:bg-[#1a0a0d] p-2 border border-amber-200/50 dark:border-amber-900/30">
+                                <span className="block text-[10px] text-slate-500 dark:text-slate-400">Maks. Gedung/Venue</span>
+                                <span className="font-black text-[#2c1710] dark:text-white">{info.maxVenues === -1 ? 'Unlimited' : `${info.maxVenues} Venue`}</span>
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <div className="rounded-lg bg-white/80 dark:bg-[#1a0a0d] p-2 border border-amber-200/50 dark:border-amber-900/30">
+                                <span className="block text-[10px] text-slate-500 dark:text-slate-400">Maks. Booth Tenant</span>
+                                <span className="font-black text-[#2c1710] dark:text-white">{info.maxBooths === -1 ? 'Unlimited' : `${info.maxBooths} Booth`}</span>
+                              </div>
+                              <div className="rounded-lg bg-white/80 dark:bg-[#1a0a0d] p-2 border border-amber-200/50 dark:border-amber-900/30">
+                                <span className="block text-[10px] text-slate-500 dark:text-slate-400">Maks. Produk Menu</span>
+                                <span className="font-black text-[#2c1710] dark:text-white">{info.maxProducts === -1 ? 'Unlimited' : `${info.maxProducts} Produk`}</span>
+                              </div>
+                              <div className="rounded-lg bg-white/80 dark:bg-[#1a0a0d] p-2 border border-amber-200/50 dark:border-amber-900/30">
+                                <span className="block text-[10px] text-slate-500 dark:text-slate-400">Maks. Kasir Staff</span>
+                                <span className="font-black text-[#2c1710] dark:text-white">{info.maxStaff === -1 ? 'Unlimited' : `${info.maxStaff} Kasir`}</span>
+                              </div>
+                            </>
+                          )}
+                        </div>
+
+                        {editUserForm.role === 'ORGANIZER' && (
+                          <div className="pt-2 border-t border-amber-200/60 dark:border-amber-900/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                            <span className="text-[10px] font-bold text-amber-900 dark:text-amber-200">
+                              🎯 Kategori Event Diizinkan (Dikonfigurasi di Paket & Limit):
+                            </span>
+                            <div className="flex flex-wrap gap-1">
+                              {(() => {
+                                const pCats = typeof info.allowedCategories === 'string'
+                                  ? (info.allowedCategories ? info.allowedCategories.split(',').map(s => s.trim().toUpperCase()).filter(Boolean) : ['CONCERT', 'CULINARY', 'WORKSHOP', 'EXHIBITION', 'SPORTS'])
+                                  : (info.allowedCategories || ['CONCERT', 'CULINARY', 'WORKSHOP', 'EXHIBITION', 'SPORTS']);
+                                return EVENT_CATEGORIES.map(c => {
+                                  const isAllowed = pCats.includes(c.id);
+                                  return (
+                                    <span
+                                      key={c.id}
+                                      className={`px-2 py-0.5 rounded-md text-[9px] font-black flex items-center gap-1 ${
+                                        isAllowed
+                                          ? 'bg-amber-200/90 dark:bg-amber-900/70 text-amber-950 dark:text-amber-100 border border-amber-400/50'
+                                          : 'bg-stone-200/60 dark:bg-white/5 text-stone-400 dark:text-slate-600 line-through opacity-50'
+                                      }`}
+                                      title={isAllowed ? `Diizinkan: ${c.name}` : `Terkunci: ${c.name}`}
+                                    >
+                                      <span>{c.icon}</span>
+                                      <span>{c.name.split(' ')[0]}</span>
+                                    </span>
+                                  );
+                                });
+                              })()}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
 
                   {/* Upload Dokumen Kontrak */}
                   <div className="pt-1">
@@ -6414,6 +6624,134 @@ export const AdminDashboardPage = () => {
           variant="danger"
           isLoading={deleteVenueMutation.isPending}
         />
+      )}
+
+      {/* ========================================================================= */}
+      {/* MODAL: KONFIRMASI PASSWORD MASUK TEMPAT SAMPAH */}
+      {/* ========================================================================= */}
+      {isTrashPasswordModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#140709]/80 backdrop-blur-sm animate-fadeIn">
+          <div className="relative w-full max-w-md bg-white dark:bg-[#1a0a0d] rounded-2xl shadow-2xl border border-rose-500/30 overflow-hidden">
+            {/* Header */}
+            <div className="flex items-start justify-between p-6 pb-4 border-b border-[#ebdcc4] dark:border-[#381015]">
+              <div className="flex items-center gap-3">
+                <div className="p-2.5 rounded-xl bg-rose-100 dark:bg-rose-900/40">
+                  <Lock className="w-6 h-6 text-rose-600 dark:text-rose-400" />
+                </div>
+                <div>
+                  <h3 className="text-lg font-bold text-neutral-900 dark:text-[#fff8eb]">
+                    Verifikasi Akses
+                  </h3>
+                  <p className="text-xs text-neutral-500 dark:text-[#cbb59d]">
+                    Masukkan password akun Anda untuk membuka Tempat Sampah
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsTrashPasswordModalOpen(false)}
+                disabled={isVerifyingTrashPassword}
+                className="p-1 text-neutral-400 hover:text-neutral-600 dark:hover:text-[#fff8eb] transition-colors rounded-lg cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Content */}
+            <form
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!trashPassword.trim() || !user?.email) return;
+                setIsVerifyingTrashPassword(true);
+                setTrashPasswordError('');
+                try {
+                  await authService.login({ email: user.email, password: trashPassword });
+                  setIsTrashPasswordModalOpen(false);
+                  setUserStatusFilter('TRASH');
+                  setUserPage(1);
+                } catch {
+                  setTrashPasswordError('Password salah. Silakan coba lagi.');
+                } finally {
+                  setIsVerifyingTrashPassword(false);
+                }
+              }}
+              className="p-6 space-y-4"
+            >
+              <div className="p-3.5 rounded-xl border border-amber-200 bg-amber-50 dark:border-amber-900/50 dark:bg-amber-950/30 text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>
+                  Area Tempat Sampah berisi akun yang telah dihapus. Demi keamanan, Anda harus memasukkan password akun Anda untuk mengakses halaman ini.
+                </span>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-semibold text-neutral-700 dark:text-[#cbb59d]">
+                  Password Akun
+                </label>
+                <div className="relative">
+                  <input
+                    type={showTrashPassword ? 'text' : 'password'}
+                    value={trashPassword}
+                    onChange={(e) => {
+                      setTrashPassword(e.target.value);
+                      setTrashPasswordError('');
+                    }}
+                    placeholder="Masukkan password Anda"
+                    disabled={isVerifyingTrashPassword}
+                    autoFocus
+                    className="w-full px-3.5 py-2.5 pr-10 rounded-xl border border-[#ebdcc4] dark:border-[#45141b] bg-neutral-50 dark:bg-[#200c10] text-neutral-900 dark:text-[#fff8eb] text-sm focus:outline-none focus:ring-2 focus:ring-rose-500 transition"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowTrashPassword(!showTrashPassword)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-neutral-400 hover:text-neutral-600 dark:hover:text-[#fff8eb] transition cursor-pointer"
+                    tabIndex={-1}
+                  >
+                    {showTrashPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+                {trashPasswordError && (
+                  <p className="text-[11px] text-red-500 dark:text-red-400 flex items-center gap-1">
+                    <AlertTriangle className="w-3 h-3" />
+                    {trashPasswordError}
+                  </p>
+                )}
+              </div>
+
+              {/* Actions */}
+              <div className="flex items-center justify-end gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsTrashPasswordModalOpen(false)}
+                  disabled={isVerifyingTrashPassword}
+                  className="px-4 py-2 text-sm font-semibold rounded-xl text-neutral-600 dark:text-[#cbb59d] hover:bg-neutral-200 dark:hover:bg-[#200c10] transition cursor-pointer"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={!trashPassword.trim() || isVerifyingTrashPassword}
+                  className={`px-5 py-2 text-sm font-bold rounded-xl shadow-md transition-all duration-200 cursor-pointer flex items-center gap-2 ${
+                    !trashPassword.trim() || isVerifyingTrashPassword
+                      ? 'bg-neutral-300 dark:bg-[#200c10] text-neutral-500 dark:text-neutral-500 cursor-not-allowed opacity-60'
+                      : 'bg-gradient-to-r from-rose-600 to-red-700 hover:from-rose-700 hover:to-red-800 shadow-rose-500/30 text-white'
+                  }`}
+                >
+                  {isVerifyingTrashPassword ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      Memverifikasi...
+                    </>
+                  ) : (
+                    <>
+                      <Lock className="w-4 h-4" />
+                      Buka Tempat Sampah
+                    </>
+                  )}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </div>
   );
