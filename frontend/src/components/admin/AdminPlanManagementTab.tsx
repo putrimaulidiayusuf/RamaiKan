@@ -464,8 +464,8 @@ function PlanFormModal({ isOpen, onClose, plan, defaultType, onSaved }: PlanForm
         });
       }
       onSaved();
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Gagal menyimpan paket';
+    } catch (err: any) {
+      const msg = err?.response?.data?.error?.message || err?.response?.data?.message || (err instanceof Error ? err.message : 'Gagal menyimpan paket');
       setError(msg);
     } finally {
       setLoading(false);

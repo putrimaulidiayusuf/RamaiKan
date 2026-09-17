@@ -65,6 +65,8 @@ func (r *planRepository) GetPlanByCode(code string) (*model.Plan, error) {
 }
 
 func (r *planRepository) CreatePlan(plan *model.Plan) error {
+	// If an old soft-deleted plan with the same code exists, purge it to prevent unique index collisions
+	_ = r.db.Unscoped().Where("code = ? AND deleted_at IS NOT NULL", plan.Code).Delete(&model.Plan{}).Error
 	return r.db.Create(plan).Error
 }
 

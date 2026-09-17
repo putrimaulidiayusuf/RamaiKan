@@ -114,7 +114,7 @@ func (h *AdminPlanHandler) CreatePlan(c *gin.Context) {
 
 	existing, _ := h.planRepo.GetPlanByCode(code)
 	if existing != nil {
-		h.respondError(c, http.StatusConflict, "CODE_EXISTS", "Plan code already exists")
+		h.respondError(c, http.StatusConflict, "CODE_EXISTS", fmt.Sprintf("Kode paket '%s' sudah digunakan oleh paket aktif lain. Silakan gunakan kode unik yang berbeda.", code))
 		return
 	}
 
@@ -176,6 +176,10 @@ func (h *AdminPlanHandler) CreatePlan(c *gin.Context) {
 	}
 
 	if err := h.planRepo.CreatePlan(&plan); err != nil {
+		if strings.Contains(err.Error(), "1062") || strings.Contains(err.Error(), "Duplicate") {
+			h.respondError(c, http.StatusConflict, "CODE_EXISTS", fmt.Sprintf("Kode paket '%s' sudah terdaftar. Silakan gunakan kode unik yang berbeda.", code))
+			return
+		}
 		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
