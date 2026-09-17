@@ -30,8 +30,6 @@ import {
   useUpdateVenue,
   useUpdateVenueStatus,
   useDeleteVenue,
-  useAdminWallet,
-  useAdminRevenue,
   useAdminPayouts,
   useApprovePayout,
   useRejectPayout,
@@ -102,12 +100,6 @@ export const AdminDashboardPage = () => {
   // Overview stats
   const { data: overview, isLoading: isOverviewLoading, refetch: refetchOverview } = useAdminDashboardOverview();
   const { data: health, refetch: refetchHealth } = useSystemHealth();
-
-  // Admin Wallet & Revenue State
-  const [revenuePage, setRevenuePage] = useState(1);
-  const [revenueCategory, setRevenueCategory] = useState<'ALL' | 'ORGANIZER' | 'VENDOR'>('ALL');
-  const { data: adminWalletData, isLoading: isAdminWalletLoading, refetch: refetchAdminWallet } = useAdminWallet();
-  const { data: adminRevenueData, isLoading: isAdminRevenueLoading, refetch: refetchAdminRevenue } = useAdminRevenue(revenuePage, 10, revenueCategory);
 
   // Admin Payouts State
   const [payoutsPage, setPayoutsPage] = useState(1);
@@ -2785,10 +2777,10 @@ export const AdminDashboardPage = () => {
                               </span>
                             ) : (user.role === 'ORGANIZER' || user.role === 'VENDOR') ? (
                               <span
-                                className="inline-flex items-center gap-1 rounded-md bg-rose-100 dark:bg-rose-950/80 px-1.5 py-0.5 text-[9px] font-black text-rose-700 dark:text-rose-300 border border-rose-300/40 uppercase tracking-wider"
-                                title="Akun ini belum memiliki paket subscription aktif (Not Found)"
+                                className="inline-flex items-center gap-1 rounded-md bg-stone-100 dark:bg-stone-800/80 px-1.5 py-0.5 text-[9px] font-bold text-stone-500 dark:text-stone-400 border border-stone-200 dark:border-stone-700 uppercase tracking-wider"
+                                title="Akun ini belum memiliki paket subscription aktif"
                               >
-                                ⚠️ Not Found
+                                Tanpa Paket
                               </span>
                             ) : null}
                           </div>
