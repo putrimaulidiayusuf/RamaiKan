@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import {
-  Plus, Edit3, Trash2, CheckCircle2, XCircle,
+  Plus, Edit3, Trash2,
   Calendar, Store, Zap,
   RefreshCw, X, AlertCircle
 } from 'lucide-react';
@@ -76,6 +76,7 @@ export default function AdminPlanManagementTab({ onPlansChange }: AdminPlanManag
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
             <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider bg-white/20 backdrop-blur-md">
+              <span className="h-2 w-2 rounded-full bg-emerald-300 animate-pulse" />
               <Zap className="w-3.5 h-3.5" /> Entitlement & Dynamic Limit Engine
             </div>
             <h1 className="text-2xl sm:text-3xl font-black mt-2 tracking-tight">
@@ -125,6 +126,11 @@ export default function AdminPlanManagementTab({ onPlansChange }: AdminPlanManag
           >
             <Calendar className="w-4 h-4" />
             <span>Paket Penyelenggara (Organizer)</span>
+            <span className={`inline-flex min-w-[20px] h-5 items-center justify-center rounded-full px-1.5 text-[10px] font-black leading-none ${
+              selectedType === 'ORGANIZER' ? 'bg-white/25 text-white' : 'bg-stone-200 dark:bg-white/10 text-stone-700 dark:text-slate-300'
+            }`}>
+              {plans.filter(p => p.accountType === 'ORGANIZER').length}
+            </span>
           </button>
           <button
             onClick={() => setSelectedType('VENDOR')}
@@ -136,6 +142,11 @@ export default function AdminPlanManagementTab({ onPlansChange }: AdminPlanManag
           >
             <Store className="w-4 h-4" />
             <span>Paket Tenant & Merchant (Vendor)</span>
+            <span className={`inline-flex min-w-[20px] h-5 items-center justify-center rounded-full px-1.5 text-[10px] font-black leading-none ${
+              selectedType === 'VENDOR' ? 'bg-white/25 text-white' : 'bg-stone-200 dark:bg-white/10 text-stone-700 dark:text-slate-300'
+            }`}>
+              {plans.filter(p => p.accountType === 'VENDOR').length}
+            </span>
           </button>
         </div>
 
@@ -186,13 +197,14 @@ export default function AdminPlanManagementTab({ onPlansChange }: AdminPlanManag
 
                   <button
                     onClick={() => handleToggleStatus(plan)}
-                    className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase tracking-wider flex items-center gap-1 transition-all ${
+                    className={`px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 transition-all cursor-pointer shadow-2xs ${
                       plan.status === 'ACTIVE'
-                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30'
-                        : 'bg-stone-200 dark:bg-white/10 text-stone-600 dark:text-slate-400'
+                        ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 hover:bg-emerald-500/25'
+                        : 'bg-stone-200 dark:bg-white/10 text-stone-600 dark:text-slate-400 border border-stone-300 dark:border-white/10 hover:bg-stone-300'
                     }`}
+                    title="Klik untuk ubah status paket"
                   >
-                    {plan.status === 'ACTIVE' ? <CheckCircle2 className="w-3 h-3" /> : <XCircle className="w-3 h-3" />}
+                    <span className={`h-2 w-2 rounded-full ${plan.status === 'ACTIVE' ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
                     <span>{plan.status}</span>
                   </button>
                 </div>
@@ -218,28 +230,46 @@ export default function AdminPlanManagementTab({ onPlansChange }: AdminPlanManag
 
                   {plan.accountType === 'ORGANIZER' ? (
                     <>
-                      <div className="flex justify-between font-semibold">
-                        <span className="text-stone-600 dark:text-slate-400">📅 Maksimal Event:</span>
+                      <div className="flex justify-between items-center font-semibold">
+                        <span className="text-stone-600 dark:text-slate-400 flex items-center gap-1.5">
+                          <span className="h-1.5 w-1.5 rounded-full bg-orange-500 shrink-0" />
+                          <span>Maksimal Event:</span>
+                        </span>
                         <span className="font-bold text-stone-900 dark:text-white">{plan.maxEvents <= 0 ? 'Unlimited (∞)' : `${plan.maxEvents} Event`}</span>
                       </div>
-                      <div className="flex justify-between font-semibold">
-                        <span className="text-stone-600 dark:text-slate-400">🎟️ Kapasitas Peserta/Event:</span>
+                      <div className="flex justify-between items-center font-semibold">
+                        <span className="text-stone-600 dark:text-slate-400 flex items-center gap-1.5">
+                          <span className="h-1.5 w-1.5 rounded-full bg-amber-500 shrink-0" />
+                          <span>Kapasitas Peserta/Event:</span>
+                        </span>
                         <span className="font-bold text-stone-900 dark:text-white">{plan.maxPaxPerEvent <= 0 ? 'Unlimited (∞)' : `${plan.maxPaxPerEvent.toLocaleString()} Pax`}</span>
                       </div>
-                      <div className="flex justify-between font-semibold">
-                        <span className="text-stone-600 dark:text-slate-400">📱 Akun Staf Gate:</span>
+                      <div className="flex justify-between items-center font-semibold">
+                        <span className="text-stone-600 dark:text-slate-400 flex items-center gap-1.5">
+                          <span className="h-1.5 w-1.5 rounded-full bg-blue-500 shrink-0" />
+                          <span>Akun Staf Gate:</span>
+                        </span>
                         <span className="font-bold text-stone-900 dark:text-white">{plan.maxStaff <= 0 ? 'Unlimited (∞)' : `${plan.maxStaff} Staf`}</span>
                       </div>
-                      <div className="flex justify-between font-semibold">
-                        <span className="text-stone-600 dark:text-slate-400">🚪 Pintu Gate Masuk:</span>
+                      <div className="flex justify-between items-center font-semibold">
+                        <span className="text-stone-600 dark:text-slate-400 flex items-center gap-1.5">
+                          <span className="h-1.5 w-1.5 rounded-full bg-indigo-500 shrink-0" />
+                          <span>Pintu Gate Masuk:</span>
+                        </span>
                         <span className="font-bold text-stone-900 dark:text-white">{plan.maxGates <= 0 ? 'Unlimited (∞)' : `${plan.maxGates} Pintu`}</span>
                       </div>
-                      <div className="flex justify-between font-semibold">
-                        <span className="text-stone-600 dark:text-slate-400">🎪 Mitra Tenant/Vendor:</span>
+                      <div className="flex justify-between items-center font-semibold">
+                        <span className="text-stone-600 dark:text-slate-400 flex items-center gap-1.5">
+                          <span className="h-1.5 w-1.5 rounded-full bg-rose-500 shrink-0" />
+                          <span>Mitra Tenant/Vendor:</span>
+                        </span>
                         <span className="font-bold text-stone-900 dark:text-white">{plan.maxVendors <= 0 ? 'Unlimited (∞)' : `${plan.maxVendors} Vendor`}</span>
                       </div>
                       <div className="flex justify-between items-center font-semibold pt-1 border-t border-stone-200/60 dark:border-white/5">
-                        <span className="text-stone-600 dark:text-slate-400">📲 Barcode Tiket:</span>
+                        <span className="text-stone-600 dark:text-slate-400 flex items-center gap-1.5">
+                          <span className="h-1.5 w-1.5 rounded-full bg-purple-500 shrink-0" />
+                          <span>Barcode Tiket:</span>
+                        </span>
                         <span className={`font-black px-2 py-0.5 rounded-full text-[10px] ${
                           plan.allowedBarcodeType === 'DYNAMIC' 
                             ? 'bg-purple-100 text-purple-700 dark:bg-purple-950/50 dark:text-purple-300' 
@@ -252,7 +282,10 @@ export default function AdminPlanManagementTab({ onPlansChange }: AdminPlanManag
                       </div>
                       <div className="pt-2 border-t border-stone-200/60 dark:border-white/5">
                         <div className="flex justify-between items-center mb-1.5">
-                          <span className="text-[10px] font-bold text-stone-600 dark:text-slate-400">🎪 Kategori Event Diizinkan:</span>
+                          <span className="text-[10px] font-bold text-stone-600 dark:text-slate-400 flex items-center gap-1.5">
+                            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0" />
+                            <span>Kategori Event Diizinkan:</span>
+                          </span>
                           <span className="text-[10px] font-black text-amber-600 dark:text-amber-400">
                             {(() => {
                               const cats = typeof plan.allowedCategories === 'string'
@@ -290,20 +323,32 @@ export default function AdminPlanManagementTab({ onPlansChange }: AdminPlanManag
                     </>
                   ) : (
                     <>
-                      <div className="flex justify-between font-semibold">
-                        <span className="text-stone-600 dark:text-slate-400">🎪 Maksimal Booth/Stan:</span>
+                      <div className="flex justify-between items-center font-semibold">
+                        <span className="text-stone-600 dark:text-slate-400 flex items-center gap-1.5">
+                          <span className="h-1.5 w-1.5 rounded-full bg-orange-500 shrink-0" />
+                          <span>Maksimal Booth/Stan:</span>
+                        </span>
                         <span className="font-bold text-stone-900 dark:text-white">{plan.maxBooths <= 0 ? 'Unlimited (∞)' : `${plan.maxBooths} Booth`}</span>
                       </div>
-                      <div className="flex justify-between font-semibold">
-                        <span className="text-stone-600 dark:text-slate-400">💳 Akun Kasir POS:</span>
+                      <div className="flex justify-between items-center font-semibold">
+                        <span className="text-stone-600 dark:text-slate-400 flex items-center gap-1.5">
+                          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 shrink-0" />
+                          <span>Akun Kasir POS:</span>
+                        </span>
                         <span className="font-bold text-stone-900 dark:text-white">{plan.maxStaff <= 0 ? 'Unlimited (∞)' : `${plan.maxStaff} Kasir`}</span>
                       </div>
-                      <div className="flex justify-between font-semibold">
-                        <span className="text-stone-600 dark:text-slate-400">📦 Katalog Menu/Produk:</span>
+                      <div className="flex justify-between items-center font-semibold">
+                        <span className="text-stone-600 dark:text-slate-400 flex items-center gap-1.5">
+                          <span className="h-1.5 w-1.5 rounded-full bg-blue-500 shrink-0" />
+                          <span>Katalog Menu/Produk:</span>
+                        </span>
                         <span className="font-bold text-stone-900 dark:text-white">{plan.maxProducts <= 0 ? 'Unlimited (∞)' : `${plan.maxProducts} Item`}</span>
                       </div>
-                      <div className="flex justify-between font-semibold">
-                        <span className="text-stone-600 dark:text-slate-400">🚪 Staf Gate Tenant:</span>
+                      <div className="flex justify-between items-center font-semibold">
+                        <span className="text-stone-600 dark:text-slate-400 flex items-center gap-1.5">
+                          <span className="h-1.5 w-1.5 rounded-full bg-purple-500 shrink-0" />
+                          <span>Staf Gate Tenant:</span>
+                        </span>
                         <span className="font-bold text-stone-900 dark:text-white">{plan.maxGates <= 0 ? 'Unlimited (∞)' : `${plan.maxGates} Gate`}</span>
                       </div>
                     </>

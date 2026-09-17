@@ -92,9 +92,9 @@ export const AdminDashboardPage = () => {
   // Dynamic Plans (synced from Admin Plan Management)
   const [availablePlans, setAvailablePlans] = useState<AdminPlanModel[]>([]);
   useEffect(() => {
-    adminPlanService.listPlans(undefined, true).then(setAvailablePlans).catch(() => {});
+    adminPlanService.listPlans().then(setAvailablePlans).catch(() => {});
   }, []);
-  const refetchPlans = () => adminPlanService.listPlans(undefined, true).then(setAvailablePlans).catch(() => {});
+  const refetchPlans = () => adminPlanService.listPlans().then(setAvailablePlans).catch(() => {});
   const getPlansForRole = (role: string) => availablePlans.filter(p => p.accountType === role && p.status === 'ACTIVE');
   const getSelectedPlanInfo = (code: string) => availablePlans.find(p => p.code === code);
 
@@ -869,6 +869,7 @@ export const AdminDashboardPage = () => {
       id: 'plans',
       label: 'Paket & Limit Platform',
       icon: Zap,
+      badge: availablePlans.length > 0 ? availablePlans.length : undefined,
     },
     {
       id: 'subscriptions',
@@ -958,7 +959,7 @@ export const AdminDashboardPage = () => {
                   key={item.id}
                   onClick={() => setActiveNav(item.id as any)}
                   title={!isSidebarExpanded ? item.label : undefined}
-                  className={`group flex w-full items-center rounded-2xl transition-all duration-200 cursor-pointer ${
+                  className={`group relative flex w-full items-center rounded-2xl transition-all duration-200 cursor-pointer ${
                     isSidebarExpanded ? 'justify-between px-3.5 py-2.5 text-xs font-bold' : 'justify-center p-3'
                   } ${
                     isActive
@@ -975,6 +976,12 @@ export const AdminDashboardPage = () => {
                       isActive ? 'bg-white/20 text-white' : 'bg-[#ebdcc4]/60 text-[#5a3825] dark:bg-[#381015] dark:text-[#decbaa]'
                     }`}>
                       {item.badge}
+                    </span>
+                  )}
+                  {!isSidebarExpanded && item.badge !== undefined && (
+                    <span className="absolute top-1.5 right-1.5 flex h-2 w-2">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500"></span>
                     </span>
                   )}
                 </button>
@@ -6617,7 +6624,6 @@ export const AdminDashboardPage = () => {
           }}
           title="Hapus Master Venue"
           description={`Apakah Anda yakin ingin menghapus master venue "${venueToDelete.name}" (${venueToDelete.city}) secara permanen? Perhatian: Tindakan ini tidak dapat dibatalkan.`}
-          expectedPhrase="HAPUS VENUE"
           confirmButtonLabel="Ya, Hapus Venue"
           variant="danger"
           isLoading={deleteVenueMutation.isPending}
