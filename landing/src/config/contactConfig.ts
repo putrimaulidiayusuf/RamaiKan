@@ -41,3 +41,13 @@ Mohon arahan dan instruksi untuk proses aktivasi akun dan verifikasi selengkapny
 
   return `https://wa.me/${CONTACT_CONFIG.WHATSAPP_NUMBER}?text=${encodeURIComponent(text)}`;
 }
+
+/**
+ * Generates a direct WhatsApp click-to-chat URL with an optional custom message.
+ */
+export function getWhatsAppContactUrl(message?: string): string {
+  const defaultText = 'Halo Admin RamaiKan, saya ingin konsultasi seputar layanan platform ticketing.';
+  const text = message || defaultText;
+  return `https://wa.me/${CONTACT_CONFIG.WHATSAPP_NUMBER}?text=${encodeURIComponent(text)}`;
+}
+

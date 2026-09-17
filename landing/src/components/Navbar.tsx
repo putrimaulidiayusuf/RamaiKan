@@ -30,6 +30,7 @@ export default function Navbar({ onOpenOrderModal }: NavbarProps) {
     { label: 'Mobile Apps', href: '#mobile-apps' },
     { label: 'Teknologi', href: '#teknologi' },
     { label: 'Paket Harga', href: '#harga' },
+    { label: 'FAQ', href: '#faq' },
   ];
 
   return (

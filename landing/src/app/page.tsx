@@ -10,6 +10,7 @@ import WebPlatformShowcase from '@/components/sections/WebPlatformShowcase';
 import MobileAppsSection from '@/components/sections/MobileAppsSection';
 import TechTrustSection from '@/components/sections/TechTrustSection';
 import PricingSection from '@/components/sections/PricingSection';
+import FaqSection from '@/components/sections/FaqSection';
 import OrderModal from '@/components/sections/OrderModal';
 import OrderSuccessModal from '@/components/sections/OrderSuccessModal';
 
@@ -49,7 +50,7 @@ export default function LandingPage() {
       {/* Hero Section with 3D Holographic Ticket */}
       <HeroSection onOpenOrderModal={handleOpenOrderModal} />
 
-      {/* Ecosystem Section with Interactive Connected Canvas */}
+      {/* Ecosystem Section with Interactive 5 Categories & Connected Canvas */}
       <EcosystemSection />
 
       {/* "From Ticket to Venue" 7-Stage Scroll Storytelling */}
@@ -66,6 +67,9 @@ export default function LandingPage() {
 
       {/* Pricing & Account Packages with 1/6/12 Month Discount Switcher */}
       <PricingSection onSelectPlan={handleSelectPlan} />
+
+      {/* FAQ Accordion Section */}
+      <FaqSection />
 
       {/* Clean Modern Editorial Footer */}
       <Footer />
