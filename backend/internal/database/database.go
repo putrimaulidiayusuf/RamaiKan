@@ -85,8 +85,46 @@ func Connect(cfg *config.Config) (*gorm.DB, error) {
 	// Ensure CASHIER role is present in users table enum
 	_ = db.Exec("ALTER TABLE `users` MODIFY COLUMN `role` ENUM('VISITOR','ORGANIZER','GATE_STAFF','VENDOR','CASHIER','SUPER_ADMIN') NOT NULL").Error
 
+	// Ensure image_url column in products table is LONGTEXT to support device photo uploads and long URLs
+	_ = db.Exec("ALTER TABLE `products` MODIFY COLUMN `image_url` LONGTEXT NULL").Error
+
+	// Ensure tax_amount column exists in orders table
+	var orderTaxColCount int64
+	_ = db.Raw("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'orders' AND COLUMN_NAME = 'tax_amount'").Scan(&orderTaxColCount)
+	if orderTaxColCount == 0 {
+		_ = db.Exec("ALTER TABLE `orders` ADD COLUMN `tax_amount` DECIMAL(15,2) NOT NULL DEFAULT 0.00 AFTER `subtotal`").Error
+	}
+
+	// Ensure allowed_barcode_type column in plans table
+	var planBarcodeColCount int64
+	_ = db.Raw("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'plans' AND COLUMN_NAME = 'allowed_barcode_type'").Scan(&planBarcodeColCount)
+	if planBarcodeColCount == 0 {
+		_ = db.Exec("ALTER TABLE `plans` ADD COLUMN `allowed_barcode_type` VARCHAR(20) NOT NULL DEFAULT 'ALL' AFTER `features`").Error
+	}
+
+	// Ensure barcode_type column in subscriptions table
+	var subBarcodeColCount int64
+	_ = db.Raw("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'subscriptions' AND COLUMN_NAME = 'barcode_type'").Scan(&subBarcodeColCount)
+	if subBarcodeColCount == 0 {
+		_ = db.Exec("ALTER TABLE `subscriptions` ADD COLUMN `barcode_type` VARCHAR(20) NOT NULL DEFAULT 'ALL' AFTER `plan`").Error
+	}
+
+	// Ensure barcode_type column in events table
+	var evtBarcodeColCount int64
+	_ = db.Raw("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'events' AND COLUMN_NAME = 'barcode_type'").Scan(&evtBarcodeColCount)
+	if evtBarcodeColCount == 0 {
+		_ = db.Exec("ALTER TABLE `events` ADD COLUMN `barcode_type` VARCHAR(20) NOT NULL DEFAULT 'DYNAMIC' AFTER `category`").Error
+	}
+
+	// Ensure barcode_type column in tickets table
+	var tktBarcodeColCount int64
+	_ = db.Raw("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'tickets' AND COLUMN_NAME = 'barcode_type'").Scan(&tktBarcodeColCount)
+	if tktBarcodeColCount == 0 {
+		_ = db.Exec("ALTER TABLE `tickets` ADD COLUMN `barcode_type` VARCHAR(20) NOT NULL DEFAULT 'DYNAMIC' AFTER `ticket_code`").Error
+	}
+
 	// Run automigrations for domain models
-	if err := db.AutoMigrate(
+	models := []interface{}{
 		&model.Tenant{},
 		&model.User{},
 		&model.AuditLog{},
@@ -97,16 +135,50 @@ func Connect(cfg *config.Config) (*gorm.DB, error) {
 		&model.EventSchedule{},
 		&model.TicketCategory{},
 		&model.Ticket{},
+		&model.SeatMap{},
+		&model.Seat{},
+		&model.TicketHold{},
 		&model.Gate{},
+		&model.GateDevice{},
+		&model.GateLog{},
+		&model.OfflineSyncLog{},
 		&model.Subscription{},
 		&model.Vendor{},
 		&model.Booth{},
+		&model.BoothTransaction{},
+		&model.EventVendor{},
 		&model.Product{},
 		&model.PosOrder{},
 		&model.PosOrderItem{},
-	); err != nil {
-		log.Printf("[DB] AutoMigrate warning (tables may already exist): %v", err)
+		&model.Order{},
+		&model.OrderItem{},
+		&model.Payment{},
+		&model.EventPayout{},
+		&model.Wallet{},
+		&model.WalletTransaction{},
+		&model.Favorite{},
+		&model.OrganizerRating{},
+		&model.Plan{},
 	}
+	for _, m := range models {
+		if err := db.AutoMigrate(m); err != nil {
+			log.Printf("[DB] AutoMigrate warning for %T: %v", m, err)
+		}
+	}
+
+	// Migrate subscription ENUM columns to VARCHAR for dynamic plan support.
+	// This is safe to run on fresh databases (no-op if column is already VARCHAR).
+	db.Exec("ALTER TABLE subscriptions MODIFY COLUMN plan VARCHAR(100) NOT NULL DEFAULT 'BASIC'")
+	db.Exec("ALTER TABLE subscriptions MODIFY COLUMN status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE'")
+
+	// Seed default plans if empty
+	if err := model.SeedDefaultPlans(db); err != nil {
+		log.Printf("[DB] SeedDefaultPlans warning: %v", err)
+	}
+
+	// Ensure default plans have proper allowed_barcode_type
+	db.Exec("UPDATE plans SET allowed_barcode_type = 'STATIC' WHERE code = 'ORGANIZER_BASIC' AND (allowed_barcode_type = 'ALL' OR allowed_barcode_type = '')")
+	db.Exec("UPDATE plans SET allowed_barcode_type = 'DYNAMIC' WHERE code = 'ORGANIZER_PRO' AND (allowed_barcode_type = 'ALL' OR allowed_barcode_type = '')")
 
 	// Reconcile role database integrity on startup
 	ReconcileRoleIntegrity(db)
@@ -228,6 +300,10 @@ func ReconcileRoleIntegrity(db *gorm.DB) {
 				CreatedAt:        now,
 				UpdatedAt:        now,
 			}).Error
+		} else if org.Status == "ACTIVE" {
+			_ = db.Model(&model.Subscription{}).
+				Where("user_id = ? AND account_type = 'ORGANIZER' AND status = 'INACTIVE' AND (end_date IS NULL OR end_date > ?)", org.UserID, now).
+				Update("status", model.SubscriptionStatusActive).Error
 		}
 	}
 
@@ -317,6 +393,10 @@ func ReconcileRoleIntegrity(db *gorm.DB) {
 					CreatedAt:        now,
 					UpdatedAt:        now,
 				}).Error
+			} else if v.Status == "ACTIVE" {
+				_ = db.Model(&model.Subscription{}).
+					Where("user_id = ? AND account_type = 'VENDOR' AND status = 'INACTIVE' AND (end_date IS NULL OR end_date > ?)", vendorOwnerID, now).
+					Update("status", model.SubscriptionStatusActive).Error
 			}
 		}
 	}
@@ -440,7 +520,7 @@ func ReconcileRoleIntegrity(db *gorm.DB) {
 			_ = db.Create(&model.Vendor{
 				ID:          uuid.New().String(),
 				TenantID:    tid,
-				OrganizerID: masterOrganizer.ID,
+				OrganizerID: "",
 				OwnerID:     &u.ID,
 				Name:        u.Name + " Store",
 				Phone:       u.Phone,
