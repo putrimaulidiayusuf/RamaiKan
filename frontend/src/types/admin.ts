@@ -147,6 +147,9 @@ export interface SubscriptionAdmin {
   userId?: string;
   accountType: 'ORGANIZER' | 'VENDOR';
   plan: string;
+  barcodeType?: 'STATIC' | 'DYNAMIC' | 'ALL';
+  allowCustomCategories?: boolean;
+  allowedCategories?: string;
   status: string;
   startDate?: string;
   endDate?: string;
@@ -193,6 +196,7 @@ export interface CreateOrganizerPayload {
   password: string;
   subscriptionPlan: string;
   subscriptionDuration: string;
+  barcodeType?: string;
   startDate?: string;
   endDate?: string;
   contractFile?: string;
@@ -220,6 +224,7 @@ export interface UpdateSubscriptionPayload {
   contractDuration?: string;
   contractFile?: string;
   plan?: string;
+  barcodeType?: string;
   status?: string;
 }
 
@@ -235,6 +240,7 @@ export interface UserAdmin {
   accessCode?: string;
   deletedAt?: string;
   avatarUrl?: string;
+  subscription?: SubscriptionAdmin;
   createdAt: string;
   updatedAt: string;
 }
@@ -249,6 +255,8 @@ export interface CreateUserPayload {
   accessCode?: string;
   subscriptionPlan?: string;
   subscriptionDuration?: string;
+  barcodeType?: string;
+  allowedCategories?: string[];
   startDate?: string;
   endDate?: string;
   contractFile?: string;
@@ -262,6 +270,13 @@ export interface UpdateUserPayload {
   role?: 'VISITOR' | 'ORGANIZER' | 'VENDOR';
   status?: 'ACTIVE' | 'INACTIVE' | 'SUSPENDED';
   accessCode?: string;
+  subscriptionPlan?: string;
+  subscriptionDuration?: string;
+  barcodeType?: string;
+  allowedCategories?: string[];
+  startDate?: string;
+  endDate?: string;
+  contractFile?: string;
 }
 
 export interface AccessCodeUser {
@@ -275,5 +290,22 @@ export interface AccessCodeUser {
   accessCode?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface AdminWallet {
+  adminUserId: string;
+  balance: number;
+  totalRevenue: number;
+  organizerFeeRevenue: number;
+  vendorFeeRevenue: number;
+}
+
+export interface AdminRevenueRecord {
+  id: string;
+  sourceType: string;
+  amount: number;
+  description: string;
+  referenceId: string;
+  createdAt: string;
 }
 
