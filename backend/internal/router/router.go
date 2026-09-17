@@ -112,9 +112,11 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		adminHandler := handler.NewAdminHandler(db)
 		userHandler := handler.NewUserHandler(db)
 
-		// Entitlement Engine — centralized plan limit enforcement
+		// Plans & Entitlement Engine — centralized plan limit enforcement
+		planRepo := repository.NewPlanRepository(db)
+		adminPlanHandler := handler.NewAdminPlanHandler(planRepo)
 		entitlementSvc := service.NewEntitlementService(db)
-		entitlementHandler := handler.NewEntitlementHandler(entitlementSvc)
+		entitlementHandler := handler.NewEntitlementHandler(entitlementSvc, planRepo)
 		eventSvc.SetEntitlementService(entitlementSvc)
 		gateSvc.SetEntitlementService(entitlementSvc)
 		vendorSvc.SetEntitlementService(entitlementSvc)
@@ -418,6 +420,14 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			adminGroup.GET("/subscriptions/:id", adminHandler.GetSubscription)
 			adminGroup.PATCH("/subscriptions/:id", adminHandler.UpdateSubscription)
 			adminGroup.POST("/contracts/upload", adminHandler.UploadContractFile)
+
+			// Admin Plan & Limit Management (Dynamic CRUD)
+			adminGroup.GET("/plans", adminPlanHandler.ListPlans)
+			adminGroup.POST("/plans", adminPlanHandler.CreatePlan)
+			adminGroup.GET("/plans/:id", adminPlanHandler.GetPlan)
+			adminGroup.PATCH("/plans/:id", adminPlanHandler.UpdatePlan)
+			adminGroup.PATCH("/plans/:id/status", adminPlanHandler.UpdatePlanStatus)
+			adminGroup.DELETE("/plans/:id", adminPlanHandler.DeletePlan)
 
 			// Account Settings Access Codes (CRUD & Random generator per account)
 			adminGroup.GET("/access-codes", adminHandler.ListAccessCodes)
