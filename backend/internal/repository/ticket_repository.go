@@ -38,6 +38,7 @@ func (r *ticketRepository) FindByID(id string, userID string) (*model.Ticket, er
 	err := r.db.Table("tickets").
 		Select(`
 			tickets.*,
+			COALESCE(NULLIF(tickets.barcode_type, ''), e.barcode_type, 'DYNAMIC') as barcode_type,
 			tc.name as category_name,
 			tc.description as category_desc,
 			tc.price as price,
@@ -92,6 +93,7 @@ func (r *ticketRepository) FindAllByUserID(userID string, page, limit int) ([]mo
 	err = r.db.Table("tickets").
 		Select(`
 			tickets.*,
+			COALESCE(NULLIF(tickets.barcode_type, ''), e.barcode_type, 'DYNAMIC') as barcode_type,
 			tc.name as category_name,
 			tc.description as category_desc,
 			tc.price as price,
@@ -136,8 +138,9 @@ func (r *ticketRepository) Update(ticket *model.Ticket) error {
 
 func (r *ticketRepository) FindByToken(token string) (*model.Ticket, error) {
 	var ticket model.Ticket
-	err := r.db.Select("tickets.*, tc.event_id as event_id").
+	err := r.db.Select("tickets.*, tc.event_id as event_id, COALESCE(NULLIF(tickets.barcode_type, ''), e.barcode_type, 'DYNAMIC') as barcode_type").
 		Joins("LEFT JOIN ticket_categories tc ON tc.id = tickets.ticket_category_id").
+		Joins("LEFT JOIN events e ON e.id = tc.event_id").
 		Where("tickets.dynamic_qr_token = ?", token).First(&ticket).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -150,8 +153,9 @@ func (r *ticketRepository) FindByToken(token string) (*model.Ticket, error) {
 
 func (r *ticketRepository) FindByCode(code string) (*model.Ticket, error) {
 	var ticket model.Ticket
-	err := r.db.Select("tickets.*, tc.event_id as event_id").
+	err := r.db.Select("tickets.*, tc.event_id as event_id, COALESCE(NULLIF(tickets.barcode_type, ''), e.barcode_type, 'DYNAMIC') as barcode_type").
 		Joins("LEFT JOIN ticket_categories tc ON tc.id = tickets.ticket_category_id").
+		Joins("LEFT JOIN events e ON e.id = tc.event_id").
 		Where("tickets.ticket_code = ?", code).First(&ticket).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
