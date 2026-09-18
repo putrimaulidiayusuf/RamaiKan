@@ -7,8 +7,17 @@ import 'home_dashboard_screen.dart';
 
 class TransactionSuccessScreen extends StatefulWidget {
   final PosOrder order;
+  final String paymentMethod;
+  final double? cashGiven;
+  final double? changeAmount;
 
-  const TransactionSuccessScreen({super.key, required this.order});
+  const TransactionSuccessScreen({
+    super.key,
+    required this.order,
+    this.paymentMethod = 'Tunai (Cash)',
+    this.cashGiven,
+    this.changeAmount,
+  });
 
   @override
   State<TransactionSuccessScreen> createState() =>
@@ -123,22 +132,41 @@ class _TransactionSuccessScreenState extends State<TransactionSuccessScreen>
                           isDark: isDark,
                           isMonospace: true,
                         ),
-                        Divider(color: RamaiKanTheme.border(isDark).withAlpha(100), height: 20),
+                        _ReceiptRow(
+                          label: 'Metode Pembayaran',
+                          value: widget.paymentMethod,
+                          isDark: isDark,
+                        ),
+                        Divider(color: RamaiKanTheme.border(isDark).withAlpha(100), height: 16),
                         ...widget.order.items.map((item) => Padding(
-                              padding: const EdgeInsets.symmetric(vertical: 4),
+                              padding: const EdgeInsets.symmetric(vertical: 3),
                               child: _ReceiptRow(
                                 label: '${item.quantity}× ${item.productName}',
                                 value: currency.format(item.subtotal),
                                 isDark: isDark,
                               ),
                             )),
-                        Divider(color: RamaiKanTheme.border(isDark).withAlpha(100), height: 20),
+                        Divider(color: RamaiKanTheme.border(isDark).withAlpha(100), height: 16),
                         _ReceiptRow(
-                          label: 'TOTAL PEMBAYARAN',
+                          label: 'TOTAL BELANJA',
                           value: currency.format(widget.order.totalAmount),
                           highlight: true,
                           isDark: isDark,
                         ),
+                        if (widget.cashGiven != null && widget.cashGiven! > 0) ...[
+                          const SizedBox(height: 6),
+                          _ReceiptRow(
+                            label: 'Uang Diterima',
+                            value: currency.format(widget.cashGiven!),
+                            isDark: isDark,
+                          ),
+                          const SizedBox(height: 4),
+                          _ReceiptRow(
+                            label: 'Kembalian',
+                            value: currency.format(widget.changeAmount ?? 0),
+                            isDark: isDark,
+                          ),
+                        ],
                         const SizedBox(height: 8),
                         _ReceiptRow(
                           label: 'Waktu Transaksi',
