@@ -4,12 +4,15 @@ import 'dart:io' show Platform;
 class AppConstants {
   // Base API Configuration
   static String get baseUrl {
-    if (!kIsWeb) {
+    if (kIsWeb) {
+      return 'http://127.0.0.1:8080/api/v1';
+    }
+    try {
       if (Platform.isAndroid) {
         return 'http://10.0.2.2:8080/api/v1';
       }
-    }
-    return 'http://localhost:8080/api/v1';
+    } catch (_) {}
+    return 'http://127.0.0.1:8080/api/v1';
   }
 
   // Chatbot & Customer Service WhatsApp
