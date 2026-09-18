@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -87,13 +88,16 @@ type CreatePlanRequest struct {
 	MaxGates        int      `json:"maxGates"`
 	MaxVendors      int      `json:"maxVendors"`
 	MaxBooths       int      `json:"maxBooths"`
-	MaxProducts     int      `json:"maxProducts"`
-	StorageGB       int      `json:"storageGb"`
-	Features        []string `json:"features"`
-	Badge           string   `json:"badge"`
-	IsPopular       bool     `json:"isPopular"`
-	DisplayOrder    int      `json:"displayOrder"`
-	Status          string   `json:"status"`
+	MaxProducts        int      `json:"maxProducts"`
+	StorageGB             int      `json:"storageGb"`
+	Features              []string `json:"features"`
+	AllowedBarcodeType    string   `json:"allowedBarcodeType"`
+	AllowCustomCategories *bool    `json:"allowCustomCategories"`
+	AllowedCategories     []string `json:"allowedCategories"`
+	Badge                 string   `json:"badge"`
+	IsPopular             bool     `json:"isPopular"`
+	DisplayOrder          int      `json:"displayOrder"`
+	Status                string   `json:"status"`
 }
 
 // CreatePlan adds a new plan tier.
@@ -124,31 +128,51 @@ func (h *AdminPlanHandler) CreatePlan(c *gin.Context) {
 		durationMonths = 1
 	}
 
+	allowedBarcodeType := strings.ToUpper(strings.TrimSpace(req.AllowedBarcodeType))
+	if allowedBarcodeType == "" {
+		allowedBarcodeType = "ALL"
+	}
+
+	allowCustomCategories := true
+	if req.AllowCustomCategories != nil {
+		allowCustomCategories = *req.AllowCustomCategories
+	}
+
+	allowedCategories := ""
+	if len(req.AllowedCategories) > 0 {
+		allowedCategories = strings.Join(req.AllowedCategories, ",")
+	} else if accountType == string(model.PlanAccountTypeOrganizer) {
+		allowedCategories = "CONCERT,CULINARY,WORKSHOP,EXHIBITION,SPORTS"
+	}
+
 	featuresStr := strings.Join(req.Features, ",")
 
 	plan := model.Plan{
-		ID:              uuid.New().String(),
-		AccountType:     model.PlanAccountType(accountType),
-		Code:            code,
-		Name:            req.Name,
-		Tagline:         req.Tagline,
-		PriceMonthly:    req.PriceMonthly,
-		DurationMonths:  durationMonths,
-		DiscountPercent: req.DiscountPercent,
-		MaxEvents:       req.MaxEvents,
-		MaxPaxPerEvent:  req.MaxPaxPerEvent,
-		MaxStaff:        req.MaxStaff,
-		MaxVenues:       req.MaxVenues,
-		MaxGates:        req.MaxGates,
-		MaxVendors:      req.MaxVendors,
-		MaxBooths:       req.MaxBooths,
-		MaxProducts:     req.MaxProducts,
-		StorageGB:       req.StorageGB,
-		Features:        featuresStr,
-		Badge:           req.Badge,
-		IsPopular:       req.IsPopular,
-		DisplayOrder:    req.DisplayOrder,
-		Status:          status,
+		ID:                    uuid.New().String(),
+		AccountType:           model.PlanAccountType(accountType),
+		Code:                  code,
+		Name:                  req.Name,
+		Tagline:               req.Tagline,
+		PriceMonthly:          req.PriceMonthly,
+		DurationMonths:        durationMonths,
+		DiscountPercent:       req.DiscountPercent,
+		MaxEvents:             req.MaxEvents,
+		MaxPaxPerEvent:        req.MaxPaxPerEvent,
+		MaxStaff:              req.MaxStaff,
+		MaxVenues:             req.MaxVenues,
+		MaxGates:              req.MaxGates,
+		MaxVendors:            req.MaxVendors,
+		MaxBooths:             req.MaxBooths,
+		MaxProducts:           req.MaxProducts,
+		StorageGB:             req.StorageGB,
+		Features:              featuresStr,
+		AllowedBarcodeType:    allowedBarcodeType,
+		AllowCustomCategories: allowCustomCategories,
+		AllowedCategories:     allowedCategories,
+		Badge:                 req.Badge,
+		IsPopular:             req.IsPopular,
+		DisplayOrder:          req.DisplayOrder,
+		Status:                status,
 	}
 
 	if err := h.planRepo.CreatePlan(&plan); err != nil {
@@ -194,6 +218,31 @@ func (h *AdminPlanHandler) UpdatePlan(c *gin.Context) {
 			}
 			req["features"] = strings.Join(strList, ",")
 		}
+	}
+
+	if bt, ok := req["allowedBarcodeType"]; ok {
+		req["allowed_barcode_type"] = strings.ToUpper(strings.TrimSpace(fmt.Sprint(bt)))
+		delete(req, "allowedBarcodeType")
+	}
+
+	if acc, ok := req["allowCustomCategories"]; ok {
+		req["allow_custom_categories"] = acc
+		delete(req, "allowCustomCategories")
+	}
+
+	if catsRaw, ok := req["allowedCategories"]; ok {
+		if catsSlice, ok := catsRaw.([]interface{}); ok {
+			var strList []string
+			for _, item := range catsSlice {
+				if s, ok := item.(string); ok {
+					strList = append(strList, strings.TrimSpace(s))
+				}
+			}
+			req["allowed_categories"] = strings.Join(strList, ",")
+		} else if catsStr, ok := catsRaw.(string); ok {
+			req["allowed_categories"] = catsStr
+		}
+		delete(req, "allowedCategories")
 	}
 
 	if err := h.planRepo.UpdatePlan(id, req); err != nil {

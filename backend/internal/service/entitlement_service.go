@@ -42,8 +42,12 @@ type ResourceUsage struct {
 type SubscriptionSummary struct {
 	ID             string     `json:"id"`
 	AccountType    string     `json:"accountType"`
-	Plan           string     `json:"plan"`
-	Status         string     `json:"status"`
+	Plan                  string     `json:"plan"`
+	BarcodeType           string     `json:"barcodeType"`
+	AllowCustomCategories bool       `json:"allowCustomCategories"`
+	AllowedCategories     string     `json:"allowedCategories"`
+	AllowedCategoriesList []string   `json:"allowedCategoriesList"`
+	Status                string     `json:"status"`
 	StartDate      *time.Time `json:"startDate,omitempty"`
 	EndDate        *time.Time `json:"endDate,omitempty"`
 	DaysRemaining  int        `json:"daysRemaining"`
@@ -76,6 +80,9 @@ type EntitlementService interface {
 	CheckOrganizerLimit(userID string, resource string, additionalCount int) error
 	CheckVendorLimit(userID string, resource string, additionalCount int) error
 	CheckAttendeeLimit(userID string, requestedEventCapacity int) error
+	CheckOrganizerBarcodeType(userID string, requestedBarcodeType string) error
+	CheckOrganizerCanAddCategory(userID string) error
+	CheckOrganizerAllowedCategory(userID string, requestedCategory string) error
 }
 
 type entitlementService struct {
@@ -110,11 +117,13 @@ func (s *entitlementService) resolveDynamicPlanConfig(accountType string, planId
 			EventLimit:    dbPlan.MaxEvents,
 			StaffLimit:    dbPlan.MaxStaff,
 			AttendeeLimit: dbPlan.MaxPaxPerEvent,
-			VenueLimit:    dbPlan.MaxVenues,
-			GateLimit:     dbPlan.MaxGates,
-			BoothLimit:    dbPlan.MaxBooths,
-			ProductLimit:  dbPlan.MaxProducts,
-			Features:      strings.Split(dbPlan.Features, ","),
+			VenueLimit:         dbPlan.MaxVenues,
+			GateLimit:          dbPlan.MaxGates,
+			BoothLimit:         dbPlan.MaxBooths,
+			ProductLimit:       dbPlan.MaxProducts,
+			AllowedBarcodeType:    dbPlan.AllowedBarcodeType,
+			AllowCustomCategories: dbPlan.AllowCustomCategories,
+			Features:              strings.Split(dbPlan.Features, ","),
 		}
 	}
 
@@ -251,16 +260,47 @@ func (s *entitlementService) GetOrganizerUsage(userID string) (*OrganizerUsageRe
 	daysRemaining := calculateDaysRemaining(sub.EndDate)
 	isActive := sub.Status == model.SubscriptionStatusActive && (sub.EndDate == nil || time.Now().Before(*sub.EndDate))
 
+	subBarcodeType := sub.BarcodeType
+	if subBarcodeType == "" {
+		subBarcodeType = planCfg.AllowedBarcodeType
+	}
+	if subBarcodeType == "" {
+		subBarcodeType = "ALL"
+	}
+
+	allowCustomCats := planCfg.AllowCustomCategories
+	if !sub.AllowCustomCategories {
+		allowCustomCats = false
+	}
+
 	return &OrganizerUsageResponse{
 		Subscription: SubscriptionSummary{
-			ID:            sub.ID,
-			AccountType:   sub.AccountType,
-			Plan:          sub.Plan,
-			Status:        sub.Status,
-			StartDate:     sub.StartDate,
-			EndDate:       sub.EndDate,
-			DaysRemaining: daysRemaining,
-			IsActive:      isActive,
+			ID:                    sub.ID,
+			AccountType:           sub.AccountType,
+			Plan:                  sub.Plan,
+			BarcodeType:           subBarcodeType,
+			AllowCustomCategories: allowCustomCats,
+			AllowedCategories:     sub.AllowedCategories,
+			AllowedCategoriesList: func() []string {
+				raw := strings.TrimSpace(sub.AllowedCategories)
+				if raw == "" {
+					return nil
+				}
+				parts := strings.Split(raw, ",")
+				var res []string
+				for _, p := range parts {
+					t := strings.TrimSpace(p)
+					if t != "" {
+						res = append(res, t)
+					}
+				}
+				return res
+			}(),
+			Status:                sub.Status,
+			StartDate:             sub.StartDate,
+			EndDate:               sub.EndDate,
+			DaysRemaining:         daysRemaining,
+			IsActive:              isActive,
 		},
 		PlanConfig:     planCfg,
 		Events:         eventsUsage,
@@ -514,3 +554,89 @@ func (s *entitlementService) CheckAttendeeLimit(userID string, requestedEventCap
 
 	return nil
 }
+
+// CheckOrganizerBarcodeType verifies whether an organizer is allowed to use the requested barcode type.
+func (s *entitlementService) CheckOrganizerBarcodeType(userID string, requestedBarcodeType string) error {
+	requested := strings.ToUpper(strings.TrimSpace(requestedBarcodeType))
+	if requested == "" {
+		return nil
+	}
+
+	sub, _, err := s.resolveSubscription(userID, entitlement.PlanTypeOrganizer, nil)
+	if err != nil {
+		return nil
+	}
+
+	allowed := strings.ToUpper(strings.TrimSpace(sub.BarcodeType))
+	if allowed == "" {
+		// Fallback to plan DB lookup
+		var planModel model.Plan
+		if err := s.db.Where("code = ?", sub.Plan).First(&planModel).Error; err == nil && planModel.AllowedBarcodeType != "" {
+			allowed = strings.ToUpper(strings.TrimSpace(planModel.AllowedBarcodeType))
+		} else {
+			allowed = "ALL"
+		}
+	}
+
+	if allowed == "ALL" {
+		return nil
+	}
+
+	if allowed == "STATIC" && (requested == "DYNAMIC" || requested == "BOTH") {
+		return errors.New("Paket langganan Anda saat ini hanya mengizinkan Barcode Biasa (Statis). Tingkatkan paket ke Organizer Pro atau Enterprise untuk menggunakan fitur Barcode Dinamis 30 detik.")
+	}
+
+	if allowed == "DYNAMIC" && (requested == "STATIC" || requested == "BOTH") {
+		return errors.New("Paket langganan Anda mewajibkan penggunaan Barcode Dinamis 30 detik.")
+	}
+
+	return nil
+}
+
+// CheckOrganizerCanAddCategory verifies whether the organizer is allowed to create custom ticket categories.
+func (s *entitlementService) CheckOrganizerCanAddCategory(userID string) error {
+	usage, err := s.GetOrganizerUsage(userID)
+	if err != nil {
+		return nil // do not block if usage fails to resolve
+	}
+
+	if !usage.Subscription.AllowCustomCategories || !usage.PlanConfig.AllowCustomCategories {
+		return errors.New("CATEGORY_CUSTOMIZATION_LOCKED: Penambahan kategori tiket kustom dikunci oleh Admin pada paket langganan Anda. Anda hanya dapat menggunakan kategori bawaan yang telah disediakan.")
+	}
+
+	return nil
+}
+
+// CheckOrganizerAllowedCategory verifies whether the organizer is allowed to create or edit an event with the requested category.
+func (s *entitlementService) CheckOrganizerAllowedCategory(userID string, requestedCategory string) error {
+	requested := strings.ToUpper(strings.TrimSpace(requestedCategory))
+	if requested == "" {
+		return nil
+	}
+
+	sub, _, err := s.resolveSubscription(userID, entitlement.PlanTypeOrganizer, nil)
+	if err != nil {
+		return nil // do not block if subscription cannot be resolved
+	}
+
+	allowedCatsStr := strings.TrimSpace(sub.AllowedCategories)
+	if allowedCatsStr == "" {
+		// Empty means all categories are permitted
+		return nil
+	}
+
+	allowedList := strings.Split(allowedCatsStr, ",")
+	for _, a := range allowedList {
+		aTrim := strings.ToUpper(strings.TrimSpace(a))
+		if aTrim == "" {
+			continue
+		}
+		// Match exact or prefix (e.g. CONCERT matches CONCERT_MUSIC or vice versa)
+		if aTrim == requested || strings.HasPrefix(requested, aTrim) || strings.HasPrefix(aTrim, requested) {
+			return nil
+		}
+	}
+
+	return fmt.Errorf("Kategori event '%s' tidak diizinkan untuk akun organizer Anda berdasarkan batasan izin oleh Admin. Kategori yang diizinkan: %s", requestedCategory, allowedCatsStr)
+}
+

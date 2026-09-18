@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import { Plus_Jakarta_Sans } from 'next/font/google';
 import './globals.css';
 import { ThemeProvider } from '@/context/ThemeContext';
+import { LandingChatbot } from '@/components/LandingChatbot';
 
 const jakarta = Plus_Jakarta_Sans({
   subsets: ['latin'],
@@ -62,6 +63,7 @@ export default function RootLayout({
       <body className="font-sans antialiased min-h-screen">
         <ThemeProvider>
           {children}
+          <LandingChatbot />
         </ThemeProvider>
       </body>
     </html>

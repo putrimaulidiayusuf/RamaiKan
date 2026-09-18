@@ -313,6 +313,7 @@ type TicketDTO struct {
 	ID               string     `json:"id"`
 	OrderID          string     `json:"orderId"`
 	TicketCode       string     `json:"ticketCode"`
+	BarcodeType      string     `json:"barcodeType"`
 	DynamicQRToken   *string    `json:"dynamicQrToken"`
 	ExpiresAt        *time.Time `json:"expiresAt"`
 	Status           string     `json:"status"`
@@ -377,6 +378,7 @@ func mapTicketDTO(t *model.Ticket) TicketDTO {
 		ID:               t.ID,
 		OrderID:          t.OrderID,
 		TicketCode:       t.TicketCode,
+		BarcodeType:      t.BarcodeType,
 		DynamicQRToken:   t.DynamicQRToken,
 		ExpiresAt:        t.ExpiresAt,
 		Status:           t.Status,

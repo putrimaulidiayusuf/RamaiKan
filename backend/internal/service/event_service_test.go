@@ -525,4 +525,123 @@ func TestEventService_RequestEventReview_Validation(t *testing.T) {
 	}
 }
 
+type mockCategoryEntitlementService struct {
+	allowedCategories string
+}
+
+func (m *mockCategoryEntitlementService) GetOrganizerUsage(userID string) (*OrganizerUsageResponse, error) {
+	return nil, nil
+}
+func (m *mockCategoryEntitlementService) GetVendorUsage(userID string) (*VendorUsageResponse, error) {
+	return nil, nil
+}
+func (m *mockCategoryEntitlementService) CheckOrganizerLimit(userID string, resource string, additionalCount int) error {
+	return nil
+}
+func (m *mockCategoryEntitlementService) CheckVendorLimit(userID string, resource string, additionalCount int) error {
+	return nil
+}
+func (m *mockCategoryEntitlementService) CheckAttendeeLimit(userID string, requestedEventCapacity int) error {
+	return nil
+}
+func (m *mockCategoryEntitlementService) CheckOrganizerBarcodeType(userID string, requestedBarcodeType string) error {
+	return nil
+}
+func (m *mockCategoryEntitlementService) CheckOrganizerCanAddCategory(userID string) error {
+	return nil
+}
+func (m *mockCategoryEntitlementService) CheckOrganizerAllowedCategory(userID string, requestedCategory string) error {
+	req := strings.ToUpper(strings.TrimSpace(requestedCategory))
+	if req == "" || m.allowedCategories == "" {
+		return nil
+	}
+	parts := strings.Split(m.allowedCategories, ",")
+	for _, p := range parts {
+		pTrim := strings.ToUpper(strings.TrimSpace(p))
+		if pTrim == req || strings.HasPrefix(req, pTrim) || strings.HasPrefix(pTrim, req) {
+			return nil
+		}
+	}
+	return errors.New("Kategori event tidak diizinkan untuk akun organizer Anda")
+}
+
+func TestEventCategoryRestriction(t *testing.T) {
+	eventRepo := NewMockEventRepository()
+	orgRepo := NewMockOrganizerRepository()
+	schedRepo := &MockEventScheduleRepository{schedules: make(map[string]*model.EventSchedule)}
+	catRepo := &MockTicketCategoryRepository{categories: make(map[string]*model.TicketCategory)}
+	payoutRepo := NewMockPayoutRepository()
+	gateRepo := NewMockGateRepository()
+
+	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo, catRepo, payoutRepo, gateRepo)
+	mockEnt := &mockCategoryEntitlementService{allowedCategories: "CONCERT,WORKSHOP"}
+	eventSvc.SetEntitlementService(mockEnt)
+
+	userID := "user-category-test"
+	tenantID := "tenant-category-test"
+	orgRepo.contexts[userID] = &model.Organizer{
+		ID:       "org-category-test",
+		TenantID: tenantID,
+		UserID:   userID,
+	}
+
+	eventRepo.venues["venue-cat-1"] = &model.Venue{
+		ID:       "venue-cat-1",
+		TenantID: tenantID,
+		Name:     "Main Hall",
+	}
+
+	start := time.Now().Add(24 * time.Hour)
+	end := time.Now().Add(48 * time.Hour)
+
+	// 1. Creating event with allowed category "CONCERT" -> Should SUCCEED
+	evt, err := eventSvc.CreateEvent(userID, &CreateEventRequest{
+		Title:    "Music Fest 2026",
+		VenueID:  "venue-cat-1",
+		StartAt:  start,
+		EndAt:    end,
+		Category: "CONCERT",
+	})
+	if err != nil {
+		t.Fatalf("Expected CreateEvent with CONCERT to succeed, got %v", err)
+	}
+	if evt == nil || evt.Category != "CONCERT" {
+		t.Fatalf("Expected event with category CONCERT, got %v", evt)
+	}
+
+	// 2. Creating event with disallowed category "CULINARY" -> Should FAIL
+	_, err = eventSvc.CreateEvent(userID, &CreateEventRequest{
+		Title:    "Food Festival 2026",
+		VenueID:  "venue-cat-1",
+		StartAt:  start,
+		EndAt:    end,
+		Category: "CULINARY",
+	})
+	if err == nil || !strings.Contains(err.Error(), "Kategori event tidak diizinkan") {
+		t.Fatalf("Expected error for CULINARY category, got %v", err)
+	}
+
+	// 3. Updating existing event to disallowed category "SPORTS" -> Should FAIL
+	sportsCat := "SPORTS"
+	_, err = eventSvc.UpdateEvent(userID, evt.ID, &UpdateEventRequest{
+		Category: &sportsCat,
+	})
+	if err == nil || !strings.Contains(err.Error(), "Kategori event tidak diizinkan") {
+		t.Fatalf("Expected error when updating to SPORTS category, got %v", err)
+	}
+
+	// 4. Updating existing event to allowed category "WORKSHOP" -> Should SUCCEED
+	workshopCat := "WORKSHOP"
+	updatedEvt, err := eventSvc.UpdateEvent(userID, evt.ID, &UpdateEventRequest{
+		Category: &workshopCat,
+	})
+	if err != nil {
+		t.Fatalf("Expected updating to WORKSHOP to succeed, got %v", err)
+	}
+	if updatedEvt.Category != "WORKSHOP" {
+		t.Fatalf("Expected updated category WORKSHOP, got %s", updatedEvt.Category)
+	}
+}
+
+
 

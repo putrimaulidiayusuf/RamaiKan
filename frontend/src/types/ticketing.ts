@@ -104,6 +104,7 @@ export interface Ticket {
   orderId: string;
   ticketCode: string;
   dynamicQrToken?: string | null;
+  barcodeType?: 'STATIC' | 'DYNAMIC' | 'BOTH';
   expiresAt?: string | null;
   status: TicketStatus;
   holderName: string;

@@ -523,7 +523,7 @@ func (s *ticketingService) CreateOrder(userID string, req *CreateOrderRequest, i
 		TaxAmount:      adminFee,
 		DiscountAmount: 0.00,
 		TotalAmount:    totalAmount,
-		ExpiresAt:      time.Now().Add(15 * time.Minute),
+		ExpiresAt:      time.Now().Add(3 * time.Minute),
 	}
 
 	items := make([]model.OrderItem, totalQty)
@@ -769,6 +769,10 @@ func (s *ticketingService) InitiatePayment(userID string, req *InitiatePaymentRe
 		}
 
 		if s.emailSvc != nil {
+			enrichedTickets, errEnrich := s.ticketRepo.FindAllByOrderID(order.ID)
+			if errEnrich == nil && len(enrichedTickets) > 0 {
+				tickets = enrichedTickets
+			}
 			_, evTitle, _ := s.orderRepo.FindEventOrganizerUserID(order.EventID)
 			if evTitle == "" {
 				evTitle = "Event RamaiKan"
@@ -967,6 +971,10 @@ func (s *ticketingService) ProcessPaymentCallback(req *PaymentCallbackRequest, s
 
 		// Dispatch real ticket email notification
 		if s.emailSvc != nil {
+			enrichedTickets, errEnrich := s.ticketRepo.FindAllByOrderID(order.ID)
+			if errEnrich == nil && len(enrichedTickets) > 0 {
+				tickets = enrichedTickets
+			}
 			_, eventTitle, _ := s.orderRepo.FindEventOrganizerUserID(order.EventID)
 			if eventTitle == "" {
 				eventTitle = "Event RamaiKan"

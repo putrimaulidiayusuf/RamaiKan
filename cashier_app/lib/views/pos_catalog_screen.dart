@@ -7,6 +7,7 @@ import '../models/product_model.dart';
 import '../models/cart_item.dart';
 import '../services/pos_service.dart';
 import 'cart_checkout_screen.dart';
+import 'help_support_screen.dart';
 
 class PosCatalogScreen extends StatefulWidget {
   const PosCatalogScreen({super.key});
@@ -122,6 +123,16 @@ class _PosCatalogScreenState extends State<PosCatalogScreen> {
                         ),
                       ),
                       actions: [
+                        IconButton(
+                          icon: const Icon(Icons.support_agent_rounded, color: coral),
+                          onPressed: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(builder: (_) => const HelpSupportScreen()),
+                            );
+                          },
+                          tooltip: 'Bantuan AI & CS WhatsApp',
+                        ),
                         IconButton(
                           icon: const Icon(Icons.refresh_rounded, color: coral),
                           onPressed: _loadProducts,

@@ -90,6 +90,9 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		ticketRepo := repository.NewTicketRepository(db)
 		paymentRepo := repository.NewPaymentRepository(db)
 
+		warQueueSvc := service.NewWarQueueService(db, seatRepo)
+		warQueueHandler := handler.NewWarQueueHandler(warQueueSvc)
+
 		// Cashless / Wallet Setup
 		walletRepo := repository.NewWalletRepository(db)
 		walletSvc := service.NewWalletService(walletRepo)
@@ -175,10 +178,13 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			authed.POST("/organizers/:id/ratings", organizerRatingHandler.SubmitRating)
 			authed.GET("/organizers/:id/rating-eligibility", organizerRatingHandler.CheckRatingEligibility)
 
-			// Ticket Holds
+			// Ticket Holds & War Queue
 			authed.POST("/ticket-holds", ticketingHandler.CreateHold)
 			authed.GET("/ticket-holds/:holdId", ticketingHandler.GetHoldDetails)
 			authed.DELETE("/ticket-holds/:holdId", ticketingHandler.ReleaseHold)
+			authed.POST("/tickets/war-queue/enter", warQueueHandler.EnterQueue)
+			authed.GET("/tickets/war-queue/status", warQueueHandler.GetQueueStatus)
+			authed.POST("/tickets/war-queue/leave", warQueueHandler.LeaveQueue)
 
 			// Orders
 			authed.POST("/orders", ticketingHandler.CreateOrder)
@@ -459,6 +465,15 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			// Audit Logs & System Health
 			adminGroup.GET("/audit-logs", adminHandler.ListAuditLogs)
 			adminGroup.GET("/system/health", adminHandler.SystemHealth)
+		}
+
+		// AI Chatbot & WhatsApp Customer Service routes (Public)
+		chatbotSvc := service.NewChatbotService(cfg)
+		chatbotHandler := handler.NewChatbotHandler(chatbotSvc)
+		chatbot := v1.Group("/chatbot")
+		{
+			chatbot.POST("/ask", chatbotHandler.AskChatbot)
+			chatbot.GET("/config", chatbotHandler.GetChatbotConfig)
 		}
 	}
 
