@@ -1,4 +1,6 @@
+import { useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { usePayment, useSyncPaymentStatus } from '../../hooks/useTicketing';
 import { formatCurrency, openMidtransSnap } from '../../utils';
 import {
@@ -8,8 +10,37 @@ import {
 
 export const PaymentSuccessPage = () => {
   const { paymentId = '' } = useParams<{ paymentId: string }>();
+  const queryClient = useQueryClient();
   const { data: payment, isLoading, isError, error, refetch } = usePayment(paymentId);
   const syncPaymentMutation = useSyncPaymentStatus();
+
+  // Auto-sync status with Midtrans on page mount
+  useEffect(() => {
+    if (paymentId) {
+      syncPaymentMutation.mutate(paymentId, {
+        onSuccess: () => {
+          refetch();
+          queryClient.invalidateQueries({ queryKey: ['payment', paymentId] });
+          queryClient.invalidateQueries({ queryKey: ['tickets'] });
+          queryClient.invalidateQueries({ queryKey: ['my-active-tickets-summary'] });
+        },
+      });
+    }
+  }, [paymentId]);
+
+  const isSuccess = payment?.status === 'SUCCESS' || payment?.status === 'SETTLED';
+  const isPending = payment?.status === 'PENDING';
+  const isFailed = payment?.status === 'FAILED' || payment?.status === 'EXPIRED';
+
+  // When payment is settled, ensure ticket caches are immediately refreshed
+  useEffect(() => {
+    if (isSuccess) {
+      queryClient.invalidateQueries({ queryKey: ['tickets'] });
+      queryClient.invalidateQueries({ queryKey: ['my-active-tickets-summary'] });
+      queryClient.invalidateQueries({ queryKey: ['order'] });
+      queryClient.invalidateQueries({ queryKey: ['wallet'] });
+    }
+  }, [isSuccess, queryClient]);
 
   const handleReopenSnap = async () => {
     if (payment?.snapToken) {
@@ -21,14 +52,21 @@ export const PaymentSuccessPage = () => {
 
   const handleSyncPayment = () => {
     if (!payment) return;
-    syncPaymentMutation.mutate(payment.id);
+    syncPaymentMutation.mutate(payment.id, {
+      onSuccess: () => {
+        refetch();
+        queryClient.invalidateQueries({ queryKey: ['payment', payment.id] });
+        queryClient.invalidateQueries({ queryKey: ['tickets'] });
+        queryClient.invalidateQueries({ queryKey: ['my-active-tickets-summary'] });
+      },
+    });
   };
 
   if (isLoading) {
     return (
       <div className="flex min-h-[50vh] flex-col items-center justify-center space-y-4 text-center">
         <Loader2 className="h-10 w-10 animate-spin text-red-600 dark:text-amber-400" />
-        <p className="text-sm font-medium text-[#7a5c48] dark:text-[#decbaa]">Memeriksa status pembayaran...</p>
+        <p className="text-sm font-medium text-[#7a5c48] dark:text-[#decbaa]">Memeriksa status pembayaran Midtrans...</p>
       </div>
     );
   }
@@ -50,10 +88,6 @@ export const PaymentSuccessPage = () => {
     );
   }
 
-  const isSuccess = payment.status === 'SUCCESS' || payment.status === 'SETTLED';
-  const isPending = payment.status === 'PENDING';
-  const isFailed = payment.status === 'FAILED' || payment.status === 'EXPIRED';
-
   return (
     <div className="mx-auto max-w-xl space-y-6 pt-4">
       <Link to="/events" className="inline-flex items-center space-x-1.5 text-sm font-medium text-red-600 hover:underline dark:text-amber-400">
@@ -64,7 +98,7 @@ export const PaymentSuccessPage = () => {
       <div className="glass-card overflow-hidden rounded-3xl border border-[#ebdcc4] bg-[#fffdf8] p-8 text-center shadow-lg dark:border-[#45141b] dark:bg-[#1a0a0d]">
         {/* Status Icon Header */}
         {isSuccess && (
-          <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-emerald-100 text-emerald-600 ring-8 ring-emerald-50 dark:bg-emerald-950 dark:text-emerald-400 dark:ring-emerald-900/30">
+          <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-full bg-emerald-100 text-emerald-600 ring-8 ring-emerald-50 dark:bg-emerald-950 dark:text-emerald-400 dark:ring-emerald-900/30 animate-in zoom-in-95">
             <CheckCircle2 className="h-10 w-10" />
           </div>
         )}
@@ -90,7 +124,7 @@ export const PaymentSuccessPage = () => {
 
         <p className="mt-2 text-sm text-[#7a5c48] dark:text-[#decbaa]">
           {isSuccess && 'Tiket elektronik Anda telah diterbitkan dan tersimpan di aplikasi. Rincian tiket & tanda terima pembayaran juga telah dikirimkan ke email Anda.'}
-          {isPending && 'Silakan selesaikan transaksi sesuai instruksi metode pembayaran.'}
+          {isPending && 'Silakan selesaikan transaksi sesuai instruksi metode pembayaran Midtrans yang dipilih.'}
           {isFailed && 'Transaksi ini tidak dapat dilanjutkan. Silakan coba lagi.'}
         </p>
 
@@ -146,15 +180,6 @@ export const PaymentSuccessPage = () => {
 
               <button
                 type="button"
-                onClick={() => refetch()}
-                className="flex w-full items-center justify-center space-x-2 rounded-2xl border border-[#ebdcc4] bg-[#f7edd9]/50 py-3 px-4 text-xs font-semibold text-[#5a3825] hover:bg-[#f5ebd9] dark:border-[#45141b] dark:bg-[#200c10]/40 dark:text-[#decbaa] cursor-pointer"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                <span>Cek Status Pembayaran Manual</span>
-              </button>
-
-              <button
-                type="button"
                 onClick={handleSyncPayment}
                 disabled={syncPaymentMutation.isPending}
                 className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 py-3 px-4 text-xs font-bold text-white shadow-xs transition-all hover:brightness-110 disabled:opacity-50 cursor-pointer"
@@ -165,6 +190,15 @@ export const PaymentSuccessPage = () => {
                   <RefreshCw className="h-3.5 w-3.5" />
                 )}
                 <span>Sinkronkan Status Midtrans Langsung</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => refetch()}
+                className="flex w-full items-center justify-center space-x-2 rounded-2xl border border-[#ebdcc4] bg-[#f7edd9]/50 py-3 px-4 text-xs font-semibold text-[#5a3825] hover:bg-[#f5ebd9] dark:border-[#45141b] dark:bg-[#200c10]/40 dark:text-[#decbaa] cursor-pointer"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>Cek Status Pembayaran Manual</span>
               </button>
 
               <div className="flex items-center justify-center space-x-1.5 text-xs text-[#a88d7b]">

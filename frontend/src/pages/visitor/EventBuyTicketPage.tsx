@@ -1,4 +1,4 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useEvent, useEventSchedules, useEventCategories } from '../../hooks/useEvents';
 import { useCreateHold } from '../../hooks/useTicketing';
@@ -7,7 +7,7 @@ import { formatCurrency } from '../../utils';
 import {
   Clock, MapPin, ArrowLeft, AlertCircle,
   Sparkles, Armchair, Footprints,
-  ShieldCheck, Check, Lock, Loader2, LayoutGrid
+  ShieldCheck, Check, Lock, Loader2, LayoutGrid, X
 } from 'lucide-react';
 import type { CategoryColor } from '../../types';
 
@@ -99,6 +99,20 @@ export const EventBuyTicketPage = () => {
   const [botSliderValue, setBotSliderValue] = useState<number>(0);
   const [isBotVerified, setIsBotVerified] = useState<boolean>(false);
   const [isSubmittingHold, setIsSubmittingHold] = useState<boolean>(false);
+  const [quotaAlert, setQuotaAlert] = useState<{ message: string; type?: 'warning' | 'error' } | null>(null);
+
+  useEffect(() => {
+    if (quotaAlert) {
+      const timer = setTimeout(() => {
+        setQuotaAlert(null);
+      }, 4000);
+      return () => clearTimeout(timer);
+    }
+  }, [quotaAlert]);
+
+  const showQuotaWarning = (message: string, type: 'warning' | 'error' = 'warning') => {
+    setQuotaAlert({ message, type });
+  };
 
   const createHoldMutation = useCreateHold();
 
@@ -117,22 +131,55 @@ export const EventBuyTicketPage = () => {
     }, 0);
   }, [catList, selectedQuantities]);
 
-
-
   const handleUpdateQty = (catId: string, delta: number) => {
     if (user?.role === 'ORGANIZER') return;
-    setSelectedQuantities((prev) => {
-      const currentQty = prev[catId] || 0;
-      const newQty = Math.max(0, currentQty + delta);
 
-      // Check cumulative max 6
-      const currentTotalWithoutThis = Object.entries(prev)
+    const targetCat = catList.find((c) => c.id === catId);
+    if (!targetCat) return;
+
+    const now = Date.now();
+    const isNotStarted = Boolean(targetCat.saleStartAt && new Date(targetCat.saleStartAt).getTime() > now);
+    const isEnded = Boolean(targetCat.saleEndAt && new Date(targetCat.saleEndAt).getTime() < now);
+    const isSoldOut = targetCat.available <= 0;
+
+    if (isNotStarted) {
+      showQuotaWarning(`Penjualan tiket "${targetCat.name}" belum dimulai.`);
+      return;
+    }
+    if (isEnded) {
+      showQuotaWarning(`Penjualan tiket "${targetCat.name}" sudah berakhir.`);
+      return;
+    }
+    if (isSoldOut && delta > 0) {
+      showQuotaWarning(`Maaf, tiket kategori "${targetCat.name}" telah habis terjual (Sold Out).`, 'error');
+      return;
+    }
+
+    const currentQty = selectedQuantities[catId] || 0;
+
+    // Intercept increment when stock or max limits reached
+    if (delta > 0) {
+      if (currentQty >= targetCat.available) {
+        showQuotaWarning(
+          `Tiket kategori "${targetCat.name}" hanya tersedia ${targetCat.available} tiket (mencapai batas kuota maksimal).`,
+          'warning'
+        );
+        return;
+      }
+
+      const currentTotalWithoutThis = Object.entries(selectedQuantities)
         .filter(([id]) => id !== catId)
         .reduce((sum, [, qty]) => sum + qty, 0);
 
-      if (currentTotalWithoutThis + newQty > 6) {
-        return prev; // Block increment exceeding 6 tickets total
+      if (currentTotalWithoutThis + currentQty + 1 > 6) {
+        showQuotaWarning('Batas maksimal pemesanan adalah 6 tiket per transaksi.', 'warning');
+        return;
       }
+    }
+
+    setSelectedQuantities((prev) => {
+      const prevQty = prev[catId] || 0;
+      const newQty = Math.max(0, Math.min(targetCat.available, prevQty + delta));
 
       if (newQty === 0) {
         const nextState = { ...prev };
@@ -158,6 +205,31 @@ export const EventBuyTicketPage = () => {
       return;
     }
 
+    // Strict verification: check that no selected category is locked/future/ended/sold-out
+    const now = Date.now();
+    for (const [catId, qty] of Object.entries(selectedQuantities)) {
+      if (qty > 0) {
+        const cat = catList.find((c) => c.id === catId);
+        if (!cat) continue;
+        if (cat.saleStartAt && new Date(cat.saleStartAt).getTime() > now) {
+          alert(`Kategori "${cat.name}" masih terkunci. Penjualan belum dimulai.`);
+          return;
+        }
+        if (cat.saleEndAt && new Date(cat.saleEndAt).getTime() < now) {
+          alert(`Penjualan kategori "${cat.name}" telah berakhir.`);
+          return;
+        }
+        if (cat.available <= 0) {
+          alert(`Kategori "${cat.name}" telah habis (sold out).`);
+          return;
+        }
+        if (qty > cat.available) {
+          alert(`Jumlah tiket untuk kategori "${cat.name}" melebihi stok kuota yang tersedia (${cat.available} tiket).`);
+          return;
+        }
+      }
+    }
+
     // Open Anti-Bot verification
     setBotSliderValue(0);
     setIsBotVerified(false);
@@ -175,6 +247,24 @@ export const EventBuyTicketPage = () => {
     if (selectedEntries.length === 0) return;
 
     const [primaryCategoryId, primaryQty] = selectedEntries[0];
+
+    // Final security check before network request
+    const now = Date.now();
+    const primaryCat = catList.find((c) => c.id === primaryCategoryId);
+    if (primaryCat) {
+      if (primaryCat.saleStartAt && new Date(primaryCat.saleStartAt).getTime() > now) {
+        alert(`Kategori "${primaryCat.name}" masih terkunci. Penjualan belum dimulai.`);
+        return;
+      }
+      if (primaryCat.saleEndAt && new Date(primaryCat.saleEndAt).getTime() < now) {
+        alert(`Penjualan kategori "${primaryCat.name}" telah berakhir.`);
+        return;
+      }
+      if (primaryCat.available <= 0) {
+        alert(`Kategori "${primaryCat.name}" telah habis (sold out).`);
+        return;
+      }
+    }
 
     setIsSubmittingHold(true);
     setShowAntiBotModal(false);
@@ -219,6 +309,36 @@ export const EventBuyTicketPage = () => {
 
   return (
     <div className="space-y-8">
+      {/* Floating Quota Alert Toast Notification */}
+      {quotaAlert && (
+        <div className="fixed top-20 right-4 sm:right-8 z-50 max-w-md animate-in fade-in slide-in-from-top-4 duration-300">
+          <div
+            className={`flex items-start gap-3 rounded-2xl p-4 shadow-2xl border backdrop-blur-md ${
+              quotaAlert.type === 'error'
+                ? 'bg-rose-50/95 border-rose-300 text-rose-900 dark:bg-rose-950/95 dark:border-rose-700 dark:text-rose-100 shadow-rose-500/10'
+                : 'bg-amber-50/95 border-amber-300 text-amber-950 dark:bg-amber-950/95 dark:border-amber-700 dark:text-amber-100 shadow-amber-500/10'
+            }`}
+          >
+            <div className="shrink-0 pt-0.5">
+              <AlertCircle className={`h-5 w-5 ${quotaAlert.type === 'error' ? 'text-rose-600 dark:text-rose-400' : 'text-amber-600 dark:text-amber-400'}`} />
+            </div>
+            <div className="flex-1 text-xs">
+              <p className="font-bold text-sm mb-0.5">
+                {quotaAlert.type === 'error' ? 'Stok Tiket Habis' : 'Pemberitahuan Kuota Tiket'}
+              </p>
+              <p className="leading-relaxed opacity-95">{quotaAlert.message}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setQuotaAlert(null)}
+              className="shrink-0 p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition text-sm font-bold opacity-70 hover:opacity-100"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Organizer Warning Banner */}
       {user?.role === 'ORGANIZER' && (
         <div className="rounded-3xl border-2 border-orange-400 bg-orange-50 dark:bg-orange-950/50 p-5 flex flex-col sm:flex-row items-center justify-between gap-4 shadow-lg">
@@ -326,16 +446,27 @@ export const EventBuyTicketPage = () => {
           {/* Categories Grid Render */}
           <div className={is2x ? "grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3" : "grid grid-cols-1 sm:grid-cols-2 gap-4"}>
             {catList.map((cat) => {
-              const cTheme = colorThemes[cat.color || 'blue'] || colorThemes.blue;
+              const cTheme = colorThemes[cat.color] || colorThemes.amber;
               const cStanding = cat.posture === 'BERDIRI';
               const qty = selectedQuantities[cat.id] || 0;
+              const remainingStock = Math.max(0, cat.available - qty);
+
+              const now = Date.now();
+              const isNotStarted = Boolean(cat.saleStartAt && new Date(cat.saleStartAt).getTime() > now);
+              const isEnded = Boolean(cat.saleEndAt && new Date(cat.saleEndAt).getTime() < now);
+              const isSoldOut = cat.available <= 0;
+              const isLocked = isNotStarted || isEnded || isSoldOut;
 
               return (
                 <div
                   key={cat.id}
-                  className={`relative rounded-3xl border-2 ${cTheme.border} bg-gradient-to-br ${cTheme.bg} ${is2x ? 'p-3.5 space-y-2.5' : 'p-5 space-y-4'} backdrop-blur-xl shadow-md transition-all flex flex-col justify-between`}
+                  className={`relative rounded-3xl border-2 ${cTheme.border} bg-gradient-to-br ${cTheme.bg} ${
+                    is2x ? 'p-3.5 space-y-2.5' : 'p-5 space-y-4'
+                  } backdrop-blur-xl shadow-md transition-all flex flex-col justify-between ${
+                    isLocked ? 'opacity-90 ring-1 ring-amber-500/30' : ''
+                  }`}
                 >
-                  <div className="space-y-2">
+                  <div className="space-y-2.5">
                     <div className="flex items-center justify-between gap-1">
                       <span className={`rounded-full ${is2x ? 'px-2 py-0.5 text-[9px]' : 'px-3 py-1 text-xs'} font-black uppercase tracking-wider ${cTheme.badge} truncate`}>
                         {cat.name}
@@ -355,6 +486,39 @@ export const EventBuyTicketPage = () => {
                       </span>
                     </div>
 
+                    {/* Real-time Stock Quota & Availability Badge */}
+                    <div className="pt-0.5">
+                      {isLocked ? (
+                        isNotStarted ? (
+                          <span className={`inline-flex items-center gap-1 rounded-full ${is2x ? 'px-1.5 py-0.5 text-[8px]' : 'px-2.5 py-0.5 text-[10px]'} font-black bg-amber-500/20 text-amber-900 dark:bg-amber-950/80 dark:text-amber-300 border border-amber-500/40`}>
+                            <Lock className="h-3 w-3 shrink-0 text-amber-600" />
+                            <span>Terkunci (Buka: {fmtDate(cat.saleStartAt!)} · {fmtTime(cat.saleStartAt!)})</span>
+                          </span>
+                        ) : isEnded ? (
+                          <span className={`inline-flex items-center gap-1 rounded-full ${is2x ? 'px-1.5 py-0.5 text-[8px]' : 'px-2.5 py-0.5 text-[10px]'} font-black bg-slate-500/20 text-slate-800 dark:bg-slate-900/80 dark:text-slate-300 border border-slate-500/40`}>
+                            <Clock className="h-3 w-3 shrink-0 text-slate-500" />
+                            <span>Penjualan Berakhir</span>
+                          </span>
+                        ) : (
+                          <span className={`inline-flex items-center gap-1 rounded-full ${is2x ? 'px-1.5 py-0.5 text-[8px]' : 'px-2.5 py-0.5 text-[10px]'} font-black bg-red-500/20 text-red-800 dark:bg-red-950/80 dark:text-red-300 border border-red-500/40`}>
+                            <span>🚫 Habis (Sold Out)</span>
+                          </span>
+                        )
+                      ) : remainingStock === 0 ? (
+                        <span className={`inline-flex items-center gap-1 rounded-full ${is2x ? 'px-1.5 py-0.5 text-[8px]' : 'px-2.5 py-0.5 text-[10px]'} font-black bg-red-500/20 text-red-800 dark:bg-red-950/80 dark:text-red-300 border border-red-500/40`}>
+                          <span>🚫 Kuota Maksimal Terpilih (Sisa 0)</span>
+                        </span>
+                      ) : remainingStock <= 5 ? (
+                        <span className={`inline-flex items-center gap-1 rounded-full ${is2x ? 'px-1.5 py-0.5 text-[8px]' : 'px-2.5 py-0.5 text-[10px]'} font-black bg-rose-500/15 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300 border border-rose-400/40 animate-pulse`}>
+                          <span>🔥 Sisa {remainingStock} tiket lagi! (Kuota Terbatas)</span>
+                        </span>
+                      ) : (
+                        <span className={`inline-flex items-center gap-1 rounded-full ${is2x ? 'px-1.5 py-0.5 text-[8px]' : 'px-2.5 py-0.5 text-[10px]'} font-bold bg-emerald-500/15 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300 border border-emerald-400/30`}>
+                          <span>📦 Sisa Stok: {remainingStock} tiket</span>
+                        </span>
+                      )}
+                    </div>
+
                     <div>
                       <span className={`${is2x ? 'text-lg sm:text-xl' : 'text-2xl'} font-black text-[#2c1710] dark:text-[#fff8eb] block`}>
                         {formatCurrency(cat.price)}
@@ -367,31 +531,117 @@ export const EventBuyTicketPage = () => {
                         {cat.description.split('|')[0]}
                       </p>
                     )}
+
+                    {/* Sisa Stok Visual Box with Progress Bar */}
+                    <div className="rounded-2xl bg-white/80 dark:bg-[#1a080c]/80 p-3 border border-[#ebdcc4] dark:border-[#45141b] space-y-1.5 shadow-xs">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-[#5a3825] dark:text-[#decbaa] flex items-center gap-1.5">
+                          <span className="text-sm">📦</span>
+                          <span>Sisa Stok:</span>
+                        </span>
+                        <div className="flex items-center gap-1 font-mono">
+                          <span className={`font-black text-xs sm:text-sm ${
+                            remainingStock === 0
+                              ? 'text-red-600 dark:text-red-400'
+                              : remainingStock <= 5
+                              ? 'text-amber-600 dark:text-amber-400'
+                              : 'text-emerald-600 dark:text-emerald-400'
+                          }`}>
+                            {remainingStock}
+                          </span>
+                          <span className="text-[10px] text-slate-500 dark:text-slate-400 font-medium">
+                            / {cat.capacity} tiket
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Progress Bar */}
+                      <div className="w-full bg-slate-200/80 dark:bg-[#381015] h-1.5 rounded-full overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${
+                            remainingStock === 0
+                              ? 'bg-red-500'
+                              : remainingStock <= 5
+                              ? 'bg-amber-500'
+                              : 'bg-emerald-500'
+                          }`}
+                          style={{
+                            width: `${Math.min(100, Math.max(0, (remainingStock / (cat.capacity || 1)) * 100))}%`
+                          }}
+                        />
+                      </div>
+
+                      <div className="flex items-center justify-between text-[10px] text-[#7a5c48] dark:text-[#decbaa] pt-0.5">
+                        <span className="font-medium">
+                          {remainingStock === 0
+                            ? '🚫 Semua tiket telah dipilih'
+                            : remainingStock <= 5
+                            ? '⚡ Kuota sangat terbatas!'
+                            : 'Tersedia untuk dipesan'}
+                        </span>
+                        {qty > 0 && (
+                          <span className="font-bold text-amber-700 dark:text-amber-400 bg-amber-100/80 dark:bg-amber-950/80 px-1.5 py-0.5 rounded">
+                            {qty} dipilih
+                          </span>
+                        )}
+                      </div>
+                    </div>
                   </div>
 
                   <div className="pt-2.5 border-t border-[#ebdcc4]/60 dark:border-[#45141b]/60 flex items-center justify-between gap-1">
-                    <span className="text-[10px] font-bold text-[#7a5c48] dark:text-[#decbaa]">Jumlah:</span>
-                    <div className="flex items-center space-x-2 bg-white/90 dark:bg-[#200c10]/90 px-2 py-1 rounded-xl border border-[#ebdcc4] dark:border-[#45141b] shadow-xs">
-                      <button
-                        type="button"
-                        onClick={() => handleUpdateQty(cat.id, -1)}
-                        disabled={!qty}
-                        className="flex h-6 w-6 items-center justify-center rounded-lg bg-slate-100 text-slate-700 font-bold hover:bg-slate-200 disabled:opacity-30 dark:bg-[#200c10] dark:text-[#decbaa] transition"
-                      >
-                        -
-                      </button>
-                      <span className="font-mono text-sm font-black text-[#2c1710] dark:text-[#fff8eb] min-w-4 text-center">
-                        {qty}
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[10px] font-bold text-[#7a5c48] dark:text-[#decbaa]">
+                        {isLocked ? 'Status:' : 'Jumlah:'}
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => handleUpdateQty(cat.id, 1)}
-                        disabled={totalSelectedTickets >= 6}
-                        className="flex h-6 w-6 items-center justify-center rounded-lg bg-gradient-to-r from-red-600 to-amber-500 text-white font-bold hover:opacity-90 disabled:opacity-30 transition"
-                      >
-                        +
-                      </button>
+                      {!isLocked && (
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md border ${
+                          remainingStock === 0
+                            ? 'text-red-700 dark:text-red-300 bg-red-100 dark:bg-red-950/80 border-red-300/60'
+                            : 'text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/80 border-emerald-300/60'
+                        }`}>
+                          {remainingStock === 0 ? 'Maks. kuota' : `Sisa ${remainingStock}`}
+                        </span>
+                      )}
                     </div>
+
+                    {isLocked ? (
+                      <div className="flex items-center space-x-1.5 bg-neutral-100/90 dark:bg-neutral-900/90 px-2.5 py-1 rounded-xl border border-neutral-300/80 dark:border-neutral-800 text-[10px] font-bold text-neutral-600 dark:text-neutral-400">
+                        <Lock className="h-3 w-3 shrink-0" />
+                        <span>{isNotStarted ? 'Terkunci' : isEnded ? 'Berakhir' : 'Habis'}</span>
+                      </div>
+                    ) : (
+                      <div className="flex items-center space-x-2 bg-white/90 dark:bg-[#200c10]/90 px-2 py-1 rounded-xl border border-[#ebdcc4] dark:border-[#45141b] shadow-xs">
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateQty(cat.id, -1)}
+                          disabled={!qty}
+                          className="flex h-6 w-6 items-center justify-center rounded-lg bg-slate-100 text-slate-700 font-bold hover:bg-slate-200 disabled:opacity-30 disabled:cursor-not-allowed dark:bg-[#200c10] dark:text-[#decbaa] transition"
+                        >
+                          -
+                        </button>
+                        <span className="font-mono text-sm font-black text-[#2c1710] dark:text-[#fff8eb] min-w-4 text-center">
+                          {qty}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleUpdateQty(cat.id, 1)}
+                          className={`flex h-6 w-6 items-center justify-center rounded-lg text-white font-bold transition ${
+                            qty >= cat.available || totalSelectedTickets >= 6
+                              ? 'bg-amber-600/70 hover:bg-amber-600 cursor-pointer shadow-xs'
+                              : 'bg-gradient-to-r from-red-600 to-amber-500 hover:opacity-90 cursor-pointer shadow-xs'
+                          }`}
+                          title={
+                            qty >= cat.available
+                              ? `Maksimal kuota (${cat.available} tiket) telah tercapai. Klik untuk melihat notifikasi.`
+                              : totalSelectedTickets >= 6
+                              ? 'Batas maksimal 6 tiket tercapai.'
+                              : 'Tambah tiket'
+                          }
+                        >
+                          +
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               );
@@ -426,8 +676,13 @@ export const EventBuyTicketPage = () => {
                       >
                         <div>
                           <span className="font-bold text-[#2c1710] dark:text-[#fff8eb] block">{c.name}</span>
-                          <span className="text-[10px] text-[#7a5c48] dark:text-[#decbaa]">
+                          <span className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] block">
                             {formatCurrency(c.price)} × {qty} tiket
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-[10px] font-bold text-amber-800 dark:text-amber-300 bg-amber-100/80 dark:bg-amber-950/80 px-2 py-0.5 rounded-md mt-1 border border-amber-300/40">
+                            <span>📦 Sisa Stok:</span>
+                            <span className="font-mono font-black">{Math.max(0, c.available - qty)}</span>
+                            <span>tiket</span>
                           </span>
                         </div>
                         <span className="font-mono font-black text-red-600 dark:text-amber-400">

@@ -125,7 +125,57 @@ func (s *emailService) SendRichTicketEmail(recipientEmail, recipientName string,
 			barcodeTypeLabel = "Barcode Statis Resmi"
 		}
 
-		barcodeSVG := generateInlineBarcodeSVG(t.TicketCode)
+		var barcodeBoxHTML string
+		if t.BarcodeType == "STATIC" {
+			barcodeSVG := generateInlineBarcodeSVG(t.TicketCode)
+			ticketCodePrefix := t.TicketCode
+			if len(ticketCodePrefix) > 6 {
+				ticketCodePrefix = ticketCodePrefix[:6]
+			}
+			barcodeBoxHTML = fmt.Sprintf(`
+					<!-- Crisp Vector Barcode Box (Statis) -->
+					<div style="background: #fffdfa; border: 2px dashed #e5e7eb; border-radius: 16px; padding: 18px 14px; text-align: center;">
+						<p style="margin: 0 0 10px 0; font-size: 11px; font-weight: 800; color: #dc2626; letter-spacing: 0.5px;">
+							TUNJUKKAN BARCODE STATIS INI KEPADA PETUGAS SCANNER PINTU GERBANG
+						</p>
+						
+						<!-- Embedded SVG Barcode -->
+						<div style="display: inline-block; margin: 0 auto; padding: 8px 12px; background: #ffffff; border-radius: 8px; border: 1px solid #e5e7eb;">
+							%s
+						</div>
+
+						<div style="margin-top: 8px;">
+							<span style="font-family: 'Courier New', Courier, monospace; font-size: 20px; font-weight: 900; letter-spacing: 4px; color: #111827; display: block;">
+								%s
+							</span>
+							<span style="font-size: 10px; color: #9ca3af; font-family: monospace;">
+								VERIFIKASI ENKRIPSI KEAMANAN: RMK-SEC-%s
+							</span>
+						</div>
+					</div>
+			`, barcodeSVG, t.TicketCode, ticketCodePrefix)
+		} else {
+			barcodeBoxHTML = `
+					<!-- Dynamic Barcode Notice Box (Dinamis - No Static QR sent via Email) -->
+					<div style="background: #fff7ed; border: 2px dashed #ea580c; border-radius: 16px; padding: 18px 14px; text-align: center;">
+						<p style="margin: 0 0 8px 0; font-size: 13px; font-weight: 900; color: #c2410c; letter-spacing: 0.5px;">
+							🔒 TIKET DENGAN QR CODE DINAMIS (30 DETIK)
+						</p>
+						<p style="margin: 0 0 10px 0; font-size: 12px; color: #9a3412; line-height: 1.5; font-weight: 600;">
+							Demi keamanan anti-duplikasi & pemalsuan, QR Code tiket ini senantiasa berubah secara dinamis setiap 30 detik.<br>
+							<strong style="color: #7c2d12;">Barcode / QR Code fisik TIDAK dikirimkan melalui email.</strong>
+						</p>
+						<div style="display: inline-block; background: #ffffff; border: 1px solid #fed7aa; border-radius: 12px; padding: 10px 16px; margin-top: 4px;">
+							<span style="font-size: 12px; font-weight: 800; color: #ea580c; display: block;">
+								📱 Akses Gate Pass Live QR Code:
+							</span>
+							<span style="font-size: 11px; color: #431407; font-weight: 700;">
+								Buka Website / Aplikasi RamaiKan &rarr; Menu "Tiket Saya" saat hendak masuk ke venue
+							</span>
+						</div>
+					</div>
+			`
+		}
 
 		ticketCards.WriteString(fmt.Sprintf(`
 			<!-- TICKET PASS CARD #%d -->
@@ -167,30 +217,11 @@ func (s *emailService) SendRichTicketEmail(recipientEmail, recipientName string,
 						</tr>
 					</table>
 
-					<!-- Crisp Vector Barcode Box -->
-					<div style="background: #fffdfa; border: 2px dashed #e5e7eb; border-radius: 16px; padding: 18px 14px; text-align: center;">
-						<p style="margin: 0 0 10px 0; font-size: 11px; font-weight: 800; color: #dc2626; letter-spacing: 0.5px;">
-							TUNJUKKAN BARCODE INI KEPADA PETUGAS SCANNER PINTU GERBANG
-						</p>
-						
-						<!-- Embedded SVG Barcode -->
-						<div style="display: inline-block; margin: 0 auto; padding: 8px 12px; background: #ffffff; border-radius: 8px; border: 1px solid #e5e7eb;">
-							%s
-						</div>
-
-						<div style="margin-top: 8px;">
-							<span style="font-family: 'Courier New', Courier, monospace; font-size: 20px; font-weight: 900; letter-spacing: 4px; color: #111827; display: block;">
-								%s
-							</span>
-							<span style="font-size: 10px; color: #9ca3af; font-family: monospace;">
-								VERIFIKASI ENKRIPSI KEAMANAN: RMK-SEC-%s
-							</span>
-						</div>
-					</div>
+					%s
 				</div>
 
 			</div>
-		`, i+1, i+1, tierName, barcodeTypeLabel, t.HolderName, nik, phone, seat, barcodeSVG, t.TicketCode, t.TicketCode[:6]))
+		`, i+1, i+1, tierName, barcodeTypeLabel, t.HolderName, nik, phone, seat, barcodeBoxHTML))
 	}
 
 	htmlBody := fmt.Sprintf(`<!DOCTYPE html>
