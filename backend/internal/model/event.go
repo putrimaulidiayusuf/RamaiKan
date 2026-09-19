@@ -39,6 +39,7 @@ type Event struct {
 	PromotionBannerURL   *string    `gorm:"column:promotion_banner_url;type:longtext" json:"promotionBannerUrl,omitempty"`
 	PromotionDescription *string    `gorm:"column:promotion_description;type:varchar(1000)" json:"promotionDescription,omitempty"`
 	PromotionStatus      string     `gorm:"column:promotion_status;type:varchar(50);default:'NONE';not null" json:"promotionStatus"`
+	BarcodeType          string     `gorm:"column:barcode_type;type:varchar(20);default:'DYNAMIC';not null" json:"barcodeType"`
 	AdminReviewChecklist *string    `gorm:"column:admin_review_checklist;type:longtext" json:"adminReviewChecklist,omitempty"`
 	CreatedAt            time.Time  `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
 	UpdatedAt            time.Time  `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`

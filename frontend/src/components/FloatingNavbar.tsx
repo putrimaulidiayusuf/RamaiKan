@@ -66,8 +66,8 @@ export const FloatingNavbar = () => {
       badge: isAuthenticated && activeTicketsCount > 0 ? activeTicketsCount : undefined,
     },
     {
-      label: 'Dompet',
-      shortLabel: 'Dompet',
+      label: '🔒 Dompet (Segera)',
+      shortLabel: '🔒 Dompet',
       path: '/wallet',
       icon: Wallet,
       activeBg: 'bg-yellow-500/15 text-yellow-800 dark:bg-yellow-500/25 dark:text-yellow-300',

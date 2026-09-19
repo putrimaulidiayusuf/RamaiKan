@@ -45,6 +45,7 @@ type CreateEventRequest struct {
 	Scale               string    `json:"scale"`
 	Category            string    `json:"category"`
 	ComplianceChecklist *string   `json:"complianceChecklist"`
+	BarcodeType         string    `json:"barcodeType"`
 	StartAt             time.Time `json:"startAt" binding:"required"`
 	EndAt               time.Time `json:"endAt" binding:"required"`
 	Status              string    `json:"status" binding:"omitempty,oneof=DRAFT PENDING_REVIEW PUBLISHED"`
@@ -60,6 +61,7 @@ type UpdateEventRequest struct {
 	Scale               *string    `json:"scale"`
 	Category            *string    `json:"category"`
 	ComplianceChecklist *string    `json:"complianceChecklist"`
+	BarcodeType         *string    `json:"barcodeType"`
 	StartAt             *time.Time `json:"startAt"`
 	EndAt               *time.Time `json:"endAt"`
 	Status              *string    `json:"status" binding:"omitempty,oneof=DRAFT PENDING_REVIEW PUBLISHED CANCELLED COMPLETED"`
@@ -149,6 +151,11 @@ type eventService struct {
 	ticketCategoryRepo repository.TicketCategoryRepository
 	payoutRepo         repository.PayoutRepository
 	gateRepo           repository.GateRepository
+	entitlementSvc     EntitlementService
+}
+
+func (s *eventService) SetEntitlementService(entitlementSvc EntitlementService) {
+	s.entitlementSvc = entitlementSvc
 }
 
 // NewEventService creates a new EventService instance.
@@ -225,6 +232,23 @@ func (s *eventService) CreateEvent(userID string, req *CreateEventRequest) (*mod
 		category = req.Category
 	}
 
+	barcodeType := "DYNAMIC"
+	if req.BarcodeType != "" {
+		barcodeType = strings.ToUpper(strings.TrimSpace(req.BarcodeType))
+	}
+	if barcodeType != "STATIC" && barcodeType != "DYNAMIC" && barcodeType != "BOTH" {
+		barcodeType = "DYNAMIC"
+	}
+
+	if s.entitlementSvc != nil {
+		if err := s.entitlementSvc.CheckOrganizerAllowedCategory(userID, category); err != nil {
+			return nil, err
+		}
+		if err := s.entitlementSvc.CheckOrganizerBarcodeType(userID, barcodeType); err != nil {
+			return nil, err
+		}
+	}
+
 	event := &model.Event{
 		ID:                  uuid.New().String(),
 		TenantID:            org.TenantID,
@@ -236,6 +260,7 @@ func (s *eventService) CreateEvent(userID string, req *CreateEventRequest) (*mod
 		BannerURL:           req.BannerURL,
 		Scale:               scale,
 		Category:            category,
+		BarcodeType:         barcodeType,
 		ComplianceChecklist: req.ComplianceChecklist,
 		StartAt:             req.StartAt,
 		EndAt:               req.EndAt,
@@ -346,6 +371,11 @@ func (s *eventService) UpdateEvent(userID string, id string, req *UpdateEventReq
 		event.Scale = *req.Scale
 	}
 	if req.Category != nil && *req.Category != "" {
+		if s.entitlementSvc != nil {
+			if err := s.entitlementSvc.CheckOrganizerAllowedCategory(userID, *req.Category); err != nil {
+				return nil, err
+			}
+		}
 		event.Category = *req.Category
 	}
 	if req.ComplianceChecklist != nil {
@@ -358,6 +388,18 @@ func (s *eventService) UpdateEvent(userID string, id string, req *UpdateEventReq
 			event.Status = *req.Status
 		default:
 			return nil, ErrInvalidStatus
+		}
+	}
+
+	if req.BarcodeType != nil && *req.BarcodeType != "" {
+		bt := strings.ToUpper(strings.TrimSpace(*req.BarcodeType))
+		if bt == "STATIC" || bt == "DYNAMIC" || bt == "BOTH" {
+			if s.entitlementSvc != nil {
+				if err := s.entitlementSvc.CheckOrganizerBarcodeType(userID, bt); err != nil {
+					return nil, err
+				}
+			}
+			event.BarcodeType = bt
 		}
 	}
 

@@ -4,6 +4,7 @@ import useAuthStore from '../stores/useAuthStore';
 import useThemeStore from '../stores/useThemeStore';
 import useFavoriteStore from '../stores/useFavoriteStore';
 import FloatingNavbar from '../components/FloatingNavbar';
+import { RamaiKanChatbot } from '../components/common/RamaiKanChatbot';
 import { LogOut, User as UserIcon, Sun, Moon, Sparkles, Heart, Store, ShieldCheck, QrCode, Settings } from 'lucide-react';
 
 export const RootLayout = () => {
@@ -250,6 +251,9 @@ export const RootLayout = () => {
           </div>
         </footer>
       )}
+
+      {/* AI Chatbot & WhatsApp Customer Service across all roles */}
+      <RamaiKanChatbot />
     </div>
   );
 };

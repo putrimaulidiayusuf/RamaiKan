@@ -27,6 +27,8 @@ import {
   AlertTriangle,
   Layers,
   Zap,
+  QrCode,
+  RefreshCw,
 } from 'lucide-react';
 import {
   EVENT_SCALES,
@@ -39,6 +41,7 @@ import {
 import type { EventScale, EventCategoryType, Venue } from '../../types/event';
 import { ConfirmActionModal } from '../common/ConfirmActionModal';
 import useAuthStore from '../../stores/useAuthStore';
+import { subscriptionService } from '../../api/subscriptionService';
 
 export interface EventStudioData {
   id?: string;
@@ -49,6 +52,7 @@ export interface EventStudioData {
   category: EventCategoryType;
   complianceChecklist: Record<string, boolean>;
   complianceUploads?: Record<string, ComplianceUploadData>;
+  barcodeType?: 'DYNAMIC' | 'STATIC' | 'BOTH';
   venueId: string;
   startAt: string;
   endAt: string;
@@ -216,6 +220,51 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
   const [startTime, setStartTime] = useState('18:00');
   const [endDate, setEndDate] = useState('');
   const [endTime, setEndTime] = useState('23:00');
+  const [barcodeType, setBarcodeType] = useState<'DYNAMIC' | 'STATIC' | 'BOTH'>('DYNAMIC');
+  const [allowedBarcodeEntitlement, setAllowedBarcodeEntitlement] = useState<string>('ALL');
+  const [allowCustomCategories, setAllowCustomCategories] = useState<boolean>(true);
+  const [allowedCategoriesEntitlement, setAllowedCategoriesEntitlement] = useState<string[] | null>(null);
+
+  // Fetch organizer subscription entitlement for barcode and categories
+  useEffect(() => {
+    subscriptionService.getOrganizerUsage().then((res: any) => {
+      const bType = res?.subscription?.barcodeType || res?.planConfig?.allowedBarcodeType || res?.barcodeType;
+      if (bType) {
+        setAllowedBarcodeEntitlement(bType);
+        if (bType === 'STATIC') {
+          setBarcodeType('STATIC');
+        } else if (bType === 'DYNAMIC') {
+          setBarcodeType('DYNAMIC');
+        }
+      }
+      const canCustomCat = res?.subscription?.allowCustomCategories ?? res?.planConfig?.allowCustomCategories ?? res?.allowCustomCategories;
+      if (canCustomCat !== undefined) {
+        setAllowCustomCategories(canCustomCat);
+      }
+      const catsList = res?.subscription?.allowedCategoriesList;
+      const catsStr = res?.subscription?.allowedCategories;
+      if (catsList && Array.isArray(catsList) && catsList.length > 0) {
+        setAllowedCategoriesEntitlement(catsList.map((c: string) => c.toUpperCase()));
+      } else if (catsStr && typeof catsStr === 'string' && catsStr.trim()) {
+        const parsed = catsStr.split(',').map((c: string) => c.trim().toUpperCase()).filter(Boolean);
+        if (parsed.length > 0) {
+          setAllowedCategoriesEntitlement(parsed);
+        }
+      }
+    }).catch(() => {});
+  }, []);
+
+  // Ensure selected category is valid within allowedCategoriesEntitlement
+  useEffect(() => {
+    if (allowedCategoriesEntitlement && allowedCategoriesEntitlement.length > 0) {
+      if (!allowedCategoriesEntitlement.includes(category)) {
+        const first = EVENT_CATEGORIES.find((c) => allowedCategoriesEntitlement.includes(c.id));
+        if (first) {
+          setCategory(first.id);
+        }
+      }
+    }
+  }, [allowedCategoriesEntitlement, category]);
 
   // Quick Venue Creator
   const [showQuickVenue, setShowQuickVenue] = useState(false);
@@ -304,6 +353,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
       complianceChecklist,
       complianceUploads,
       venueId,
+      barcodeType,
       startAt: startDate && startTime ? `${startDate}T${startTime}:00Z` : '',
       endAt: endDate && endTime ? `${endDate}T${endTime}:00Z` : '',
       status: 'DRAFT',
@@ -327,7 +377,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
     } catch (e) {
       console.warn('Failed to save draft to localStorage:', e);
     }
-  }, [currentEventId, initialData, title, description, bannerUrl, scale, category, complianceChecklist, complianceUploads, venueId, startDate, startTime, endDate, endTime, ticketCategories, seatRows, seatCols, seatLayoutUrl, schedules, gates, vendors, draftKey]);
+  }, [currentEventId, initialData, title, description, bannerUrl, scale, category, complianceChecklist, complianceUploads, venueId, barcodeType, startDate, startTime, endDate, endTime, ticketCategories, seatRows, seatCols, seatLayoutUrl, schedules, gates, vendors, draftKey]);
 
   // Continuous Autosave on Form Changes
   // Autosave draft when form changes. Added missing dependency `saveCurrentToDraft`.
@@ -345,6 +395,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
     complianceChecklist,
     complianceUploads,
     venueId,
+    barcodeType,
     startDate,
     startTime,
     endDate,
@@ -364,10 +415,13 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
     setTitle('');
     setDescription('');
     setBannerUrl('');
-    setScale('LARGE');
-    setCategory('CONCERT');
+    const defaultCat = (allowedCategoriesEntitlement && allowedCategoriesEntitlement.length > 0)
+      ? (EVENT_CATEGORIES.find((c) => allowedCategoriesEntitlement.includes(c.id))?.id || 'CONCERT')
+      : 'CONCERT';
+    setCategory(defaultCat);
     setComplianceChecklist({});
     setComplianceUploads({});
+    setBarcodeType(allowedBarcodeEntitlement === 'STATIC' ? 'STATIC' : 'DYNAMIC');
     setVenueId(venues[0]?.id || '');
     const nextWeek = new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0];
     setStartDate(nextWeek);
@@ -381,7 +435,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
     setSchedules([]);
     setGates([]);
     setVendors([]);
-  }, [venues]);
+  }, [venues, allowedBarcodeEntitlement, allowedCategoriesEntitlement]);
 
   // Initialize or reset form when modal opens (guarded by isInitializedRef and event ID)
   useEffect(() => {
@@ -399,6 +453,11 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
           setCategory(initialData.category || 'CONCERT');
           setComplianceChecklist(initialData.complianceChecklist || {});
           setComplianceUploads(initialData.complianceUploads || {});
+          if (initialData.barcodeType) {
+            setBarcodeType(initialData.barcodeType);
+          } else {
+            setBarcodeType(allowedBarcodeEntitlement === 'STATIC' ? 'STATIC' : 'DYNAMIC');
+          }
           setVenueId(initialData.venueId || (venues[0]?.id || ''));
           if (initialData.startAt) {
             const start = new Date(initialData.startAt);
@@ -867,6 +926,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
       complianceChecklist,
       complianceUploads,
       venueId,
+      barcodeType,
       startAt: fullStartAt,
       endAt: fullEndAt,
       status: targetStatus,
@@ -1060,29 +1120,57 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
 
               {/* Kategori Event Selection */}
               <div>
-                <label className="block text-xs font-black text-[#5a3825] dark:text-[#decbaa] uppercase tracking-wider mb-2">
-                  2. Pilih Kategori Industri Event
-                </label>
+                <div className="flex items-center justify-between mb-2">
+                  <label className="block text-xs font-black text-[#5a3825] dark:text-[#decbaa] uppercase tracking-wider">
+                    2. Pilih Kategori Industri Event
+                  </label>
+                  {allowedCategoriesEntitlement && allowedCategoriesEntitlement.length > 0 && (
+                    <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded-full border border-amber-200 dark:border-amber-900/50">
+                      Paket mengizinkan {allowedCategoriesEntitlement.length} dari {EVENT_CATEGORIES.length} kategori
+                    </span>
+                  )}
+                </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-                  {EVENT_CATEGORIES.map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => setCategory(c.id)}
-                      className={`flex flex-col items-center p-4 rounded-2xl border-2 text-center transition ${category === c.id
-                          ? 'border-red-600 bg-red-500/10 dark:bg-red-950/40 shadow-md'
-                          : 'border-[#ebdcc4] dark:border-[#381015] bg-white dark:bg-[#1c0c0f] hover:border-red-300'
+                  {EVENT_CATEGORIES.map((c) => {
+                    const isAllowed = !allowedCategoriesEntitlement || allowedCategoriesEntitlement.length === 0 || allowedCategoriesEntitlement.includes(c.id);
+                    const isSelected = category === c.id;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        disabled={!isAllowed}
+                        onClick={() => {
+                          if (isAllowed) setCategory(c.id);
+                        }}
+                        title={!isAllowed ? 'Kategori ini tidak dapat diakses sesuai batasan paket akun Anda oleh Admin.' : c.name}
+                        className={`relative flex flex-col items-center p-4 rounded-2xl border-2 text-center transition ${
+                          !isAllowed
+                            ? 'opacity-40 cursor-not-allowed bg-slate-100/70 dark:bg-[#150a0d] border-dashed border-slate-300 dark:border-slate-800 text-slate-400'
+                            : isSelected
+                            ? 'border-red-600 bg-red-500/10 dark:bg-red-950/40 shadow-md cursor-pointer'
+                            : 'border-[#ebdcc4] dark:border-[#381015] bg-white dark:bg-[#1c0c0f] hover:border-red-300 cursor-pointer'
                         }`}
-                    >
-                      <span className="text-3xl mb-1.5">{c.icon}</span>
-                      <span className="font-bold text-xs text-[#2c1710] dark:text-[#fff8eb] line-clamp-1">
-                        {c.name}
-                      </span>
-                      <span className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] mt-1 line-clamp-2">
-                        {c.description}
-                      </span>
-                    </button>
-                  ))}
+                      >
+                        {!isAllowed && (
+                          <div className="absolute top-2 right-2 flex items-center justify-center rounded-full bg-slate-200 dark:bg-zinc-800 p-1 text-slate-500 dark:text-zinc-400" title="Terkunci oleh Admin">
+                            <Lock className="h-3 w-3" />
+                          </div>
+                        )}
+                        <span className="text-3xl mb-1.5">{c.icon}</span>
+                        <span className="font-bold text-xs text-[#2c1710] dark:text-[#fff8eb] line-clamp-1">
+                          {c.name}
+                        </span>
+                        <span className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] mt-1 line-clamp-2">
+                          {c.description}
+                        </span>
+                        {!isAllowed && (
+                          <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-slate-200/80 dark:bg-zinc-800/80 px-2 py-0.5 text-[9px] font-black text-slate-600 dark:text-zinc-300 uppercase">
+                            🔒 Terkunci
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -1676,31 +1764,34 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                       Pengaturan Tiket: Pembedaan Sesi Tampil Panggung vs Sesi War Tiket
                     </h4>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const nowLocal = toDatetimeLocal(new Date().toISOString());
-                      setTicketCategories([
-                        ...ticketCategories,
-                        {
-                          name: `Kategori Baru ${ticketCategories.length + 1}`,
-                          section: 'Tribun Reguler',
-                          posture: 'DUDUK',
-                          price: 350000,
-                          capacity: 100,
-                          perks: 'Akses masuk reguler',
-                          isRefundable: false,
-                          whatsIncluded: 'Akses masuk venue konser, gelang festival regular',
-                          saleStartAt: nowLocal,
-                          saleEndAt: startDate ? `${startDate}T${startTime || '18:00'}` : '',
-                        },
-                      ]);
-                    }}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-600 text-white font-bold hover:bg-red-700 shadow-sm cursor-pointer"
-                  >
-                    <Plus className="h-4 w-4" />
-                    <span>Tambah Kategori Tiket</span>
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nowLocal = toDatetimeLocal(new Date().toISOString());
+                        setTicketCategories([
+                          ...ticketCategories,
+                          {
+                            name: `Kategori Baru ${ticketCategories.length + 1}`,
+                            section: 'Tribun Reguler',
+                            posture: 'DUDUK',
+                            price: 350000,
+                            capacity: 100,
+                            perks: 'Akses masuk reguler',
+                            isRefundable: false,
+                            whatsIncluded: 'Akses masuk venue konser, gelang festival regular',
+                            saleStartAt: nowLocal,
+                            saleEndAt: startDate ? `${startDate}T${startTime || '18:00'}` : '',
+                          },
+                        ]);
+                      }}
+                      className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold shadow-sm transition-all bg-red-600 text-white hover:bg-red-700 cursor-pointer"
+                      title="Tambah kategori tiket baru"
+                    >
+                      <Plus className="h-4 w-4" />
+                      <span>Tambah Kategori Tiket</span>
+                    </button>
+                  </div>
                 </div>
 
                 {/* Sinkronisasi Kapasitas Tiket vs Pax Venue */}
@@ -1762,6 +1853,143 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                 </div>
               </div>
 
+              {/* Konfigurasi Tipe Barcode Tiket Acara */}
+              <div className="rounded-2xl bg-white dark:bg-[#140608] border border-stone-200/80 dark:border-white/10 p-5 shadow-sm space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-2 rounded-xl bg-orange-100 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400">
+                      <QrCode className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-black text-stone-900 dark:text-white flex items-center gap-2">
+                        <span>Teknologi Barcode / QR Tiket Acara</span>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-500/10 text-orange-600 dark:text-orange-400 border border-orange-500/20">
+                          Fitur Subscription
+                        </span>
+                      </h4>
+                      <p className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">
+                        Tentukan jenis barcode tiket yang akan diterbitkan untuk penonton acara ini sesuai paket langganan Anda.
+                      </p>
+                    </div>
+                  </div>
+                  {allowedBarcodeEntitlement !== 'ALL' && (
+                    <div className="text-[11px] font-semibold px-2.5 py-1 rounded-xl bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-900/40">
+                      Izin Paket: {allowedBarcodeEntitlement === 'STATIC' ? 'Hanya Barcode Statis' : 'Hanya Barcode Dinamis (30s)'}
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                  {/* Opsi 1: Dynamic 30s */}
+                  <label className={`relative flex flex-col p-3.5 rounded-2xl border-2 transition-all cursor-pointer ${
+                    barcodeType === 'DYNAMIC' 
+                      ? 'border-orange-500 bg-orange-50/50 dark:bg-orange-950/20 shadow-sm' 
+                      : 'border-stone-200 dark:border-white/10 hover:border-stone-300 bg-stone-50/50 dark:bg-white/5'
+                  } ${allowedBarcodeEntitlement === 'STATIC' ? 'opacity-50 cursor-not-allowed pointer-events-none bg-stone-100 dark:bg-stone-900/50' : ''}`}>
+                    <div className="flex items-start justify-between">
+                      <input
+                        type="radio"
+                        name="eventBarcodeType"
+                        value="DYNAMIC"
+                        disabled={allowedBarcodeEntitlement === 'STATIC'}
+                        checked={barcodeType === 'DYNAMIC'}
+                        onChange={() => setBarcodeType('DYNAMIC')}
+                        className="sr-only"
+                      />
+                      <span className="p-1.5 rounded-lg bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300 font-bold text-xs flex items-center gap-1">
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        <span>Dinamis 30s</span>
+                      </span>
+                      {allowedBarcodeEntitlement === 'STATIC' ? (
+                        <span className="flex items-center gap-1 text-[10px] font-bold text-amber-700 bg-amber-100 dark:bg-amber-950/80 dark:text-amber-300 px-2 py-0.5 rounded-full">
+                          <Lock className="h-3 w-3" /> Dikunci Admin
+                        </span>
+                      ) : (
+                        barcodeType === 'DYNAMIC' && <CheckCircle2 className="h-4 w-4 text-orange-600" />
+                      )}
+                    </div>
+                    <p className="font-black text-xs text-stone-900 dark:text-white mt-2">
+                      Barcode Dinamis (Auto-refresh 30s)
+                    </p>
+                    <p className="text-[11px] text-stone-500 dark:text-slate-400 mt-1 leading-snug">
+                      QR berganti tiap 30 detik di HP penonton. Anti-screenshot, anti-calo & pemalsuan tiket.
+                    </p>
+                  </label>
+
+                  {/* Opsi 2: Static */}
+                  <label className={`relative flex flex-col p-3.5 rounded-2xl border-2 transition-all cursor-pointer ${
+                    barcodeType === 'STATIC' 
+                      ? 'border-orange-500 bg-orange-50/50 dark:bg-orange-950/20 shadow-sm' 
+                      : 'border-stone-200 dark:border-white/10 hover:border-stone-300 bg-stone-50/50 dark:bg-white/5'
+                  } ${allowedBarcodeEntitlement === 'DYNAMIC' ? 'opacity-50 cursor-not-allowed pointer-events-none bg-stone-100 dark:bg-stone-900/50' : ''}`}>
+                    <div className="flex items-start justify-between">
+                      <input
+                        type="radio"
+                        name="eventBarcodeType"
+                        value="STATIC"
+                        disabled={allowedBarcodeEntitlement === 'DYNAMIC'}
+                        checked={barcodeType === 'STATIC'}
+                        onChange={() => setBarcodeType('STATIC')}
+                        className="sr-only"
+                      />
+                      <span className="p-1.5 rounded-lg bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300 font-bold text-xs flex items-center gap-1">
+                        <QrCode className="h-3.5 w-3.5" />
+                        <span>Biasa (Statis)</span>
+                      </span>
+                      {allowedBarcodeEntitlement === 'DYNAMIC' ? (
+                        <span className="flex items-center gap-1 text-[10px] font-bold text-amber-700 bg-amber-100 dark:bg-amber-950/80 dark:text-amber-300 px-2 py-0.5 rounded-full">
+                          <Lock className="h-3 w-3" /> Dikunci Admin
+                        </span>
+                      ) : (
+                        barcodeType === 'STATIC' && <CheckCircle2 className="h-4 w-4 text-orange-600" />
+                      )}
+                    </div>
+                    <p className="font-black text-xs text-stone-900 dark:text-white mt-2">
+                      Barcode Biasa (Statis)
+                    </p>
+                    <p className="text-[11px] text-stone-500 dark:text-slate-400 mt-1 leading-snug">
+                      Kode tiket permanen standar. Cocok untuk tiket cetak fisik atau pameran umum.
+                    </p>
+                  </label>
+
+                  {/* Opsi 3: Both */}
+                  <label className={`relative flex flex-col p-3.5 rounded-2xl border-2 transition-all cursor-pointer ${
+                    barcodeType === 'BOTH' 
+                      ? 'border-orange-500 bg-orange-50/50 dark:bg-orange-950/20 shadow-sm' 
+                      : 'border-stone-200 dark:border-white/10 hover:border-stone-300 bg-stone-50/50 dark:bg-white/5'
+                  } ${(allowedBarcodeEntitlement !== 'ALL' && allowedBarcodeEntitlement !== 'BOTH') ? 'opacity-50 cursor-not-allowed pointer-events-none bg-stone-100 dark:bg-stone-900/50' : ''}`}>
+                    <div className="flex items-start justify-between">
+                      <input
+                        type="radio"
+                        name="eventBarcodeType"
+                        value="BOTH"
+                        disabled={allowedBarcodeEntitlement !== 'ALL' && allowedBarcodeEntitlement !== 'BOTH'}
+                        checked={barcodeType === 'BOTH'}
+                        onChange={() => setBarcodeType('BOTH')}
+                        className="sr-only"
+                      />
+                      <span className="p-1.5 rounded-lg bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 font-bold text-xs flex items-center gap-1">
+                        <Zap className="h-3.5 w-3.5" />
+                        <span>Keduanya (Bebas)</span>
+                      </span>
+                      {(allowedBarcodeEntitlement !== 'ALL' && allowedBarcodeEntitlement !== 'BOTH') ? (
+                        <span className="flex items-center gap-1 text-[10px] font-bold text-amber-700 bg-amber-100 dark:bg-amber-950/80 dark:text-amber-300 px-2 py-0.5 rounded-full">
+                          <Lock className="h-3 w-3" /> Dikunci Admin
+                        </span>
+                      ) : (
+                        barcodeType === 'BOTH' && <CheckCircle2 className="h-4 w-4 text-orange-600" />
+                      )}
+                    </div>
+                    <p className="font-black text-xs text-stone-900 dark:text-white mt-2">
+                      Dua-duanya (Fleksibel)
+                    </p>
+                    <p className="text-[11px] text-stone-500 dark:text-slate-400 mt-1 leading-snug">
+                      Penonton bisa memilih QR Dinamis 30s atau Statis. Scanner gate dapat membaca keduanya.
+                    </p>
+                  </label>
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                 {/* List of Ticket Categories */}
                 <div className="lg:col-span-7 space-y-3">
@@ -1773,115 +2001,165 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                   </h4>
 
                   {ticketCategories.length === 0 ? (
-                    <div className="p-6 rounded-2xl border-2 border-dashed border-neutral-300 dark:border-[#381015] bg-white/60 dark:bg-[#1a0a0d]/60 text-center space-y-3">
-                      <Ticket className="h-8 w-8 text-neutral-400 mx-auto" />
-                      <div>
-                        <p className="text-xs font-bold text-[#2c1710] dark:text-[#fff8eb]">
-                          Belum ada kategori tiket
-                        </p>
-                        <p className="text-[11px] text-neutral-500 mt-0.5">
-                          Event dimulai tanpa template bawaan. Silakan tambahkan kategori tiket sesuai kebutuhan acara Anda:
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap justify-center gap-2 pt-1">
+                    !allowCustomCategories ? (
+                      <div className="p-6 rounded-2xl border-2 border-dashed border-amber-300 dark:border-amber-900/50 bg-amber-50/40 dark:bg-amber-950/20 text-center space-y-3">
+                        <Lock className="h-8 w-8 text-amber-500 mx-auto" />
+                        <div>
+                          <p className="text-xs font-bold text-amber-900 dark:text-amber-200">
+                            Penambahan Kategori Baru Terkunci oleh Admin
+                          </p>
+                          <p className="text-[11px] text-stone-500 dark:text-slate-400 mt-0.5 max-w-md mx-auto">
+                            Paket langganan Anda menggunakan kategori tiket bawaan Organizer. Klik tombol di bawah untuk memuat kategori tiket yang telah disediakan:
+                          </p>
+                        </div>
                         <button
                           type="button"
                           onClick={() => {
                             const nowLocal = toDatetimeLocal(new Date().toISOString());
                             setTicketCategories([
-                              ...ticketCategories,
+                              {
+                                name: 'Reguler Festival',
+                                section: 'Area Utama',
+                                posture: 'BERDIRI',
+                                price: 250000,
+                                capacity: 200,
+                                perks: 'Akses festival umum',
+                                isRefundable: false,
+                                whatsIncluded: 'Akses masuk venue konser & wristband regular',
+                                saleStartAt: nowLocal,
+                                saleEndAt: startDate ? `${startDate}T${startTime || '18:00'}` : '',
+                              },
                               {
                                 name: 'VIP Seated',
-                                section: 'VIP Seated (Row 1-5)',
+                                section: 'Tribun VIP',
                                 posture: 'DUDUK',
-                                price: 1250000,
+                                price: 750000,
                                 capacity: 50,
-                                perks: 'Kursi bernomor, Snack box, Merchandise eksklusif',
+                                perks: 'Kursi bernomor & snack box',
                                 isRefundable: true,
-                                whatsIncluded: 'Jalur Fast-Track VIP, Kursi Bernomor, Exclusive Merch & Snack Box',
+                                whatsIncluded: 'Akses masuk VIP & kursi bernomor',
                                 saleStartAt: nowLocal,
                                 saleEndAt: startDate ? `${startDate}T${startTime || '18:00'}` : '',
                               },
                             ]);
                           }}
-                          className="px-3 py-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-xs font-bold text-amber-900 dark:text-amber-300 cursor-pointer"
+                          className="px-4 py-2 rounded-xl bg-gradient-to-r from-orange-600 to-red-600 hover:brightness-110 text-white text-xs font-bold shadow-md cursor-pointer inline-flex items-center gap-1.5"
                         >
-                          + Tier VIP (Kursi Duduk · Bisa Refund)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const nowLocal = toDatetimeLocal(new Date().toISOString());
-                            setTicketCategories([
-                              ...ticketCategories,
-                              {
-                                name: 'Festival Standing',
-                                section: 'Festival Front Stage',
-                                posture: 'BERDIRI',
-                                price: 450000,
-                                capacity: 100,
-                                perks: 'Standing area dekat panggung utama, wristband',
-                                isRefundable: false,
-                                whatsIncluded: 'Akses Festival Pit dekat panggung utama, wristband resmi festival',
-                                saleStartAt: nowLocal,
-                                saleEndAt: startDate ? `${startDate}T${startTime || '18:00'}` : '',
-                              },
-                            ]);
-                          }}
-                          className="px-3 py-1.5 rounded-xl border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-xs font-bold text-red-900 dark:text-red-300 cursor-pointer"
-                        >
-                          + Tier Festival (Berdiri · Non-Refund)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const nowLocal = toDatetimeLocal(new Date().toISOString());
-                            setTicketCategories([
-                              ...ticketCategories,
-                              {
-                                name: 'Presale / Early Bird',
-                                section: 'Reguler Tribun',
-                                posture: 'DUDUK',
-                                price: 250000,
-                                capacity: 50,
-                                perks: 'Harga spesial kuota terbatas',
-                                isRefundable: false,
-                                whatsIncluded: 'Akses masuk venue konser tribun, kuota early bird',
-                                saleStartAt: nowLocal,
-                                saleEndAt: startDate ? `${startDate}T${startTime || '18:00'}` : '',
-                              },
-                            ]);
-                          }}
-                          className="px-3 py-1.5 rounded-xl border border-blue-500/40 bg-blue-500/10 hover:bg-blue-500/20 text-xs font-bold text-blue-900 dark:text-blue-300 cursor-pointer"
-                        >
-                          + Tier Presale (Non-Refund)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const nowLocal = toDatetimeLocal(new Date().toISOString());
-                            setTicketCategories([
-                              ...ticketCategories,
-                              {
-                                name: 'Kategori Kustom',
-                                section: 'Area Umum',
-                                posture: 'DUDUK',
-                                price: 300000,
-                                capacity: 50,
-                                perks: 'Akses standar',
-                                isRefundable: false,
-                                whatsIncluded: 'Akses standar area venue acara',
-                                saleStartAt: nowLocal,
-                                saleEndAt: startDate ? `${startDate}T${startTime || '18:00'}` : '',
-                              },
-                            ]);
-                          }}
-                          className="px-3 py-1.5 rounded-xl border border-neutral-300 dark:border-[#45141b] bg-white dark:bg-[#200c10] hover:bg-neutral-100 text-xs font-bold cursor-pointer"
-                        >
-                          + Kustom Kosong
+                          <Check className="w-4 h-4" />
+                          <span>Gunakan Kategori Bawaan Organizer</span>
                         </button>
                       </div>
-                    </div>
+                    ) : (
+                      <div className="p-6 rounded-2xl border-2 border-dashed border-neutral-300 dark:border-[#381015] bg-white/60 dark:bg-[#1a0a0d]/60 text-center space-y-3">
+                        <Ticket className="h-8 w-8 text-neutral-400 mx-auto" />
+                        <div>
+                          <p className="text-xs font-bold text-[#2c1710] dark:text-[#fff8eb]">
+                            Belum ada kategori tiket
+                          </p>
+                          <p className="text-[11px] text-neutral-500 mt-0.5">
+                            Event dimulai tanpa template bawaan. Silakan tambahkan kategori tiket sesuai kebutuhan acara Anda:
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap justify-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nowLocal = toDatetimeLocal(new Date().toISOString());
+                              setTicketCategories([
+                                ...ticketCategories,
+                                {
+                                  name: 'VIP Seated',
+                                  section: 'VIP Seated (Row 1-5)',
+                                  posture: 'DUDUK',
+                                  price: 1250000,
+                                  capacity: 50,
+                                  perks: 'Kursi bernomor, Snack box, Merchandise eksklusif',
+                                  isRefundable: true,
+                                  whatsIncluded: 'Jalur Fast-Track VIP, Kursi Bernomor, Exclusive Merch & Snack Box',
+                                  saleStartAt: nowLocal,
+                                  saleEndAt: startDate ? `${startDate}T${startTime || '18:00'}` : '',
+                                },
+                              ]);
+                            }}
+                            className="px-3 py-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-xs font-bold text-amber-900 dark:text-amber-300 cursor-pointer"
+                          >
+                            + Tier VIP (Kursi Duduk · Bisa Refund)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nowLocal = toDatetimeLocal(new Date().toISOString());
+                              setTicketCategories([
+                                ...ticketCategories,
+                                {
+                                  name: 'Festival Standing',
+                                  section: 'Festival Front Stage',
+                                  posture: 'BERDIRI',
+                                  price: 450000,
+                                  capacity: 100,
+                                  perks: 'Standing area dekat panggung utama, wristband',
+                                  isRefundable: false,
+                                  whatsIncluded: 'Akses Festival Pit dekat panggung utama, wristband resmi festival',
+                                  saleStartAt: nowLocal,
+                                  saleEndAt: startDate ? `${startDate}T${startTime || '18:00'}` : '',
+                                },
+                              ]);
+                            }}
+                            className="px-3 py-1.5 rounded-xl border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-xs font-bold text-red-900 dark:text-red-300 cursor-pointer"
+                          >
+                            + Tier Festival (Berdiri · Non-Refund)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nowLocal = toDatetimeLocal(new Date().toISOString());
+                              setTicketCategories([
+                                ...ticketCategories,
+                                {
+                                  name: 'Presale 1 (Hemat 30%)',
+                                  section: 'General Admission',
+                                  posture: 'BERDIRI',
+                                  price: 250000,
+                                  capacity: 150,
+                                  perks: 'Harga khusus early buyer, kuota terbatas',
+                                  isRefundable: false,
+                                  whatsIncluded: 'Tiket masuk festival early bird discount',
+                                  saleStartAt: nowLocal,
+                                  saleEndAt: startDate ? `${startDate}T${startTime || '18:00'}` : '',
+                                },
+                              ]);
+                            }}
+                            className="px-3 py-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-xs font-bold text-emerald-900 dark:text-emerald-300 cursor-pointer"
+                          >
+                            + Tier Presale (Hemat 30%)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nowLocal = toDatetimeLocal(new Date().toISOString());
+                              setTicketCategories([
+                                ...ticketCategories,
+                                {
+                                  name: 'Early Bird',
+                                  section: 'General Admission',
+                                  posture: 'BERDIRI',
+                                  price: 180000,
+                                  capacity: 80,
+                                  perks: 'Akses festival tier paling awal',
+                                  isRefundable: false,
+                                  whatsIncluded: 'Tiket masuk festival tier awal',
+                                  saleStartAt: nowLocal,
+                                  saleEndAt: startDate ? `${startDate}T${startTime || '18:00'}` : '',
+                                },
+                              ]);
+                            }}
+                            className="px-3 py-1.5 rounded-xl border border-purple-500/40 bg-purple-500/10 hover:bg-purple-500/20 text-xs font-bold text-purple-900 dark:text-purple-300 cursor-pointer"
+                          >
+                            + Tier Early Bird
+                          </button>
+                        </div>
+                      </div>
+                    )
                   ) : (
                     <div className="space-y-3 max-h-[500px] overflow-y-auto pr-1">
                       {ticketCategories.map((tc, idx) => (

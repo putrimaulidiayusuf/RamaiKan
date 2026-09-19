@@ -20,8 +20,11 @@ type Subscription struct {
 	EndDate          *time.Time `gorm:"column:end_date;type:date" json:"endDate,omitempty"`
 	ContractDuration *string    `gorm:"column:contract_duration;type:varchar(50)" json:"contractDuration,omitempty"`
 	ContractFile     *string    `gorm:"column:contract_file;type:longtext" json:"contractFile,omitempty"`
-	Plan             string     `gorm:"type:enum('BASIC','PRO','ENTERPRISE');default:'BASIC';not null" json:"plan"`
-	Status           string     `gorm:"type:enum('ACTIVE','PAST_DUE','CANCELLED','EXPIRED','INACTIVE');default:'ACTIVE';not null" json:"status"`
+	Plan                  string     `gorm:"type:varchar(100);default:'BASIC';not null" json:"plan"`
+	BarcodeType           string     `gorm:"column:barcode_type;type:varchar(20);default:'ALL';not null" json:"barcodeType"`
+	AllowCustomCategories bool       `gorm:"column:allow_custom_categories;type:boolean;default:true;not null" json:"allowCustomCategories"`
+	AllowedCategories     string     `gorm:"column:allowed_categories;type:text;default:''" json:"allowedCategories"`
+	Status                string     `gorm:"type:varchar(20);default:'ACTIVE';not null" json:"status"`
 	NextBillingDate  *time.Time `gorm:"column:next_billing_date;type:date" json:"nextBillingDate,omitempty"`
 	CreatedAt        time.Time  `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
 	UpdatedAt        time.Time  `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`

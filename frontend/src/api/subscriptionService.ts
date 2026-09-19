@@ -8,13 +8,30 @@ export interface SubscriptionLimitInfo {
 }
 
 export interface EntitlementUsageResponse {
-  accountType: 'organizer' | 'vendor';
+  accountType?: 'organizer' | 'vendor';
   planId: string;
-  planName: string;
-  status: string;
-  startDate: string;
-  endDate: string;
-  isExpired: boolean;
+  planName?: string;
+  status?: string;
+  startDate?: string;
+  endDate?: string;
+  isExpired?: boolean;
+  barcodeType?: string;
+  allowCustomCategories?: boolean;
+  subscription?: {
+    id?: string;
+    barcodeType?: string;
+    allowCustomCategories?: boolean;
+    allowedCategories?: string;
+    allowedCategoriesList?: string[];
+    plan?: string;
+    status?: string;
+  };
+  planConfig?: {
+    allowedBarcodeType?: string;
+    allowCustomCategories?: boolean;
+    tier?: string;
+    name?: string;
+  };
   limits: Record<string, SubscriptionLimitInfo>;
 }
 

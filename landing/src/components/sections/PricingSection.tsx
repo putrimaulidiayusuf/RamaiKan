@@ -9,6 +9,20 @@ interface PricingSectionProps {
   onSelectPlan: (plan: PricingPlan, duration: DurationOption) => void;
 }
 
+interface ApiPlan {
+  id?: string;
+  tier?: string;
+  name: string;
+  tagline?: string;
+  monthlyPrice?: number;
+  priceMonthly?: number;
+  attendeeLimit?: number;
+  boothLimit?: number;
+  staffLimit?: number;
+  productLimit?: number;
+  features?: string[];
+}
+
 export default function PricingSection({ onSelectPlan }: PricingSectionProps) {
   const [accountType, setAccountType] = useState<AccountType>('organizer');
   const [selectedDuration, setSelectedDuration] = useState<DurationOption>(DURATION_OPTIONS[1]); // Default 6 bulan
@@ -25,8 +39,8 @@ export default function PricingSection({ onSelectPlan }: PricingSectionProps) {
         if (data?.data) {
           // If returned as object with ORGANIZER / VENDOR arrays
           if (data.data.ORGANIZER && Array.isArray(data.data.ORGANIZER)) {
-            const mappedOrg: PricingPlan[] = data.data.ORGANIZER.map((p: any) => ({
-              id: p.tier?.toLowerCase() || p.id,
+            const mappedOrg: PricingPlan[] = data.data.ORGANIZER.map((p: ApiPlan) => ({
+              id: p.tier?.toLowerCase() || p.id || '',
               accountType: 'organizer',
               name: p.name,
               tagline: p.tagline || '',
@@ -42,8 +56,8 @@ export default function PricingSection({ onSelectPlan }: PricingSectionProps) {
             if (mappedOrg.length > 0) setOrgPlans(mappedOrg);
           }
           if (data.data.VENDOR && Array.isArray(data.data.VENDOR)) {
-            const mappedVen: PricingPlan[] = data.data.VENDOR.map((p: any) => ({
-              id: p.tier?.toLowerCase() || p.id,
+            const mappedVen: PricingPlan[] = data.data.VENDOR.map((p: ApiPlan) => ({
+              id: p.tier?.toLowerCase() || p.id || '',
               accountType: 'vendor',
               name: p.name,
               tagline: p.tagline || '',
@@ -59,7 +73,7 @@ export default function PricingSection({ onSelectPlan }: PricingSectionProps) {
             if (mappedVen.length > 0) setVendorPlans(mappedVen);
           }
         }
-      } catch (err) {
+      } catch {
         // Graceful fallback to static definitions
       }
     };
