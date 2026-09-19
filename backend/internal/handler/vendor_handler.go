@@ -139,6 +139,23 @@ func (h *VendorHandler) ListOrganizerVendors(c *gin.Context) {
 	})
 }
 
+// DELETE /organizer/vendors/:vendorId
+func (h *VendorHandler) DeleteOrganizerVendor(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	vendorID := c.Param("vendorId")
+
+	if err := h.vendorSvc.DeleteOrganizerVendor(userID, vendorID); err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "Vendor berhasil dihapus dari daftar organizer.",
+	})
+}
+
 // POST /booth-transactions
 func (h *VendorHandler) ProcessBoothPayment(c *gin.Context) {
 	userIDVal, _ := c.Get("userId")
@@ -939,7 +956,9 @@ func (h *VendorHandler) AssignProductToBooth(c *gin.Context) {
 		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
 		return
 	}
-	req.BoothID = boothID
+	if req.BoothID == "" {
+		req.BoothID = boothID
+	}
 
 	product, err := h.vendorSvc.AssignProductToBooth(userID, &req)
 	if err != nil {

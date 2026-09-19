@@ -184,9 +184,11 @@ func (r *gateRepository) CreateAuditLog(auditLog *model.AuditLog) error {
 func (r *gateRepository) FindGatesByTenantID(tenantID string) ([]model.Gate, error) {
 	var gates []model.Gate
 	err := r.db.Table("gates").
-		Joins("JOIN venues ON venues.id = gates.venue_id").
-		Where("venues.tenant_id = ?", tenantID).
-		Order("gates.created_at ASC").
+		Select("DISTINCT gates.*").
+		Joins("LEFT JOIN events ON events.id = gates.event_id").
+		Joins("LEFT JOIN venues ON venues.id = gates.venue_id").
+		Where("events.tenant_id = ? OR venues.tenant_id = ?", tenantID, tenantID).
+		Order("gates.created_at DESC").
 		Find(&gates).Error
 	return gates, err
 }
@@ -194,9 +196,9 @@ func (r *gateRepository) FindGatesByTenantID(tenantID string) ([]model.Gate, err
 func (r *gateRepository) FindGateLogsByUserID(userID string, limit int) ([]model.GateLog, error) {
 	var logs []model.GateLog
 	if limit <= 0 {
-		limit = 20
+		limit = 50
 	}
-	err := r.db.Where("user_id = ?", userID).Order("scanned_at DESC").Limit(limit).Find(&logs).Error
+	err := r.db.Preload("Ticket").Preload("Gate").Where("user_id = ?", userID).Order("scanned_at DESC").Limit(limit).Find(&logs).Error
 	return logs, err
 }
 

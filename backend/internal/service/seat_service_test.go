@@ -23,6 +23,11 @@ func (m *MockSeatMapRepository) Create(seatMap *model.SeatMap) error {
 	return nil
 }
 
+func (m *MockSeatMapRepository) Update(seatMap *model.SeatMap) error {
+	m.seatMaps[seatMap.ID] = seatMap
+	return nil
+}
+
 func (m *MockSeatMapRepository) FindByID(id string) (*model.SeatMap, error) {
 	return m.seatMaps[id], nil
 }

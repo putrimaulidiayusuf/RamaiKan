@@ -123,4 +123,31 @@ class SyncService {
   Future<List<Map<String, dynamic>>> getLocalScanHistory() async {
     return await _dbHelper.getAllScanLogs(limit: 100);
   }
+
+  Future<void> saveOnlineScanToHistory({
+    required String ticketCode,
+    required String gateId,
+    required String deviceId,
+    required String staffId,
+    required String eventId,
+    required String result,
+    String? errorReason,
+  }) async {
+    final now = DateTime.now();
+    final scanId = 'scan_online_${now.millisecondsSinceEpoch}_${ticketCode.hashCode.abs()}';
+
+    await _dbHelper.insertScanLog({
+      'scan_id': scanId,
+      'ticket_id': scanId,
+      'ticket_code': ticketCode,
+      'event_id': eventId,
+      'gate_id': gateId,
+      'device_id': deviceId,
+      'staff_id': staffId,
+      'result': result,
+      'scanned_at': now.toIso8601String(),
+      'sync_status': AppConstants.syncStatusSynced,
+      'error_reason': errorReason,
+    });
+  }
 }

@@ -1,0 +1,224 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  /* Light Mode (Warm Ivory Cream, Obsidian Stone, Radiant Coral) */
+  --bg-main: #FFFDF9;
+  --bg-surface: rgba(255, 253, 248, 0.88);
+  --bg-card: rgba(255, 255, 255, 0.9);
+  --text-main: #1C1917;
+  --text-muted: #57534E;
+  --text-subtle: #78716C;
+  --border-glass: rgba(235, 220, 196, 0.85);
+  --border-glass-hover: rgba(236, 91, 19, 0.45);
+  --coral-glow: rgba(236, 91, 19, 0.22);
+  --crimson-glow: rgba(220, 38, 38, 0.18);
+  --grid-color: rgba(185, 28, 28, 0.045);
+  --panel-bg: rgba(255, 255, 255, 0.85);
+  --panel-border: rgba(235, 220, 196, 0.85);
+  --panel-shadow: 0 20px 45px rgba(220, 38, 38, 0.05), 0 4px 16px rgba(0, 0, 0, 0.03);
+  --pill-bg: rgba(255, 255, 255, 0.8);
+  --pill-border: rgba(235, 220, 196, 0.9);
+  color-scheme: light;
+}
+
+.dark {
+  /* Dark Mode (Obsidian Cherry Dark, Radiant Coral Glow) */
+  --bg-main: #080304;
+  --bg-surface: rgba(26, 10, 13, 0.72);
+  --bg-card: rgba(34, 13, 18, 0.65);
+  --text-main: #F8FAFC;
+  --text-muted: #94A3B8;
+  --text-subtle: #64748B;
+  --border-glass: rgba(255, 255, 255, 0.08);
+  --border-glass-hover: rgba(236, 91, 19, 0.35);
+  --coral-glow: rgba(236, 91, 19, 0.4);
+  --crimson-glow: rgba(220, 38, 38, 0.35);
+  --grid-color: rgba(255, 255, 255, 0.04);
+  --panel-bg: rgba(24, 9, 13, 0.75);
+  --panel-border: rgba(255, 255, 255, 0.08);
+  --panel-shadow: 0 20px 50px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  --pill-bg: rgba(255, 255, 255, 0.06);
+  --pill-border: rgba(255, 255, 255, 0.12);
+  color-scheme: dark;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+html, body {
+  background-color: var(--bg-main);
+  color: var(--text-main);
+  font-family: var(--font-jakarta), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  overflow-x: hidden;
+  transition: background-color 0.3s ease, color 0.3s ease;
+}
+
+::selection {
+  background: #EC5B13;
+  color: #ffffff;
+}
+
+/* Frosted Glass Utilities */
+.glass-panel {
+  background: var(--panel-bg);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--panel-border);
+  box-shadow: var(--panel-shadow);
+  transition: background-color 0.3s ease, border-color 0.3s ease, box-shadow 0.3s ease;
+}
+
+.glass-panel-hover {
+  transition: all 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.glass-panel-hover:hover {
+  border-color: var(--border-glass-hover);
+  transform: translateY(-2px);
+}
+
+.glass-pill {
+  background: var(--pill-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--pill-border);
+  transition: background-color 0.3s ease, border-color 0.3s ease;
+}
+
+/* Ambient Popcorn Grid Background */
+.bg-grid-pattern {
+  background-size: 32px 32px;
+  background-image: 
+    linear-gradient(to right, var(--grid-color) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--grid-color) 1px, transparent 1px);
+}
+
+/* Coral Gradient Text */
+.text-gradient-coral {
+  background: linear-gradient(135deg, #EC5B13 0%, #EA580C 30%, #DC2626 70%, #B91C1C 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.dark .text-gradient-coral {
+  background: linear-gradient(135deg, #ffffff 0%, #fed7aa 40%, #EC5B13 80%, #DC2626 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.text-gradient-amber {
+  background: linear-gradient(135deg, #B45309 0%, #D97706 40%, #F59E0B 80%, #FBBF24 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.dark .text-gradient-amber {
+  background: linear-gradient(135deg, #FFFBEB 0%, #FDE68A 40%, #F59E0B 80%, #D97706 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.text-gradient-silver {
+  background: linear-gradient(180deg, #1C1917 0%, #475569 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.dark .text-gradient-silver {
+  background: linear-gradient(180deg, #FFFFFF 0%, #CBD5E1 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+/* Ambient Radial Mesh */
+.ambient-glow {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(120px);
+  pointer-events: none;
+  transition: opacity 0.4s ease;
+}
+
+:root:not(.dark) .ambient-glow {
+  opacity: 0.18;
+  mix-blend-mode: multiply;
+}
+
+.dark .ambient-glow {
+  opacity: 0.45;
+  mix-blend-mode: screen;
+}
+
+/* Custom Scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+}
+
+:root:not(.dark) ::-webkit-scrollbar-track {
+  background: #FFFDF9;
+}
+
+.dark ::-webkit-scrollbar-track {
+  background: #080304;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(236, 91, 19, 0.3);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(236, 91, 19, 0.6);
+}
+
+/* Keyframe Animations */
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-12px) rotate(0.8deg);
+  }
+}
+
+@keyframes pulseSubtle {
+  0%, 100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.65;
+  }
+}
+
+@keyframes holographicShimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.animate-float-slow {
+  animation: floatSlow 8s ease-in-out infinite;
+}
+
+.animate-pulse-subtle {
+  animation: pulseSubtle 4s ease-in-out infinite;
+}
+
+.holographic-sheen {
+  background: linear-gradient(
+    115deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.08) 35%,
+    rgba(236, 91, 19, 0.25) 50%,
+    rgba(255, 255, 255, 0.12) 65%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+  animation: holographicShimmer 6s linear infinite;
+}

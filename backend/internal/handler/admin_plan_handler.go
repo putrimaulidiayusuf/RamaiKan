@@ -114,7 +114,7 @@ func (h *AdminPlanHandler) CreatePlan(c *gin.Context) {
 
 	existing, _ := h.planRepo.GetPlanByCode(code)
 	if existing != nil {
-		h.respondError(c, http.StatusConflict, "CODE_EXISTS", "Plan code already exists")
+		h.respondError(c, http.StatusConflict, "CODE_EXISTS", fmt.Sprintf("Kode paket '%s' sudah digunakan oleh paket aktif lain. Silakan gunakan kode unik yang berbeda.", code))
 		return
 	}
 
@@ -176,8 +176,21 @@ func (h *AdminPlanHandler) CreatePlan(c *gin.Context) {
 	}
 
 	if err := h.planRepo.CreatePlan(&plan); err != nil {
+		if strings.Contains(err.Error(), "1062") || strings.Contains(err.Error(), "Duplicate") {
+			h.respondError(c, http.StatusConflict, "CODE_EXISTS", fmt.Sprintf("Kode paket '%s' sudah terdaftar. Silakan gunakan kode unik yang berbeda.", code))
+			return
+		}
 		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
+	}
+
+	if plan.Code != "" {
+		if allowedCategories != "" {
+			_ = h.planRepo.SyncPlanAllowedCategories(plan.Code, allowedCategories)
+		}
+		if allowedBarcodeType != "" {
+			_ = h.planRepo.SyncPlanBarcodeType(plan.Code, allowedBarcodeType)
+		}
 	}
 
 	c.JSON(http.StatusCreated, gin.H{
@@ -221,8 +234,12 @@ func (h *AdminPlanHandler) UpdatePlan(c *gin.Context) {
 	}
 
 	if bt, ok := req["allowedBarcodeType"]; ok {
-		req["allowed_barcode_type"] = strings.ToUpper(strings.TrimSpace(fmt.Sprint(bt)))
+		newBt := strings.ToUpper(strings.TrimSpace(fmt.Sprint(bt)))
+		req["allowed_barcode_type"] = newBt
 		delete(req, "allowedBarcodeType")
+		if plan.Code != "" {
+			_ = h.planRepo.SyncPlanBarcodeType(plan.Code, newBt)
+		}
 	}
 
 	if acc, ok := req["allowCustomCategories"]; ok {
@@ -231,6 +248,7 @@ func (h *AdminPlanHandler) UpdatePlan(c *gin.Context) {
 	}
 
 	if catsRaw, ok := req["allowedCategories"]; ok {
+		var newCats string
 		if catsSlice, ok := catsRaw.([]interface{}); ok {
 			var strList []string
 			for _, item := range catsSlice {
@@ -238,11 +256,16 @@ func (h *AdminPlanHandler) UpdatePlan(c *gin.Context) {
 					strList = append(strList, strings.TrimSpace(s))
 				}
 			}
-			req["allowed_categories"] = strings.Join(strList, ",")
+			newCats = strings.Join(strList, ",")
+			req["allowed_categories"] = newCats
 		} else if catsStr, ok := catsRaw.(string); ok {
+			newCats = catsStr
 			req["allowed_categories"] = catsStr
 		}
 		delete(req, "allowedCategories")
+		if plan.Code != "" {
+			_ = h.planRepo.SyncPlanAllowedCategories(plan.Code, newCats)
+		}
 	}
 
 	if err := h.planRepo.UpdatePlan(id, req); err != nil {

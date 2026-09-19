@@ -5,7 +5,7 @@ export const TermsPage = () => {
   return (
     <div className="mx-auto max-w-4xl space-y-8 pb-16 pt-4">
       {/* Breadcrumb & Navigation */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4 dark:border-slate-800">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4 dark:border-[#381015]">
         <Link
           to="/"
           className="inline-flex items-center space-x-2 text-sm font-medium text-slate-600 transition-colors hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-400"
@@ -14,7 +14,7 @@ export const TermsPage = () => {
           <span>Kembali ke Beranda</span>
         </Link>
         <div className="flex items-center space-x-2 text-xs font-semibold">
-          <span className="rounded-lg bg-indigo-50 px-2.5 py-1 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+          <span className="rounded-lg bg-indigo-50 px-2.5 py-1 text-indigo-700 dark:bg-[#250d11]/60 dark:text-indigo-300">
             Syarat & Ketentuan
           </span>
           <Link
@@ -55,7 +55,7 @@ export const TermsPage = () => {
       </div>
 
       {/* Main Content Sections */}
-      <div className="space-y-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs sm:p-10 dark:border-slate-800 dark:bg-slate-900">
+      <div className="space-y-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs sm:p-10 dark:border-[#381015] dark:bg-[#1a0a0d]">
         {/* Section 1 */}
         <section className="space-y-3">
           <h2 className="text-xl font-bold text-slate-900 dark:text-white">
@@ -67,7 +67,7 @@ export const TermsPage = () => {
           </p>
         </section>
 
-        <hr className="border-slate-200 dark:border-slate-800" />
+        <hr className="border-slate-200 dark:border-[#381015]" />
 
         {/* Section 2 */}
         <section className="space-y-3">
@@ -97,7 +97,7 @@ export const TermsPage = () => {
           </ul>
         </section>
 
-        <hr className="border-slate-200 dark:border-slate-800" />
+        <hr className="border-slate-200 dark:border-[#381015]" />
 
         {/* Section 3 */}
         <section className="space-y-3">
@@ -107,7 +107,7 @@ export const TermsPage = () => {
           <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
             Untuk menikmati seluruh fitur pemesanan tiket dan dompet, Anda harus membuat akun terdaftar di RamaiKan.
           </p>
-          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-600 dark:border-[#381015] dark:bg-[#200c10]/60 dark:text-slate-300">
             <p className="font-semibold text-slate-900 dark:text-white mb-1">
               Login dengan Pihak Ketiga (OAuth Google)
             </p>
@@ -120,7 +120,7 @@ export const TermsPage = () => {
           </p>
         </section>
 
-        <hr className="border-slate-200 dark:border-slate-800" />
+        <hr className="border-slate-200 dark:border-[#381015]" />
 
         {/* Section 4 */}
         <section className="space-y-3">
@@ -143,7 +143,7 @@ export const TermsPage = () => {
           </ul>
         </section>
 
-        <hr className="border-slate-200 dark:border-slate-800" />
+        <hr className="border-slate-200 dark:border-[#381015]" />
 
         {/* Section 5 */}
         <section className="space-y-3">
@@ -158,7 +158,7 @@ export const TermsPage = () => {
           </p>
         </section>
 
-        <hr className="border-slate-200 dark:border-slate-800" />
+        <hr className="border-slate-200 dark:border-[#381015]" />
 
         {/* Section 6 */}
         <section className="space-y-3">
@@ -176,7 +176,7 @@ export const TermsPage = () => {
           </ul>
         </section>
 
-        <hr className="border-slate-200 dark:border-slate-800" />
+        <hr className="border-slate-200 dark:border-[#381015]" />
 
         {/* Section 7 */}
         <section className="space-y-3">
@@ -191,7 +191,7 @@ export const TermsPage = () => {
           </p>
         </section>
 
-        <hr className="border-slate-200 dark:border-slate-800" />
+        <hr className="border-slate-200 dark:border-[#381015]" />
 
         {/* Section 8 */}
         <section className="space-y-3">
@@ -201,7 +201,7 @@ export const TermsPage = () => {
           <p className="text-sm leading-relaxed text-slate-600 dark:text-slate-300">
             Jika Anda memiliki pertanyaan seputar Ketentuan Layanan ini, silakan hubungi tim dukungan kami melalui email:
           </p>
-          <div className="flex items-center space-x-3 rounded-xl border border-indigo-100 bg-indigo-50/60 p-4 dark:border-indigo-900/40 dark:bg-indigo-950/30">
+          <div className="flex items-center space-x-3 rounded-xl border border-indigo-100 bg-indigo-50/60 p-4 dark:border-[#45141b]/40 dark:bg-[#250d11]/30">
             <Lock className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
             <div>
               <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Tim Dukungan Resmi RamaiKan</p>
@@ -212,7 +212,7 @@ export const TermsPage = () => {
       </div>
 
       {/* Quick Navigation Footer Card */}
-      <div className="flex flex-col items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 text-center sm:flex-row sm:text-left dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex flex-col items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 text-center sm:flex-row sm:text-left dark:border-[#381015] dark:bg-[#1a0a0d]">
         <div>
           <h3 className="text-sm font-bold text-slate-900 dark:text-white">
             Ingin mempelajari bagaimana kami mengelola data Anda?

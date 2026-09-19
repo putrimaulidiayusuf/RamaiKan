@@ -285,3 +285,72 @@ export const useAdminPromotions = () =>
     queryKey: ['admin-promotions'],
     queryFn: () => adminService.listPromotions(),
   });
+
+export const useApprovePromotion = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => adminService.approvePromotion(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-promotions'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-dashboard-overview'] });
+      queryClient.invalidateQueries({ queryKey: ['events'] });
+    },
+  });
+};
+
+export const useRejectPromotion = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason?: string }) =>
+      adminService.rejectPromotion(id, reason),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-promotions'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-dashboard-overview'] });
+      queryClient.invalidateQueries({ queryKey: ['events'] });
+    },
+  });
+};
+
+export const useAdminWallet = () =>
+  useQuery({
+    queryKey: ['admin-wallet'],
+    queryFn: () => adminService.getAdminWallet(),
+  });
+
+export const useAdminRevenue = (page = 1, limit = 20, category = 'ALL') =>
+  useQuery({
+    queryKey: ['admin-revenue', page, limit, category],
+    queryFn: () => adminService.listAdminRevenue(page, limit, category),
+  });
+
+export const useAdminPayouts = (page = 1, limit = 10, status = '') =>
+  useQuery({
+    queryKey: ['admin-payouts', page, limit, status],
+    queryFn: () => adminService.listPayouts(page, limit, status),
+  });
+
+export const useApprovePayout = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payoutId: string) => adminService.approvePayout(payoutId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-payouts'] });
+      queryClient.invalidateQueries({ queryKey: ['organizer-payouts'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-wallet'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-dashboard-overview'] });
+    },
+  });
+};
+
+export const useRejectPayout = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ payoutId, reason }: { payoutId: string; reason?: string }) =>
+      adminService.rejectPayout(payoutId, reason),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['admin-payouts'] });
+      queryClient.invalidateQueries({ queryKey: ['organizer-payouts'] });
+    },
+  });
+};
+

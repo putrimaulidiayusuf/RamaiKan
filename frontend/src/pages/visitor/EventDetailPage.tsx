@@ -9,7 +9,7 @@ import {
   ChevronLeft, ChevronRight,
   Sparkles, Crown, Armchair, Footprints,
   Navigation, ExternalLink,
-  Timer, Ticket, Heart, CheckCircle2, X
+  Timer, Ticket, Heart, CheckCircle2, X, Lock
 } from 'lucide-react';
 import type { CategoryColor } from '../../types';
 
@@ -103,41 +103,40 @@ export const EventDetailPage = () => {
   const [activeCategoryIndex, setActiveCategoryIndex] = useState<number>(0);
   const [activeTab, setActiveTab] = useState<'TICKETS' | 'VENUE_MAP' | 'MAPS'>('TICKETS');
 
-  // Countdown timer state
-  const [timeLeft, setTimeLeft] = useState<{ days: number; hours: number; minutes: number; seconds: number; isLive: boolean }>({
-    days: 0,
-    hours: 0,
-    minutes: 0,
-    seconds: 0,
-    isLive: true,
-  });
-
   const catList = useMemo(() => categories || [], [categories]);
+  const activeCategory = catList[activeCategoryIndex] || null;
+
+  const calcTimeLeft = (targetIso?: string | null) => {
+    if (!targetIso) return { days: 0, hours: 0, minutes: 0, seconds: 0, isLive: true };
+    const now = Date.now();
+    const target = new Date(targetIso).getTime();
+    const diff = target - now;
+    if (diff <= 0) {
+      return { days: 0, hours: 0, minutes: 0, seconds: 0, isLive: true };
+    }
+    const days = Math.floor(diff / (1000 * 60 * 60 * 24));
+    const hours = Math.floor((diff % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
+    const minutes = Math.floor((diff % (1000 * 60 * 60)) / (1000 * 60));
+    const seconds = Math.floor((diff % (1000 * 60)) / 1000);
+    return { days, hours, minutes, seconds, isLive: false };
+  };
+
+  const targetWarTime = activeCategory?.saleStartAt || event?.startAt;
+
+  // Countdown timer state initialized synchronously to avoid 1-second delay flash
+  const [timeLeft, setTimeLeft] = useState<{ days: number; hours: number; minutes: number; seconds: number; isLive: boolean }>(() =>
+    calcTimeLeft(targetWarTime)
+  );
 
   // Dynamic ticket war countdown timer
   useEffect(() => {
-    if (!event) return;
-
+    setTimeLeft(calcTimeLeft(targetWarTime));
     const timer = setInterval(() => {
-      const now = new Date().getTime();
-      const targetTime = event.startAt ? new Date(event.startAt).getTime() : now;
-      const difference = targetTime - now;
-
-      if (difference <= 0) {
-        setTimeLeft({ days: 0, hours: 0, minutes: 0, seconds: 0, isLive: true });
-      } else {
-        const days = Math.floor(difference / (1000 * 60 * 60 * 24));
-        const hours = Math.floor((difference % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
-        const minutes = Math.floor((difference % (1000 * 60 * 60)) / (1000 * 60));
-        const seconds = Math.floor((difference % (1000 * 60)) / 1000);
-        setTimeLeft({ days, hours, minutes, seconds, isLive: false });
-      }
+      setTimeLeft(calcTimeLeft(targetWarTime));
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [event]);
-
-  const activeCategory = catList[activeCategoryIndex] || null;
+  }, [targetWarTime]);
 
   const leftIndex = (activeCategoryIndex - 1 + catList.length) % (catList.length || 1);
   const rightIndex = (activeCategoryIndex + 1) % (catList.length || 1);
@@ -160,9 +159,9 @@ export const EventDetailPage = () => {
   if (isLoading || isCategoriesLoading) {
     return (
       <div className="space-y-6">
-        <div className="h-64 animate-pulse rounded-3xl bg-slate-200 dark:bg-slate-800" />
-        <div className="h-20 animate-pulse rounded-3xl bg-slate-200 dark:bg-slate-800" />
-        <div className="h-80 animate-pulse rounded-3xl bg-slate-200 dark:bg-slate-800" />
+        <div className="h-64 animate-pulse rounded-3xl bg-slate-200 dark:bg-[#200c10]" />
+        <div className="h-20 animate-pulse rounded-3xl bg-slate-200 dark:bg-[#200c10]" />
+        <div className="h-80 animate-pulse rounded-3xl bg-slate-200 dark:bg-[#200c10]" />
       </div>
     );
   }
@@ -245,9 +244,13 @@ export const EventDetailPage = () => {
               <span>{isFavorited(event.id) ? 'Tersimpan di Wishlist' : 'Tambah ke Wishlist'}</span>
             </button>
 
-            <span className="hidden sm:flex items-center space-x-1 rounded-full bg-black/40 backdrop-blur-md px-3 py-1.5 text-xs font-bold text-amber-400 border border-amber-400/30">
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>Verified Concert</span>
+            <span className={`flex items-center space-x-1.5 rounded-full backdrop-blur-md px-3 py-1.5 text-xs font-bold ${
+              event.isVerified
+                ? 'bg-emerald-600/90 text-white border border-emerald-400/60 shadow-md'
+                : 'bg-amber-500/80 text-white border border-amber-400/40'
+            }`}>
+              <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+              <span>{event.isVerified ? '🛡️ Terverifikasi Resmi' : '⚡ Belum Terverifikasi'}</span>
             </span>
           </div>
 
@@ -394,6 +397,27 @@ export const EventDetailPage = () => {
                       </span>
                     )}
 
+                    {/* Category Sale Window Status Badge */}
+                    {activeCategory.saleStartAt && new Date(activeCategory.saleStartAt).getTime() > Date.now() ? (
+                      <span className="flex items-center space-x-1 rounded-full bg-amber-500/20 text-amber-900 dark:text-amber-300 px-3 py-1 text-xs font-black border border-amber-500/40">
+                        <Lock className="h-3.5 w-3.5 text-amber-600" />
+                        <span>Terkunci (Buka: {fmtDate(activeCategory.saleStartAt)} · {fmtTime(activeCategory.saleStartAt)})</span>
+                      </span>
+                    ) : activeCategory.saleEndAt && new Date(activeCategory.saleEndAt).getTime() < Date.now() ? (
+                      <span className="flex items-center space-x-1 rounded-full bg-slate-500/20 text-slate-800 dark:text-slate-300 px-3 py-1 text-xs font-black border border-slate-500/40">
+                        <Clock className="h-3.5 w-3.5 text-slate-500" />
+                        <span>Penjualan Berakhir</span>
+                      </span>
+                    ) : activeCategory.available <= 5 ? (
+                      <span className="flex items-center space-x-1 rounded-full bg-rose-500/20 text-rose-800 dark:text-rose-300 px-3 py-1 text-xs font-black border border-rose-500/40 animate-pulse">
+                        <span>🔥 Sisa {activeCategory.available} tiket lagi! (Kuota Terbatas)</span>
+                      </span>
+                    ) : (
+                      <span className="flex items-center space-x-1 rounded-full bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 px-3 py-1 text-xs font-bold border border-emerald-500/40">
+                        <span>📦 Kuota tersedia: {activeCategory.available} tiket</span>
+                      </span>
+                    )}
+
                     <span className={`inline-flex items-center space-x-1 rounded-full px-3 py-1 text-xs font-bold ${
                       activeCategory.isRefundable
                         ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
@@ -422,6 +446,23 @@ export const EventDetailPage = () => {
                       <span className="text-xs text-slate-500 font-bold">/ tiket resmi</span>
                     </div>
 
+                    {/* Sisa Stok Badge */}
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      <div className="inline-flex items-center space-x-2 rounded-2xl bg-neutral-100/90 dark:bg-neutral-900/90 px-3.5 py-1.5 text-xs font-bold text-slate-800 dark:text-slate-200 border border-slate-200/80 dark:border-neutral-800">
+                        <span>📦 Sisa Stok:</span>
+                        <span className={`font-mono font-black text-sm ${
+                          activeCategory.available <= 0
+                            ? 'text-red-600 dark:text-red-400'
+                            : activeCategory.available <= 5
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : 'text-emerald-600 dark:text-emerald-400'
+                        }`}>
+                          {activeCategory.available}
+                        </span>
+                        <span className="text-[10px] text-slate-500 font-medium">/ {activeCategory.capacity} tiket</span>
+                      </div>
+                    </div>
+
                     <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
                       {(() => {
                         const desc = activeCategory.description;
@@ -448,17 +489,17 @@ export const EventDetailPage = () => {
 
                   {/* Perks / Benefits Grid */}
                   <div className="grid grid-cols-3 gap-2 sm:gap-3 pt-1 text-[11px]">
-                    <div className="rounded-2xl bg-white/70 dark:bg-slate-900/70 p-3 border border-white/50 dark:border-slate-800 space-y-1">
+                    <div className="rounded-2xl bg-white dark:bg-[#200c10] p-3 border border-[#ebdcc4] dark:border-[#381015] space-y-1">
                       <span className="font-bold text-slate-900 dark:text-white block">🚪 Akses Gate</span>
-                      <p className="text-slate-500 text-[10px] leading-tight">Jalur QR dynamic pass</p>
+                      <p className="text-slate-500 dark:text-[#a88d7b] text-[10px] leading-tight">Jalur QR dynamic pass</p>
                     </div>
-                    <div className="rounded-2xl bg-white/70 dark:bg-slate-900/70 p-3 border border-white/50 dark:border-slate-800 space-y-1">
+                    <div className="rounded-2xl bg-white dark:bg-[#200c10] p-3 border border-[#ebdcc4] dark:border-[#381015] space-y-1">
                       <span className="font-bold text-slate-900 dark:text-white block">👀 Sudut Stage</span>
-                      <p className="text-slate-500 text-[10px] leading-tight">Optimal pandangan panggung</p>
+                      <p className="text-slate-500 dark:text-[#a88d7b] text-[10px] leading-tight">Optimal pandangan panggung</p>
                     </div>
-                    <div className="rounded-2xl bg-white/70 dark:bg-slate-900/70 p-3 border border-white/50 dark:border-slate-800 space-y-1">
+                    <div className="rounded-2xl bg-white dark:bg-[#200c10] p-3 border border-[#ebdcc4] dark:border-[#381015] space-y-1">
                       <span className="font-bold text-slate-900 dark:text-white block">💳 Cashless</span>
-                      <p className="text-slate-500 text-[10px] leading-tight">Belanja tenant instan</p>
+                      <p className="text-slate-500 dark:text-[#a88d7b] text-[10px] leading-tight">Belanja tenant instan</p>
                     </div>
                   </div>
                 </div>
@@ -502,7 +543,7 @@ export const EventDetailPage = () => {
                 <button
                   type="button"
                   onClick={handlePrevSlide}
-                  className="absolute left-1 sm:left-4 lg:left-8 top-1/2 -translate-y-1/2 z-30 flex h-11 w-11 sm:h-14 sm:w-14 items-center justify-center rounded-full backdrop-blur-2xl bg-white/40 dark:bg-black/50 border border-white/60 dark:border-white/20 text-[#2c1710] dark:text-white shadow-2xl hover:bg-white/70 dark:hover:bg-black/70 hover:scale-110 active:scale-95 transition-all cursor-pointer"
+                  className="absolute left-1 sm:left-4 lg:left-8 top-1/2 -translate-y-1/2 z-30 flex h-11 w-11 sm:h-14 sm:w-14 items-center justify-center rounded-full backdrop-blur-2xl bg-white/40 dark:bg-[#200c10]/60 border border-white/60 dark:border-white/20 text-[#2c1710] dark:text-white shadow-2xl hover:bg-white/70 dark:hover:bg-[#2d1218] hover:scale-110 active:scale-95 transition-all cursor-pointer"
                   aria-label="Kategori Sebelumnya"
                   title="Kategori Sebelumnya"
                 >
@@ -512,7 +553,7 @@ export const EventDetailPage = () => {
                 <button
                   type="button"
                   onClick={handleNextSlide}
-                  className="absolute right-1 sm:right-4 lg:right-8 top-1/2 -translate-y-1/2 z-30 flex h-11 w-11 sm:h-14 sm:w-14 items-center justify-center rounded-full backdrop-blur-2xl bg-white/40 dark:bg-black/50 border border-white/60 dark:border-white/20 text-[#2c1710] dark:text-white shadow-2xl hover:bg-white/70 dark:hover:bg-black/70 hover:scale-110 active:scale-95 transition-all cursor-pointer"
+                  className="absolute right-1 sm:right-4 lg:right-8 top-1/2 -translate-y-1/2 z-30 flex h-11 w-11 sm:h-14 sm:w-14 items-center justify-center rounded-full backdrop-blur-2xl bg-white/40 dark:bg-[#200c10]/60 border border-white/60 dark:border-white/20 text-[#2c1710] dark:text-white shadow-2xl hover:bg-white/70 dark:hover:bg-[#2d1218] hover:scale-110 active:scale-95 transition-all cursor-pointer"
                   aria-label="Kategori Berikutnya"
                   title="Kategori Berikutnya"
                 >
@@ -560,13 +601,23 @@ export const EventDetailPage = () => {
                   Buka Dashboard Promotor →
                 </Link>
               </div>
+            ) : (event.endAt && new Date(event.endAt).getTime() < Date.now()) || event.status === 'COMPLETED' ? (
+              <div className="w-full flex items-center justify-center space-x-3 rounded-2xl bg-zinc-500/20 border border-zinc-500/40 py-4 px-6 text-sm sm:text-base font-bold text-zinc-700 dark:text-zinc-300 text-center">
+                <AlertCircle className="h-5 w-5 text-zinc-500 shrink-0" />
+                <span>Acara Telah Berakhir — Penjualan tiket dan reservasi telah ditutup</span>
+              </div>
+            ) : event.status === 'DRAFT' || event.status === 'CANCELLED' ? (
+              <div className="w-full flex items-center justify-center space-x-3 rounded-2xl bg-amber-500/20 border border-amber-500/40 py-4 px-6 text-sm sm:text-base font-bold text-amber-900 dark:text-amber-200 text-center">
+                <AlertCircle className="h-5 w-5 text-amber-500 shrink-0" />
+                <span>Acara Masih Berstatus Draft ({event.status}) — Belum dipublikasikan oleh Organizer</span>
+              </div>
             ) : !timeLeft.isLive ? (
               <div className="w-full rounded-2xl bg-amber-50/90 dark:bg-amber-950/40 border-2 border-amber-300 dark:border-amber-800/80 p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-lg">
                 <div className="flex items-center space-x-2 text-amber-900 dark:text-amber-300 font-bold text-xs sm:text-sm">
                   <Timer className="h-5 w-5 text-amber-600 animate-pulse shrink-0" />
-                  <span>Penjualan Tiket Dibuka Dalam:</span>
+                  <span>War Tiket {activeCategory ? `(${activeCategory.name})` : ''} Dibuka Dalam:</span>
                 </div>
-                <div className="flex items-center space-x-1.5 font-mono text-xs sm:text-sm font-black text-red-600 dark:text-amber-400 bg-white dark:bg-black/40 px-3 py-1.5 rounded-xl border border-amber-200 dark:border-amber-900 shadow-xs">
+                <div className="flex items-center space-x-1.5 font-mono text-xs sm:text-sm font-black text-red-600 dark:text-amber-400 bg-white dark:bg-[#200c10] px-3 py-1.5 rounded-xl border border-amber-200 dark:border-amber-900 shadow-xs">
                   <span>{String(timeLeft.days).padStart(2, '0')}h</span>
                   <span>:</span>
                   <span>{String(timeLeft.hours).padStart(2, '0')}j</span>
@@ -575,6 +626,16 @@ export const EventDetailPage = () => {
                   <span>:</span>
                   <span className="text-red-600">{String(timeLeft.seconds).padStart(2, '0')}d</span>
                 </div>
+              </div>
+            ) : activeCategory && activeCategory.saleEndAt && new Date(activeCategory.saleEndAt).getTime() < Date.now() ? (
+              <div className="w-full flex items-center justify-center space-x-3 rounded-2xl bg-zinc-500/20 border border-zinc-500/40 py-4 px-6 text-sm sm:text-base font-bold text-zinc-700 dark:text-zinc-300 text-center">
+                <Clock className="h-5 w-5 text-zinc-500 shrink-0" />
+                <span>Penjualan Tiket Kategori {activeCategory.name} Telah Berakhir</span>
+              </div>
+            ) : activeCategory && activeCategory.available <= 0 ? (
+              <div className="w-full flex items-center justify-center space-x-3 rounded-2xl bg-red-500/20 border border-red-500/40 py-4 px-6 text-sm sm:text-base font-bold text-red-800 dark:text-red-300 text-center">
+                <AlertCircle className="h-5 w-5 text-red-500 shrink-0" />
+                <span>Tiket Kategori {activeCategory.name} Telah Habis (Sold Out)</span>
               </div>
             ) : (
               <Link
@@ -751,7 +812,7 @@ export const EventDetailPage = () => {
                           </div>
 
                           {cat.whatsIncluded && (
-                            <p className="mt-2 text-[10px] text-neutral-500 dark:text-neutral-400 line-clamp-1 border-t border-neutral-100 dark:border-neutral-800/80 pt-1.5">
+                            <p className="mt-2 text-[10px] text-neutral-500 dark:text-neutral-400 line-clamp-1 border-t border-neutral-100 dark:border-[#381015]/80 pt-1.5">
                               🎁 {cat.whatsIncluded}
                             </p>
                           )}
