@@ -26,8 +26,34 @@ class _PaymentQrScreenState extends State<PaymentQrScreen>
   Timer? _pollTimer;
   int _pollCount = 0;
   bool _cancelled = false;
+  bool _isSimulating = false;
   late AnimationController _pulseController;
   late Animation<double> _pulseAnim;
+
+  Future<void> _simulatePayment() async {
+    if (_isSimulating) return;
+    setState(() => _isSimulating = true);
+    try {
+      final updated = await _posService.confirmPayment(_order.id);
+      _pollTimer?.cancel();
+      if (!mounted) return;
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute(
+          builder: (_) => TransactionSuccessScreen(order: updated),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Simulasi bayar gagal: $e'),
+          backgroundColor: const Color(0xFFEF4444),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isSimulating = false);
+    }
+  }
 
   @override
   void initState() {
@@ -339,7 +365,7 @@ class _PaymentQrScreenState extends State<PaymentQrScreen>
                 ],
 
                 const SizedBox(height: 20),
-                if (!isExpiredOrCancelled)
+                if (!isExpiredOrCancelled) ...[
                   Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
@@ -358,6 +384,14 @@ class _PaymentQrScreenState extends State<PaymentQrScreen>
                       ),
                     ],
                   ),
+                  const SizedBox(height: 16),
+                  RamaiKanGradientButton(
+                    text: _isSimulating ? 'Memproses Simulasi…' : '⚡ Simulasi Bayar Midtrans (Demo QRIS)',
+                    icon: Icons.bolt_rounded,
+                    isLoading: _isSimulating,
+                    onPressed: _simulatePayment,
+                  ),
+                ],
 
                 const SizedBox(height: 24),
 
