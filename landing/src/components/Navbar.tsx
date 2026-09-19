@@ -13,7 +13,7 @@ interface NavbarProps {
 export default function Navbar({ onOpenOrderModal }: NavbarProps) {
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const { theme, toggleTheme } = useTheme();
+  const { theme, toggleTheme, mounted } = useTheme();
 
   useEffect(() => {
     const handleScroll = () => {
@@ -81,13 +81,18 @@ export default function Navbar({ onOpenOrderModal }: NavbarProps) {
           <button
             onClick={toggleTheme}
             className="p-2.5 rounded-xl bg-stone-100 dark:bg-white/5 hover:bg-stone-200/70 dark:hover:bg-white/10 border border-stone-200/80 dark:border-white/10 text-stone-700 dark:text-slate-300 hover:text-stone-900 dark:hover:text-white transition-all"
-            title={theme === 'dark' ? 'Ganti ke Mode Terang (Light Mode)' : 'Ganti ke Mode Gelap (Dark Mode)'}
+            title={mounted ? (theme === 'dark' ? 'Ganti ke Mode Terang (Light Mode)' : 'Ganti ke Mode Gelap (Dark Mode)') : 'Ganti Mode Tampilan'}
             aria-label="Toggle Theme"
+            suppressHydrationWarning
           >
-            {theme === 'dark' ? (
-              <Sun className="w-4 h-4 text-amber-400 animate-spin-slow" />
+            {mounted ? (
+              theme === 'dark' ? (
+                <Sun className="w-4 h-4 text-amber-400 animate-spin-slow" />
+              ) : (
+                <Moon className="w-4 h-4 text-amber-600" />
+              )
             ) : (
-              <Moon className="w-4 h-4 text-amber-600" />
+              <Sun className="w-4 h-4 text-amber-400" />
             )}
           </button>
 
@@ -116,11 +121,16 @@ export default function Navbar({ onOpenOrderModal }: NavbarProps) {
             onClick={toggleTheme}
             className="p-2 rounded-xl bg-stone-100 dark:bg-white/5 border border-stone-200/80 dark:border-white/10 text-stone-700 dark:text-slate-300"
             aria-label="Toggle Theme"
+            suppressHydrationWarning
           >
-            {theme === 'dark' ? (
-              <Sun className="w-5 h-5 text-amber-400" />
+            {mounted ? (
+              theme === 'dark' ? (
+                <Sun className="w-5 h-5 text-amber-400" />
+              ) : (
+                <Moon className="w-5 h-5 text-amber-600" />
+              )
             ) : (
-              <Moon className="w-5 h-5 text-amber-600" />
+              <Sun className="w-5 h-5 text-amber-400" />
             )}
           </button>
 
@@ -155,11 +165,21 @@ export default function Navbar({ onOpenOrderModal }: NavbarProps) {
             <button
               onClick={toggleTheme}
               className="w-full py-2.5 px-4 rounded-xl flex items-center justify-between text-xs font-semibold text-stone-800 dark:text-slate-200 bg-stone-100 dark:bg-white/10 border border-stone-200 dark:border-white/15"
+              suppressHydrationWarning
             >
               <span>Mode Tampilan</span>
               <span className="flex items-center gap-1.5 text-orange-600 dark:text-orange-400 font-bold">
-                {theme === 'dark' ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
-                {theme === 'dark' ? 'Mode Gelap (Dark)' : 'Mode Terang (Light)'}
+                {mounted ? (
+                  <>
+                    {theme === 'dark' ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4 text-amber-600" />}
+                    {theme === 'dark' ? 'Mode Gelap (Dark)' : 'Mode Terang (Light)'}
+                  </>
+                ) : (
+                  <>
+                    <Sun className="w-4 h-4 text-amber-400" />
+                    <span>Mode Gelap (Dark)</span>
+                  </>
+                )}
               </span>
             </button>
 
