@@ -110,6 +110,27 @@ export const useCreateVenue = () => {
   });
 };
 
+export const useUpdateVenue = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: Partial<CreateVenueFormValues> }) =>
+      organizerService.updateVenue(id, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['organizer-venues'] });
+    },
+  });
+};
+
+export const useDeleteVenue = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => organizerService.deleteVenue(id),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['organizer-venues'] });
+    },
+  });
+};
+
 // Seat Maps & Seats
 export const useCreateSeatMap = () => {
   const queryClient = useQueryClient();

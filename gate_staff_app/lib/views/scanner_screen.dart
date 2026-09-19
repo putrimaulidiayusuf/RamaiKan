@@ -71,6 +71,15 @@ class _ScannerScreenState extends State<ScannerScreen> {
           gateId: gateId,
           deviceId: deviceId,
         );
+        _syncService.saveOnlineScanToHistory(
+          ticketCode: result.ticketCode.isNotEmpty ? result.ticketCode : code.trim(),
+          gateId: gateId,
+          deviceId: deviceId,
+          staffId: staffId,
+          eventId: eventId,
+          result: result.isValid ? 'SUCCESS' : 'FAILED',
+          errorReason: result.errorReason,
+        );
       } else {
         result = await _syncService.validateOffline(
           ticketCode: code.trim(),

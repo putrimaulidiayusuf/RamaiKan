@@ -1,7 +1,7 @@
 import React from 'react';
 import Link from 'next/link';
 import { Ticket, ArrowUpRight, ShieldCheck, Heart } from 'lucide-react';
-import { CONTACT_CONFIG } from '@/config/contactConfig';
+import { CONTACT_CONFIG, getWhatsAppContactUrl } from '@/config/contactConfig';
 
 export default function Footer() {
   return (
@@ -75,7 +75,12 @@ export default function Footer() {
               <li><a href="#harga" className="hover:text-stone-950 dark:hover:text-white">Paket Enterprise Festival</a></li>
               <li><a href="#harga" className="hover:text-stone-950 dark:hover:text-white">Diskon Durasi 6 & 12 Bulan</a></li>
               <li>
-                <a href="#harga" className="text-[#EC5B13] font-semibold hover:underline">
+                <a
+                  href={getWhatsAppContactUrl('Halo Admin RamaiKan, saya ingin memesan paket akun Penyelenggara Acara.')}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[#EC5B13] font-semibold hover:underline"
+                >
                   Pesan Akun via WhatsApp →
                 </a>
               </li>

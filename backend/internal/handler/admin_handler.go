@@ -1008,16 +1008,14 @@ func (h *AdminHandler) DeleteVenue(c *gin.Context) {
 		return
 	}
 
-	// Check if ANY events reference this venue (even cancelled/completed) to prevent foreign key violation
-	var totalEventCount int64
-	h.db.Model(&model.Event{}).Where("venue_id = ?", id).Count(&totalEventCount)
-	if totalEventCount > 0 {
-		h.respondError(c, http.StatusBadRequest, "VENUE_HISTORICAL_USE",
-			fmt.Sprintf("Venue tidak dapat dihapus permanen karena tercatat dalam riwayat %d event. Silakan ubah status venue menjadi INACTIVE agar tidak digunakan lagi.", totalEventCount))
+	// Clean up historical references: unlink venue from past/cancelled events
+	if err := h.db.Model(&model.Event{}).Where("venue_id = ?", id).Update("venue_id", nil).Error; err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal melepaskan referensi event: "+err.Error())
 		return
 	}
 
-	// Clean up related gates and seat_maps before deleting venue
+	// Clean up related devices, gates, and seat_maps before deleting venue
+	h.db.Exec("DELETE FROM gate_devices WHERE venue_id = ?", id)
 	h.db.Exec("DELETE FROM gates WHERE venue_id = ?", id)
 	h.db.Exec("DELETE FROM seat_maps WHERE venue_id = ?", id)
 

@@ -281,6 +281,16 @@ func (m *MockTicketRepository) FindAllByUserID(userID string, page, limit int) (
 	return result, int64(len(result)), nil
 }
 
+func (m *MockTicketRepository) FindAllByOrderID(orderID string) ([]model.Ticket, error) {
+	var result []model.Ticket
+	for _, t := range m.tickets {
+		if t.OrderID == orderID {
+			result = append(result, *t)
+		}
+	}
+	return result, nil
+}
+
 func (m *MockTicketRepository) Update(ticket *model.Ticket) error {
 	m.tickets[ticket.ID] = ticket
 	return nil
