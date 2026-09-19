@@ -9,7 +9,7 @@ import {
   ChevronLeft, ChevronRight,
   Sparkles, Crown, Armchair, Footprints,
   Navigation, ExternalLink,
-  Timer, Ticket, Heart, CheckCircle2, X
+  Timer, Ticket, Heart, CheckCircle2, X, Lock
 } from 'lucide-react';
 import type { CategoryColor } from '../../types';
 
@@ -244,13 +244,13 @@ export const EventDetailPage = () => {
               <span>{isFavorited(event.id) ? 'Tersimpan di Wishlist' : 'Tambah ke Wishlist'}</span>
             </button>
 
-            <span className={`hidden sm:flex items-center space-x-1 rounded-full backdrop-blur-md px-3 py-1.5 text-xs font-bold ${
+            <span className={`flex items-center space-x-1.5 rounded-full backdrop-blur-md px-3 py-1.5 text-xs font-bold ${
               event.isVerified
-                ? 'bg-emerald-500/30 text-emerald-300 border border-emerald-400/40'
-                : 'bg-amber-500/30 text-amber-300 border border-amber-400/40'
+                ? 'bg-emerald-600/90 text-white border border-emerald-400/60 shadow-md'
+                : 'bg-amber-500/80 text-white border border-amber-400/40'
             }`}>
-              <Sparkles className="h-3.5 w-3.5" />
-              <span>{event.isVerified ? '🛡️ Terverifikasi Resmi' : '⚡ Belum Terverifikasi Admin'}</span>
+              <Sparkles className="h-3.5 w-3.5 text-amber-300" />
+              <span>{event.isVerified ? '🛡️ Terverifikasi Resmi' : '⚡ Belum Terverifikasi'}</span>
             </span>
           </div>
 
@@ -397,6 +397,27 @@ export const EventDetailPage = () => {
                       </span>
                     )}
 
+                    {/* Category Sale Window Status Badge */}
+                    {activeCategory.saleStartAt && new Date(activeCategory.saleStartAt).getTime() > Date.now() ? (
+                      <span className="flex items-center space-x-1 rounded-full bg-amber-500/20 text-amber-900 dark:text-amber-300 px-3 py-1 text-xs font-black border border-amber-500/40">
+                        <Lock className="h-3.5 w-3.5 text-amber-600" />
+                        <span>Terkunci (Buka: {fmtDate(activeCategory.saleStartAt)} · {fmtTime(activeCategory.saleStartAt)})</span>
+                      </span>
+                    ) : activeCategory.saleEndAt && new Date(activeCategory.saleEndAt).getTime() < Date.now() ? (
+                      <span className="flex items-center space-x-1 rounded-full bg-slate-500/20 text-slate-800 dark:text-slate-300 px-3 py-1 text-xs font-black border border-slate-500/40">
+                        <Clock className="h-3.5 w-3.5 text-slate-500" />
+                        <span>Penjualan Berakhir</span>
+                      </span>
+                    ) : activeCategory.available <= 5 ? (
+                      <span className="flex items-center space-x-1 rounded-full bg-rose-500/20 text-rose-800 dark:text-rose-300 px-3 py-1 text-xs font-black border border-rose-500/40 animate-pulse">
+                        <span>🔥 Sisa {activeCategory.available} tiket lagi! (Kuota Terbatas)</span>
+                      </span>
+                    ) : (
+                      <span className="flex items-center space-x-1 rounded-full bg-emerald-500/20 text-emerald-800 dark:text-emerald-300 px-3 py-1 text-xs font-bold border border-emerald-500/40">
+                        <span>📦 Kuota tersedia: {activeCategory.available} tiket</span>
+                      </span>
+                    )}
+
                     <span className={`inline-flex items-center space-x-1 rounded-full px-3 py-1 text-xs font-bold ${
                       activeCategory.isRefundable
                         ? 'bg-emerald-100 text-emerald-800 border border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
@@ -423,6 +444,23 @@ export const EventDetailPage = () => {
                         {formatCurrency(activeCategory.price)}
                       </span>
                       <span className="text-xs text-slate-500 font-bold">/ tiket resmi</span>
+                    </div>
+
+                    {/* Sisa Stok Badge */}
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      <div className="inline-flex items-center space-x-2 rounded-2xl bg-neutral-100/90 dark:bg-neutral-900/90 px-3.5 py-1.5 text-xs font-bold text-slate-800 dark:text-slate-200 border border-slate-200/80 dark:border-neutral-800">
+                        <span>📦 Sisa Stok:</span>
+                        <span className={`font-mono font-black text-sm ${
+                          activeCategory.available <= 0
+                            ? 'text-red-600 dark:text-red-400'
+                            : activeCategory.available <= 5
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : 'text-emerald-600 dark:text-emerald-400'
+                        }`}>
+                          {activeCategory.available}
+                        </span>
+                        <span className="text-[10px] text-slate-500 font-medium">/ {activeCategory.capacity} tiket</span>
+                      </div>
                     </div>
 
                     <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
@@ -563,11 +601,21 @@ export const EventDetailPage = () => {
                   Buka Dashboard Promotor →
                 </Link>
               </div>
+            ) : (event.endAt && new Date(event.endAt).getTime() < Date.now()) || event.status === 'COMPLETED' ? (
+              <div className="w-full flex items-center justify-center space-x-3 rounded-2xl bg-zinc-500/20 border border-zinc-500/40 py-4 px-6 text-sm sm:text-base font-bold text-zinc-700 dark:text-zinc-300 text-center">
+                <AlertCircle className="h-5 w-5 text-zinc-500 shrink-0" />
+                <span>Acara Telah Berakhir — Penjualan tiket dan reservasi telah ditutup</span>
+              </div>
+            ) : event.status === 'DRAFT' || event.status === 'CANCELLED' ? (
+              <div className="w-full flex items-center justify-center space-x-3 rounded-2xl bg-amber-500/20 border border-amber-500/40 py-4 px-6 text-sm sm:text-base font-bold text-amber-900 dark:text-amber-200 text-center">
+                <AlertCircle className="h-5 w-5 text-amber-500 shrink-0" />
+                <span>Acara Masih Berstatus Draft ({event.status}) — Belum dipublikasikan oleh Organizer</span>
+              </div>
             ) : !timeLeft.isLive ? (
               <div className="w-full rounded-2xl bg-amber-50/90 dark:bg-amber-950/40 border-2 border-amber-300 dark:border-amber-800/80 p-4 sm:p-5 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-lg">
                 <div className="flex items-center space-x-2 text-amber-900 dark:text-amber-300 font-bold text-xs sm:text-sm">
                   <Timer className="h-5 w-5 text-amber-600 animate-pulse shrink-0" />
-                  <span>Penjualan Tiket Dibuka Dalam:</span>
+                  <span>War Tiket {activeCategory ? `(${activeCategory.name})` : ''} Dibuka Dalam:</span>
                 </div>
                 <div className="flex items-center space-x-1.5 font-mono text-xs sm:text-sm font-black text-red-600 dark:text-amber-400 bg-white dark:bg-[#200c10] px-3 py-1.5 rounded-xl border border-amber-200 dark:border-amber-900 shadow-xs">
                   <span>{String(timeLeft.days).padStart(2, '0')}h</span>
@@ -579,15 +627,15 @@ export const EventDetailPage = () => {
                   <span className="text-red-600">{String(timeLeft.seconds).padStart(2, '0')}d</span>
                 </div>
               </div>
-            ) : (event.endAt && new Date(event.endAt).getTime() < Date.now()) || event.status === 'COMPLETED' ? (
+            ) : activeCategory && activeCategory.saleEndAt && new Date(activeCategory.saleEndAt).getTime() < Date.now() ? (
               <div className="w-full flex items-center justify-center space-x-3 rounded-2xl bg-zinc-500/20 border border-zinc-500/40 py-4 px-6 text-sm sm:text-base font-bold text-zinc-700 dark:text-zinc-300 text-center">
-                <AlertCircle className="h-5 w-5 text-zinc-500 shrink-0" />
-                <span>Acara Telah Berakhir — Penjualan tiket dan reservasi telah ditutup</span>
+                <Clock className="h-5 w-5 text-zinc-500 shrink-0" />
+                <span>Penjualan Tiket Kategori {activeCategory.name} Telah Berakhir</span>
               </div>
-            ) : event.status !== 'PUBLISHED' ? (
-              <div className="w-full flex items-center justify-center space-x-3 rounded-2xl bg-amber-500/20 border border-amber-500/40 py-4 px-6 text-sm sm:text-base font-bold text-amber-900 dark:text-amber-200 text-center">
-                <AlertCircle className="h-5 w-5 text-amber-500 shrink-0" />
-                <span>Acara Belum Terverifikasi ({event.status}) — Penjualan tiket dibuka setelah kurasi admin</span>
+            ) : activeCategory && activeCategory.available <= 0 ? (
+              <div className="w-full flex items-center justify-center space-x-3 rounded-2xl bg-red-500/20 border border-red-500/40 py-4 px-6 text-sm sm:text-base font-bold text-red-800 dark:text-red-300 text-center">
+                <AlertCircle className="h-5 w-5 text-red-500 shrink-0" />
+                <span>Tiket Kategori {activeCategory.name} Telah Habis (Sold Out)</span>
               </div>
             ) : (
               <Link
