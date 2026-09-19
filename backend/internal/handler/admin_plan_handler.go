@@ -184,6 +184,15 @@ func (h *AdminPlanHandler) CreatePlan(c *gin.Context) {
 		return
 	}
 
+	if plan.Code != "" {
+		if allowedCategories != "" {
+			_ = h.planRepo.SyncPlanAllowedCategories(plan.Code, allowedCategories)
+		}
+		if allowedBarcodeType != "" {
+			_ = h.planRepo.SyncPlanBarcodeType(plan.Code, allowedBarcodeType)
+		}
+	}
+
 	c.JSON(http.StatusCreated, gin.H{
 		"success": true,
 		"data":    plan,
@@ -225,8 +234,12 @@ func (h *AdminPlanHandler) UpdatePlan(c *gin.Context) {
 	}
 
 	if bt, ok := req["allowedBarcodeType"]; ok {
-		req["allowed_barcode_type"] = strings.ToUpper(strings.TrimSpace(fmt.Sprint(bt)))
+		newBt := strings.ToUpper(strings.TrimSpace(fmt.Sprint(bt)))
+		req["allowed_barcode_type"] = newBt
 		delete(req, "allowedBarcodeType")
+		if plan.Code != "" {
+			_ = h.planRepo.SyncPlanBarcodeType(plan.Code, newBt)
+		}
 	}
 
 	if acc, ok := req["allowCustomCategories"]; ok {
@@ -235,6 +248,7 @@ func (h *AdminPlanHandler) UpdatePlan(c *gin.Context) {
 	}
 
 	if catsRaw, ok := req["allowedCategories"]; ok {
+		var newCats string
 		if catsSlice, ok := catsRaw.([]interface{}); ok {
 			var strList []string
 			for _, item := range catsSlice {
@@ -242,11 +256,16 @@ func (h *AdminPlanHandler) UpdatePlan(c *gin.Context) {
 					strList = append(strList, strings.TrimSpace(s))
 				}
 			}
-			req["allowed_categories"] = strings.Join(strList, ",")
+			newCats = strings.Join(strList, ",")
+			req["allowed_categories"] = newCats
 		} else if catsStr, ok := catsRaw.(string); ok {
+			newCats = catsStr
 			req["allowed_categories"] = catsStr
 		}
 		delete(req, "allowedCategories")
+		if plan.Code != "" {
+			_ = h.planRepo.SyncPlanAllowedCategories(plan.Code, newCats)
+		}
 	}
 
 	if err := h.planRepo.UpdatePlan(id, req); err != nil {

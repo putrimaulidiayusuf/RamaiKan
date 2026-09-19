@@ -117,7 +117,7 @@ func Load() (*Config, error) {
 // DSN returns the MariaDB/MySQL Data Source Name for GORM.
 func (c *Config) DSN() string {
 	return fmt.Sprintf(
-		"%s:%s@tcp(%s:%s)/%s?charset=utf8mb4&parseTime=True&loc=Local",
+		"%s:%s@tcp(%s:%s)/%s?charset=utf8mb4&parseTime=True&loc=Local&maxAllowedPacket=67108864",
 		c.DBUser,
 		c.DBPassword,
 		c.DBHost,
