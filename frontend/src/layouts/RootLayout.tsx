@@ -4,6 +4,7 @@ import useAuthStore from '../stores/useAuthStore';
 import useThemeStore from '../stores/useThemeStore';
 import useFavoriteStore from '../stores/useFavoriteStore';
 import FloatingNavbar from '../components/FloatingNavbar';
+import { RamaiKanChatbot } from '../components/common/RamaiKanChatbot';
 import { LogOut, User as UserIcon, Sun, Moon, Sparkles, Heart, Store, ShieldCheck, QrCode, Settings } from 'lucide-react';
 
 export const RootLayout = () => {
@@ -49,20 +50,23 @@ export const RootLayout = () => {
     <div className="relative min-h-screen flex flex-col bg-[#faf6ee] text-[#2c1710] transition-colors duration-300 dark:bg-[#140709] dark:text-[#fff8eb] overflow-x-hidden">
       {/* Interactive Dynamic Animated Popcorn Bucket & Butter Blobs */}
       <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
+        {/* Ambient Top Radial Glow spanning full viewport */}
+        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-full h-[650px] bg-[radial-gradient(ellipse_at_top,rgba(236,91,19,0.18),transparent_70%)] dark:bg-[radial-gradient(ellipse_at_top,rgba(236,91,19,0.25),transparent_70%)] pointer-events-none" />
+
         {/* Blob 1: Cinema Cherry & Scarlet Red */}
-        <div className="absolute -top-24 -left-24 h-[500px] w-[500px] rounded-full bg-gradient-to-tr from-red-600/25 via-rose-600/25 to-amber-500/20 blur-3xl animate-blob-1 dark:from-red-600/30 dark:via-rose-700/30 dark:to-amber-600/20" />
+        <div className="absolute -top-24 -left-24 h-[600px] w-[600px] rounded-full bg-gradient-to-tr from-red-600/35 via-rose-600/30 to-amber-500/25 blur-3xl animate-blob-1 dark:from-red-600/40 dark:via-rose-700/35 dark:to-amber-600/25" />
         
         {/* Blob 2: Warm Melted Butter Cream & Popcorn Ivory */}
-        <div className="absolute top-1/4 -right-28 h-[520px] w-[520px] rounded-full bg-gradient-to-br from-amber-300/30 via-yellow-400/25 to-orange-400/20 blur-3xl animate-blob-2 dark:from-amber-500/25 dark:via-yellow-600/20 dark:to-orange-700/20" />
+        <div className="absolute top-1/4 -right-28 h-[600px] w-[600px] rounded-full bg-gradient-to-br from-amber-300/35 via-yellow-400/30 to-orange-400/25 blur-3xl animate-blob-2 dark:from-amber-500/35 dark:via-yellow-600/25 dark:to-orange-700/25" />
         
         {/* Blob 3: Popcorn Box Crimson & Strawberry Popcorn */}
-        <div className="absolute bottom-20 left-1/3 h-[460px] w-[460px] rounded-full bg-gradient-to-r from-red-700/25 via-red-500/20 to-rose-400/20 blur-3xl animate-blob-3 dark:from-red-800/25 dark:via-rose-800/25 dark:to-red-950/20" />
+        <div className="absolute bottom-20 left-1/3 h-[550px] w-[550px] rounded-full bg-gradient-to-r from-red-700/30 via-red-500/25 to-rose-400/25 blur-3xl animate-blob-3 dark:from-red-800/35 dark:via-rose-800/30 dark:to-red-950/25" />
         
         {/* Blob 4: Toasted Caramel Beige & Honey Glaze */}
-        <div className="absolute -bottom-24 right-1/4 h-[500px] w-[500px] rounded-full bg-gradient-to-tl from-amber-400/25 via-orange-500/20 to-yellow-300/20 blur-3xl animate-blob-4 dark:from-amber-600/25 dark:via-orange-700/25 dark:to-red-950/25" />
+        <div className="absolute -bottom-24 right-1/4 h-[580px] w-[580px] rounded-full bg-gradient-to-tl from-amber-400/30 via-orange-500/25 to-yellow-300/25 blur-3xl animate-blob-4 dark:from-amber-600/35 dark:via-orange-700/30 dark:to-red-950/30" />
 
         {/* Ambient Warm Popcorn Grid Overlay */}
-        <div className="absolute inset-0 bg-[linear-gradient(to_right,#b91c1c0a_1px,transparent_1px),linear-gradient(to_bottom,#b91c1c0a_1px,transparent_1px)] bg-[size:32px_32px] dark:bg-[linear-gradient(to_right,#ffffff05_1px,transparent_1px),linear-gradient(to_bottom,#ffffff05_1px,transparent_1px)]" />
+        <div className="absolute inset-0 bg-[linear-gradient(to_right,#b91c1c14_1px,transparent_1px),linear-gradient(to_bottom,#b91c1c14_1px,transparent_1px)] bg-[size:32px_32px] dark:bg-[linear-gradient(to_right,#ffffff12_1px,transparent_1px),linear-gradient(to_bottom,#ffffff12_1px,transparent_1px)]" />
       </div>
 
       {/* Top Header Navbar (Hidden on Operational Portals to allow full-height edge-to-edge layout) */}
@@ -247,6 +251,9 @@ export const RootLayout = () => {
           </div>
         </footer>
       )}
+
+      {/* AI Chatbot & WhatsApp Customer Service across all roles */}
+      <RamaiKanChatbot />
     </div>
   );
 };

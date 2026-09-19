@@ -65,7 +65,7 @@ export const EVENT_SCALES = [
     title: 'Skala Besar / Komersial',
     icon: '🏟️',
     badge: 'Stadion / Hall Besar',
-    description: 'Kapasitas > 1.000 penonton atau bersifat komersial berbayar tiket massal.',
+    description: 'Kapasitas > 500 penonton atau bersifat komersial berbayar tiket massal.',
   },
   {
     id: 'SMALL' as EventScale,

@@ -55,7 +55,7 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
           bgBanner: 'bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20',
           btnBg: isMatched
             ? 'bg-gradient-to-r from-red-600 to-rose-700 hover:from-red-700 hover:to-rose-800 shadow-red-500/30 text-white'
-            : 'bg-neutral-300 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-500 cursor-not-allowed opacity-60',
+            : 'bg-neutral-300 dark:bg-[#200c10] text-neutral-500 dark:text-neutral-500 cursor-not-allowed opacity-60',
         };
       case 'warning':
         return {
@@ -64,7 +64,7 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
           bgBanner: 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20',
           btnBg: isMatched
             ? 'bg-gradient-to-r from-amber-600 to-yellow-600 hover:from-amber-700 hover:to-yellow-700 shadow-amber-500/30 text-white'
-            : 'bg-neutral-300 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-500 cursor-not-allowed opacity-60',
+            : 'bg-neutral-300 dark:bg-[#200c10] text-neutral-500 dark:text-neutral-500 cursor-not-allowed opacity-60',
         };
       case 'primary':
       default:
@@ -74,7 +74,7 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
           bgBanner: 'bg-[#ec5b13]/10 text-[#ec5b13] border-[#ec5b13]/20',
           btnBg: isMatched
             ? 'bg-gradient-to-r from-[#ec5b13] to-orange-600 hover:from-orange-600 hover:to-[#ec5b13] shadow-[#ec5b13]/30 text-white'
-            : 'bg-neutral-300 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-500 cursor-not-allowed opacity-60',
+            : 'bg-neutral-300 dark:bg-[#200c10] text-neutral-500 dark:text-neutral-500 cursor-not-allowed opacity-60',
         };
     }
   };
@@ -82,12 +82,12 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
   const styles = getVariantStyles();
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-fadeIn">
-      <div className={`relative w-full max-w-lg bg-white dark:bg-[#1a120b] rounded-2xl shadow-2xl border ${styles.border} overflow-hidden`}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#140709]/80 backdrop-blur-sm animate-fadeIn">
+      <div className={`relative w-full max-w-lg bg-white dark:bg-[#1a0a0d] rounded-2xl shadow-2xl border ${styles.border} overflow-hidden`}>
         {/* Header */}
-        <div className="flex items-start justify-between p-6 pb-4 border-b border-neutral-200 dark:border-neutral-800">
+        <div className="flex items-start justify-between p-6 pb-4 border-b border-[#ebdcc4] dark:border-[#381015]">
           <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-neutral-100 dark:bg-neutral-800/80">
+            <div className="p-2 rounded-xl bg-neutral-100 dark:bg-[#200c10]">
               {styles.icon}
             </div>
             <div>
@@ -102,7 +102,7 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
           <button
             onClick={onClose}
             disabled={isLoading}
-            className="p-1 text-neutral-400 hover:text-neutral-600 dark:hover:text-[#fff8eb] transition-colors rounded-lg"
+            className="p-1 text-neutral-400 hover:text-neutral-600 dark:hover:text-[#fff8eb] transition-colors rounded-lg cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -129,7 +129,7 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
                     {copied ? 'Tersalin!' : 'Salin'}
                   </button>
                 </div>
-                <div className="p-2.5 rounded-lg bg-black/10 dark:bg-black/30 font-mono font-bold text-xs select-all break-all border border-black/5 dark:border-white/10">
+                <div className="p-2.5 rounded-lg bg-black/10 dark:bg-[#140709] font-mono font-bold text-xs select-all break-all border border-black/5 dark:border-[#45141b]">
                   {expectedPhrase}
                 </div>
               </div>
@@ -145,7 +145,7 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
                   placeholder={expectedPhrase}
                   disabled={isLoading}
                   autoFocus
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-neutral-50 dark:bg-[#2c1710]/40 text-neutral-900 dark:text-[#fff8eb] text-sm focus:outline-none focus:ring-2 focus:ring-[#ec5b13] transition"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-[#ebdcc4] dark:border-[#45141b] bg-neutral-50 dark:bg-[#200c10] text-neutral-900 dark:text-[#fff8eb] text-sm focus:outline-none focus:ring-2 focus:ring-[#ec5b13] transition"
                 />
                 {userInput && !isMatched && (
                   <p className="text-[11px] text-red-500 dark:text-red-400">
@@ -163,12 +163,12 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
         </div>
 
         {/* Actions */}
-        <div className="flex items-center justify-end gap-3 px-6 py-4 bg-neutral-50 dark:bg-[#2c1710]/20 border-t border-neutral-200 dark:border-neutral-800">
+        <div className="flex items-center justify-end gap-3 px-6 py-4 bg-neutral-50 dark:bg-[#140709] border-t border-[#ebdcc4] dark:border-[#381015]">
           <button
             type="button"
             onClick={onClose}
             disabled={isLoading}
-            className="px-4 py-2 text-sm font-semibold rounded-xl text-neutral-600 dark:text-[#cbb59d] hover:bg-neutral-200 dark:hover:bg-neutral-800 transition"
+            className="px-4 py-2 text-sm font-semibold rounded-xl text-neutral-600 dark:text-[#cbb59d] hover:bg-neutral-200 dark:hover:bg-[#200c10] transition cursor-pointer"
           >
             Batal
           </button>
@@ -176,7 +176,7 @@ export const ConfirmActionModal: React.FC<ConfirmActionModalProps> = ({
             type="button"
             onClick={onConfirm}
             disabled={!isMatched || isLoading}
-            className={`px-5 py-2 text-sm font-bold rounded-xl shadow-md transition-all duration-200 ${styles.btnBg}`}
+            className={`px-5 py-2 text-sm font-bold rounded-xl shadow-md transition-all duration-200 cursor-pointer ${styles.btnBg}`}
           >
             {isLoading ? 'Memproses...' : confirmButtonLabel}
           </button>

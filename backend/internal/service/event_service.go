@@ -3,6 +3,7 @@ package service
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -44,6 +45,7 @@ type CreateEventRequest struct {
 	Scale               string    `json:"scale"`
 	Category            string    `json:"category"`
 	ComplianceChecklist *string   `json:"complianceChecklist"`
+	BarcodeType         string    `json:"barcodeType"`
 	StartAt             time.Time `json:"startAt" binding:"required"`
 	EndAt               time.Time `json:"endAt" binding:"required"`
 	Status              string    `json:"status" binding:"omitempty,oneof=DRAFT PENDING_REVIEW PUBLISHED"`
@@ -59,6 +61,7 @@ type UpdateEventRequest struct {
 	Scale               *string    `json:"scale"`
 	Category            *string    `json:"category"`
 	ComplianceChecklist *string    `json:"complianceChecklist"`
+	BarcodeType         *string    `json:"barcodeType"`
 	StartAt             *time.Time `json:"startAt"`
 	EndAt               *time.Time `json:"endAt"`
 	Status              *string    `json:"status" binding:"omitempty,oneof=DRAFT PENDING_REVIEW PUBLISHED CANCELLED COMPLETED"`
@@ -72,8 +75,9 @@ type SubmitPromotionRequest struct {
 type CreateTicketCategoryRequest struct {
 	Name          string     `json:"name" binding:"required"`
 	Description   *string    `json:"description"`
-	Price         float64    `json:"price" binding:"required,gte=0"`
-	Capacity      int        `json:"capacity" binding:"required,gt=0"`
+	Price         *float64   `json:"price" binding:"required,gte=0"`
+	Capacity      int        `json:"capacity"`
+	Quota         int        `json:"quota"`
 	IsRefundable  *bool      `json:"isRefundable"`
 	WhatsIncluded *string    `json:"whatsIncluded"`
 	SaleStartAt   *time.Time `json:"saleStartAt"`
@@ -84,7 +88,8 @@ type UpdateTicketCategoryRequest struct {
 	Name          *string    `json:"name"`
 	Description   *string    `json:"description"`
 	Price         *float64   `json:"price" binding:"omitempty,gte=0"`
-	Capacity      *int       `json:"capacity" binding:"omitempty,gt=0"`
+	Capacity      *int       `json:"capacity"`
+	Quota         *int       `json:"quota"`
 	IsRefundable  *bool      `json:"isRefundable"`
 	WhatsIncluded *string    `json:"whatsIncluded"`
 	SaleStartAt   *time.Time `json:"saleStartAt"`
@@ -136,6 +141,7 @@ type EventService interface {
 	// Event Review & Promotion
 	RequestEventReview(userID string, eventID string) (*model.Event, error)
 	SubmitEventPromotion(userID string, eventID string, req *SubmitPromotionRequest) (*model.Event, error)
+	SetEntitlementService(entitlementSvc EntitlementService)
 }
 
 type eventService struct {
@@ -144,6 +150,12 @@ type eventService struct {
 	eventScheduleRepo  repository.EventScheduleRepository
 	ticketCategoryRepo repository.TicketCategoryRepository
 	payoutRepo         repository.PayoutRepository
+	gateRepo           repository.GateRepository
+	entitlementSvc     EntitlementService
+}
+
+func (s *eventService) SetEntitlementService(entitlementSvc EntitlementService) {
+	s.entitlementSvc = entitlementSvc
 }
 
 // NewEventService creates a new EventService instance.
@@ -153,6 +165,7 @@ func NewEventService(
 	eventScheduleRepo repository.EventScheduleRepository,
 	ticketCategoryRepo repository.TicketCategoryRepository,
 	payoutRepo repository.PayoutRepository,
+	gateRepo repository.GateRepository,
 ) EventService {
 	return &eventService{
 		eventRepo:          eventRepo,
@@ -160,6 +173,7 @@ func NewEventService(
 		eventScheduleRepo:  eventScheduleRepo,
 		ticketCategoryRepo: ticketCategoryRepo,
 		payoutRepo:         payoutRepo,
+		gateRepo:           gateRepo,
 	}
 }
 
@@ -180,6 +194,13 @@ func (s *eventService) CreateEvent(userID string, req *CreateEventRequest) (*mod
 	org, err := s.resolveOrganizerContext(userID)
 	if err != nil {
 		return nil, err
+	}
+
+	// 0. Entitlement & Subscription Limit check
+	if s.entitlementSvc != nil {
+		if err := s.entitlementSvc.CheckOrganizerLimit(userID, "events", 1); err != nil {
+			return nil, err
+		}
 	}
 
 	// 1. Date validation
@@ -211,6 +232,23 @@ func (s *eventService) CreateEvent(userID string, req *CreateEventRequest) (*mod
 		category = req.Category
 	}
 
+	barcodeType := "DYNAMIC"
+	if req.BarcodeType != "" {
+		barcodeType = strings.ToUpper(strings.TrimSpace(req.BarcodeType))
+	}
+	if barcodeType != "STATIC" && barcodeType != "DYNAMIC" && barcodeType != "BOTH" {
+		barcodeType = "DYNAMIC"
+	}
+
+	if s.entitlementSvc != nil {
+		if err := s.entitlementSvc.CheckOrganizerAllowedCategory(userID, category); err != nil {
+			return nil, err
+		}
+		if err := s.entitlementSvc.CheckOrganizerBarcodeType(userID, barcodeType); err != nil {
+			return nil, err
+		}
+	}
+
 	event := &model.Event{
 		ID:                  uuid.New().String(),
 		TenantID:            org.TenantID,
@@ -222,6 +260,7 @@ func (s *eventService) CreateEvent(userID string, req *CreateEventRequest) (*mod
 		BannerURL:           req.BannerURL,
 		Scale:               scale,
 		Category:            category,
+		BarcodeType:         barcodeType,
 		ComplianceChecklist: req.ComplianceChecklist,
 		StartAt:             req.StartAt,
 		EndAt:               req.EndAt,
@@ -326,12 +365,24 @@ func (s *eventService) UpdateEvent(userID string, id string, req *UpdateEventReq
 	}
 
 	if req.VenueID != nil && *req.VenueID != "" {
+		exists, err := s.eventRepo.CheckVenueExists(*req.VenueID, event.TenantID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to verify venue: %w", err)
+		}
+		if !exists {
+			return nil, ErrVenueNotFound
+		}
 		event.VenueID = *req.VenueID
 	}
 	if req.Scale != nil && *req.Scale != "" {
 		event.Scale = *req.Scale
 	}
 	if req.Category != nil && *req.Category != "" {
+		if s.entitlementSvc != nil {
+			if err := s.entitlementSvc.CheckOrganizerAllowedCategory(userID, *req.Category); err != nil {
+				return nil, err
+			}
+		}
 		event.Category = *req.Category
 	}
 	if req.ComplianceChecklist != nil {
@@ -341,9 +392,31 @@ func (s *eventService) UpdateEvent(userID string, id string, req *UpdateEventReq
 	if req.Status != nil {
 		switch *req.Status {
 		case model.EventStatusDraft, model.EventStatusPendingReview, model.EventStatusPublished, model.EventStatusCancelled, model.EventStatusCompleted:
+			if *req.Status == model.EventStatusPendingReview {
+				pendingReviewStr := `["PENDING_REVIEW"]`
+				event.AdminReviewChecklist = &pendingReviewStr
+			}
+			if event.Status == model.EventStatusPendingReview && *req.Status == model.EventStatusPublished {
+				if event.AdminReviewChecklist == nil || *event.AdminReviewChecklist == "" || *event.AdminReviewChecklist == "[]" {
+					pendingReviewStr := `["PENDING_REVIEW"]`
+					event.AdminReviewChecklist = &pendingReviewStr
+				}
+			}
 			event.Status = *req.Status
 		default:
 			return nil, ErrInvalidStatus
+		}
+	}
+
+	if req.BarcodeType != nil && *req.BarcodeType != "" {
+		bt := strings.ToUpper(strings.TrimSpace(*req.BarcodeType))
+		if bt == "STATIC" || bt == "DYNAMIC" || bt == "BOTH" {
+			if s.entitlementSvc != nil {
+				if err := s.entitlementSvc.CheckOrganizerBarcodeType(userID, bt); err != nil {
+					return nil, err
+				}
+			}
+			event.BarcodeType = bt
 		}
 	}
 
@@ -500,14 +573,54 @@ func (s *eventService) CreateTicketCategory(userID string, eventID string, req *
 		isRefundable = *req.IsRefundable
 	}
 
+	capacity := req.Capacity
+	if capacity <= 0 && req.Quota > 0 {
+		capacity = req.Quota
+	}
+	if capacity <= 0 {
+		capacity = 100
+	}
+
+	if s.entitlementSvc != nil {
+		existingCats, _ := s.ticketCategoryRepo.FindByEventID(eventID)
+		totalCap := capacity
+		for _, c := range existingCats {
+			totalCap += c.Capacity
+		}
+		if err := s.entitlementSvc.CheckAttendeeLimit(userID, totalCap); err != nil {
+			return nil, err
+		}
+	}
+
+	// Validate against venue capacity if event has a venue
+	org, _ := s.resolveOrganizerContext(userID)
+	if org != nil {
+		ev, _ := s.eventRepo.FindByID(eventID, org.TenantID)
+		if ev != nil && ev.Venue != nil && ev.Venue.Capacity > 0 {
+			existingCats, _ := s.ticketCategoryRepo.FindByEventID(eventID)
+			totalCap := capacity
+			for _, c := range existingCats {
+				totalCap += c.Capacity
+			}
+			if totalCap > ev.Venue.Capacity {
+				return nil, fmt.Errorf("total kuota tiket (%d) melebihi kapasitas venue %s (%d pax)", totalCap, ev.Venue.Name, ev.Venue.Capacity)
+			}
+		}
+	}
+
+	price := 0.0
+	if req.Price != nil {
+		price = *req.Price
+	}
+
 	cat := &model.TicketCategory{
 		ID:            uuid.New().String(),
 		EventID:       eventID,
 		Name:          req.Name,
 		Description:   req.Description,
-		Price:         req.Price,
-		Capacity:      req.Capacity,
-		Available:     req.Capacity,
+		Price:         price,
+		Capacity:      capacity,
+		Available:     capacity,
 		IsRefundable:  isRefundable,
 		WhatsIncluded: req.WhatsIncluded,
 		SaleStartAt:   saleStart,
@@ -547,9 +660,60 @@ func (s *eventService) UpdateTicketCategory(userID string, eventID string, categ
 	if req.Price != nil {
 		cat.Price = *req.Price
 	}
-	if req.Capacity != nil {
-		diff := *req.Capacity - cat.Capacity
-		cat.Capacity = *req.Capacity
+	if req.Capacity != nil && *req.Capacity > 0 {
+		newCap := *req.Capacity
+		if s.entitlementSvc != nil && newCap > cat.Capacity {
+			existingCats, _ := s.ticketCategoryRepo.FindByEventID(eventID)
+			totalCap := newCap
+			for _, c := range existingCats {
+				if c.ID != cat.ID {
+					totalCap += c.Capacity
+				}
+			}
+			if err := s.entitlementSvc.CheckAttendeeLimit(userID, totalCap); err != nil {
+				return nil, err
+			}
+		}
+
+		// Validate against venue capacity if event has a venue
+		org, _ := s.resolveOrganizerContext(userID)
+		if org != nil {
+			ev, _ := s.eventRepo.FindByID(eventID, org.TenantID)
+			if ev != nil && ev.Venue != nil && ev.Venue.Capacity > 0 {
+				existingCats, _ := s.ticketCategoryRepo.FindByEventID(eventID)
+				totalCap := newCap
+				for _, c := range existingCats {
+					if c.ID != cat.ID {
+						totalCap += c.Capacity
+					}
+				}
+				if totalCap > ev.Venue.Capacity {
+					return nil, fmt.Errorf("total kuota tiket (%d) melebihi kapasitas venue %s (%d pax)", totalCap, ev.Venue.Name, ev.Venue.Capacity)
+				}
+			}
+		}
+		diff := newCap - cat.Capacity
+		cat.Capacity = newCap
+		cat.Available += diff
+		if cat.Available < 0 {
+			cat.Available = 0
+		}
+	} else if req.Quota != nil && *req.Quota > 0 {
+		newCap := *req.Quota
+		if s.entitlementSvc != nil && newCap > cat.Capacity {
+			existingCats, _ := s.ticketCategoryRepo.FindByEventID(eventID)
+			totalCap := newCap
+			for _, c := range existingCats {
+				if c.ID != cat.ID {
+					totalCap += c.Capacity
+				}
+			}
+			if err := s.entitlementSvc.CheckAttendeeLimit(userID, totalCap); err != nil {
+				return nil, err
+			}
+		}
+		diff := newCap - cat.Capacity
+		cat.Capacity = newCap
 		cat.Available += diff
 		if cat.Available < 0 {
 			cat.Available = 0
@@ -686,7 +850,43 @@ func (s *eventService) RequestEventReview(userID string, eventID string) (*model
 		return nil, ErrEventNotFound
 	}
 
-	event.Status = model.EventStatusPendingReview
+	// Validation checks for event review submission
+	if event.VenueID == "" {
+		return nil, errors.New("venue acara belum dipilih")
+	}
+	if event.BannerURL == nil || *event.BannerURL == "" {
+		return nil, errors.New("banner/poster acara wajib diunggah")
+	}
+	if event.Description == nil || *event.Description == "" {
+		return nil, errors.New("deskripsi acara belum diisi")
+	}
+	categories, err := s.ticketCategoryRepo.FindByEventID(eventID)
+	if err != nil || len(categories) == 0 {
+		return nil, errors.New("belum ada kategori tiket yang dikonfigurasi")
+	}
+	for _, cat := range categories {
+		if cat.Capacity <= 0 {
+			return nil, fmt.Errorf("kategori tiket '%s' memiliki kuota 0", cat.Name)
+		}
+	}
+	schedules, err := s.eventScheduleRepo.FindAllByEventID(eventID)
+	if err != nil || len(schedules) == 0 {
+		return nil, errors.New("rundown jadwal panggung belum dikonfigurasi")
+	}
+	gates, err := s.gateRepo.FindGatesByEventID(eventID)
+	if err != nil || len(gates) == 0 {
+		return nil, errors.New("pintu akses masuk (scanner gate) belum didaftarkan")
+	}
+	if event.ComplianceChecklist == nil || *event.ComplianceChecklist == "" || *event.ComplianceChecklist == "{}" {
+		return nil, errors.New("dokumen kepatuhan dan legalitas regulasi acara belum dilengkapi")
+	}
+
+	if event.Status != model.EventStatusPublished {
+		event.Status = model.EventStatusPendingReview
+	}
+	pendingReviewStr := `["PENDING_REVIEW"]`
+	event.AdminReviewChecklist = &pendingReviewStr
+
 	if err := s.eventRepo.Update(event); err != nil {
 		return nil, fmt.Errorf("failed to submit review: %w", err)
 	}

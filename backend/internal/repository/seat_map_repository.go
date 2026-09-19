@@ -10,6 +10,7 @@ import (
 // SeatMapRepository defines operations for the seat_maps table.
 type SeatMapRepository interface {
 	Create(seatMap *model.SeatMap) error
+	Update(seatMap *model.SeatMap) error
 	FindByID(id string) (*model.SeatMap, error)
 	FindAllByVenue(venueID string) ([]model.SeatMap, error)
 }
@@ -25,6 +26,10 @@ func NewSeatMapRepository(db *gorm.DB) SeatMapRepository {
 
 func (r *seatMapRepository) Create(seatMap *model.SeatMap) error {
 	return r.db.Create(seatMap).Error
+}
+
+func (r *seatMapRepository) Update(seatMap *model.SeatMap) error {
+	return r.db.Save(seatMap).Error
 }
 
 func (r *seatMapRepository) FindByID(id string) (*model.SeatMap, error) {

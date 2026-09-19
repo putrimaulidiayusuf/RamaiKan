@@ -27,6 +27,7 @@ interface AuthState {
   register: (payload: RegisterRequest) => Promise<void>;
   logout: () => Promise<void>;
   initAuth: () => Promise<void>;
+  updateUser: (updatedFields: Partial<User>) => void;
   clearError: () => void;
 }
 
@@ -40,6 +41,15 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   error: null,
 
   clearError: () => set({ error: null }),
+
+  updateUser: (updatedFields: Partial<User>) => {
+    const currentUser = get().user;
+    if (currentUser) {
+      const newUser = { ...currentUser, ...updatedFields };
+      localStorage.setItem('user', JSON.stringify(newUser));
+      set({ user: newUser });
+    }
+  },
 
   login: async (credentials: LoginRequest) => {
     set({ isLoading: true, error: null });

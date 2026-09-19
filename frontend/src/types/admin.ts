@@ -98,6 +98,8 @@ export interface VenueAdmin {
   address: string;
   city: string;
   capacity: number;
+  rentalStartDate?: string;
+  rentalEndDate?: string;
   openingTime?: string;
   closingTime?: string;
   latitude?: number;
@@ -121,6 +123,8 @@ export interface CreateVenueAdminPayload {
   address: string;
   city: string;
   capacity: number;
+  rentalStartDate?: string;
+  rentalEndDate?: string;
   openingTime?: string;
   closingTime?: string;
   latitude?: number;
@@ -134,6 +138,8 @@ export interface UpdateVenueAdminPayload {
   address?: string;
   city?: string;
   capacity?: number;
+  rentalStartDate?: string;
+  rentalEndDate?: string;
   openingTime?: string;
   closingTime?: string;
   latitude?: number;

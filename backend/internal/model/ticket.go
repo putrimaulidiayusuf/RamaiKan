@@ -19,6 +19,7 @@ type Ticket struct {
 	TicketCategoryID string     `gorm:"column:ticket_category_id;type:varchar(36);not null" json:"ticketCategoryId"`
 	SeatID           *string    `gorm:"column:seat_id;type:varchar(36)" json:"seatId,omitempty"`
 	TicketCode       string     `gorm:"column:ticket_code;type:varchar(50);not null" json:"ticketCode"`
+	BarcodeType      string     `gorm:"column:barcode_type;type:varchar(20);default:'DYNAMIC';not null" json:"barcodeType"`
 	DynamicQRToken   *string    `gorm:"column:dynamic_qr_token;type:varchar(255)" json:"dynamicQrToken,omitempty"`
 	ExpiresAt        *time.Time `gorm:"column:expires_at;type:datetime" json:"expiresAt,omitempty"`
 	Status           string     `gorm:"type:enum('UNUSED','USED','VOID','CANCELLED','REFUNDED');default:'UNUSED';not null" json:"status"`

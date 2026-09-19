@@ -42,7 +42,47 @@ type VerifyAccessCodeRequest struct {
 	AccessCode string `json:"accessCode" binding:"required"`
 }
 
+// VerifyPasswordRequest defines payload to verify password before opening settings (e.g. for Visitor).
+type VerifyPasswordRequest struct {
+	Password string `json:"password" binding:"required"`
+}
+
+// VerifyPassword checks whether the password entered matches user's password.
+// POST /api/v1/users/verify-password
+func (h *UserHandler) VerifyPassword(c *gin.Context) {
+	userIDVal, exists := c.Get("userId")
+	if !exists {
+		h.respondError(c, http.StatusUnauthorized, "UNAUTHORIZED", "Sesi tidak valid.")
+		return
+	}
+	userID := userIDVal.(string)
+
+	var req VerifyPasswordRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "INVALID_REQUEST", "Kata sandi wajib diisi.")
+		return
+	}
+
+	var user model.User
+	if err := h.db.Where("id = ? AND deleted_at IS NULL", userID).First(&user).Error; err != nil {
+		h.respondError(c, http.StatusNotFound, "NOT_FOUND", "Pengguna tidak ditemukan.")
+		return
+	}
+
+	if err := bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(req.Password)); err != nil {
+		h.respondError(c, http.StatusUnauthorized, "INVALID_PASSWORD", "Kata sandi yang Anda masukkan salah. Silakan coba lagi.")
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success":  true,
+		"unlocked": true,
+		"message":  "Kata sandi berhasil diverifikasi. Halaman pengaturan terbuka.",
+	})
+}
+
 // VerifyAccessCode checks whether the access code given by Super Admin matches the user's assigned code.
+// If the user has VISITOR role, password verification is also accepted.
 // POST /api/v1/users/verify-access-code
 func (h *UserHandler) VerifyAccessCode(c *gin.Context) {
 	userIDVal, exists := c.Get("userId")
@@ -62,6 +102,18 @@ func (h *UserHandler) VerifyAccessCode(c *gin.Context) {
 	if err := h.db.Where("id = ? AND deleted_at IS NULL", userID).First(&user).Error; err != nil {
 		h.respondError(c, http.StatusNotFound, "NOT_FOUND", "Pengguna tidak ditemukan.")
 		return
+	}
+
+	// For Visitor role, check if the input matches their password
+	if user.Role == model.RoleVisitor {
+		if err := bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(req.AccessCode)); err == nil {
+			c.JSON(http.StatusOK, gin.H{
+				"success":  true,
+				"unlocked": true,
+				"message":  "Kata sandi berhasil diverifikasi. Halaman pengaturan terbuka.",
+			})
+			return
+		}
 	}
 
 	if user.AccessCode == nil || strings.TrimSpace(*user.AccessCode) == "" {
@@ -382,27 +434,14 @@ func (h *UserHandler) ChangePassword(c *gin.Context) {
 		return
 	}
 
-	// Verify either current password OR verified access code
-	authenticated := false
-
-	// Check current password if provided
-	if req.CurrentPassword != nil && *req.CurrentPassword != "" {
-		if err := bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(*req.CurrentPassword)); err == nil {
-			authenticated = true
-		}
+	// Wajibkan dan verifikasi kata sandi saat ini (password lama)
+	if req.CurrentPassword == nil || strings.TrimSpace(*req.CurrentPassword) == "" {
+		h.respondError(c, http.StatusBadRequest, "CURRENT_PASSWORD_REQUIRED", "Kata sandi saat ini wajib diisi untuk verifikasi keamanan.")
+		return
 	}
 
-	// Or check access code if provided
-	if !authenticated && req.AccessCode != nil && user.AccessCode != nil {
-		inputCode := strings.ToUpper(strings.TrimSpace(*req.AccessCode))
-		actualCode := strings.ToUpper(strings.TrimSpace(*user.AccessCode))
-		if inputCode == actualCode {
-			authenticated = true
-		}
-	}
-
-	if !authenticated {
-		h.respondError(c, http.StatusUnauthorized, "AUTH_FAILED", "Kata sandi saat ini atau kode akses pengaturan tidak valid.")
+	if err := bcrypt.CompareHashAndPassword([]byte(user.Password), []byte(*req.CurrentPassword)); err != nil {
+		h.respondError(c, http.StatusUnauthorized, "INVALID_CURRENT_PASSWORD", "Kata sandi saat ini salah. Pastikan Anda memasukkan kata sandi lama yang benar.")
 		return
 	}
 
