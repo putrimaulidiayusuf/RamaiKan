@@ -8,6 +8,8 @@ export interface Venue {
   latitude?: number | null;
   longitude?: number | null;
   capacity: number;
+  rentalStartDate?: string;
+  rentalEndDate?: string;
   openingTime?: string;
   closingTime?: string;
   createdAt: string;

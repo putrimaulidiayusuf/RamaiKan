@@ -570,31 +570,50 @@ func (s *vendorService) ApplyToEvent(vendorUserID string, eventID string, notes 
 		return nil, ErrVendorNotFound
 	}
 
-	existing, err := s.vendorRepo.FindEventVendorByEventAndVendor(eventID, vendor.ID)
-	if err != nil {
-		return nil, err
-	}
-	if existing != nil {
-		return nil, errors.New("vendor has already applied or been invited to this event")
-	}
-
 	event, err := s.vendorRepo.FindEventByID(eventID)
 	if err != nil {
 		return nil, err
 	}
-	if event != nil {
-		if event.Status == model.EventStatusCancelled || event.Status == model.EventStatusCompleted {
-			return nil, errors.New("event telah dibatalkan atau selesai, pendaftaran vendor tidak dapat dilakukan")
-		}
-		if !event.StartAt.IsZero() && time.Now().After(event.StartAt) {
-			return nil, errors.New("pendaftaran vendor telah ditutup karena event telah dimulai")
-		}
+	if event == nil {
+		return nil, errors.New("event tidak ditemukan")
+	}
+	if event.Status == model.EventStatusCancelled || event.Status == model.EventStatusCompleted {
+		return nil, errors.New("event telah dibatalkan atau selesai, pendaftaran vendor tidak dapat dilakukan")
+	}
+	if !event.StartAt.IsZero() && time.Now().After(event.StartAt) {
+		return nil, errors.New("pendaftaran vendor telah ditutup karena event telah dimulai")
 	}
 
 	var notesPtr *string
 	if strings.TrimSpace(notes) != "" {
 		trimmed := strings.TrimSpace(notes)
 		notesPtr = &trimmed
+	}
+
+	existing, err := s.vendorRepo.FindEventVendorByEventAndVendor(eventID, vendor.ID)
+	if err != nil {
+		return nil, err
+	}
+	if existing != nil {
+		if existing.Status == model.EventVendorStatusRejected || existing.Status == model.EventVendorStatusCancelled {
+			now := time.Now()
+			existing.Type = model.EventVendorTypeApplication
+			existing.Status = model.EventVendorStatusPending
+			existing.Notes = notesPtr
+			existing.RequestedAt = now
+			existing.ReviewedAt = nil
+			if err := s.vendorRepo.UpdateEventVendor(existing); err != nil {
+				return nil, err
+			}
+			return existing, nil
+		}
+		if existing.Status == model.EventVendorStatusPending {
+			return nil, errors.New("Pengajuan Anda untuk event ini sedang menunggu peninjauan dari pihak organizer.")
+		}
+		if existing.Status == model.EventVendorStatusApproved {
+			return nil, errors.New("Akun vendor Anda sudah disetujui untuk event ini.")
+		}
+		return nil, errors.New("Vendor telah terdaftar pada event ini.")
 	}
 
 	ev := &model.EventVendor{
@@ -631,8 +650,27 @@ func (s *vendorService) InviteVendorToEvent(organizerUserID string, eventID stri
 		return nil, ErrVendorNotFound
 	}
 
-	if targetVendor.TenantID != org.TenantID {
-		return nil, ErrTenantMismatch
+	event, err := s.vendorRepo.FindEventByID(eventID)
+	if err != nil {
+		return nil, err
+	}
+	if event == nil {
+		return nil, errors.New("event tidak ditemukan")
+	}
+	if event.OrganizerID != org.ID && (event.TenantID != org.TenantID) {
+		return nil, errors.New("unauthorized: event tidak berada di bawah wewenang organizer Anda")
+	}
+	if event.Status == model.EventStatusCancelled || event.Status == model.EventStatusCompleted {
+		return nil, errors.New("event telah dibatalkan atau selesai, tidak dapat mengundang mitra vendor")
+	}
+	if !event.StartAt.IsZero() && time.Now().After(event.StartAt) {
+		return nil, errors.New("undangan vendor telah ditutup karena event telah dimulai")
+	}
+
+	var notesPtr *string
+	if strings.TrimSpace(notes) != "" {
+		trimmed := strings.TrimSpace(notes)
+		notesPtr = &trimmed
 	}
 
 	existing, err := s.vendorRepo.FindEventVendorByEventAndVendor(eventID, vendorID)
@@ -640,26 +678,25 @@ func (s *vendorService) InviteVendorToEvent(organizerUserID string, eventID stri
 		return nil, err
 	}
 	if existing != nil {
-		return nil, errors.New("vendor is already associated with this event")
-	}
-
-	event, err := s.vendorRepo.FindEventByID(eventID)
-	if err != nil {
-		return nil, err
-	}
-	if event != nil {
-		if event.Status == model.EventStatusCancelled || event.Status == model.EventStatusCompleted {
-			return nil, errors.New("event telah dibatalkan atau selesai, tidak dapat mengundang mitra vendor")
+		if existing.Status == model.EventVendorStatusRejected || existing.Status == model.EventVendorStatusCancelled {
+			now := time.Now()
+			existing.Type = model.EventVendorTypeInvitation
+			existing.Status = model.EventVendorStatusPending
+			existing.Notes = notesPtr
+			existing.RequestedAt = now
+			existing.ReviewedAt = nil
+			if err := s.vendorRepo.UpdateEventVendor(existing); err != nil {
+				return nil, err
+			}
+			return existing, nil
 		}
-		if !event.StartAt.IsZero() && time.Now().After(event.StartAt) {
-			return nil, errors.New("undangan vendor telah ditutup karena event telah dimulai")
+		if existing.Status == model.EventVendorStatusPending {
+			return nil, errors.New("Vendor ini sudah memiliki pengajuan / undangan tertunda untuk event ini.")
 		}
-	}
-
-	var notesPtr *string
-	if strings.TrimSpace(notes) != "" {
-		trimmed := strings.TrimSpace(notes)
-		notesPtr = &trimmed
+		if existing.Status == model.EventVendorStatusApproved {
+			return nil, errors.New("Vendor ini sudah menjadi mitra terdaftar di event ini.")
+		}
+		return nil, errors.New("Vendor sudah terdaftar pada event ini.")
 	}
 
 	ev := &model.EventVendor{

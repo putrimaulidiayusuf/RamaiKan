@@ -25,6 +25,8 @@ export const createVenueSchema = z.object({
   address: z.string().min(5, 'Alamat venue minimal 5 karakter'),
   city: z.string().min(2, 'Kota venue minimal 2 karakter'),
   capacity: z.coerce.number().min(1, 'Kapasitas minimal 1 orang'),
+  rentalStartDate: z.string().optional(),
+  rentalEndDate: z.string().optional(),
   openingTime: z.string().optional(),
   closingTime: z.string().optional(),
   latitude: z.coerce.number().optional(),
