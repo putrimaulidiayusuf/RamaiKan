@@ -128,6 +128,7 @@ type StaffAssignmentResponse struct {
 type GateService interface {
 	RegisterGate(userID string, req *RegisterGateRequest) (*model.Gate, error)
 	ListGatesByEventID(userID string, eventID string) ([]model.Gate, error)
+	ListGatesByOrganizer(organizerUserID string) ([]model.Gate, error)
 	DownloadWhitelist(userID string, deviceID string, eventID string) (*WhitelistResponse, error)
 	ValidateTicketOnline(userID string, req *OnlineValidateRequest) (*GateValidationResponse, error)
 	SyncOfflineLogs(userID string, req *SyncOfflineRequest) (*SyncResponse, error)
@@ -247,6 +248,19 @@ func (s *gateService) ListGatesByEventID(userID string, eventID string) ([]model
 	}
 
 	return s.gateRepo.FindGatesByEventID(eventID)
+}
+
+// ListGatesByOrganizer returns all gates registered under the organizer's tenant context.
+func (s *gateService) ListGatesByOrganizer(userID string) ([]model.Gate, error) {
+	user, err := s.userRepo.FindByID(userID)
+	if err != nil {
+		return nil, err
+	}
+	if user == nil || user.TenantID == nil {
+		return []model.Gate{}, nil
+	}
+
+	return s.gateRepo.FindGatesByTenantID(*user.TenantID)
 }
 
 // DownloadWhitelist returns ticket validation data for offline scanner use.

@@ -386,13 +386,15 @@ export const EventsPage = () => {
                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
 
                 {/* Status & Badge */}
-                <div className="absolute top-2.5 left-2.5 flex items-center space-x-1">
-                  <span className={`rounded-full bg-red-600/90 backdrop-blur-md ${is2x ? 'px-1.5 py-0.5 text-[8px]' : 'px-2.5 py-1 text-[10px]'} font-black uppercase tracking-wider text-white shadow-xs truncate`}>
-                    {is2x ? 'Festival' : 'Konser Musik & Festival'}
+                <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1 z-10">
+                  <span className={`rounded-full backdrop-blur-md ${is2x ? 'px-1.5 py-0.5 text-[8px]' : 'px-2 py-0.5 text-[9px]'} font-black text-white border shadow-xs flex items-center gap-0.5 shrink-0 truncate max-w-[65%] ${
+                    event.isVerified
+                      ? 'bg-emerald-600/90 border-emerald-300/40'
+                      : 'bg-amber-500/90 border-amber-300/40'
+                  }`}>
+                    <span>{event.isVerified ? '🛡️ Terverifikasi' : '⚡ Belum Verifikasi'}</span>
                   </span>
-                </div>
 
-                <div className="absolute top-2.5 right-2.5 flex items-center space-x-1.5 z-10">
                   <button
                     type="button"
                     onClick={(e) => {
@@ -401,28 +403,16 @@ export const EventsPage = () => {
                       toggleFavorite(event.id, isAuthenticated);
                     }}
                     title={isFavorited(event.id) ? 'Hapus dari Wishlist / Favorit' : 'Simpan ke Wishlist / Favorit'}
-                    className={`flex items-center justify-center rounded-full backdrop-blur-md shadow-md transition-all duration-200 ${
-                      is2x ? 'h-6 w-6' : 'h-8 w-8'
+                    className={`flex items-center justify-center shrink-0 rounded-full backdrop-blur-md shadow-md transition-all duration-200 ${
+                      is2x ? 'h-6 w-6' : 'h-7 w-7 sm:h-8 sm:w-8'
                     } ${
                       isFavorited(event.id)
                         ? 'bg-rose-600 text-white scale-105 shadow-rose-600/40'
                         : 'bg-black/45 text-white hover:bg-rose-600 hover:text-white'
                     }`}
                   >
-                    <Heart className={`${is2x ? 'h-3 w-3' : 'h-4 w-4'} ${isFavorited(event.id) ? 'fill-white' : ''}`} />
+                    <Heart className={`${is2x ? 'h-3 w-3' : 'h-3.5 w-3.5 sm:h-4 sm:w-4'} ${isFavorited(event.id) ? 'fill-white' : ''}`} />
                   </button>
-
-                  <span className={`rounded-full backdrop-blur-md ${is2x ? 'px-1.5 py-0.5 text-[8px]' : 'px-2.5 py-1 text-[10px]'} font-black uppercase tracking-wider text-white border truncate ${
-                    (event.endAt && new Date(event.endAt).getTime() < Date.now()) || event.status === 'COMPLETED'
-                      ? 'bg-zinc-800/80 border-zinc-500/50 text-zinc-300'
-                      : event.status === 'PUBLISHED'
-                      ? 'bg-emerald-600/80 border-emerald-400/50'
-                      : 'bg-black/45 border-white/20'
-                  }`}>
-                    {(event.endAt && new Date(event.endAt).getTime() < Date.now()) || event.status === 'COMPLETED'
-                      ? 'TELAH BERAKHIR'
-                      : event.status}
-                  </span>
                 </div>
 
                 <div className="absolute bottom-2.5 left-2.5 right-2.5 text-white">

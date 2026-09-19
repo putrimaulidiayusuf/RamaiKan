@@ -39,7 +39,7 @@ func (r *ticketRepository) FindByID(id string, userID string) (*model.Ticket, er
 	err := r.db.Table("tickets").
 		Select(`
 			tickets.*,
-			COALESCE(NULLIF(tickets.barcode_type, ''), e.barcode_type, 'DYNAMIC') as barcode_type,
+			COALESCE(NULLIF(e.barcode_type, ''), NULLIF(tickets.barcode_type, ''), 'DYNAMIC') as barcode_type,
 			tc.name as category_name,
 			tc.description as category_desc,
 			tc.price as price,
@@ -63,7 +63,7 @@ func (r *ticketRepository) FindByID(id string, userID string) (*model.Ticket, er
 		Joins("JOIN orders ON orders.id = tickets.order_id").
 		Joins("LEFT JOIN ticket_categories tc ON tc.id = tickets.ticket_category_id").
 		Joins("LEFT JOIN seats s ON s.id = tickets.seat_id").
-		Joins("LEFT JOIN events e ON e.id = tc.event_id").
+		Joins("LEFT JOIN events e ON e.id = orders.event_id").
 		Joins("LEFT JOIN venues v ON v.id = e.venue_id").
 		Joins("LEFT JOIN organizers org ON org.id = e.organizer_id").
 		Where("tickets.id = ? AND orders.user_id = ?", id, userID).
@@ -94,7 +94,7 @@ func (r *ticketRepository) FindAllByUserID(userID string, page, limit int) ([]mo
 	err = r.db.Table("tickets").
 		Select(`
 			tickets.*,
-			COALESCE(NULLIF(tickets.barcode_type, ''), e.barcode_type, 'DYNAMIC') as barcode_type,
+			COALESCE(NULLIF(e.barcode_type, ''), NULLIF(tickets.barcode_type, ''), 'DYNAMIC') as barcode_type,
 			tc.name as category_name,
 			tc.description as category_desc,
 			tc.price as price,
@@ -118,7 +118,7 @@ func (r *ticketRepository) FindAllByUserID(userID string, page, limit int) ([]mo
 		Joins("JOIN orders ON orders.id = tickets.order_id").
 		Joins("LEFT JOIN ticket_categories tc ON tc.id = tickets.ticket_category_id").
 		Joins("LEFT JOIN seats s ON s.id = tickets.seat_id").
-		Joins("LEFT JOIN events e ON e.id = tc.event_id").
+		Joins("LEFT JOIN events e ON e.id = orders.event_id").
 		Joins("LEFT JOIN venues v ON v.id = e.venue_id").
 		Joins("LEFT JOIN organizers org ON org.id = e.organizer_id").
 		Where("orders.user_id = ?", userID).
@@ -138,7 +138,7 @@ func (r *ticketRepository) FindAllByOrderID(orderID string) ([]model.Ticket, err
 	err := r.db.Table("tickets").
 		Select(`
 			tickets.*,
-			COALESCE(NULLIF(tickets.barcode_type, ''), e.barcode_type, 'DYNAMIC') as barcode_type,
+			COALESCE(NULLIF(e.barcode_type, ''), NULLIF(tickets.barcode_type, ''), 'DYNAMIC') as barcode_type,
 			tc.name as category_name,
 			tc.description as category_desc,
 			tc.price as price,
@@ -177,7 +177,7 @@ func (r *ticketRepository) Update(ticket *model.Ticket) error {
 
 func (r *ticketRepository) FindByToken(token string) (*model.Ticket, error) {
 	var ticket model.Ticket
-	err := r.db.Select("tickets.*, tc.event_id as event_id, COALESCE(NULLIF(tickets.barcode_type, ''), e.barcode_type, 'DYNAMIC') as barcode_type").
+	err := r.db.Select("tickets.*, tc.event_id as event_id, COALESCE(NULLIF(e.barcode_type, ''), NULLIF(tickets.barcode_type, ''), 'DYNAMIC') as barcode_type").
 		Joins("LEFT JOIN ticket_categories tc ON tc.id = tickets.ticket_category_id").
 		Joins("LEFT JOIN events e ON e.id = tc.event_id").
 		Where("tickets.dynamic_qr_token = ?", token).First(&ticket).Error
@@ -192,7 +192,7 @@ func (r *ticketRepository) FindByToken(token string) (*model.Ticket, error) {
 
 func (r *ticketRepository) FindByCode(code string) (*model.Ticket, error) {
 	var ticket model.Ticket
-	err := r.db.Select("tickets.*, tc.event_id as event_id, COALESCE(NULLIF(tickets.barcode_type, ''), e.barcode_type, 'DYNAMIC') as barcode_type").
+	err := r.db.Select("tickets.*, tc.event_id as event_id, COALESCE(NULLIF(e.barcode_type, ''), NULLIF(tickets.barcode_type, ''), 'DYNAMIC') as barcode_type").
 		Joins("LEFT JOIN ticket_categories tc ON tc.id = tickets.ticket_category_id").
 		Joins("LEFT JOIN events e ON e.id = tc.event_id").
 		Where("tickets.ticket_code = ?", code).First(&ticket).Error

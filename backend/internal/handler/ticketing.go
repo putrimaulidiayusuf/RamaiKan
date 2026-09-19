@@ -432,3 +432,29 @@ func (h *TicketingHandler) SyncPaymentStatus(c *gin.Context) {
 	})
 }
 
+// SimulateManualPayment simulates a completed direct manual payment without Midtrans.
+// POST /api/v1/payments/:paymentId/simulate-manual
+func (h *TicketingHandler) SimulateManualPayment(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+
+	paymentID := c.Param("paymentId")
+
+	payment, err := h.ticketingSvc.SimulateManualPayment(userID, paymentID)
+	if err != nil {
+		if errors.Is(err, service.ErrPaymentNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal memproses simulasi pembayaran manual: "+err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "Pembayaran manual berhasil disimulasikan lunas",
+		"data":    mapPaymentDTO(payment),
+	})
+}
+
+

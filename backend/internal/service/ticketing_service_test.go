@@ -245,6 +245,18 @@ func (m *MockOrderRepository) FindAdminUserID() (string, error) {
 	return "test-superadmin-user-id", nil
 }
 
+func (m *MockOrderRepository) FindPaidOrdersWithoutTickets(userID string) ([]model.Order, error) {
+	return nil, nil
+}
+
+func (m *MockOrderRepository) GetEventBarcodeType(eventID string) string {
+	return "STATIC"
+}
+
+func (m *MockOrderRepository) SyncTicketBarcodeTypes() error {
+	return nil
+}
+
 type MockTicketRepository struct {
 	tickets map[string]*model.Ticket
 	orders  *MockOrderRepository
@@ -326,8 +338,25 @@ func (m *MockPaymentRepository) Create(payment *model.Payment) error {
 	return nil
 }
 
+func (m *MockPaymentRepository) Update(payment *model.Payment) error {
+	m.payments[payment.ID] = payment
+	return nil
+}
+
 func (m *MockPaymentRepository) FindByID(id string) (*model.Payment, error) {
 	return m.payments[id], nil
+}
+
+func (m *MockPaymentRepository) FindPendingPaymentsByUserID(userID string) ([]model.Payment, error) {
+	var list []model.Payment
+	for _, p := range m.payments {
+		if p.Status == "PENDING" && m.orders != nil {
+			if order, err := m.orders.FindByID(p.OrderID, userID); err == nil && order != nil && order.UserID == userID {
+				list = append(list, *p)
+			}
+		}
+	}
+	return list, nil
 }
 
 func (m *MockPaymentRepository) FindByOrderID(orderID string) (*model.Payment, error) {

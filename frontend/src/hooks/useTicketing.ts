@@ -104,6 +104,7 @@ export const useMyTickets = (page = 1, limit = 10, options?: { enabled?: boolean
     queryKey: ['tickets', page, limit],
     queryFn: () => ticketingService.listMyTickets(page, limit),
     enabled: options?.enabled,
+    refetchInterval: 4000, // Poll every 4s so scanned status auto-syncs live
   });
 };
 
@@ -112,6 +113,7 @@ export const useMyActiveTickets = (options?: { enabled?: boolean }) => {
     queryKey: ['my-active-tickets-summary'],
     queryFn: () => ticketingService.listMyTickets(1, 100),
     enabled: options?.enabled,
+    refetchInterval: 5000,
   });
 };
 
@@ -122,5 +124,9 @@ export const useTicket = (ticketId: string) => {
     queryKey: ['ticket', ticketId],
     queryFn: () => ticketingService.getTicket(ticketId),
     enabled: !!ticketId,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return (status === 'UNUSED' || status === 'ISSUED') ? 3000 : false;
+    },
   });
 };

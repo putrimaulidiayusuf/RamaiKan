@@ -5,11 +5,12 @@ import { useAuthStore } from '../../stores/useAuthStore';
 import { formatCurrency, loadMidtransSnapScript, openMidtransSnap } from '../../utils';
 import {
   Clock, ShieldCheck, CreditCard, Building2, Smartphone,
-  AlertCircle, ArrowLeft, Loader2, CheckCircle2, Ticket
+  AlertCircle, ArrowLeft, Loader2, CheckCircle2, Ticket, Zap
 } from 'lucide-react';
 import type { Order, PaymentMethod } from '../../types';
 import { WarQueueWaitingRoom } from '../../components/visitor/WarQueueWaitingRoom';
 import { warQueueService, type WarQueueStatus } from '../../api/warQueueService';
+import { ticketingService } from '../../api/ticketingService';
 
 export const CheckoutPage = () => {
   const { holdId = '' } = useParams<{ holdId: string }>();
@@ -179,10 +180,28 @@ export const CheckoutPage = () => {
           // Free queue slot
           warQueueService.completeQueue(holdId, order.id).catch(() => {});
 
+          // Manual Simulation Handling (Direct Settlement without Midtrans)
+          if (selectedMethod === 'MANUAL_SIMULATION' || payment.paymentMethod === 'MANUAL_SIMULATION') {
+            try {
+              if (payment.status !== 'SETTLED') {
+                await ticketingService.simulateManualPayment(payment.id);
+              }
+            } catch (simErr) {
+              console.warn('Simulasi pembayaran manual note:', simErr);
+            }
+            navigate(`/tickets?order_id=${order.id}&payment_simulation=success`);
+            return;
+          }
+
           if (payment.snapToken) {
             // Open Midtrans Snap UI popup
             await openMidtransSnap(payment.snapToken, {
-              onSuccess: () => {
+              onSuccess: async () => {
+                try {
+                  await ticketingService.syncPaymentStatus(payment.id);
+                } catch (e) {
+                  console.warn('Auto-sync on success:', e);
+                }
                 navigate(`/payment/${payment.id}`);
               },
               onPending: () => {
@@ -584,6 +603,43 @@ export const CheckoutPage = () => {
               </div>
             ) : (
               <div className="grid gap-3 sm:grid-cols-2">
+                {/* Manual Simulation Option (Bypasses Midtrans) */}
+                <button
+                  type="button"
+                  onClick={() => setSelectedMethod('MANUAL_SIMULATION')}
+                  className={`col-span-full flex items-center justify-between rounded-2xl border p-4 text-left transition-all ${
+                    selectedMethod === 'MANUAL_SIMULATION'
+                      ? 'border-emerald-500 bg-emerald-50/80 ring-2 ring-emerald-300 dark:border-emerald-500 dark:bg-emerald-950/40'
+                      : 'border-[#ebdcc4] bg-[#fffdfa] hover:border-emerald-300 dark:border-[#45141b] dark:bg-[#200c10]/60'
+                  }`}
+                >
+                  <div className="flex items-center space-x-3.5">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
+                      <Zap className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <p className="text-sm font-black text-[#2c1710] dark:text-[#fff8eb]">
+                          ⚡ Pembayaran Manual / Simulasi Lunas
+                        </p>
+                        <span className="rounded-full bg-emerald-600 px-2.5 py-0.5 text-[10px] font-black uppercase text-white tracking-wider">
+                          Tanpa Midtrans
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                        Simulasi pembayaran manual instan langsung terbit tiket resmi dan kirim ke email (bebas gateway).
+                      </p>
+                    </div>
+                  </div>
+                  <CheckCircle2
+                    className={`h-5 w-5 shrink-0 ${
+                      selectedMethod === 'MANUAL_SIMULATION'
+                        ? 'text-emerald-600 dark:text-emerald-400'
+                        : 'text-neutral-300 dark:text-neutral-700'
+                    }`}
+                  />
+                </button>
+
                 <button
                   type="button"
                   onClick={() => setSelectedMethod('VIRTUAL_ACCOUNT')}
@@ -644,7 +700,11 @@ export const CheckoutPage = () => {
             <button
               onClick={handleInitiatePayment}
               disabled={initiatePaymentMutation.isPending}
-              className="flex w-full items-center justify-center space-x-2 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 py-3.5 px-4 text-sm font-bold text-white transition-opacity hover:opacity-95 disabled:opacity-50 shadow-md shadow-red-500/25 cursor-pointer"
+              className={`flex w-full items-center justify-center space-x-2 rounded-2xl py-3.5 px-4 text-sm font-bold text-white transition-opacity hover:opacity-95 disabled:opacity-50 shadow-md cursor-pointer ${
+                selectedMethod === 'MANUAL_SIMULATION'
+                  ? 'bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 shadow-emerald-500/25'
+                  : 'bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 shadow-red-500/25'
+              }`}
             >
               {initiatePaymentMutation.isPending ? (
                 <>
@@ -653,6 +713,11 @@ export const CheckoutPage = () => {
                 </>
               ) : order.totalAmount <= 0 ? (
                 <span>Konfirmasi Tiket Gratis (Rp 0) →</span>
+              ) : selectedMethod === 'MANUAL_SIMULATION' ? (
+                <span className="flex items-center gap-2">
+                  <Zap className="h-4 w-4 fill-current" />
+                  <span>⚡ Konfirmasi Bayar Manual (Simulasi Lunas) →</span>
+                </span>
               ) : (
                 <span>Bayar Sekarang ({selectedMethod}) →</span>
               )}
