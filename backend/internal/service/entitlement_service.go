@@ -95,15 +95,25 @@ func NewEntitlementService(db *gorm.DB) EntitlementService {
 
 func (s *entitlementService) resolveDynamicPlanConfig(accountType string, planIdentifier string) entitlement.PlanConfig {
 	var dbPlan model.Plan
-	// 1. Try finding by ID
-	err := s.db.Where("id = ?", planIdentifier).First(&dbPlan).Error
+	// 1. Try finding by ID or exact Code
+	err := s.db.Where("id = ? OR code = ?", planIdentifier, planIdentifier).First(&dbPlan).Error
 	if err != nil {
-		// 2. Try finding by Code (e.g. ORGANIZER_BASIC, VENDOR_PRO, etc.)
-		code := strings.ToUpper(planIdentifier)
-		if !strings.HasPrefix(code, strings.ToUpper(accountType)) {
-			code = strings.ToUpper(accountType) + "_" + code
+		// 2. Try finding by Code variations (e.g. VENDOR_BASIC, VR-BASIC, BASIC)
+		code := strings.ToUpper(strings.TrimSpace(planIdentifier))
+		cleanType := strings.ToUpper(strings.TrimSpace(accountType))
+		stripped := strings.TrimPrefix(code, cleanType+"_")
+		stripped = strings.TrimPrefix(stripped, "VR-")
+		stripped = strings.TrimPrefix(stripped, "OR-")
+
+		prefixed := cleanType + "_" + stripped
+		shortPrefixed := ""
+		if cleanType == "VENDOR" {
+			shortPrefixed = "VR-" + stripped
+		} else if cleanType == "ORGANIZER" {
+			shortPrefixed = "OR-" + stripped
 		}
-		err = s.db.Where("code = ?", code).First(&dbPlan).Error
+
+		err = s.db.Where("code IN (?)", []string{code, stripped, prefixed, shortPrefixed}).First(&dbPlan).Error
 	}
 
 	if err == nil && dbPlan.ID != "" {
@@ -260,12 +270,34 @@ func (s *entitlementService) GetOrganizerUsage(userID string) (*OrganizerUsageRe
 	daysRemaining := calculateDaysRemaining(sub.EndDate)
 	isActive := sub.Status == model.SubscriptionStatusActive && (sub.EndDate == nil || time.Now().Before(*sub.EndDate))
 
-	subBarcodeType := sub.BarcodeType
-	if subBarcodeType == "" {
+	subBarcodeType := ""
+	var planModel model.Plan
+	cleanPlanCode := strings.TrimPrefix(strings.TrimPrefix(sub.Plan, "ORGANIZER_"), "OR-")
+	cleanPlanCode = strings.TrimPrefix(strings.TrimPrefix(cleanPlanCode, "VENDOR_"), "VR-")
+	_ = s.db.Where("code = ? OR code = ? OR code = ?", sub.Plan, cleanPlanCode, "ORGANIZER_"+cleanPlanCode).First(&planModel).Error
+
+	if planModel.AllowedBarcodeType != "" {
+		subBarcodeType = planModel.AllowedBarcodeType
+	} else if planCfg.AllowedBarcodeType != "" {
 		subBarcodeType = planCfg.AllowedBarcodeType
-	}
-	if subBarcodeType == "" {
+	} else if sub.BarcodeType != "" {
+		subBarcodeType = sub.BarcodeType
+	} else {
 		subBarcodeType = "ALL"
+	}
+
+	subAllowedCategories := ""
+	if planModel.AllowedCategories != "" {
+		subAllowedCategories = planModel.AllowedCategories
+	} else if strings.TrimSpace(sub.AllowedCategories) != "" {
+		subAllowedCategories = strings.TrimSpace(sub.AllowedCategories)
+	} else if planCfg.AllowedCategories != "" {
+		subAllowedCategories = planCfg.AllowedCategories
+	}
+
+	isBasicPlan := strings.Contains(strings.ToUpper(sub.Plan), "BASIC") || strings.Contains(strings.ToUpper(planModel.Code), "BASIC") || planCfg.Tier == entitlement.TierBasic
+	if isBasicPlan && (subAllowedCategories == "" || strings.Contains(subAllowedCategories, "CULINARY") || strings.Contains(subAllowedCategories, "EXHIBITION") || strings.Contains(subAllowedCategories, "SPORTS")) {
+		subAllowedCategories = "CONCERT,WORKSHOP"
 	}
 
 	allowCustomCats := planCfg.AllowCustomCategories
@@ -280,9 +312,9 @@ func (s *entitlementService) GetOrganizerUsage(userID string) (*OrganizerUsageRe
 			Plan:                  sub.Plan,
 			BarcodeType:           subBarcodeType,
 			AllowCustomCategories: allowCustomCats,
-			AllowedCategories:     sub.AllowedCategories,
+			AllowedCategories:     subAllowedCategories,
 			AllowedCategoriesList: func() []string {
-				raw := strings.TrimSpace(sub.AllowedCategories)
+				raw := strings.TrimSpace(subAllowedCategories)
 				if raw == "" {
 					return nil
 				}
@@ -567,15 +599,14 @@ func (s *entitlementService) CheckOrganizerBarcodeType(userID string, requestedB
 		return nil
 	}
 
-	allowed := strings.ToUpper(strings.TrimSpace(sub.BarcodeType))
-	if allowed == "" {
-		// Fallback to plan DB lookup
-		var planModel model.Plan
-		if err := s.db.Where("code = ?", sub.Plan).First(&planModel).Error; err == nil && planModel.AllowedBarcodeType != "" {
-			allowed = strings.ToUpper(strings.TrimSpace(planModel.AllowedBarcodeType))
-		} else {
-			allowed = "ALL"
-		}
+	allowed := ""
+	var planModel model.Plan
+	if err := s.db.Where("code = ?", sub.Plan).First(&planModel).Error; err == nil && planModel.AllowedBarcodeType != "" {
+		allowed = strings.ToUpper(strings.TrimSpace(planModel.AllowedBarcodeType))
+	} else if sub.BarcodeType != "" {
+		allowed = strings.ToUpper(strings.TrimSpace(sub.BarcodeType))
+	} else {
+		allowed = "ALL"
 	}
 
 	if allowed == "ALL" {
@@ -614,12 +645,30 @@ func (s *entitlementService) CheckOrganizerAllowedCategory(userID string, reques
 		return nil
 	}
 
-	sub, _, err := s.resolveSubscription(userID, entitlement.PlanTypeOrganizer, nil)
+	sub, planCfg, err := s.resolveSubscription(userID, entitlement.PlanTypeOrganizer, nil)
 	if err != nil {
 		return nil // do not block if subscription cannot be resolved
 	}
 
-	allowedCatsStr := strings.TrimSpace(sub.AllowedCategories)
+	var planModel model.Plan
+	cleanPlanCode := strings.TrimPrefix(strings.TrimPrefix(sub.Plan, "ORGANIZER_"), "OR-")
+	cleanPlanCode = strings.TrimPrefix(strings.TrimPrefix(cleanPlanCode, "VENDOR_"), "VR-")
+	_ = s.db.Where("code = ? OR code = ? OR code = ?", sub.Plan, cleanPlanCode, "ORGANIZER_"+cleanPlanCode).First(&planModel).Error
+
+	allowedCatsStr := ""
+	if planModel.AllowedCategories != "" {
+		allowedCatsStr = planModel.AllowedCategories
+	} else if strings.TrimSpace(sub.AllowedCategories) != "" {
+		allowedCatsStr = strings.TrimSpace(sub.AllowedCategories)
+	} else if planCfg.AllowedCategories != "" {
+		allowedCatsStr = planCfg.AllowedCategories
+	}
+
+	isBasicPlan := strings.Contains(strings.ToUpper(sub.Plan), "BASIC") || strings.Contains(strings.ToUpper(planModel.Code), "BASIC") || planCfg.Tier == entitlement.TierBasic
+	if isBasicPlan && (allowedCatsStr == "" || strings.Contains(allowedCatsStr, "CULINARY") || strings.Contains(allowedCatsStr, "EXHIBITION") || strings.Contains(allowedCatsStr, "SPORTS")) {
+		allowedCatsStr = "CONCERT,WORKSHOP"
+	}
+
 	if allowedCatsStr == "" {
 		// Empty means all categories are permitted
 		return nil

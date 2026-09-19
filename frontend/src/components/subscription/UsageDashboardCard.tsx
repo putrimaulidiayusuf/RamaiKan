@@ -78,15 +78,21 @@ export default function UsageDashboardCard({
     );
   }
 
+  const planId = usage.planId || usage.subscription?.plan || usage.planConfig?.tier || (accountType === 'vendor' ? 'VENDOR_BASIC' : 'ORGANIZER_BASIC');
+  const planName = usage.planName || usage.planConfig?.name || (accountType === 'vendor' ? 'Vendor Starter' : 'Organizer Basic');
+  const planStatus = usage.status || usage.subscription?.status || 'ACTIVE';
+  const isExpired = usage.isExpired ?? (usage.subscription?.status === 'EXPIRED');
+  const limits = usage.limits || {};
+
   const upgradeUrl = getWhatsAppUpgradeUrl({
     accountType,
     accountName,
     email,
-    currentPlan: usage.planId,
-    targetPlan: accountType === 'organizer' ? 'PRO' : 'PRO_VENDOR',
+    currentPlan: planId,
+    targetPlan: accountType === 'organizer' ? 'ORGANIZER_PRO' : 'VENDOR_PRO',
   });
 
-  const isProOrEnterprise = usage.planId.toLowerCase().includes('pro') || usage.planId.toLowerCase().includes('enterprise');
+  const isProOrEnterprise = String(planId).toLowerCase().includes('pro') || String(planId).toLowerCase().includes('enterprise');
 
   return (
     <div className="relative rounded-3xl bg-gradient-to-br from-white via-orange-50/30 to-amber-50/20 dark:from-[#18080C] dark:via-[#140608] dark:to-[#0C0204] border border-stone-200/90 dark:border-white/15 p-6 sm:p-7 shadow-lg shadow-orange-950/5 text-stone-900 dark:text-white transition-all">
@@ -98,21 +104,21 @@ export default function UsageDashboardCard({
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <h3 className="text-base sm:text-lg font-black tracking-tight">{usage.planName}</h3>
+              <h3 className="text-base sm:text-lg font-black tracking-tight">{planName}</h3>
               <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
-                usage.isExpired
+                isExpired
                   ? 'bg-red-500/15 text-red-500 border border-red-500/30'
                   : isProOrEnterprise
                   ? 'bg-gradient-to-r from-[#EC5B13] to-[#DC2626] text-white shadow-sm'
                   : 'bg-stone-200 dark:bg-white/10 text-stone-700 dark:text-slate-300'
               }`}>
-                {usage.isExpired ? 'Kedaluwarsa' : usage.status}
+                {isExpired ? 'Kedaluwarsa' : planStatus}
               </span>
             </div>
             <div className="text-xs text-stone-500 dark:text-slate-400 mt-0.5 flex items-center gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
               <span>
-                {usage.endDate ? `Masa Aktif s/d ${usage.endDate}` : 'Paket Standar Aktif'}
+                {usage.endDate ? `Masa Aktif s/d ${usage.endDate.split('T')[0]}` : 'Paket Standar Aktif'}
               </span>
             </div>
           </div>
@@ -133,7 +139,7 @@ export default function UsageDashboardCard({
 
       {/* Quota Limit Progress Bars */}
       <div className="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {Object.entries(usage.limits).map(([resourceKey, limitInfo]) => {
+        {Object.entries(limits).map(([resourceKey, limitInfo]) => {
           const cfg = RESOURCE_CONFIG[resourceKey] || { label: resourceKey, icon: '📊' };
           const isFull = !limitInfo.unlimited && limitInfo.current >= limitInfo.limit;
           const isNear = !limitInfo.unlimited && limitInfo.percentage >= 80;

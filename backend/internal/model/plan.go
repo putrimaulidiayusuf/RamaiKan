@@ -96,7 +96,7 @@ func SeedDefaultPlans(db *gorm.DB) error {
 			StorageGB:          5,
 			Features:           "Akses Web Portal Organizer,Ticketing & QR Code,Check-in Staff Mobile App,Cashless Wallet Integration,Laporan Penjualan Dasar",
 			AllowedBarcodeType: "STATIC",
-			AllowedCategories:  "CONCERT,CULINARY,WORKSHOP,EXHIBITION,SPORTS",
+			AllowedCategories:  "CONCERT,WORKSHOP",
 			Badge:              "Mulai Cepat",
 			IsPopular:          false,
 			DisplayOrder:       1,
