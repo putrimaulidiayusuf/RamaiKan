@@ -16,6 +16,7 @@ import {
   Globe,
   Info,
 } from 'lucide-react';
+import { apiClient } from '../../api/client';
 
 // Fix Vite leaflet default icon marker assets
 delete (L.Icon.Default.prototype as any)._getIconUrl;
@@ -65,7 +66,7 @@ const POPULAR_VENUES = [
   { name: 'ICE BSD City', city: 'Tangerang', lat: -6.3005, lng: 106.6375 },
   { name: 'JIExpo Kemayoran', city: 'Jakarta Pusat', lat: -6.1492, lng: 106.8524 },
   { name: 'Stadion Si Jalak Harupat', city: 'Bandung', lat: -7.0006, lng: 107.5317 },
-  { name: 'Gelora Bung Tomo (GBT)', city: 'Surabaya', lat: -7.2281, lng: 107.5317 },
+  { name: 'Gelora Bung Tomo (GBT)', city: 'Surabaya', lat: -7.2281, lng: 112.6206 },
   { name: 'GWK Cultural Park', city: 'Badung, Bali', lat: -8.8105, lng: 115.1668 },
   { name: 'Jogja Expo Center (JEC)', city: 'Yogyakarta', lat: -7.7981, lng: 110.4044 },
 ];
@@ -100,6 +101,7 @@ export const VenueLocationPicker: React.FC<VenueLocationPickerProps> = ({
   // Method 2: Google Maps Link Input State
   const [gmapsLinkInput, setGmapsLinkInput] = useState<string>('');
   const [gmapsLinkError, setGmapsLinkError] = useState<string | null>(null);
+  const [isResolvingGmapsLink, setIsResolvingGmapsLink] = useState<boolean>(false);
 
   // General Status & Geocoding States
   const [isLocating, setIsLocating] = useState<boolean>(false);
@@ -225,13 +227,26 @@ export const VenueLocationPicker: React.FC<VenueLocationPickerProps> = ({
     };
   }, []);
 
-  // Parse Google Maps URL, raw coordinates, or DMS
+  // Parse Google Maps URL, raw coordinates, DMS, or embed iframe
   const parseGoogleMapsOrCoords = (rawText: string): { lat: number; lng: number } | null => {
-    const raw = rawText.trim();
+    let raw = rawText.trim();
     if (!raw) return null;
 
+    // Extract src from <iframe src="..."> if user pasted embed HTML
+    const iframeMatch = raw.match(/<iframe[^>]+src=["']([^"']+)["']/i);
+    if (iframeMatch) {
+      raw = iframeMatch[1];
+    }
+
+    let decoded = raw;
+    try {
+      decoded = decodeURIComponent(raw);
+    } catch {
+      // ignore decode error
+    }
+
     // Pattern 1: Raw decimal coordinates "-6.2183, 106.8025" or "-6.2183 106.8025"
-    const coordMatch = raw.match(/(-?\d+\.\d+)\s*[, ]\s*(-?\d+\.\d+)/);
+    const coordMatch = decoded.match(/(-?\d+\.\d+)\s*[, ]\s*(-?\d+\.\d+)/);
     if (coordMatch) {
       const lat = parseFloat(coordMatch[1]);
       const lng = parseFloat(coordMatch[2]);
@@ -242,7 +257,7 @@ export const VenueLocationPicker: React.FC<VenueLocationPickerProps> = ({
 
     // Pattern 2: DMS (Degrees Minutes Seconds) e.g. 6°13'05.9"S 106°48'09.0"E
     const dmsRegex = /(\d+)[°\s]+(\d+)['\s]+([\d.]+)?["\s]*([NSns])\s*[,]?\s*(\d+)[°\s]+(\d+)['\s]+([\d.]+)?["\s]*([EWew])/;
-    const dmsMatch = raw.match(dmsRegex);
+    const dmsMatch = decoded.match(dmsRegex);
     if (dmsMatch) {
       let lat = parseInt(dmsMatch[1], 10) + parseInt(dmsMatch[2], 10) / 60 + parseFloat(dmsMatch[3] || '0') / 3600;
       if (dmsMatch[4].toUpperCase() === 'S') lat = -lat;
@@ -252,21 +267,36 @@ export const VenueLocationPicker: React.FC<VenueLocationPickerProps> = ({
     }
 
     // Pattern 3: Google Maps @lat,lng (e.g. /@ -6.2183387,106.8018375,17z)
-    const atMatch = raw.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
+    const atMatch = decoded.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/);
     if (atMatch) {
       return { lat: parseFloat(atMatch[1]), lng: parseFloat(atMatch[2]) };
     }
 
-    // Pattern 4: Google Maps query ?q=lat,lng or &query=lat,lng or ll=lat,lng
-    const qMatch = raw.match(/[?&](?:q|query|ll)=(-?\d+\.\d+),(-?\d+\.\d+)/);
+    // Pattern 4: Google Maps query ?q=lat,lng or &query=lat,lng or ll=lat,lng or center=lat,lng
+    const qMatch = decoded.match(/[?&](?:q|query|ll|center)=(-?\d+\.\d+)[, ]+(-?\d+\.\d+)/);
     if (qMatch) {
       return { lat: parseFloat(qMatch[1]), lng: parseFloat(qMatch[2]) };
     }
 
-    // Pattern 5: Place URL with !3dlat!4dlng
-    const dMatch = raw.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/);
-    if (dMatch) {
-      return { lat: parseFloat(dMatch[1]), lng: parseFloat(dMatch[2]) };
+    // Pattern 5: Embed tokens !3d<lat> and !(2d|4d)<lng> in any order
+    const latMatch = decoded.match(/!3d(-?\d+\.\d+)/);
+    const lngMatch = decoded.match(/!(?:2d|4d)(-?\d+\.\d+)/);
+    if (latMatch && lngMatch) {
+      const lat = parseFloat(latMatch[1]);
+      const lng = parseFloat(lngMatch[1]);
+      if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+        return { lat, lng };
+      }
+    }
+
+    // Pattern 6: staticmap center
+    const staticMatch = decoded.match(/staticmap\?center=(-?\d+\.\d+)(?:%2C|,)(-?\d+\.\d+)/);
+    if (staticMatch) {
+      const lat = parseFloat(staticMatch[1]);
+      const lng = parseFloat(staticMatch[2]);
+      if (lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180) {
+        return { lat, lng };
+      }
     }
 
     return null;
@@ -281,6 +311,7 @@ export const VenueLocationPicker: React.FC<VenueLocationPickerProps> = ({
     setCurrentLng(lng);
     if (addressHint) setDetectedAddress(addressHint);
     if (cityHint) setDetectedCity(cityHint);
+    onChange({ latitude: lat, longitude: lng, city: cityHint, address: addressHint });
     handleLocationSettled(lat, lng);
   };
 
@@ -303,6 +334,38 @@ export const VenueLocationPicker: React.FC<VenueLocationPickerProps> = ({
       });
       setIsDropdownOpen(false);
       setTimeout(() => setStatusMessage(null), 4000);
+      return;
+    }
+
+    const isGmapsURL =
+      trimmed.includes('maps.google.') ||
+      trimmed.includes('maps.app.goo.gl') ||
+      trimmed.includes('goo.gl/maps') ||
+      trimmed.includes('google.com/maps');
+
+    if (isGmapsURL) {
+      setIsSearching(true);
+      apiClient
+        .post<{ success: boolean; data?: { lat: number; lng: number; name?: string; address?: string; city?: string } }>(
+          '/venues/resolve-gmaps',
+          { url: trimmed }
+        )
+        .then((res) => {
+          setIsSearching(false);
+          if (res.data?.success && res.data?.data) {
+            const loc = res.data.data;
+            flyToLocation(loc.lat, loc.lng, loc.address || loc.name, loc.city);
+            setStatusMessage({
+              text: `Koordinat Google Maps terdeteksi: (${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)})`,
+              type: 'success',
+            });
+            setIsDropdownOpen(false);
+            setTimeout(() => setStatusMessage(null), 4000);
+          }
+        })
+        .catch(() => {
+          setIsSearching(false);
+        });
       return;
     }
 
@@ -376,40 +439,75 @@ export const VenueLocationPicker: React.FC<VenueLocationPickerProps> = ({
     setTimeout(() => setStatusMessage(null), 3500);
   };
 
-  // Method 2: Handle Explicit Google Maps Link Extraction
-  const handleApplyGoogleMapsLink = (e?: React.FormEvent) => {
+  // Method 2: Handle Explicit Google Maps Link Extraction (with backend resolver)
+  const handleApplyGoogleMapsLink = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setGmapsLinkError(null);
 
-    const raw = gmapsLinkInput.trim();
+    let raw = gmapsLinkInput.trim();
     if (!raw) {
       setGmapsLinkError('Silakan tempel tautan Google Maps atau koordinat terlebih dahulu.');
       return;
     }
 
-    // Detect if shortlink without coords
-    if ((raw.includes('maps.app.goo.gl') || raw.includes('goo.gl/maps')) && !raw.includes('@') && !raw.match(/\d+\.\d+/)) {
-      setGmapsLinkError(
-        'Tautan pendek Google Maps terdeteksi. Silakan buka tautan tersebut di peramban Anda, lalu salin URL lengkapnya (yang memuat format @koordinat) atau salin angka koordinatnya.'
-      );
-      return;
+    // Extract src from <iframe src="..."> if user pasted the embed snippet
+    const iframeMatch = raw.match(/<iframe[^>]+src=["']([^"']+)["']/i);
+    if (iframeMatch) {
+      raw = iframeMatch[1];
     }
 
-    const parsed = parseGoogleMapsOrCoords(raw);
+    // Check if it's a shortlink (maps.app.goo.gl or goo.gl/maps)
+    const isShortLink = raw.includes('maps.app.goo.gl') || raw.includes('goo.gl/maps');
+
+    // Attempt local fast parse if it's not a shortlink without coordinates
+    const parsed = !isShortLink ? parseGoogleMapsOrCoords(raw) : null;
     if (parsed) {
       flyToLocation(parsed.lat, parsed.lng);
       setStatusMessage({
-        text: `Sukses! Koordinat (${parsed.lat.toFixed(5)}, ${parsed.lng.toFixed(5)}) berhasil diterapkan dari link Google Maps.`,
+        text: `Sukses! Koordinat (${parsed.lat.toFixed(5)}, ${parsed.lng.toFixed(5)}) berhasil diterapkan dari Google Maps.`,
         type: 'success',
       });
       setGmapsLinkInput('');
-      // Auto-switch to map view so user can immediately see their pin
       setActiveMethod('maps');
       setTimeout(() => setStatusMessage(null), 4500);
-    } else {
-      setGmapsLinkError(
-        'Format link Google Maps tidak dikenali. Pastikan URL memuat koordinat (contoh: .../@-6.2183,106.8025) atau gunakan format koordinat: -6.2183, 106.8025'
-      );
+      return;
+    }
+
+    // If local parse didn't find coordinates, or it's a shortlink/place link, call backend resolve-gmaps
+    setIsResolvingGmapsLink(true);
+    try {
+      const response = await apiClient.post<{
+        success: boolean;
+        data?: {
+          lat: number;
+          lng: number;
+          name?: string;
+          address?: string;
+          city?: string;
+        };
+      }>('/venues/resolve-gmaps', { url: raw });
+
+      if (response.data?.success && response.data?.data) {
+        const loc = response.data.data;
+        flyToLocation(loc.lat, loc.lng, loc.address || loc.name, loc.city);
+        setStatusMessage({
+          text: `Sukses! Lokasi "${loc.name || 'Titik Google Maps'}" (${loc.lat.toFixed(5)}, ${loc.lng.toFixed(5)}) berhasil terdeteksi.`,
+          type: 'success',
+        });
+        setGmapsLinkInput('');
+        setActiveMethod('maps');
+        setTimeout(() => setStatusMessage(null), 5000);
+      } else {
+        throw new Error('Gagal mendeteksi koordinat.');
+      }
+    } catch (err: any) {
+      const errMsg =
+        err?.response?.data?.error?.message ||
+        err?.response?.data?.message ||
+        'Tautan Google Maps tidak dapat dideteksi. Pastikan tautan valid (contoh: https://maps.app.goo.gl/... atau koordinat -6.2183, 106.8025).';
+      setGmapsLinkError(errMsg);
+    } finally {
+      setIsResolvingGmapsLink(false);
     }
   };
 
@@ -629,7 +727,7 @@ export const VenueLocationPicker: React.FC<VenueLocationPickerProps> = ({
           <div className="flex items-center justify-between">
             <label className="block text-xs font-bold text-stone-800 dark:text-slate-200 flex items-center gap-1.5">
               <Globe className="h-3.5 w-3.5 text-red-600" />
-              <span>Tempel Tautan Google Maps (URL / Share Link)</span>
+              <span>Tempel Tautan Google Maps (Share Link / URL / Sematkan Peta)</span>
             </label>
             <a
               href="https://www.google.com/maps"
@@ -642,28 +740,51 @@ export const VenueLocationPicker: React.FC<VenueLocationPickerProps> = ({
             </a>
           </div>
 
-          <form onSubmit={handleApplyGoogleMapsLink} className="flex gap-2">
+          <div className="flex gap-2">
             <div className="relative flex-1">
               <Link2 className="absolute left-3 top-2.5 h-4 w-4 text-stone-400" />
               <input
                 type="text"
-                placeholder="Contoh: https://www.google.com/maps/place/.../@-6.2183,106.8025 atau -6.2183, 106.8025"
+                placeholder="Contoh: https://maps.app.goo.gl/... atau URL lengkap Google Maps atau koordinat"
                 value={gmapsLinkInput}
                 onChange={(e) => {
                   setGmapsLinkInput(e.target.value);
                   setGmapsLinkError(null);
                 }}
-                className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-stone-300 dark:border-white/10 bg-white dark:bg-[#1a0a0d] text-stone-900 dark:text-white placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-red-500 shadow-2xs"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    handleApplyGoogleMapsLink();
+                  }
+                }}
+                disabled={isResolvingGmapsLink}
+                className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-stone-300 dark:border-white/10 bg-white dark:bg-[#1a0a0d] text-stone-900 dark:text-white placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-red-500 shadow-2xs disabled:opacity-60"
               />
             </div>
             <button
-              type="submit"
-              className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 active:scale-95 text-white font-bold text-xs transition cursor-pointer flex items-center gap-1.5 shrink-0 shadow-sm"
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                handleApplyGoogleMapsLink();
+              }}
+              disabled={isResolvingGmapsLink}
+              className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 active:scale-95 text-white font-bold text-xs transition cursor-pointer flex items-center gap-1.5 shrink-0 shadow-sm disabled:opacity-60"
             >
-              <Check className="h-3.5 w-3.5" />
-              <span>Terapkan dari Link</span>
+              {isResolvingGmapsLink ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>Memproses...</span>
+                </>
+              ) : (
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  <span>Terapkan dari Link</span>
+                </>
+              )}
             </button>
-          </form>
+          </div>
 
           {gmapsLinkError ? (
             <div className="rounded-xl bg-rose-100 dark:bg-rose-950/60 p-2.5 text-[11px] text-rose-800 dark:text-rose-300 flex items-start gap-1.5">
@@ -672,7 +793,7 @@ export const VenueLocationPicker: React.FC<VenueLocationPickerProps> = ({
             </div>
           ) : (
             <p className="text-[10px] text-stone-500 dark:text-slate-400">
-              💡 Format didukung: Tautan Google Maps lengkap (memuat koordinat <span className="font-mono font-bold">/@lat,lng</span> atau <span className="font-mono font-bold">?q=lat,lng</span>), format DMS (<span className="font-mono font-bold">6°13'05.9"S 106°48'09.0"E</span>), dan koordinat desimal (<span className="font-mono font-bold">-6.2183, 106.8025</span>).
+              💡 Format didukung: Tautan bagikan pendek (<span className="font-mono font-bold">maps.app.goo.gl</span>), tautan browser lengkap (<span className="font-mono font-bold">/@lat,lng</span> atau <span className="font-mono font-bold">/place/</span>), kode sematkan peta (<span className="font-mono font-bold">&lt;iframe...&gt;</span>), format DMS, dan koordinat desimal (<span className="font-mono font-bold">-6.2183, 106.8025</span>).
             </p>
           )}
         </div>
