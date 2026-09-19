@@ -15,6 +15,8 @@ type PlanRepository interface {
 	CreatePlan(plan *model.Plan) error
 	UpdatePlan(id string, updates map[string]interface{}) error
 	DeletePlan(id string) error
+	SyncPlanBarcodeType(planCode string, barcodeType string) error
+	SyncPlanAllowedCategories(planCode string, allowedCategories string) error
 }
 
 type planRepository struct {
@@ -76,4 +78,22 @@ func (r *planRepository) UpdatePlan(id string, updates map[string]interface{}) e
 
 func (r *planRepository) DeletePlan(id string) error {
 	return r.db.Delete(&model.Plan{}, "id = ?", id).Error
+}
+
+func (r *planRepository) SyncPlanBarcodeType(planCode string, barcodeType string) error {
+	code := strings.TrimSpace(planCode)
+	cleanCode := strings.TrimPrefix(code, "OR-")
+	cleanCode = strings.TrimPrefix(cleanCode, "VR-")
+	cleanCode = strings.TrimPrefix(cleanCode, "ORGANIZER_")
+	cleanCode = strings.TrimPrefix(cleanCode, "VENDOR_")
+	return r.db.Model(&model.Subscription{}).Where("plan IN (?)", []string{code, cleanCode, "ORGANIZER_" + cleanCode, "OR-" + cleanCode, "VENDOR_" + cleanCode, "VR-" + cleanCode}).Update("barcode_type", barcodeType).Error
+}
+
+func (r *planRepository) SyncPlanAllowedCategories(planCode string, allowedCategories string) error {
+	code := strings.TrimSpace(planCode)
+	cleanCode := strings.TrimPrefix(code, "OR-")
+	cleanCode = strings.TrimPrefix(cleanCode, "VR-")
+	cleanCode = strings.TrimPrefix(cleanCode, "ORGANIZER_")
+	cleanCode = strings.TrimPrefix(cleanCode, "VENDOR_")
+	return r.db.Model(&model.Subscription{}).Where("plan IN (?)", []string{code, cleanCode, "ORGANIZER_" + cleanCode, "OR-" + cleanCode, "VENDOR_" + cleanCode, "VR-" + cleanCode}).Update("allowed_categories", allowedCategories).Error
 }
