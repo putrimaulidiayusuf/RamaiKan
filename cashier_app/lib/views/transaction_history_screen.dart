@@ -19,6 +19,7 @@ class _TransactionHistoryScreenState
   final _posService = PosService();
   List<PosOrder> _transactions = [];
   bool _loading = true;
+  String? _errorMessage;
   String _filter = 'today';
 
   @override
@@ -28,13 +29,38 @@ class _TransactionHistoryScreenState
   }
 
   Future<void> _load() async {
-    setState(() => _loading = true);
+    setState(() {
+      _loading = true;
+      _errorMessage = null;
+    });
     try {
       final txs = await _posService.getTransactions(filter: _filter);
-      if (mounted) setState(() => _transactions = txs);
-    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _transactions = txs;
+          _errorMessage = null;
+        });
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _errorMessage = 'Gagal memuat riwayat: ${e.toString().replaceAll('Exception: ', '')}';
+        });
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  String _formatDate(DateTime dt) {
+    try {
+      return DateFormat('dd MMM yyyy, HH:mm', 'id').format(dt.toLocal());
+    } catch (_) {
+      try {
+        return DateFormat('dd MMM yyyy, HH:mm').format(dt.toLocal());
+      } catch (_) {
+        return '${dt.day}/${dt.month}/${dt.year} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+      }
     }
   }
 
@@ -162,102 +188,139 @@ class _TransactionHistoryScreenState
         child: SafeArea(
           child: _loading
               ? const Center(child: CircularProgressIndicator(color: coral))
-              : _transactions.isEmpty
+              : _errorMessage != null
                   ? Center(
-                      child: GlassCard(
-                        borderRadius: 24,
-                        padding: const EdgeInsets.all(32),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.receipt_long_rounded, color: textMuted, size: 56),
-                            const SizedBox(height: 14),
-                            Text(
-                              'Belum Ada Transaksi',
-                              style: TextStyle(
-                                color: textPrimary,
-                                fontSize: 16,
-                                fontWeight: FontWeight.bold,
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: GlassCard(
+                          borderRadius: 24,
+                          padding: const EdgeInsets.all(28),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(Icons.error_outline_rounded, color: Color(0xFFEF4444), size: 48),
+                              const SizedBox(height: 14),
+                              Text(
+                                'Gagal Memuat Riwayat',
+                                style: TextStyle(color: textPrimary, fontSize: 16, fontWeight: FontWeight.bold),
                               ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              'Transaksi kasir shift ini akan dicatat di sini.',
-                              style: TextStyle(color: textSecondary, fontSize: 12),
-                            ),
-                          ],
+                              const SizedBox(height: 6),
+                              Text(
+                                _errorMessage!,
+                                style: TextStyle(color: textSecondary, fontSize: 12),
+                                textAlign: TextAlign.center,
+                              ),
+                              const SizedBox(height: 18),
+                              ElevatedButton.icon(
+                                onPressed: _load,
+                                icon: const Icon(Icons.refresh_rounded, size: 18),
+                                label: const Text('Coba Lagi'),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: coral,
+                                  foregroundColor: Colors.white,
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     )
-                  : RefreshIndicator(
-                      onRefresh: _load,
-                      color: coral,
-                      child: ListView.separated(
-                        padding: const EdgeInsets.fromLTRB(16, 60, 16, 24),
-                        itemCount: _transactions.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 10),
-                        itemBuilder: (_, i) {
-                          final tx = _transactions[i];
-                          final statColor = _statusColor(tx.status);
-
-                          return GlassCard(
-                            borderRadius: 20,
-                            padding: const EdgeInsets.all(16),
-                            child: Row(
+                  : _transactions.isEmpty
+                      ? Center(
+                          child: GlassCard(
+                            borderRadius: 24,
+                            padding: const EdgeInsets.all(32),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
                               children: [
-                                Container(
-                                  width: 44,
-                                  height: 44,
-                                  decoration: BoxDecoration(
-                                    color: statColor.withAlpha(isDark ? 36 : 24),
-                                    borderRadius: BorderRadius.circular(14),
-                                    border: Border.all(color: statColor.withAlpha(80)),
-                                  ),
-                                  child: Icon(
-                                    tx.isCompleted
-                                        ? Icons.check_circle_rounded
-                                        : tx.isPending
-                                            ? Icons.hourglass_top_rounded
-                                            : Icons.cancel_rounded,
-                                    color: statColor,
-                                    size: 24,
+                                Icon(Icons.receipt_long_rounded, color: textMuted, size: 56),
+                                const SizedBox(height: 14),
+                                Text(
+                                  'Belum Ada Transaksi',
+                                  style: TextStyle(
+                                    color: textPrimary,
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.bold,
                                   ),
                                 ),
-                                const SizedBox(width: 14),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        '#${tx.orderNumber}',
-                                        style: TextStyle(
-                                          color: textPrimary,
-                                          fontWeight: FontWeight.w800,
-                                          fontFamily: 'monospace',
-                                          fontSize: 14,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 3),
-                                      Text(
-                                        DateFormat('dd MMM yyyy, HH:mm', 'id')
-                                            .format(tx.createdAt.toLocal()),
-                                        style: TextStyle(
-                                          color: textSecondary,
-                                          fontSize: 11,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        '${tx.items.length} item pesanan',
-                                        style: TextStyle(
-                                          color: textMuted,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w500,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Transaksi kasir shift ini akan dicatat di sini.',
+                                  style: TextStyle(color: textSecondary, fontSize: 12),
                                 ),
+                              ],
+                            ),
+                          ),
+                        )
+                      : RefreshIndicator(
+                          onRefresh: _load,
+                          color: coral,
+                          child: ListView.separated(
+                            padding: const EdgeInsets.fromLTRB(16, 60, 16, 24),
+                            itemCount: _transactions.length,
+                            separatorBuilder: (_, __) => const SizedBox(height: 10),
+                            itemBuilder: (_, i) {
+                              final tx = _transactions[i];
+                              final statColor = _statusColor(tx.status);
+
+                              return GlassCard(
+                                borderRadius: 20,
+                                padding: const EdgeInsets.all(16),
+                                child: Row(
+                                  children: [
+                                    Container(
+                                      width: 44,
+                                      height: 44,
+                                      decoration: BoxDecoration(
+                                        color: statColor.withAlpha(isDark ? 36 : 24),
+                                        borderRadius: BorderRadius.circular(14),
+                                        border: Border.all(color: statColor.withAlpha(80)),
+                                      ),
+                                      child: Icon(
+                                        tx.isCompleted
+                                            ? Icons.check_circle_rounded
+                                            : tx.isPending
+                                                ? Icons.hourglass_top_rounded
+                                                : Icons.cancel_rounded,
+                                        color: statColor,
+                                        size: 24,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 14),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            '#${tx.orderNumber}',
+                                            style: TextStyle(
+                                              color: textPrimary,
+                                              fontWeight: FontWeight.w800,
+                                              fontFamily: 'monospace',
+                                              fontSize: 14,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            _formatDate(tx.createdAt),
+                                            style: TextStyle(
+                                              color: textSecondary,
+                                              fontSize: 11,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            '${tx.items.length} item pesanan',
+                                            style: TextStyle(
+                                              color: textMuted,
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                                 Column(
                                   crossAxisAlignment: CrossAxisAlignment.end,
                                   children: [

@@ -388,7 +388,7 @@ class _HomeDashboardScreenState extends State<HomeDashboardScreen> {
                                           ),
                                           SizedBox(height: 2),
                                           Text(
-                                            'Pilih item, checkout & cetak Dynamic QR',
+                                            'Pilih item, checkout & proses pembayaran langsung',
                                             style: TextStyle(
                                               color: Colors.white70,
                                               fontSize: 11,
