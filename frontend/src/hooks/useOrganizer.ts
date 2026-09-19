@@ -168,6 +168,12 @@ export const useEventGates = (eventId: string) =>
     enabled: !!eventId,
   });
 
+export const useOrganizerGates = () =>
+  useQuery({
+    queryKey: ['organizer-gates-all'],
+    queryFn: () => organizerService.listAllOrganizerGates(),
+  });
+
 export const useRegisterGate = () => {
   const queryClient = useQueryClient();
   return useMutation({
