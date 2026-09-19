@@ -188,10 +188,10 @@ func (r *eventRepository) Delete(id string, tenantID string) error {
 	return tx.Commit().Error
 }
 
-// CheckVenueExists verifies that a venue exists and belongs to the given tenant.
+// CheckVenueExists verifies that a venue exists and belongs to the given tenant or is an active platform master venue.
 func (r *eventRepository) CheckVenueExists(venueID string, tenantID string) (bool, error) {
 	var count int64
-	err := r.db.Model(&model.Venue{}).Where("id = ? AND tenant_id = ?", venueID, tenantID).Count(&count).Error
+	err := r.db.Model(&model.Venue{}).Where("id = ? AND (tenant_id = ? OR status = 'ACTIVE')", venueID, tenantID).Count(&count).Error
 	if err != nil {
 		return false, err
 	}

@@ -146,6 +146,11 @@ export const organizerService = {
     return response.data.data;
   },
 
+  listAllOrganizerGates: async () => {
+    const response = await apiClient.get<ApiResponse<Array<any>>>('/organizer/gates');
+    return response.data.data;
+  },
+
   deleteGate: async (gateId: string) => {
     const response = await apiClient.delete<ApiResponse<any>>(`/organizer/gates/${gateId}`);
     return response.data;
