@@ -516,32 +516,70 @@ func (s *cashierService) UnassignCashier(vendorUserID string, cashierID string) 
 // Cashier Mobile Auth via Login Code
 func (s *cashierService) CashierLogin(loginCode string) (*CashierLoginResponse, error) {
 	cleanCode := strings.TrimSpace(loginCode)
+	cleanCode = strings.Trim(cleanCode, `"'`)
 	if cleanCode == "" {
 		return nil, errors.New("login code tidak boleh kosong")
 	}
 
-	// If cashier entered format "CSH-XXXXX" or "PIN-XXXXXX", search
-	// We check cashiers with active status
 	var matchedCashier *model.Cashier
 	var matchedUser *model.User
 
-	// Try lookup by cashier_code first if passed
-	if strings.HasPrefix(strings.ToUpper(cleanCode), "CSH-") {
-		c, err := s.cashierRepo.FindCashierByCode(strings.ToUpper(cleanCode))
+	upperCode := strings.ToUpper(cleanCode)
+
+	// 1. Try lookup by cashier_code first if code looks like CashierCode
+	if strings.HasPrefix(upperCode, "CSH-") {
+		c, err := s.cashierRepo.FindCashierByCode(upperCode)
+		if err == nil && c != nil {
+			matchedCashier = c
+			matchedUser = c.User
+		}
+	} else if !strings.HasPrefix(upperCode, "PIN-") {
+		c, err := s.cashierRepo.FindCashierByCode("CSH-" + upperCode)
 		if err == nil && c != nil {
 			matchedCashier = c
 			matchedUser = c.User
 		}
 	}
 
-	// If not found by cashier_code directly, scan active cashiers and verify hash
+	// 2. If not found by cashier_code, scan cashiers and verify hash against candidates
 	if matchedCashier == nil {
-		activeCashiers, err := s.cashierRepo.ListAllActiveCashiers()
+		allCashiers, err := s.cashierRepo.ListAllActiveCashiers()
 		if err == nil {
-			for _, c := range activeCashiers {
-				if bcrypt.CompareHashAndPassword([]byte(c.LoginCodeHash), []byte(cleanCode)) == nil {
-					matchedCashier = &c
+			rawNoPrefix := cleanCode
+			if strings.HasPrefix(upperCode, "PIN-") || strings.HasPrefix(upperCode, "CSH-") {
+				rawNoPrefix = cleanCode[4:]
+			}
+			upperNoPrefix := strings.ToUpper(rawNoPrefix)
+
+			candidates := []string{
+				cleanCode,
+				upperCode,
+				rawNoPrefix,
+				upperNoPrefix,
+				"PIN-" + upperNoPrefix,
+				"CSH-" + upperNoPrefix,
+			}
+
+			for idx := range allCashiers {
+				c := &allCashiers[idx]
+				if strings.EqualFold(c.CashierCode, cleanCode) || strings.EqualFold(c.CashierCode, "CSH-"+cleanCode) || strings.EqualFold(c.CashierCode, "CSH-"+upperNoPrefix) {
+					matchedCashier = c
 					matchedUser = c.User
+					break
+				}
+				for _, cand := range candidates {
+					if c.LoginCodeHash != "" && bcrypt.CompareHashAndPassword([]byte(c.LoginCodeHash), []byte(cand)) == nil {
+						matchedCashier = c
+						matchedUser = c.User
+						break
+					}
+					if c.User != nil && c.User.Password != "" && bcrypt.CompareHashAndPassword([]byte(c.User.Password), []byte(cand)) == nil {
+						matchedCashier = c
+						matchedUser = c.User
+						break
+					}
+				}
+				if matchedCashier != nil {
 					break
 				}
 			}
@@ -552,7 +590,7 @@ func (s *cashierService) CashierLogin(loginCode string) (*CashierLoginResponse, 
 		return nil, errors.New("kode login kasir tidak valid atau tidak terdaftar")
 	}
 
-	if matchedCashier.Status != model.CashierStatusActive || matchedUser.Status != model.StatusActive {
+	if matchedCashier.Status != model.CashierStatusActive || (matchedUser != nil && matchedUser.Status != model.StatusActive) {
 		return nil, errors.New("akun kasir sedang dinonaktifkan oleh Vendor")
 	}
 

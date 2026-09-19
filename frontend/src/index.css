@@ -57,6 +57,10 @@
     background-color: #140709;
     color: #fff8eb;
   }
+
+  body[data-hide-footer="true"] footer {
+    display: none !important;
+  }
 }
 
 /* 🍿 Popcorn Theme Keyframe Animations */

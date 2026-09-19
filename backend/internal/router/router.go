@@ -85,6 +85,9 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		venueHandler := handler.NewVenueHandler(venueSvc)
 		seatHandler := handler.NewSeatHandler(seatSvc)
 
+		// Public & Shared Venue Utilities
+		v1.POST("/venues/resolve-gmaps", venueHandler.ResolveGmaps)
+
 		// Ticketing & Payment Setup
 		orderRepo := repository.NewOrderRepository(db)
 		ticketRepo := repository.NewTicketRepository(db)
@@ -198,6 +201,7 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			authed.POST("/payments", ticketingHandler.InitiatePayment)
 			authed.GET("/payments/:paymentId", ticketingHandler.GetPayment)
 			authed.POST("/payments/:paymentId/sync", ticketingHandler.SyncPaymentStatus)
+			authed.POST("/payments/:paymentId/simulate-manual", ticketingHandler.SimulateManualPayment)
 
 			// Wallet (any authenticated user)
 			authed.GET("/wallet", walletHandler.ViewWalletBalance)
@@ -271,6 +275,7 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			orgGroup.GET("/venues/:id", venueHandler.GetVenue)
 			orgGroup.PATCH("/venues/:id", venueHandler.UpdateVenue)
 			orgGroup.DELETE("/venues/:id", venueHandler.DeleteVenue)
+			orgGroup.POST("/venues/resolve-gmaps", venueHandler.ResolveGmaps)
 
 			// Seat Maps
 			orgGroup.POST("/seat-maps", seatHandler.CreateSeatMap)
@@ -280,7 +285,8 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			orgGroup.POST("/events/:id/seats", seatHandler.BulkCreateSeats)
 			orgGroup.PATCH("/events/:id/seats/:seatId", seatHandler.UpdateSeatStatus)
 
-			// Gates (organizer creates gates for their events)
+			// Gates (organizer creates and views all gates for their events)
+			orgGroup.GET("/gates", gateHandler.ListOrganizerGates)
 			orgGroup.POST("/gates", gateHandler.RegisterGate)
 			orgGroup.PATCH("/gates/:id", gateHandler.UpdateGate)
 			orgGroup.DELETE("/gates/:id", gateHandler.DeleteGate)
@@ -420,6 +426,7 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			adminGroup.PATCH("/venues/:id", adminHandler.UpdateVenue)
 			adminGroup.PATCH("/venues/:id/status", adminHandler.UpdateVenueStatus)
 			adminGroup.DELETE("/venues/:id", adminHandler.DeleteVenue)
+			adminGroup.POST("/venues/resolve-gmaps", venueHandler.ResolveGmaps)
 
 			// SaaS Subscriptions & Contracts
 			adminGroup.GET("/subscriptions", adminHandler.ListSubscriptions)
