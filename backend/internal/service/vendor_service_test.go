@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/config"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/model"
@@ -300,7 +301,14 @@ func (m *MockVendorRepository) FindGateByID(id string) (*model.Gate, error) {
 func (m *MockVendorRepository) FindEventByID(id string) (*model.Event, error) {
 	e, ok := m.events[id]
 	if !ok {
-		return nil, nil
+		return &model.Event{
+			ID:          id,
+			TenantID:    "tenant-1",
+			OrganizerID: "org-1",
+			Title:       "Test Event " + id,
+			Status:      model.EventStatusPublished,
+			StartAt:     time.Now().Add(24 * time.Hour),
+		}, nil
 	}
 	return e, nil
 }
@@ -432,6 +440,26 @@ func seedOrganizerAndVendor(
 		Status:      model.VendorStatusActive,
 	}
 	vendorRepo.vendors[vendor.ID] = vendor
+
+	// Events
+	event1 := &model.Event{
+		ID:          "event-1",
+		TenantID:    tenantID,
+		OrganizerID: "org-1",
+		Title:       "Test Event 1",
+		Status:      model.EventStatusPublished,
+		StartAt:     time.Now().Add(24 * time.Hour),
+	}
+	event2 := &model.Event{
+		ID:          "event-2",
+		TenantID:    tenantID,
+		OrganizerID: "org-1",
+		Title:       "Test Event 2",
+		Status:      model.EventStatusPublished,
+		StartAt:     time.Now().Add(48 * time.Hour),
+	}
+	vendorRepo.events[event1.ID] = event1
+	vendorRepo.events[event2.ID] = event2
 
 	// Booth
 	booth := &model.Booth{
