@@ -39,10 +39,12 @@ export const EventCard: React.FC<EventCardProps> = ({
       bg = event.isVerified
         ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-300/40'
         : 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300 border border-amber-400';
-      label = event.isVerified ? '🛡️ Terverifikasi' : '⚡ Terbit (Belum Verif)';
+      label = event.isVerified
+        ? '🛡️ Terverifikasi'
+        : (event.verificationStatus === 'PENDING' ? '⏳ Menunggu ACC' : '⚡ Belum Verifikasi');
     } else if (event.status === 'PENDING_REVIEW') {
       bg = 'bg-amber-100 text-amber-900 border border-amber-400 dark:bg-amber-950 dark:text-amber-300';
-      label = '⏳ Menunggu Review';
+      label = '⏳ Review Pending';
     } else if (event.status === 'DRAFT') {
       bg = 'bg-[#f7edd9] text-[#5a3825] dark:bg-[#200c10] dark:text-[#decbaa] border border-[#ebdcc4] dark:border-[#381015]';
       label = '💾 DRAFT';
@@ -52,7 +54,7 @@ export const EventCard: React.FC<EventCardProps> = ({
       bg = 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300 border border-blue-300/40';
     }
     return (
-      <span className={`inline-block rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase tracking-wider ${bg}`}>
+      <span className={`inline-block rounded-full px-2.5 py-0.5 text-[9px] sm:text-[10px] font-black uppercase tracking-wider ${bg}`}>
         {label}
       </span>
     );
@@ -66,9 +68,9 @@ export const EventCard: React.FC<EventCardProps> = ({
     >
       <img src={bannerUrl} alt={event.title} className="w-full h-40 object-cover" />
       <div className="p-4 space-y-2">
-        <div className="flex items-center justify-between">
-          <h3 className="font-bold text-[#2c1710] dark:text-[#fff8eb] text-lg line-clamp-2">{event.title}</h3>
-          {statusBadge()}
+        <div className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between">
+          <h3 className="font-bold text-[#2c1710] dark:text-[#fff8eb] text-base line-clamp-2 flex-1">{event.title}</h3>
+          <div className="shrink-0 self-start">{statusBadge()}</div>
         </div>
         <p className="text-sm text-[#7a5c48] dark:text-[#decbaa]">{venueName}</p>
         <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">{venueLocation}</p>
@@ -114,7 +116,7 @@ export const EventCard: React.FC<EventCardProps> = ({
               ⚡ Terbitkan
             </button>
           )}
-          {!event.isVerified && event.status !== 'PENDING_REVIEW' && (
+          {!event.isVerified && event.status !== 'PENDING_REVIEW' && event.verificationStatus !== 'PENDING' && (
             <button
               onClick={() => onVerify(event)}
               className="rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-2.5 py-1.5 text-[11px] font-black transition cursor-pointer"
@@ -123,7 +125,7 @@ export const EventCard: React.FC<EventCardProps> = ({
               🛡️ Verifikasi
             </button>
           )}
-          {event.status === 'PENDING_REVIEW' && (
+          {(event.status === 'PENDING_REVIEW' || event.verificationStatus === 'PENDING') && !event.isVerified && (
             <span className="rounded-xl border border-amber-300 bg-amber-50 dark:bg-amber-950/40 px-2 py-1.5 text-[10px] font-bold text-amber-700 dark:text-amber-300">
               ⏳ Menunggu ACC
             </span>

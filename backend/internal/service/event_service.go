@@ -365,6 +365,13 @@ func (s *eventService) UpdateEvent(userID string, id string, req *UpdateEventReq
 	}
 
 	if req.VenueID != nil && *req.VenueID != "" {
+		exists, err := s.eventRepo.CheckVenueExists(*req.VenueID, event.TenantID)
+		if err != nil {
+			return nil, fmt.Errorf("failed to verify venue: %w", err)
+		}
+		if !exists {
+			return nil, ErrVenueNotFound
+		}
 		event.VenueID = *req.VenueID
 	}
 	if req.Scale != nil && *req.Scale != "" {
@@ -385,6 +392,16 @@ func (s *eventService) UpdateEvent(userID string, id string, req *UpdateEventReq
 	if req.Status != nil {
 		switch *req.Status {
 		case model.EventStatusDraft, model.EventStatusPendingReview, model.EventStatusPublished, model.EventStatusCancelled, model.EventStatusCompleted:
+			if *req.Status == model.EventStatusPendingReview {
+				pendingReviewStr := `["PENDING_REVIEW"]`
+				event.AdminReviewChecklist = &pendingReviewStr
+			}
+			if event.Status == model.EventStatusPendingReview && *req.Status == model.EventStatusPublished {
+				if event.AdminReviewChecklist == nil || *event.AdminReviewChecklist == "" || *event.AdminReviewChecklist == "[]" {
+					pendingReviewStr := `["PENDING_REVIEW"]`
+					event.AdminReviewChecklist = &pendingReviewStr
+				}
+			}
 			event.Status = *req.Status
 		default:
 			return nil, ErrInvalidStatus
@@ -575,6 +592,22 @@ func (s *eventService) CreateTicketCategory(userID string, eventID string, req *
 		}
 	}
 
+	// Validate against venue capacity if event has a venue
+	org, _ := s.resolveOrganizerContext(userID)
+	if org != nil {
+		ev, _ := s.eventRepo.FindByID(eventID, org.TenantID)
+		if ev != nil && ev.Venue != nil && ev.Venue.Capacity > 0 {
+			existingCats, _ := s.ticketCategoryRepo.FindByEventID(eventID)
+			totalCap := capacity
+			for _, c := range existingCats {
+				totalCap += c.Capacity
+			}
+			if totalCap > ev.Venue.Capacity {
+				return nil, fmt.Errorf("total kuota tiket (%d) melebihi kapasitas venue %s (%d pax)", totalCap, ev.Venue.Name, ev.Venue.Capacity)
+			}
+		}
+	}
+
 	price := 0.0
 	if req.Price != nil {
 		price = *req.Price
@@ -639,6 +672,24 @@ func (s *eventService) UpdateTicketCategory(userID string, eventID string, categ
 			}
 			if err := s.entitlementSvc.CheckAttendeeLimit(userID, totalCap); err != nil {
 				return nil, err
+			}
+		}
+
+		// Validate against venue capacity if event has a venue
+		org, _ := s.resolveOrganizerContext(userID)
+		if org != nil {
+			ev, _ := s.eventRepo.FindByID(eventID, org.TenantID)
+			if ev != nil && ev.Venue != nil && ev.Venue.Capacity > 0 {
+				existingCats, _ := s.ticketCategoryRepo.FindByEventID(eventID)
+				totalCap := newCap
+				for _, c := range existingCats {
+					if c.ID != cat.ID {
+						totalCap += c.Capacity
+					}
+				}
+				if totalCap > ev.Venue.Capacity {
+					return nil, fmt.Errorf("total kuota tiket (%d) melebihi kapasitas venue %s (%d pax)", totalCap, ev.Venue.Name, ev.Venue.Capacity)
+				}
 			}
 		}
 		diff := newCap - cat.Capacity
@@ -799,66 +850,43 @@ func (s *eventService) RequestEventReview(userID string, eventID string) (*model
 		return nil, ErrEventNotFound
 	}
 
-	// Completeness Validations for Admin Review Submission:
+	// Validation checks for event review submission
 	if event.VenueID == "" {
-		return nil, errors.New("venue acara belum dipilih (wajib menentukan lokasi venue)")
+		return nil, errors.New("venue acara belum dipilih")
 	}
-
-	if event.BannerURL == nil || strings.TrimSpace(*event.BannerURL) == "" {
-		return nil, errors.New("banner/poster acara wajib diunggah sebelum mengajukan verifikasi")
+	if event.BannerURL == nil || *event.BannerURL == "" {
+		return nil, errors.New("banner/poster acara wajib diunggah")
 	}
-
-	if event.Description == nil || strings.TrimSpace(*event.Description) == "" {
-		return nil, errors.New("deskripsi acara belum diisi (wajib melengkapi ringkasan informasi acara)")
+	if event.Description == nil || *event.Description == "" {
+		return nil, errors.New("deskripsi acara belum diisi")
 	}
-
-	// 1. Ticket categories check (must exist and have capacity > 0)
-	cats, err := s.ticketCategoryRepo.FindByEventID(event.ID)
-	if err != nil {
-		return nil, fmt.Errorf("gagal memeriksa kategori tiket: %w", err)
+	categories, err := s.ticketCategoryRepo.FindByEventID(eventID)
+	if err != nil || len(categories) == 0 {
+		return nil, errors.New("belum ada kategori tiket yang dikonfigurasi")
 	}
-	if len(cats) == 0 {
-		return nil, errors.New("belum ada kategori tiket (wajib minimal 1 kategori tiket)")
-	}
-	hasValidQuota := false
-	for _, c := range cats {
-		if c.Capacity <= 0 {
-			return nil, fmt.Errorf("kategori tiket '%s' memiliki kuota 0 (semua tiket wajib memiliki kuota kapasitas > 0)", c.Name)
-		}
-		if c.Capacity > 0 {
-			hasValidQuota = true
+	for _, cat := range categories {
+		if cat.Capacity <= 0 {
+			return nil, fmt.Errorf("kategori tiket '%s' memiliki kuota 0", cat.Name)
 		}
 	}
-	if !hasValidQuota {
-		return nil, errors.New("total kuota alokasi tiket acara harus lebih dari 0")
+	schedules, err := s.eventScheduleRepo.FindAllByEventID(eventID)
+	if err != nil || len(schedules) == 0 {
+		return nil, errors.New("rundown jadwal panggung belum dikonfigurasi")
 	}
-
-	// 2. Schedules check (must have at least 1 session)
-	scheds, err := s.eventScheduleRepo.FindAllByEventID(event.ID)
-	if err != nil {
-		return nil, fmt.Errorf("gagal memeriksa jadwal acara: %w", err)
+	gates, err := s.gateRepo.FindGatesByEventID(eventID)
+	if err != nil || len(gates) == 0 {
+		return nil, errors.New("pintu akses masuk (scanner gate) belum didaftarkan")
 	}
-	if len(scheds) == 0 {
-		return nil, errors.New("rundown jadwal panggung belum dikonfigurasi (wajib minimal 1 sesi)")
-	}
-
-	// 3. Gates check (must have at least 1 entrance/scanner gate)
-	if s.gateRepo != nil {
-		gates, err := s.gateRepo.FindGatesByEventID(event.ID)
-		if err != nil {
-			return nil, fmt.Errorf("gagal memeriksa pintu gate: %w", err)
-		}
-		if len(gates) == 0 {
-			return nil, errors.New("pintu akses masuk (scanner gate) belum didaftarkan (wajib minimal 1 gate)")
-		}
-	}
-
-	// 4. Compliance Checklist / Document Check
-	if event.ComplianceChecklist == nil || strings.TrimSpace(*event.ComplianceChecklist) == "" || *event.ComplianceChecklist == "{}" {
+	if event.ComplianceChecklist == nil || *event.ComplianceChecklist == "" || *event.ComplianceChecklist == "{}" {
 		return nil, errors.New("dokumen kepatuhan dan legalitas regulasi acara belum dilengkapi")
 	}
 
-	event.Status = model.EventStatusPendingReview
+	if event.Status != model.EventStatusPublished {
+		event.Status = model.EventStatusPendingReview
+	}
+	pendingReviewStr := `["PENDING_REVIEW"]`
+	event.AdminReviewChecklist = &pendingReviewStr
+
 	if err := s.eventRepo.Update(event); err != nil {
 		return nil, fmt.Errorf("failed to submit review: %w", err)
 	}
