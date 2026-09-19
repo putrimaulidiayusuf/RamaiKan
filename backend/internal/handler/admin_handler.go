@@ -131,7 +131,7 @@ func (h *AdminHandler) GetDashboardOverview(c *gin.Context) {
 	// 6. Events: all non-deleted events, published, pending review, and requested promotions
 	h.db.Table("events").Joins("JOIN organizers ON organizers.id = events.organizer_id").Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").Where("events.deleted_at IS NULL").Count(&totalEvents)
 	h.db.Table("events").Joins("JOIN organizers ON organizers.id = events.organizer_id").Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").Where("events.status = ? AND events.deleted_at IS NULL", model.EventStatusPublished).Count(&activeEvents)
-	h.db.Table("events").Joins("JOIN organizers ON organizers.id = events.organizer_id").Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").Where("events.status = ? AND events.deleted_at IS NULL", model.EventStatusPendingReview).Count(&pendingEventReviews)
+	h.db.Table("events").Joins("JOIN organizers ON organizers.id = events.organizer_id").Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").Where("(events.status = ? OR events.admin_review_checklist LIKE ?) AND events.deleted_at IS NULL", model.EventStatusPendingReview, "%PENDING%").Count(&pendingEventReviews)
 	h.db.Table("events").Joins("JOIN organizers ON organizers.id = events.organizer_id").Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").Where("events.promotion_status = ? AND events.deleted_at IS NULL", model.PromotionStatusRequested).Count(&pendingPromotionRequests)
 
 	// 7. Subscriptions: total, active, expired, expiring soon
@@ -279,6 +279,57 @@ func (h *AdminHandler) ListOrganizers(c *gin.Context) {
 	})
 }
 
+// resolvePlanAndModel resolves a raw plan string (e.g. "BASIC", "PRO", "ORGANIZER_BASIC", "OR-BASIC")
+// against the database model.Plan table for the specified accountType ("ORGANIZER" or "VENDOR").
+func (h *AdminHandler) resolvePlanAndModel(rawPlan string, accountType string) (string, *model.Plan) {
+	clean := strings.ToUpper(strings.TrimSpace(rawPlan))
+	accType := strings.ToUpper(strings.TrimSpace(accountType))
+	if accType != "VENDOR" {
+		accType = "ORGANIZER"
+	}
+
+	var planModel model.Plan
+
+	// 1. Direct exact match by Code
+	if clean != "" && h.db.Where("code = ?", clean).First(&planModel).Error == nil {
+		return planModel.Code, &planModel
+	}
+
+	// 2. Prefixed match (e.g. "BASIC" -> "ORGANIZER_BASIC" or "VENDOR_BASIC")
+	if clean != "" {
+		prefixed := accType + "_" + clean
+		if h.db.Where("code = ?", prefixed).First(&planModel).Error == nil {
+			return planModel.Code, &planModel
+		}
+
+		abbr := "OR-" + clean
+		if accType == "VENDOR" {
+			abbr = "VR-" + clean
+		}
+		if h.db.Where("code = ?", abbr).First(&planModel).Error == nil {
+			return planModel.Code, &planModel
+		}
+	}
+
+	// 3. Match by name contains (e.g. "Basic" in Name)
+	if clean != "" {
+		if h.db.Where("account_type = ? AND (UPPER(name) LIKE ? OR UPPER(badge) LIKE ?)", accType, "%"+clean+"%", "%"+clean+"%").Order("display_order ASC").First(&planModel).Error == nil {
+			return planModel.Code, &planModel
+		}
+	}
+
+	// 4. Fallback to lowest display_order active plan for this account type (e.g. ORGANIZER_BASIC)
+	if h.db.Where("account_type = ? AND status = 'ACTIVE'", accType).Order("display_order ASC").First(&planModel).Error == nil {
+		return planModel.Code, &planModel
+	}
+
+	// 5. Final fallback string if DB lookup completely empty
+	if clean != "" {
+		return clean, nil
+	}
+	return accType + "_BASIC", nil
+}
+
 // CreateOrganizerRequest defines payload for Super Admin creating an Organizer account.
 type CreateOrganizerRequest struct {
 	Name                 string  `json:"name" binding:"required"`
@@ -398,15 +449,11 @@ func (h *AdminHandler) CreateOrganizer(c *gin.Context) {
 	}
 
 	// Create SaaS Subscription
-	plan := req.SubscriptionPlan
-	if plan == "" {
-		plan = "PRO"
-	}
+	planCode, planModel := h.resolvePlanAndModel(req.SubscriptionPlan, "ORGANIZER")
 	barcodeType := "ALL"
 	allowCustomCats := true
 	allowedCats := "CONCERT,CULINARY,WORKSHOP,EXHIBITION,SPORTS"
-	var planModel model.Plan
-	if h.db.Where("code = ?", plan).First(&planModel).Error == nil {
+	if planModel != nil {
 		if planModel.AllowedBarcodeType != "" {
 			barcodeType = planModel.AllowedBarcodeType
 		}
@@ -421,7 +468,7 @@ func (h *AdminHandler) CreateOrganizer(c *gin.Context) {
 		TenantID:              &tenant.ID,
 		UserID:                &userID,
 		AccountType:           "ORGANIZER",
-		Plan:                  plan,
+		Plan:                  planCode,
 		BarcodeType:           barcodeType,
 		AllowCustomCategories: allowCustomCats,
 		AllowedCategories:     allowedCats,
@@ -654,23 +701,35 @@ func (h *AdminHandler) CreateVendor(c *gin.Context) {
 	}
 
 	// Create SaaS Subscription
-	plan := req.SubscriptionPlan
-	if plan == "" {
-		plan = "PRO"
+	planCode, planModel := h.resolvePlanAndModel(req.SubscriptionPlan, "VENDOR")
+	barcodeType := "ALL"
+	allowCustomCats := true
+	allowedCats := "FOOD,BEVERAGE,FASHION,MERCHANDISE,ELECTRONICS,SERVICES,OTHER"
+	if planModel != nil {
+		if planModel.AllowedBarcodeType != "" {
+			barcodeType = planModel.AllowedBarcodeType
+		}
+		allowCustomCats = planModel.AllowCustomCategories
+		if planModel.AllowedCategories != "" {
+			allowedCats = planModel.AllowedCategories
+		}
 	}
 	subscription := model.Subscription{
-		ID:               uuid.New().String(),
-		TenantID:         &masterTenant.ID,
-		UserID:           &userID,
-		AccountType:      "VENDOR",
-		Plan:             plan,
-		StartDate:        parseFlexibleDate(req.StartDate),
-		EndDate:          parsedEnd,
-		ContractDuration: &req.SubscriptionDuration,
-		ContractFile:     req.ContractFile,
-		Status:           subStatus,
-		CreatedAt:        now,
-		UpdatedAt:        now,
+		ID:                    uuid.New().String(),
+		TenantID:              &masterTenant.ID,
+		UserID:                &userID,
+		AccountType:           "VENDOR",
+		Plan:                  planCode,
+		BarcodeType:           barcodeType,
+		AllowCustomCategories: allowCustomCats,
+		AllowedCategories:     allowedCats,
+		StartDate:             parseFlexibleDate(req.StartDate),
+		EndDate:               parsedEnd,
+		ContractDuration:      &req.SubscriptionDuration,
+		ContractFile:          req.ContractFile,
+		Status:                subStatus,
+		CreatedAt:             now,
+		UpdatedAt:             now,
 	}
 	if err := h.db.Create(&subscription).Error; err != nil {
 		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal mencatat subscription: "+err.Error())
@@ -744,30 +803,34 @@ func (h *AdminHandler) ListVenues(c *gin.Context) {
 
 // CreateVenueAdminRequest defines payload for Super Admin creating a master venue.
 type CreateVenueAdminRequest struct {
-	OrganizerID string   `json:"organizerId"`
-	Name        string   `json:"name" binding:"required"`
-	Address     string   `json:"address" binding:"required"`
-	City        string   `json:"city" binding:"required"`
-	Capacity    int      `json:"capacity" binding:"required,gt=0"`
-	OpeningTime *string  `json:"openingTime"`
-	ClosingTime *string  `json:"closingTime"`
-	Latitude    *float64 `json:"latitude"`
-	Longitude   *float64 `json:"longitude"`
-	Status      string   `json:"status"`
+	OrganizerID     string   `json:"organizerId"`
+	Name            string   `json:"name" binding:"required"`
+	Address         string   `json:"address" binding:"required"`
+	City            string   `json:"city" binding:"required"`
+	Capacity        int      `json:"capacity" binding:"required,gt=0"`
+	RentalStartDate *string  `json:"rentalStartDate"`
+	RentalEndDate   *string  `json:"rentalEndDate"`
+	OpeningTime     *string  `json:"openingTime"`
+	ClosingTime     *string  `json:"closingTime"`
+	Latitude        *float64 `json:"latitude"`
+	Longitude       *float64 `json:"longitude"`
+	Status          string   `json:"status"`
 }
 
 // UpdateVenueAdminRequest defines payload for Super Admin updating a master venue.
 type UpdateVenueAdminRequest struct {
-	OrganizerID *string  `json:"organizerId"`
-	Name        *string  `json:"name"`
-	Address     *string  `json:"address"`
-	City        *string  `json:"city"`
-	Capacity    *int     `json:"capacity" binding:"omitempty,gt=0"`
-	OpeningTime *string  `json:"openingTime"`
-	ClosingTime *string  `json:"closingTime"`
-	Latitude    *float64 `json:"latitude"`
-	Longitude   *float64 `json:"longitude"`
-	Status      *string  `json:"status" binding:"omitempty,oneof=ACTIVE INACTIVE"`
+	OrganizerID     *string  `json:"organizerId"`
+	Name            *string  `json:"name"`
+	Address         *string  `json:"address"`
+	City            *string  `json:"city"`
+	Capacity        *int     `json:"capacity" binding:"omitempty,gt=0"`
+	RentalStartDate *string  `json:"rentalStartDate"`
+	RentalEndDate   *string  `json:"rentalEndDate"`
+	OpeningTime     *string  `json:"openingTime"`
+	ClosingTime     *string  `json:"closingTime"`
+	Latitude        *float64 `json:"latitude"`
+	Longitude       *float64 `json:"longitude"`
+	Status          *string  `json:"status" binding:"omitempty,oneof=ACTIVE INACTIVE"`
 }
 
 // CreateVenue allows Super Admin to create a master venue.
@@ -794,12 +857,9 @@ func (h *AdminHandler) CreateVenue(c *gin.Context) {
 			return
 		}
 	} else {
-		// Default to first active organizer or first organizer created
+		// Try to link with first active organizer if available, otherwise save as Platform Master
 		if err := h.db.Where("status = 'ACTIVE'").Order("created_at ASC").First(&org).Error; err != nil {
-			if err2 := h.db.Order("created_at ASC").First(&org).Error; err2 != nil {
-				h.respondError(c, http.StatusInternalServerError, "NO_ORGANIZER", "Belum ada Organizer terdaftar untuk mengasosiasikan venue ini.")
-				return
-			}
+			_ = h.db.Order("created_at ASC").First(&org).Error
 		}
 	}
 
@@ -816,15 +876,17 @@ func (h *AdminHandler) CreateVenue(c *gin.Context) {
 		OrganizerID: org.ID,
 		Name:        req.Name,
 		Address:     req.Address,
-		City:        req.City,
-		Capacity:    req.Capacity,
-		OpeningTime: req.OpeningTime,
-		ClosingTime: req.ClosingTime,
-		Latitude:    req.Latitude,
-		Longitude:   req.Longitude,
-		Status:      status,
-		CreatedAt:   now,
-		UpdatedAt:   now,
+		City:            req.City,
+		Capacity:        req.Capacity,
+		RentalStartDate: req.RentalStartDate,
+		RentalEndDate:   req.RentalEndDate,
+		OpeningTime:     req.OpeningTime,
+		ClosingTime:     req.ClosingTime,
+		Latitude:        req.Latitude,
+		Longitude:       req.Longitude,
+		Status:          status,
+		CreatedAt:       now,
+		UpdatedAt:       now,
 	}
 
 	if err := h.db.Create(&venue).Error; err != nil {
@@ -908,6 +970,12 @@ func (h *AdminHandler) UpdateVenue(c *gin.Context) {
 	}
 	if req.Capacity != nil && *req.Capacity > 0 {
 		venue.Capacity = *req.Capacity
+	}
+	if req.RentalStartDate != nil {
+		venue.RentalStartDate = req.RentalStartDate
+	}
+	if req.RentalEndDate != nil {
+		venue.RentalEndDate = req.RentalEndDate
 	}
 	if req.OpeningTime != nil {
 		venue.OpeningTime = req.OpeningTime
@@ -1353,10 +1421,13 @@ func (h *AdminHandler) ListEventsForReview(c *gin.Context) {
 	statusFilter := c.DefaultQuery("status", model.EventStatusPendingReview)
 	var events []model.Event
 	q := h.db.Model(&model.Event{}).
+		Select("events.*").
 		Joins("JOIN organizers ON organizers.id = events.organizer_id").
 		Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").
 		Preload("Venue").Preload("Organizer").Preload("Organizer.User")
-	if statusFilter != "ALL" {
+	if statusFilter == "PENDING_REVIEW" {
+		q = q.Where("events.status = ? OR events.admin_review_checklist LIKE ?", model.EventStatusPendingReview, "%PENDING%")
+	} else if statusFilter != "ALL" {
 		q = q.Where("events.status = ?", statusFilter)
 	}
 	if err := q.Order("events.updated_at DESC").Find(&events).Error; err != nil {
@@ -1448,7 +1519,10 @@ func (h *AdminHandler) ApproveEvent(c *gin.Context) {
 	checklistStr := string(checklistJSON)
 	event.AdminReviewChecklist = &checklistStr
 
-	if err := h.db.Save(&event).Error; err != nil {
+	if err := h.db.Model(&model.Event{}).Where("id = ?", id).Updates(map[string]interface{}{
+		"status":                 model.EventStatusPublished,
+		"admin_review_checklist": checklistStr,
+	}).Error; err != nil {
 		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
@@ -1492,7 +1566,10 @@ func (h *AdminHandler) RejectEvent(c *gin.Context) {
 	noteStr := string(noteJSON)
 	event.AdminReviewChecklist = &noteStr
 
-	if err := h.db.Save(&event).Error; err != nil {
+	if err := h.db.Model(&model.Event{}).Where("id = ?", id).Updates(map[string]interface{}{
+		"status":                 model.EventStatusDraft,
+		"admin_review_checklist": noteStr,
+	}).Error; err != nil {
 		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 		return
 	}
@@ -1517,6 +1594,7 @@ func (h *AdminHandler) ReviewAndPublishEvent(c *gin.Context) {
 func (h *AdminHandler) ListPromotions(c *gin.Context) {
 	var events []model.Event
 	if err := h.db.Model(&model.Event{}).
+		Select("events.*").
 		Joins("JOIN organizers ON organizers.id = events.organizer_id").
 		Joins("JOIN users ON users.id = organizers.user_id AND users.deleted_at IS NULL").
 		Preload("Venue").Preload("Organizer").Preload("Organizer.User").
@@ -1851,10 +1929,12 @@ func (h *AdminHandler) CreateUser(c *gin.Context) {
 
 	// Create linked Organizer or Vendor and initial Subscription
 	now := time.Now()
-	plan := "PRO"
-	if req.SubscriptionPlan != nil && *req.SubscriptionPlan != "" {
-		plan = strings.ToUpper(strings.TrimSpace(*req.SubscriptionPlan))
+	rawPlan := ""
+	if req.SubscriptionPlan != nil {
+		rawPlan = *req.SubscriptionPlan
 	}
+	plan, planModel := h.resolvePlanAndModel(rawPlan, req.Role)
+
 	dur := "1 Month"
 	if req.SubscriptionDuration != nil && *req.SubscriptionDuration != "" {
 		dur = strings.TrimSpace(*req.SubscriptionDuration)
@@ -1889,35 +1969,27 @@ func (h *AdminHandler) CreateUser(c *gin.Context) {
 	}
 
 	barcodeType := "ALL"
-	if req.BarcodeType != nil && strings.TrimSpace(*req.BarcodeType) != "" {
+	if planModel != nil && planModel.AllowedBarcodeType != "" {
+		barcodeType = planModel.AllowedBarcodeType
+	} else if req.BarcodeType != nil && strings.TrimSpace(*req.BarcodeType) != "" {
 		barcodeType = strings.ToUpper(strings.TrimSpace(*req.BarcodeType))
-	} else if req.Role == model.RoleOrganizer || req.Role == model.RoleVendor {
-		var planModel model.Plan
-		if h.db.Where("code = ?", plan).First(&planModel).Error == nil && planModel.AllowedBarcodeType != "" {
-			barcodeType = planModel.AllowedBarcodeType
-		}
 	}
 
 	allowCustomCategories := true
 	if req.AllowCustomCategories != nil {
 		allowCustomCategories = *req.AllowCustomCategories
-	} else if req.Role == model.RoleOrganizer || req.Role == model.RoleVendor {
-		var planModel model.Plan
-		if h.db.Where("code = ?", plan).First(&planModel).Error == nil {
-			allowCustomCategories = planModel.AllowCustomCategories
-		}
+	} else if planModel != nil {
+		allowCustomCategories = planModel.AllowCustomCategories
 	}
 
-	allowedCategories := ""
-	if req.AllowedCategories != nil {
+	allowedCategories := "CONCERT,CULINARY,WORKSHOP,EXHIBITION,SPORTS"
+	if req.Role == model.RoleVendor {
+		allowedCategories = "FOOD,BEVERAGE,FASHION,MERCHANDISE,ELECTRONICS,SERVICES,OTHER"
+	}
+	if planModel != nil && planModel.AllowedCategories != "" {
+		allowedCategories = planModel.AllowedCategories
+	} else if req.AllowedCategories != nil && len(req.AllowedCategories) > 0 {
 		allowedCategories = strings.Join(req.AllowedCategories, ",")
-	} else if req.Role == model.RoleOrganizer {
-		var planModel model.Plan
-		if h.db.Where("code = ?", plan).First(&planModel).Error == nil && planModel.AllowedCategories != "" {
-			allowedCategories = planModel.AllowedCategories
-		} else {
-			allowedCategories = "CONCERT,CULINARY,WORKSHOP,EXHIBITION,SPORTS"
-		}
 	}
 
 	if req.Role == model.RoleOrganizer && createdTenant != nil {
@@ -2199,12 +2271,18 @@ func (h *AdminHandler) UpdateUser(c *gin.Context) {
 		var sub model.Subscription
 		errSub := h.db.Where("user_id = ?", user.ID).Order("created_at DESC").First(&sub).Error
 
-		plan := "PRO"
-		if req.SubscriptionPlan != nil && strings.TrimSpace(*req.SubscriptionPlan) != "" {
-			plan = strings.TrimSpace(*req.SubscriptionPlan)
-		} else if errSub == nil && sub.Plan != "" {
-			plan = sub.Plan
+		accountType := "ORGANIZER"
+		if user.Role == model.RoleVendor {
+			accountType = "VENDOR"
 		}
+
+		rawPlan := ""
+		if req.SubscriptionPlan != nil && strings.TrimSpace(*req.SubscriptionPlan) != "" {
+			rawPlan = strings.TrimSpace(*req.SubscriptionPlan)
+		} else if errSub == nil && sub.Plan != "" {
+			rawPlan = sub.Plan
+		}
+		plan, planModel := h.resolvePlanAndModel(rawPlan, accountType)
 
 		dur := "1 Month"
 		if req.SubscriptionDuration != nil && strings.TrimSpace(*req.SubscriptionDuration) != "" {
@@ -2246,11 +2324,6 @@ func (h *AdminHandler) UpdateUser(c *gin.Context) {
 			}
 		}
 
-		accountType := "ORGANIZER"
-		if user.Role == model.RoleVendor {
-			accountType = "VENDOR"
-		}
-
 		subStatus := model.SubscriptionStatusActive
 		if user.Status != model.StatusActive {
 			subStatus = model.SubscriptionStatusInactive
@@ -2259,41 +2332,32 @@ func (h *AdminHandler) UpdateUser(c *gin.Context) {
 		}
 
 		barcodeType := "ALL"
-		if req.BarcodeType != nil && strings.TrimSpace(*req.BarcodeType) != "" {
+		if planModel != nil && planModel.AllowedBarcodeType != "" {
+			barcodeType = planModel.AllowedBarcodeType
+		} else if req.BarcodeType != nil && strings.TrimSpace(*req.BarcodeType) != "" {
 			barcodeType = strings.ToUpper(strings.TrimSpace(*req.BarcodeType))
 		} else if errSub == nil && sub.BarcodeType != "" {
 			barcodeType = sub.BarcodeType
-		} else {
-			var planModel model.Plan
-			if h.db.Where("code = ?", plan).First(&planModel).Error == nil && planModel.AllowedBarcodeType != "" {
-				barcodeType = planModel.AllowedBarcodeType
-			}
 		}
 
 		allowCustomCategories := true
 		if req.AllowCustomCategories != nil {
 			allowCustomCategories = *req.AllowCustomCategories
+		} else if planModel != nil {
+			allowCustomCategories = planModel.AllowCustomCategories
 		} else if errSub == nil {
 			allowCustomCategories = sub.AllowCustomCategories
-		} else {
-			var planModel model.Plan
-			if h.db.Where("code = ?", plan).First(&planModel).Error == nil {
-				allowCustomCategories = planModel.AllowCustomCategories
-			}
 		}
 
 		allowedCategories := ""
-		if req.AllowedCategories != nil {
+		if planModel != nil && planModel.AllowedCategories != "" {
+			allowedCategories = planModel.AllowedCategories
+		} else if req.AllowedCategories != nil && len(req.AllowedCategories) > 0 {
 			allowedCategories = strings.Join(req.AllowedCategories, ",")
-		} else {
-			var planModel model.Plan
-			if h.db.Where("code = ?", plan).First(&planModel).Error == nil && planModel.AllowedCategories != "" {
-				allowedCategories = planModel.AllowedCategories
-			} else if errSub == nil && sub.AllowedCategories != "" {
-				allowedCategories = sub.AllowedCategories
-			} else if accountType == "ORGANIZER" {
-				allowedCategories = "CONCERT,CULINARY,WORKSHOP,EXHIBITION,SPORTS"
-			}
+		} else if errSub == nil && sub.AllowedCategories != "" {
+			allowedCategories = sub.AllowedCategories
+		} else if accountType == "ORGANIZER" {
+			allowedCategories = "CONCERT,CULINARY,WORKSHOP,EXHIBITION,SPORTS"
 		}
 
 		if errSub == nil {

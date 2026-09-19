@@ -1,5 +1,7 @@
 package entitlement
 
+import "strings"
+
 // Plan Types
 const (
 	PlanTypeOrganizer = "ORGANIZER"
@@ -53,7 +55,7 @@ var OrganizerPlans = map[string]PlanConfig{
 		ProductLimit:          0,
 		AllowedBarcodeType:    "STATIC",
 		AllowCustomCategories: false,
-		AllowedCategories:     "CONCERT,CULINARY,WORKSHOP,EXHIBITION,SPORTS",
+		AllowedCategories:     "CONCERT,WORKSHOP",
 		Features: []string{
 			"3 Event Aktif",
 			"3 Akun Gate Staff",
@@ -247,7 +249,13 @@ var VendorPlans = map[string]PlanConfig{
 
 // GetOrganizerPlan retrieves configuration for an Organizer tier. Defaults to BASIC.
 func GetOrganizerPlan(tier string) PlanConfig {
-	if plan, exists := OrganizerPlans[tier]; exists {
+	t := strings.ToUpper(strings.TrimSpace(tier))
+	if plan, exists := OrganizerPlans[t]; exists {
+		return plan
+	}
+	t = strings.TrimPrefix(t, "ORGANIZER_")
+	t = strings.TrimPrefix(t, "OR-")
+	if plan, exists := OrganizerPlans[t]; exists {
 		return plan
 	}
 	return OrganizerPlans[TierBasic]
@@ -255,7 +263,13 @@ func GetOrganizerPlan(tier string) PlanConfig {
 
 // GetVendorPlan retrieves configuration for a Vendor tier. Defaults to BASIC.
 func GetVendorPlan(tier string) PlanConfig {
-	if plan, exists := VendorPlans[tier]; exists {
+	t := strings.ToUpper(strings.TrimSpace(tier))
+	if plan, exists := VendorPlans[t]; exists {
+		return plan
+	}
+	t = strings.TrimPrefix(t, "VENDOR_")
+	t = strings.TrimPrefix(t, "VR-")
+	if plan, exists := VendorPlans[t]; exists {
 		return plan
 	}
 	return VendorPlans[TierBasic]

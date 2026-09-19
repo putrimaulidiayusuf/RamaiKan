@@ -44,14 +44,19 @@ func Connect(cfg *config.Config) (*gorm.DB, error) {
 
 	sqlDB.SetMaxOpenConns(25)
 	sqlDB.SetMaxIdleConns(10)
-	sqlDB.SetConnMaxLifetime(5 * time.Minute)
+	sqlDB.SetConnMaxLifetime(3 * time.Minute)
+	sqlDB.SetConnMaxIdleTime(1 * time.Minute)
+
+	// Ensure MariaDB packet size accommodates large uploads and blueprint seat maps
+	_ = db.Exec("SET GLOBAL max_allowed_packet = 67108864").Error
+	_ = db.Exec("SET SESSION max_allowed_packet = 67108864").Error
 
 	// Ping to verify connection
 	if err := sqlDB.Ping(); err != nil {
 		return nil, fmt.Errorf("failed to ping database: %w", err)
 	}
 
-	log.Printf("[DB] Connected to MariaDB: %s@%s:%s/%s",
+	log.Printf("[DB] Connected to MariaDB: %s@%s:%s/%s (max_allowed_packet: 64MB)",
 		cfg.DBUser, cfg.DBHost, cfg.DBPort, cfg.DBName)
 
 	// Ensure deleted_at column exists in users table for soft-delete & 7-day restore
@@ -123,6 +128,18 @@ func Connect(cfg *config.Config) (*gorm.DB, error) {
 		_ = db.Exec("ALTER TABLE `tickets` ADD COLUMN `barcode_type` VARCHAR(20) NOT NULL DEFAULT 'DYNAMIC' AFTER `ticket_code`").Error
 	}
 
+	// Ensure rental_start_date and rental_end_date columns in venues table
+	var vRentStartCount int64
+	_ = db.Raw("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'venues' AND COLUMN_NAME = 'rental_start_date'").Scan(&vRentStartCount)
+	if vRentStartCount == 0 {
+		_ = db.Exec("ALTER TABLE `venues` ADD COLUMN `rental_start_date` VARCHAR(30) NULL AFTER `capacity`").Error
+	}
+	var vRentEndCount int64
+	_ = db.Raw("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'venues' AND COLUMN_NAME = 'rental_end_date'").Scan(&vRentEndCount)
+	if vRentEndCount == 0 {
+		_ = db.Exec("ALTER TABLE `venues` ADD COLUMN `rental_end_date` VARCHAR(30) NULL AFTER `rental_start_date`").Error
+	}
+
 	// Run automigrations for domain models
 	models := []interface{}{
 		&model.Tenant{},
@@ -170,15 +187,21 @@ func Connect(cfg *config.Config) (*gorm.DB, error) {
 	// This is safe to run on fresh databases (no-op if column is already VARCHAR).
 	db.Exec("ALTER TABLE subscriptions MODIFY COLUMN plan VARCHAR(100) NOT NULL DEFAULT 'BASIC'")
 	db.Exec("ALTER TABLE subscriptions MODIFY COLUMN status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE'")
+	db.Exec("ALTER TABLE payments MODIFY COLUMN payment_method VARCHAR(50) NOT NULL DEFAULT 'MANUAL_SIMULATION'")
 
 	// Seed default plans if empty
 	if err := model.SeedDefaultPlans(db); err != nil {
 		log.Printf("[DB] SeedDefaultPlans warning: %v", err)
 	}
 
-	// Ensure default plans have proper allowed_barcode_type
+	// Ensure default plans have proper allowed_barcode_type & allowed_categories
 	db.Exec("UPDATE plans SET allowed_barcode_type = 'STATIC' WHERE code = 'ORGANIZER_BASIC' AND (allowed_barcode_type = 'ALL' OR allowed_barcode_type = '')")
 	db.Exec("UPDATE plans SET allowed_barcode_type = 'DYNAMIC' WHERE code = 'ORGANIZER_PRO' AND (allowed_barcode_type = 'ALL' OR allowed_barcode_type = '')")
+	db.Exec("UPDATE plans SET allowed_categories = 'CONCERT,WORKSHOP' WHERE code = 'ORGANIZER_BASIC'")
+	db.Exec("UPDATE subscriptions SET allowed_categories = 'CONCERT,WORKSHOP' WHERE plan IN ('ORGANIZER_BASIC', 'BASIC') AND (allowed_categories = '' OR allowed_categories IS NULL OR allowed_categories LIKE '%CULINARY%')")
+	// Ensure subscriptions sync allowed_categories and barcode_type with their defined plans
+	db.Exec("UPDATE subscriptions s JOIN plans p ON (s.plan = p.code OR s.plan = CONCAT('ORGANIZER_', p.code) OR s.plan = CONCAT('OR-', p.code)) SET s.allowed_categories = p.allowed_categories WHERE p.allowed_categories != '' AND p.allowed_categories IS NOT NULL")
+	db.Exec("UPDATE subscriptions s JOIN plans p ON (s.plan = p.code OR s.plan = CONCAT('ORGANIZER_', p.code) OR s.plan = CONCAT('OR-', p.code)) SET s.barcode_type = p.allowed_barcode_type WHERE p.allowed_barcode_type != '' AND p.allowed_barcode_type IS NOT NULL AND (s.barcode_type = '' OR s.barcode_type IS NULL OR s.barcode_type = 'ALL')")
 
 	// Reconcile role database integrity on startup
 	ReconcileRoleIntegrity(db)
