@@ -30,6 +30,10 @@ export const useApplyToEvent = () => {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['vendor', 'available-events'] });
       queryClient.invalidateQueries({ queryKey: ['vendor', 'applications'] });
+      queryClient.invalidateQueries({ queryKey: ['vendor', 'invitations'] });
+      queryClient.invalidateQueries({ queryKey: ['vendor', 'overview'] });
+      queryClient.invalidateQueries({ queryKey: ['vendor', 'booths'] });
+      queryClient.invalidateQueries({ queryKey: ['organizer', 'event-vendors'] });
     },
   });
 };
@@ -55,8 +59,11 @@ export const useRespondToInvitation = () => {
       vendorService.respondToInvitation(invitationId, accept),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['vendor', 'invitations'] });
+      queryClient.invalidateQueries({ queryKey: ['vendor', 'applications'] });
+      queryClient.invalidateQueries({ queryKey: ['vendor', 'available-events'] });
       queryClient.invalidateQueries({ queryKey: ['vendor', 'booths'] });
       queryClient.invalidateQueries({ queryKey: ['vendor', 'overview'] });
+      queryClient.invalidateQueries({ queryKey: ['organizer', 'event-vendors'] });
     },
   });
 };
@@ -126,8 +133,10 @@ export const useInviteVendorToEvent = () => {
   return useMutation({
     mutationFn: ({ eventId, vendorId, notes }: { eventId: string; vendorId: string; notes?: string }) =>
       vendorService.inviteVendorToEvent(eventId, vendorId, notes),
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['organizer', 'event-vendors', variables.eventId] });
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['organizer', 'event-vendors'] });
+      queryClient.invalidateQueries({ queryKey: ['organizer', 'vendors'] });
+      queryClient.invalidateQueries({ queryKey: ['organizer', 'vendor-directory'] });
     },
   });
 };
@@ -144,8 +153,10 @@ export const useReviewVendorApplication = () => {
       applicationId: string;
       approve: boolean;
     }) => vendorService.reviewApplication(eventId, applicationId, approve),
-    onSuccess: (_, variables) => {
-      queryClient.invalidateQueries({ queryKey: ['organizer', 'event-vendors', variables.eventId] });
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['organizer', 'event-vendors'] });
+      queryClient.invalidateQueries({ queryKey: ['organizer', 'vendors'] });
+      queryClient.invalidateQueries({ queryKey: ['organizer', 'vendor-directory'] });
     },
   });
 };
@@ -325,9 +336,22 @@ export const useAssignCashierToBooth = () => {
       vendorService.assignCashierToBooth(cashierId, boothId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['vendor', 'cashiers'] });
+      queryClient.invalidateQueries({ queryKey: ['vendor', 'booths'] });
     },
   });
 };
+
+export const useUnassignCashier = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (cashierId: string) => vendorService.unassignCashier(cashierId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['vendor', 'cashiers'] });
+      queryClient.invalidateQueries({ queryKey: ['vendor', 'booths'] });
+    },
+  });
+};
+
 
 
 

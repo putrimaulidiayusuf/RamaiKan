@@ -92,6 +92,23 @@ func (h *GateHandler) ListGates(c *gin.Context) {
 	})
 }
 
+// ListOrganizerGates handles GET /api/v1/organizer/gates (all gates across events of organizer)
+func (h *GateHandler) ListOrganizerGates(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+
+	gates, err := h.gateSvc.ListGatesByOrganizer(userID)
+	if err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    gates,
+	})
+}
+
 // DownloadWhitelist returns ticket validation metadata for offline scanners.
 // GET /api/v1/gates/devices/:deviceId
 func (h *GateHandler) DownloadWhitelist(c *gin.Context) {
@@ -151,10 +168,35 @@ func (h *GateHandler) ValidateTicketOnline(c *gin.Context) {
 			})
 			return
 		}
+		if errors.Is(err, service.ErrDynamicBarcodeRequired) {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"success":   false,
+				"error":     gin.H{"code": "DYNAMIC_BARCODE_REQUIRED", "message": err.Error()},
+				"requestId": uuid.New().String(),
+			})
+			return
+		}
 		if errors.Is(err, service.ErrTicketAlreadyUsed) {
 			c.JSON(http.StatusConflict, gin.H{
 				"success":   false,
 				"error":     gin.H{"code": "TICKET_ALREADY_USED", "message": err.Error()},
+				"requestId": uuid.New().String(),
+			})
+			return
+		}
+		if errors.Is(err, service.ErrEventMismatch) {
+			c.JSON(http.StatusUnprocessableEntity, gin.H{
+				"success": false,
+				"error": gin.H{
+					"code":    "TICKET_WRONG_EVENT",
+					"message": "Ticket ini bukan untuk event yang sedang dipilih.",
+				},
+				"data": gin.H{
+					"ticketCode":     req.DynamicQRToken,
+					"isValid":        false,
+					"statusCategory": "WRONG_EVENT",
+					"errorReason":    "TICKET_WRONG_EVENT: Ticket ini bukan untuk event yang sedang dipilih.",
+				},
 				"requestId": uuid.New().String(),
 			})
 			return
@@ -256,6 +298,33 @@ func (h *GateHandler) CreateOrganizerStaff(c *gin.Context) {
 
 	staff, err := h.gateSvc.CreateOrganizerStaff(userID, &req)
 	if err != nil {
+		var planLimitErr *service.PlanLimitReachedError
+		if errors.As(err, &planLimitErr) {
+			c.JSON(http.StatusForbidden, gin.H{
+				"success": false,
+				"error": gin.H{
+					"code":    "PLAN_LIMIT_REACHED",
+					"message": planLimitErr.Message,
+					"details": gin.H{
+						"resource":    planLimitErr.Resource,
+						"current":     planLimitErr.Current,
+						"limit":       planLimitErr.Limit,
+						"currentPlan": planLimitErr.CurrentPlan,
+						"targetPlan":  planLimitErr.TargetPlan,
+					},
+				},
+				"requestId": uuid.New().String(),
+			})
+			return
+		}
+		if errors.Is(err, service.ErrSubscriptionExpired) {
+			h.respondError(c, http.StatusPaymentRequired, "SUBSCRIPTION_EXPIRED", err.Error())
+			return
+		}
+		if errors.Is(err, service.ErrSubscriptionSuspended) {
+			h.respondError(c, http.StatusForbidden, "SUBSCRIPTION_SUSPENDED", err.Error())
+			return
+		}
 		h.respondError(c, http.StatusBadRequest, "STAFF_CREATION_FAILED", err.Error())
 		return
 	}
@@ -297,6 +366,30 @@ func (h *GateHandler) DeleteOrganizerStaff(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"message": "Petugas staff gate berhasil dihapus",
+	})
+}
+
+// UpdateGate handles PATCH /api/v1/organizer/gates/:id
+func (h *GateHandler) UpdateGate(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+	gateID := c.Param("id")
+
+	var req service.UpdateGateRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		h.respondError(c, http.StatusBadRequest, "VALIDATION_ERROR", err.Error())
+		return
+	}
+
+	gate, err := h.gateSvc.UpdateGate(userID, gateID, &req)
+	if err != nil {
+		h.respondError(c, http.StatusBadRequest, "UPDATE_FAILED", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    gate,
 	})
 }
 

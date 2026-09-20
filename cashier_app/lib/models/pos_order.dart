@@ -15,10 +15,10 @@ class PosOrderItem {
 
   factory PosOrderItem.fromJson(Map<String, dynamic> json) {
     return PosOrderItem(
-      productId: json['productId'] ?? '',
-      productName: json['productName'] ?? '',
-      unitPrice: (json['unitPrice'] as num?)?.toDouble() ?? 0.0,
-      quantity: (json['quantity'] as num?)?.toInt() ?? 0,
+      productId: json['productId']?.toString() ?? json['product_id']?.toString() ?? '',
+      productName: json['productName']?.toString() ?? json['name']?.toString() ?? json['product']?['name']?.toString() ?? 'Item',
+      unitPrice: (json['unitPrice'] as num?)?.toDouble() ?? (json['price'] as num?)?.toDouble() ?? 0.0,
+      quantity: (json['quantity'] as num?)?.toInt() ?? 1,
       subtotal: (json['subtotal'] as num?)?.toDouble() ?? 0.0,
     );
   }
@@ -52,21 +52,37 @@ class PosOrder {
   });
 
   factory PosOrder.fromJson(Map<String, dynamic> json) {
+    List<PosOrderItem> parsedItems = [];
+    if (json['items'] is List) {
+      parsedItems = (json['items'] as List)
+          .map((e) => PosOrderItem.fromJson(Map<String, dynamic>.from(e as Map)))
+          .toList();
+    }
+
+    DateTime parsedCreated = DateTime.now();
+    if (json['createdAt'] != null || json['created_at'] != null) {
+      final val = (json['createdAt'] ?? json['created_at']).toString();
+      parsedCreated = DateTime.tryParse(val) ?? DateTime.now();
+    }
+
+    DateTime? parsedExpires;
+    if (json['expiresAt'] != null || json['expires_at'] != null) {
+      final val = (json['expiresAt'] ?? json['expires_at']).toString();
+      parsedExpires = DateTime.tryParse(val);
+    }
+
     return PosOrder(
-      id: json['id'] ?? '',
-      orderNumber: json['orderNumber'] ?? '',
-      cashierId: json['cashierId'] ?? '',
-      boothId: json['boothId'] ?? '',
-      status: json['status'] ?? '',
-      totalAmount: (json['totalAmount'] as num?)?.toDouble() ?? 0.0,
-      paymentReference: json['paymentReference'] ?? '',
-      paymentQrPayload: json['paymentQrPayload'] ?? '',
-      items: (json['items'] as List<dynamic>?)
-              ?.map((e) => PosOrderItem.fromJson(e as Map<String, dynamic>))
-              .toList() ??
-          [],
-      createdAt: DateTime.tryParse(json['createdAt'] ?? '') ?? DateTime.now(),
-      expiresAt: json['expiresAt'] != null ? DateTime.tryParse(json['expiresAt']) : null,
+      id: json['id']?.toString() ?? '',
+      orderNumber: json['orderNumber']?.toString() ?? json['order_number']?.toString() ?? 'TXN-${DateTime.now().millisecondsSinceEpoch}',
+      cashierId: json['cashierId']?.toString() ?? json['cashier_id']?.toString() ?? '',
+      boothId: json['boothId']?.toString() ?? json['booth_id']?.toString() ?? '',
+      status: json['status']?.toString() ?? 'COMPLETED',
+      totalAmount: (json['totalAmount'] as num?)?.toDouble() ?? (json['total_amount'] as num?)?.toDouble() ?? 0.0,
+      paymentReference: json['paymentReference']?.toString() ?? json['payment_reference']?.toString() ?? '',
+      paymentQrPayload: json['paymentQrPayload']?.toString() ?? json['payment_qr_payload']?.toString() ?? '',
+      items: parsedItems,
+      createdAt: parsedCreated,
+      expiresAt: parsedExpires,
     );
   }
 

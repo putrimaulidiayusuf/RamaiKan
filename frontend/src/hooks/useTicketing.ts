@@ -27,6 +27,14 @@ export const useReleaseHold = () => {
   });
 };
 
+export const useHoldDetails = (holdId: string) => {
+  return useQuery({
+    queryKey: ['hold-details', holdId],
+    queryFn: () => ticketingService.getHoldDetails(holdId),
+    enabled: !!holdId,
+  });
+};
+
 export const useCreateOrder = () => {
   return useMutation({
     mutationFn: ({ payload, idempotencyKey }: { payload: CreateOrderPayload; idempotencyKey: string }) =>
@@ -62,6 +70,22 @@ export const usePayment = (paymentId: string) => {
   });
 };
 
+export const useSyncPaymentStatus = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (paymentId: string) => ticketingService.syncPaymentStatus(paymentId),
+    onSuccess: (data) => {
+      queryClient.setQueryData(['payment', data.id], data);
+      queryClient.invalidateQueries({ queryKey: ['payment'] });
+      queryClient.invalidateQueries({ queryKey: ['order'] });
+      queryClient.invalidateQueries({ queryKey: ['tickets'] });
+      queryClient.invalidateQueries({ queryKey: ['wallet'] });
+      queryClient.invalidateQueries({ queryKey: ['organizer-events'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-wallet'] });
+    },
+  });
+};
+
 export const useSimulatePaymentCallback = () => {
   const queryClient = useQueryClient();
   return useMutation({
@@ -80,6 +104,7 @@ export const useMyTickets = (page = 1, limit = 10, options?: { enabled?: boolean
     queryKey: ['tickets', page, limit],
     queryFn: () => ticketingService.listMyTickets(page, limit),
     enabled: options?.enabled,
+    refetchInterval: 4000, // Poll every 4s so scanned status auto-syncs live
   });
 };
 
@@ -88,6 +113,7 @@ export const useMyActiveTickets = (options?: { enabled?: boolean }) => {
     queryKey: ['my-active-tickets-summary'],
     queryFn: () => ticketingService.listMyTickets(1, 100),
     enabled: options?.enabled,
+    refetchInterval: 5000,
   });
 };
 
@@ -98,5 +124,9 @@ export const useTicket = (ticketId: string) => {
     queryKey: ['ticket', ticketId],
     queryFn: () => ticketingService.getTicket(ticketId),
     enabled: !!ticketId,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      return (status === 'UNUSED' || status === 'ISSUED') ? 3000 : false;
+    },
   });
 };

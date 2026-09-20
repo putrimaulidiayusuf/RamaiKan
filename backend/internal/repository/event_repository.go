@@ -2,6 +2,7 @@ package repository
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/model"
 	"gorm.io/gorm"
@@ -93,10 +94,10 @@ func (r *eventRepository) FindAllByOrganizer(tenantID string, organizerID string
 	return events, total, nil
 }
 
-// FindPublicByID searches for a published event by ID.
+// FindPublicByID searches for an event by ID (published or pending review).
 func (r *eventRepository) FindPublicByID(id string) (*model.Event, error) {
 	var event model.Event
-	err := r.db.Preload("Venue").Where("id = ? AND status = ?", id, model.EventStatusPublished).First(&event).Error
+	err := r.db.Preload("Venue").Where("id = ? AND status IN ?", id, []string{model.EventStatusPublished, model.EventStatusPendingReview}).First(&event).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -106,13 +107,13 @@ func (r *eventRepository) FindPublicByID(id string) (*model.Event, error) {
 	return &event, nil
 }
 
-// FindAllPublic retrieves a paginated list of published events.
+// FindAllPublic retrieves a paginated list of events available for public viewing (published or pending review).
 func (r *eventRepository) FindAllPublic(page, limit int) ([]model.Event, int64, error) {
 	var events []model.Event
 	var total int64
 
-	// Filter by published status
-	query := r.db.Model(&model.Event{}).Where("status = ?", model.EventStatusPublished)
+	// Include both published and pending review events so visitors can see upcoming curated events
+	query := r.db.Model(&model.Event{}).Where("status IN ?", []string{model.EventStatusPublished, model.EventStatusPendingReview})
 
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, err
@@ -141,10 +142,10 @@ func (r *eventRepository) Delete(id string, tenantID string) error {
 		}
 	}()
 
-	// 1. Delete banner promotions, shares, favorites
-	tx.Exec("DELETE FROM banner_promotions WHERE event_id = ?", id)
-	tx.Exec("DELETE FROM event_shares WHERE event_id = ?", id)
-	tx.Exec("DELETE FROM favorites WHERE event_id = ?", id)
+	// 1. Delete promotions, shares, favorites safely
+	safeDeleteTableByEventID(tx, "banner_promotions", "event_id", id)
+	safeDeleteTableByEventID(tx, "event_shares", "event_id", id)
+	safeDeleteTableByEventID(tx, "favorites", "event_id", id)
 
 	// 2. Clear booths and vendor transactions
 	tx.Exec("DELETE FROM booth_transactions WHERE booth_id IN (SELECT id FROM booths WHERE event_id = ?)", id)
@@ -176,7 +177,7 @@ func (r *eventRepository) Delete(id string, tenantID string) error {
 	// 6. Clear gates and logs
 	tx.Exec("DELETE FROM gate_logs WHERE gate_id IN (SELECT id FROM gates WHERE event_id = ?)", id)
 	tx.Exec("DELETE FROM gates WHERE event_id = ?", id)
-	tx.Exec("DELETE FROM event_layouts WHERE event_id = ?", id)
+	safeDeleteTableByEventID(tx, "event_layouts", "event_id", id)
 
 	// 7. Delete event record
 	if err := tx.Exec("DELETE FROM events WHERE id = ? AND tenant_id = ?", id, tenantID).Error; err != nil {
@@ -187,10 +188,10 @@ func (r *eventRepository) Delete(id string, tenantID string) error {
 	return tx.Commit().Error
 }
 
-// CheckVenueExists verifies that a venue exists and belongs to the given tenant.
+// CheckVenueExists verifies that a venue exists and belongs to the given tenant or is an active platform master venue.
 func (r *eventRepository) CheckVenueExists(venueID string, tenantID string) (bool, error) {
 	var count int64
-	err := r.db.Model(&model.Venue{}).Where("id = ? AND tenant_id = ?", venueID, tenantID).Count(&count).Error
+	err := r.db.Model(&model.Venue{}).Where("id = ? AND (tenant_id = ? OR status = 'ACTIVE')", venueID, tenantID).Count(&count).Error
 	if err != nil {
 		return false, err
 	}
@@ -298,4 +299,12 @@ func (r *eventRepository) GetAnalytics(eventID string) (ticketsSold int, checkIn
 	}
 
 	return
+}
+
+func safeDeleteTableByEventID(tx *gorm.DB, tableName, col, id string) {
+	var count int64
+	_ = tx.Raw("SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?", tableName).Scan(&count)
+	if count > 0 {
+		_ = tx.Exec(fmt.Sprintf("DELETE FROM `%s` WHERE `%s` = ?", tableName, col), id)
+	}
 }

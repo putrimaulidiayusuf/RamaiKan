@@ -8,6 +8,8 @@ export interface Venue {
   latitude?: number | null;
   longitude?: number | null;
   capacity: number;
+  rentalStartDate?: string;
+  rentalEndDate?: string;
   openingTime?: string;
   closingTime?: string;
   createdAt: string;
@@ -35,11 +37,13 @@ export interface Event {
   scale?: EventScale;
   category?: EventCategoryType;
   complianceChecklist?: string | null;
+  barcodeType?: 'STATIC' | 'DYNAMIC' | 'BOTH';
   promotionBannerUrl?: string | null;
   promotionDescription?: string | null;
   promotionStatus?: 'NONE' | 'REQUESTED' | 'APPROVED' | 'REJECTED';
   adminReviewChecklist?: string | null;
   isVerified?: boolean;
+  verificationStatus?: 'UNVERIFIED' | 'PENDING' | 'VERIFIED' | 'REJECTED' | 'DRAFT';
   organizerId?: string;
   organizer?: {
     id?: string;
