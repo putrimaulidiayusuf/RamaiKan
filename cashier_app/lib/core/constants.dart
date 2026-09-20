@@ -25,6 +25,10 @@ class AppConstants {
   static const String whatsAppCSNumber = ''; // Masukkan nomor WA CS (contoh: '6281234567890')
   static const String geminiApiKey = '';     // Masukkan API Key Gemini jika ingin panggil langsung dari mobile
 
+  // ── Chatbot & Customer Service WhatsApp ──────────────────────────────────
+  static const String whatsAppCSNumber = ''; // Masukkan nomor WA CS (contoh: '6281234567890')
+  static const String geminiApiKey = '';     // Masukkan API Key Gemini jika ingin panggil langsung dari mobile
+
   // ── SharedPreferences Keys ───────────────────────────────────────────────
   static const String tokenKey = 'cashier_jwt_token';
   static const String cashierIdKey = 'cashier_id';
