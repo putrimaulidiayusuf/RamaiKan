@@ -5,7 +5,7 @@ export const PrivacyPage = () => {
   return (
     <div className="mx-auto max-w-4xl space-y-8 pb-16 pt-4">
       {/* Breadcrumb & Navigation */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4 dark:border-slate-800">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-200 pb-4 dark:border-[#381015]">
         <Link
           to="/"
           className="inline-flex items-center space-x-2 text-sm font-medium text-slate-600 transition-colors hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-400"
@@ -20,7 +20,7 @@ export const PrivacyPage = () => {
           >
             Syarat & Ketentuan
           </Link>
-          <span className="rounded-lg bg-indigo-50 px-2.5 py-1 text-indigo-700 dark:bg-indigo-950/60 dark:text-indigo-300">
+          <span className="rounded-lg bg-indigo-50 px-2.5 py-1 text-indigo-700 dark:bg-[#250d11]/60 dark:text-indigo-300">
             Kebijakan Privasi
           </span>
         </div>
@@ -55,7 +55,7 @@ export const PrivacyPage = () => {
       </div>
 
       {/* Main Content Sections */}
-      <div className="space-y-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs sm:p-10 dark:border-slate-800 dark:bg-slate-900">
+      <div className="space-y-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs sm:p-10 dark:border-[#381015] dark:bg-[#1a0a0d]">
         {/* Section 1 */}
         <section className="space-y-3">
           <h2 className="text-xl font-bold text-slate-900 dark:text-white">
@@ -66,7 +66,7 @@ export const PrivacyPage = () => {
           </p>
         </section>
 
-        <hr className="border-slate-200 dark:border-slate-800" />
+        <hr className="border-slate-200 dark:border-[#381015]" />
 
         {/* Section 2 */}
         <section className="space-y-4">
@@ -78,7 +78,7 @@ export const PrivacyPage = () => {
           </p>
           
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/40">
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-[#381015] dark:bg-[#200c10]/40">
               <h3 className="flex items-center space-x-2 text-sm font-bold text-slate-900 dark:text-white">
                 <UserCheck className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
                 <span>Data Profil & Akun</span>
@@ -88,7 +88,7 @@ export const PrivacyPage = () => {
               </p>
             </div>
 
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/40">
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-[#381015] dark:bg-[#200c10]/40">
               <h3 className="flex items-center space-x-2 text-sm font-bold text-slate-900 dark:text-white">
                 <Lock className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
                 <span>Data Login Pihak Ketiga (Google OAuth)</span>
@@ -98,7 +98,7 @@ export const PrivacyPage = () => {
               </p>
             </div>
 
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/40">
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-[#381015] dark:bg-[#200c10]/40">
               <h3 className="flex items-center space-x-2 text-sm font-bold text-slate-900 dark:text-white">
                 <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
                 <span>Data Transaksi & Tiket</span>
@@ -108,7 +108,7 @@ export const PrivacyPage = () => {
               </p>
             </div>
 
-            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-800 dark:bg-slate-800/40">
+            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-[#381015] dark:bg-[#200c10]/40">
               <h3 className="flex items-center space-x-2 text-sm font-bold text-slate-900 dark:text-white">
                 <Eye className="h-4 w-4 text-amber-600 dark:text-amber-400" />
                 <span>Data Teknis & Perangkat</span>
@@ -120,7 +120,7 @@ export const PrivacyPage = () => {
           </div>
         </section>
 
-        <hr className="border-slate-200 dark:border-slate-800" />
+        <hr className="border-slate-200 dark:border-[#381015]" />
 
         {/* Section 3 */}
         <section className="space-y-3">
@@ -154,7 +154,7 @@ export const PrivacyPage = () => {
           </ul>
         </section>
 
-        <hr className="border-slate-200 dark:border-slate-800" />
+        <hr className="border-slate-200 dark:border-[#381015]" />
 
         {/* Section 4 */}
         <section className="space-y-3">
@@ -177,7 +177,7 @@ export const PrivacyPage = () => {
           </ul>
         </section>
 
-        <hr className="border-slate-200 dark:border-slate-800" />
+        <hr className="border-slate-200 dark:border-[#381015]" />
 
         {/* Section 5 */}
         <section className="space-y-3">
@@ -189,10 +189,10 @@ export const PrivacyPage = () => {
           </p>
         </section>
 
-        <hr className="border-slate-200 dark:border-slate-800" />
+        <hr className="border-slate-200 dark:border-[#381015]" />
 
         {/* Section 6 - User Data Deletion Request */}
-        <section className="space-y-4 rounded-2xl border border-indigo-100 bg-indigo-50/40 p-5 dark:border-indigo-900/40 dark:bg-indigo-950/20">
+        <section className="space-y-4 rounded-2xl border border-indigo-100 bg-indigo-50/40 p-5 dark:border-[#45141b]/40 dark:bg-[#250d11]/20">
           <div className="flex items-center space-x-2 text-indigo-900 dark:text-indigo-300">
             <Trash2 className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
             <h2 className="text-lg font-bold">
@@ -209,7 +209,7 @@ export const PrivacyPage = () => {
             <li>Meminta penghapusan permanen akun beserta seluruh data pribadi terkait (<em className="italic">Data Deletion Request</em>).</li>
           </ul>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-4 text-xs space-y-2 dark:border-slate-800 dark:bg-slate-900 text-slate-600 dark:text-slate-300">
+          <div className="rounded-xl border border-slate-200 bg-white p-4 text-xs space-y-2 dark:border-[#381015] dark:bg-[#1a0a0d] text-slate-600 dark:text-slate-300">
             <p className="font-semibold text-slate-900 dark:text-white">
               Cara Mengajukan Penghapusan Data Akun:
             </p>
@@ -225,7 +225,7 @@ export const PrivacyPage = () => {
           </div>
         </section>
 
-        <hr className="border-slate-200 dark:border-slate-800" />
+        <hr className="border-slate-200 dark:border-[#381015]" />
 
         {/* Section 7 */}
         <section className="space-y-3">
@@ -237,7 +237,7 @@ export const PrivacyPage = () => {
           </p>
         </section>
 
-        <hr className="border-slate-200 dark:border-slate-800" />
+        <hr className="border-slate-200 dark:border-[#381015]" />
 
         {/* Section 8 */}
         <section className="space-y-3">
@@ -248,14 +248,14 @@ export const PrivacyPage = () => {
             Jika Anda memiliki pertanyaan, keluhan, atau permohonan terkait Kebijakan Privasi ini, silakan hubungi Tim Pelindungan Data kami:
           </p>
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-            <div className="flex items-center space-x-3 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-800/60 flex-1">
+            <div className="flex items-center space-x-3 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-[#381015] dark:bg-[#200c10]/60 flex-1">
               <Mail className="h-5 w-5 text-purple-600 dark:text-purple-400" />
               <div>
                 <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Email Privasi & Kepatuhan</p>
                 <p className="text-sm font-bold text-purple-600 dark:text-purple-400">privacy@ramaikan.com</p>
               </div>
             </div>
-            <div className="flex items-center space-x-3 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-slate-800 dark:bg-slate-800/60 flex-1">
+            <div className="flex items-center space-x-3 rounded-xl border border-slate-200 bg-slate-50 p-4 dark:border-[#381015] dark:bg-[#200c10]/60 flex-1">
               <Lock className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
               <div>
                 <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">Dukungan Umum</p>
@@ -267,7 +267,7 @@ export const PrivacyPage = () => {
       </div>
 
       {/* Quick Navigation Footer Card */}
-      <div className="flex flex-col items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 text-center sm:flex-row sm:text-left dark:border-slate-800 dark:bg-slate-900">
+      <div className="flex flex-col items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-white p-6 text-center sm:flex-row sm:text-left dark:border-[#381015] dark:bg-[#1a0a0d]">
         <div>
           <h3 className="text-sm font-bold text-slate-900 dark:text-white">
             Ingin membaca Syarat & Ketentuan Layanan?

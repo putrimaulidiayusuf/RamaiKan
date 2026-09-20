@@ -31,7 +31,7 @@ func (r *venueRepository) Create(venue *model.Venue) error {
 
 func (r *venueRepository) FindByID(id string, tenantID string) (*model.Venue, error) {
 	var venue model.Venue
-	err := r.db.Where("id = ? AND tenant_id = ?", id, tenantID).First(&venue).Error
+	err := r.db.Where("id = ?", id).First(&venue).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil
@@ -45,7 +45,9 @@ func (r *venueRepository) FindAllByTenant(tenantID string, page, limit int) ([]m
 	var venues []model.Venue
 	var total int64
 
-	query := r.db.Model(&model.Venue{}).Where("tenant_id = ? AND status = 'ACTIVE'", tenantID)
+	// Organizers have access to all ACTIVE master venues across the platform
+	// (input by Super Admin or any registered Organizer)
+	query := r.db.Model(&model.Venue{}).Where("status = 'ACTIVE'")
 
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, err

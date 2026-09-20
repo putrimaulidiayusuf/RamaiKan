@@ -23,6 +23,10 @@ class ValidationResult {
         errorReason?.contains('TICKET_ALREADY_USED') == true) {
       return 'ALREADY_USED';
     }
+    if (errorReason?.contains('WRONG_EVENT') == true ||
+        errorReason?.contains('TICKET_WRONG_EVENT') == true) {
+      return 'WRONG_EVENT';
+    }
     return 'ACCESS_DENIED';
   }
 

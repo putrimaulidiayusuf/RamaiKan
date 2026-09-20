@@ -14,4 +14,8 @@ coverage
 .vscode
 
 *.log
-backend/internal/service/uploads/emails/*.html
+
+backend/server
+backend/uploads/
+backend/internal/service/uploads/
+scratch/

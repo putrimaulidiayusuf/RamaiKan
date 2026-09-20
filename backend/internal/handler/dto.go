@@ -49,26 +49,42 @@ type LoginResponseDTO struct {
 
 // VenueDTO matches OpenAPI Venue schema
 type VenueDTO struct {
-	ID        string    `json:"id"`
-	Name      string    `json:"name"`
-	Address   string    `json:"address"`
-	Latitude  *float64  `json:"latitude"`
-	Longitude *float64  `json:"longitude"`
-	Capacity  int       `json:"capacity"`
-	CreatedAt time.Time `json:"createdAt"`
-	UpdatedAt time.Time `json:"updatedAt"`
+	ID              string    `json:"id"`
+	TenantID        string    `json:"tenantId,omitempty"`
+	OrganizerID     string    `json:"organizerId,omitempty"`
+	Name            string    `json:"name"`
+	Address         string    `json:"address"`
+	City            string    `json:"city"`
+	Latitude        *float64  `json:"latitude"`
+	Longitude       *float64  `json:"longitude"`
+	Capacity        int       `json:"capacity"`
+	RentalStartDate *string   `json:"rentalStartDate,omitempty"`
+	RentalEndDate   *string   `json:"rentalEndDate,omitempty"`
+	OpeningTime     *string   `json:"openingTime,omitempty"`
+	ClosingTime     *string   `json:"closingTime,omitempty"`
+	Status          string    `json:"status"`
+	CreatedAt       time.Time `json:"createdAt"`
+	UpdatedAt       time.Time `json:"updatedAt"`
 }
 
 func mapVenueDTO(v *model.Venue) VenueDTO {
 	return VenueDTO{
-		ID:        v.ID,
-		Name:      v.Name,
-		Address:   v.Address,
-		Latitude:  v.Latitude,
-		Longitude: v.Longitude,
-		Capacity:  v.Capacity,
-		CreatedAt: v.CreatedAt,
-		UpdatedAt: v.UpdatedAt,
+		ID:              v.ID,
+		TenantID:        v.TenantID,
+		OrganizerID:     v.OrganizerID,
+		Name:            v.Name,
+		Address:         v.Address,
+		City:            v.City,
+		Latitude:        v.Latitude,
+		Longitude:       v.Longitude,
+		Capacity:        v.Capacity,
+		RentalStartDate: v.RentalStartDate,
+		RentalEndDate:   v.RentalEndDate,
+		OpeningTime:     v.OpeningTime,
+		ClosingTime:     v.ClosingTime,
+		Status:          v.Status,
+		CreatedAt:       v.CreatedAt,
+		UpdatedAt:       v.UpdatedAt,
 	}
 }
 
@@ -116,19 +132,21 @@ func mapEventDTO(e *model.Event) EventDTO {
 	}
 	isVerified := false
 	verificationStatus := "UNVERIFIED"
-	if e.Status == model.EventStatusPendingReview {
+	if e.AdminReviewChecklist != nil && strings.Contains(*e.AdminReviewChecklist, `"REJECTED"`) {
+		verificationStatus = "REJECTED"
+		isVerified = false
+	} else if e.AdminReviewChecklist != nil && *e.AdminReviewChecklist != "" && *e.AdminReviewChecklist != "[]" && !strings.Contains(*e.AdminReviewChecklist, "PENDING") {
+		verificationStatus = "VERIFIED"
+		isVerified = true
+	} else if e.Status == model.EventStatusPendingReview || (e.AdminReviewChecklist != nil && strings.Contains(*e.AdminReviewChecklist, "PENDING")) {
 		verificationStatus = "PENDING"
-	} else if e.AdminReviewChecklist != nil && *e.AdminReviewChecklist != "" && *e.AdminReviewChecklist != "[]" {
-		if strings.Contains(*e.AdminReviewChecklist, `"REJECTED"`) {
-			verificationStatus = "REJECTED"
-		} else {
-			verificationStatus = "VERIFIED"
-			isVerified = true
-		}
+		isVerified = false
 	} else if e.Status == model.EventStatusPublished {
 		verificationStatus = "UNVERIFIED"
+		isVerified = false
 	} else if e.Status == model.EventStatusDraft {
 		verificationStatus = "DRAFT"
+		isVerified = false
 	}
 
 	dto := EventDTO{

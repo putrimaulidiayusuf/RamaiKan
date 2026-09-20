@@ -24,17 +24,31 @@ var (
 	ErrGateNotOpenYet    = errors.New("gate belum dibuka untuk pemindaian tiket")
 	ErrGateAlreadyClosed = errors.New("gate pemindaian telah ditutup")
 	ErrEventMismatch     = errors.New("tiket bukan untuk event penugasan Anda")
+	ErrDynamicBarcodeRequired = errors.New("event ini mewajibkan pemindaian barcode dinamis (30 detik)")
 )
 
 // Request/Response DTOs
 
 type RegisterGateRequest struct {
-	EventID       string  `json:"eventId" binding:"required,uuid"`
-	Name          string  `json:"name" binding:"required"`
-	Location      *string `json:"location"`
-	AccessCode    *string `json:"accessCode"`
-	ScanStartTime *string `json:"scanStartTime"`
-	ScanEndTime   *string `json:"scanEndTime"`
+	EventID          string  `json:"eventId" binding:"required,uuid"`
+	Name             string  `json:"name" binding:"required"`
+	Location         *string `json:"location"`
+	AccessCode       *string `json:"accessCode"`
+	CurrentStaffName *string `json:"currentStaffName"`
+	StaffPhone       *string `json:"staffPhone"`
+	ScanStartTime    *string `json:"scanStartTime"`
+	ScanEndTime      *string `json:"scanEndTime"`
+}
+
+type UpdateGateRequest struct {
+	Name             *string `json:"name"`
+	Location         *string `json:"location"`
+	AccessCode       *string `json:"accessCode"`
+	CurrentStaffName *string `json:"currentStaffName"`
+	StaffPhone       *string `json:"staffPhone"`
+	ScanStartTime    *string `json:"scanStartTime"`
+	ScanEndTime      *string `json:"scanEndTime"`
+	Status           *string `json:"status" binding:"omitempty,oneof=ACTIVE INACTIVE"`
 }
 
 type CreateOrganizerStaffRequest struct {
@@ -114,6 +128,7 @@ type StaffAssignmentResponse struct {
 type GateService interface {
 	RegisterGate(userID string, req *RegisterGateRequest) (*model.Gate, error)
 	ListGatesByEventID(userID string, eventID string) ([]model.Gate, error)
+	ListGatesByOrganizer(organizerUserID string) ([]model.Gate, error)
 	DownloadWhitelist(userID string, deviceID string, eventID string) (*WhitelistResponse, error)
 	ValidateTicketOnline(userID string, req *OnlineValidateRequest) (*GateValidationResponse, error)
 	SyncOfflineLogs(userID string, req *SyncOfflineRequest) (*SyncResponse, error)
@@ -122,16 +137,23 @@ type GateService interface {
 	CreateOrganizerStaff(organizerUserID string, req *CreateOrganizerStaffRequest) (*model.OrganizerStaff, error)
 	ListOrganizerStaffs(organizerUserID string) ([]model.OrganizerStaff, error)
 	DeleteOrganizerStaff(organizerUserID string, staffID string) error
+	UpdateGate(organizerUserID string, gateID string, req *UpdateGateRequest) (*model.Gate, error)
 	DeleteGate(organizerUserID string, gateID string) error
 	GetGateReport(organizerUserID string, eventID string) (*repository.GateScanReportData, error)
+	SetEntitlementService(entitlementSvc EntitlementService)
 }
 
 type gateService struct {
-	gateRepo      repository.GateRepository
-	ticketRepo    repository.TicketRepository
-	userRepo      repository.UserRepository
-	organizerRepo repository.OrganizerRepository
-	cfg           *config.Config
+	gateRepo       repository.GateRepository
+	ticketRepo     repository.TicketRepository
+	userRepo       repository.UserRepository
+	organizerRepo  repository.OrganizerRepository
+	cfg            *config.Config
+	entitlementSvc EntitlementService
+}
+
+func (s *gateService) SetEntitlementService(entitlementSvc EntitlementService) {
+	s.entitlementSvc = entitlementSvc
 }
 
 func NewGateService(
@@ -187,16 +209,18 @@ func (s *gateService) RegisterGate(userID string, req *RegisterGateRequest) (*mo
 	barcodeToken := fmt.Sprintf("GATE_AUTH_%s_%s", evPrefix, uuid.NewString()[:8])
 
 	gate := &model.Gate{
-		ID:            uuid.NewString(),
-		VenueID:       &event.VenueID,
-		EventID:       &req.EventID,
-		Name:          req.Name,
-		Location:      req.Location,
-		AccessCode:    accessCode,
-		BarcodeToken:  &barcodeToken,
-		ScanStartTime: req.ScanStartTime,
-		ScanEndTime:   req.ScanEndTime,
-		Status:        model.GateStatusActive,
+		ID:               uuid.NewString(),
+		VenueID:          &event.VenueID,
+		EventID:          &req.EventID,
+		Name:             req.Name,
+		Location:         req.Location,
+		AccessCode:       accessCode,
+		BarcodeToken:     &barcodeToken,
+		CurrentStaffName: req.CurrentStaffName,
+		StaffPhone:       req.StaffPhone,
+		ScanStartTime:    req.ScanStartTime,
+		ScanEndTime:      req.ScanEndTime,
+		Status:           model.GateStatusActive,
 	}
 
 	if err := s.gateRepo.CreateGate(gate); err != nil {
@@ -224,6 +248,19 @@ func (s *gateService) ListGatesByEventID(userID string, eventID string) ([]model
 	}
 
 	return s.gateRepo.FindGatesByEventID(eventID)
+}
+
+// ListGatesByOrganizer returns all gates registered under the organizer's tenant context.
+func (s *gateService) ListGatesByOrganizer(userID string) ([]model.Gate, error) {
+	user, err := s.userRepo.FindByID(userID)
+	if err != nil {
+		return nil, err
+	}
+	if user == nil || user.TenantID == nil {
+		return []model.Gate{}, nil
+	}
+
+	return s.gateRepo.FindGatesByTenantID(*user.TenantID)
 }
 
 // DownloadWhitelist returns ticket validation data for offline scanner use.
@@ -366,10 +403,22 @@ func (s *gateService) ValidateTicketOnline(userID string, req *OnlineValidateReq
 		}, ErrGateAlreadyClosed
 	}
 
-	// 4. Lookup ticket by dynamic QR token
+	// 4. Lookup ticket by dynamic QR token or fallback to static ticket code
 	ticket, err := s.ticketRepo.FindByToken(req.DynamicQRToken)
 	if err != nil {
 		return nil, err
+	}
+
+	isStaticScan := false
+	if ticket == nil {
+		// Fallback: try finding ticket by ticket_code (static barcode scan)
+		ticket, err = s.ticketRepo.FindByCode(req.DynamicQRToken)
+		if err != nil {
+			return nil, err
+		}
+		if ticket != nil {
+			isStaticScan = true
+		}
 	}
 
 	if ticket == nil {
@@ -382,6 +431,22 @@ func (s *gateService) ValidateTicketOnline(userID string, req *OnlineValidateReq
 			DeviceName:     device.DeviceName,
 			ErrorReason:    &reason,
 		}, ErrInvalidQRToken
+	}
+
+	// 4a. Check barcode type constraint:
+	// If the ticket/event requires dynamic barcode ONLY (ticket.BarcodeType == "DYNAMIC"),
+	// and the visitor scanned with a static code, reject it.
+	if isStaticScan && ticket.BarcodeType == "DYNAMIC" {
+		reason := "DYNAMIC_BARCODE_REQUIRED: Event ini mewajibkan barcode dinamis (refresh 30 detik). Barcode statis ditolak!"
+		s.logGateScan(ticket.ID, req.DeviceID, req.GateID, &userID, model.ActionReject, model.ResultFailed, now)
+		return &GateValidationResponse{
+			TicketCode:     ticket.TicketCode,
+			IsValid:        false,
+			ValidationTime: now,
+			GateName:       gate.Name,
+			DeviceName:     device.DeviceName,
+			ErrorReason:    &reason,
+		}, ErrDynamicBarcodeRequired
 	}
 
 	// 4b. Verify event scoping: staff cannot scan tickets for an event they are not assigned to
@@ -398,9 +463,9 @@ func (s *gateService) ValidateTicketOnline(userID string, req *OnlineValidateReq
 		}, ErrEventMismatch
 	}
 
-	// 5. Check token expiration
-	if ticket.ExpiresAt != nil && now.After(*ticket.ExpiresAt) {
-		reason := "INVALID_QR_TOKEN"
+	// 5. Check token expiration for dynamic scan (with 30s grace period for clock skew / network latency)
+	if !isStaticScan && ticket.ExpiresAt != nil && now.Add(-30*time.Second).After(*ticket.ExpiresAt) {
+		reason := "INVALID_QR_TOKEN: Token barcode dinamis telah kedaluwarsa"
 		s.logGateScan(ticket.ID, req.DeviceID, req.GateID, &userID, model.ActionReject, model.ResultFailed, now)
 		return &GateValidationResponse{
 			TicketCode:     ticket.TicketCode,
@@ -731,6 +796,13 @@ func (s *gateService) CreateOrganizerStaff(organizerUserID string, req *CreateOr
 		return nil, errors.New("organizer profile not found")
 	}
 
+	// 0. Entitlement & Subscription Limit check
+	if s.entitlementSvc != nil {
+		if err := s.entitlementSvc.CheckOrganizerLimit(organizerUserID, "staffs", 1); err != nil {
+			return nil, err
+		}
+	}
+
 	// Check if email already exists
 	existingUser, err := s.userRepo.FindByEmail(req.Email)
 	if err != nil {
@@ -889,6 +961,66 @@ func (s *gateService) DeleteGate(organizerUserID string, gateID string) error {
 	}
 
 	return s.gateRepo.DeleteGate(gateID)
+}
+
+func (s *gateService) UpdateGate(organizerUserID string, gateID string, req *UpdateGateRequest) (*model.Gate, error) {
+	gate, err := s.gateRepo.FindGateByID(gateID)
+	if err != nil {
+		return nil, err
+	}
+	if gate == nil {
+		return nil, errors.New("gate not found")
+	}
+
+	if gate.EventID == nil {
+		return nil, errors.New("event not associated with gate")
+	}
+
+	event, err := s.gateRepo.FindEventByID(*gate.EventID)
+	if err != nil {
+		return nil, err
+	}
+	if event == nil {
+		return nil, errors.New("event not found")
+	}
+
+	org, err := s.organizerRepo.FindContextByUserID(organizerUserID)
+	if err != nil {
+		return nil, err
+	}
+	if org == nil || event.OrganizerID != org.ID {
+		return nil, errors.New("access denied")
+	}
+
+	if req.Name != nil && *req.Name != "" {
+		gate.Name = *req.Name
+	}
+	if req.Location != nil {
+		gate.Location = req.Location
+	}
+	if req.AccessCode != nil && *req.AccessCode != "" {
+		gate.AccessCode = *req.AccessCode
+	}
+	if req.CurrentStaffName != nil {
+		gate.CurrentStaffName = req.CurrentStaffName
+	}
+	if req.StaffPhone != nil {
+		gate.StaffPhone = req.StaffPhone
+	}
+	if req.ScanStartTime != nil {
+		gate.ScanStartTime = req.ScanStartTime
+	}
+	if req.ScanEndTime != nil {
+		gate.ScanEndTime = req.ScanEndTime
+	}
+	if req.Status != nil && *req.Status != "" {
+		gate.Status = *req.Status
+	}
+
+	if err := s.gateRepo.UpdateGate(gate); err != nil {
+		return nil, err
+	}
+	return gate, nil
 }
 
 func (s *gateService) GetGateReport(organizerUserID string, eventID string) (*repository.GateScanReportData, error) {

@@ -55,6 +55,10 @@ func (m *MockUserRepository) FindStaffByUserID(userID string) (*model.OrganizerS
 	return nil, nil
 }
 
+func (m *MockUserRepository) FindStaffByCode(staffCode string) (*model.OrganizerStaff, error) {
+	return nil, nil
+}
+
 func (m *MockUserRepository) DeleteAllExcept(emails []string) error {
 	// No-op implementation for tests; actual cleanup logic is not needed in unit tests.
 	return nil

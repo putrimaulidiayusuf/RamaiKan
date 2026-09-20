@@ -1,5 +1,7 @@
-import { useState } from 'react';
-import { useMyTickets, useTicket } from '../../hooks/useTicketing';
+import { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { useMyTickets, useTicket, useSyncPaymentStatus } from '../../hooks/useTicketing';
 import { useSubmitOrganizerRating } from '../../hooks/useOrganizers';
 import { QRCodeSVG } from 'qrcode.react';
 import { formatCurrency } from '../../utils';
@@ -7,8 +9,8 @@ import {
   Ticket as TicketIcon, Calendar, CheckCircle2, Clock,
   XCircle, QrCode, X, Search, AlertCircle, ChevronLeft, ChevronRight,
   Loader2, MapPin, Download, Eye, EyeOff, ShieldCheck,
-  Armchair, Footprints, Sparkles, Printer, Star,
-  MessageSquarePlus, Check, LayoutGrid, Mail
+  Armchair, Footprints, Sparkles, Star,
+  MessageSquarePlus, Check, LayoutGrid, Mail, RefreshCw
 } from 'lucide-react';
 import type { Ticket, TicketStatus } from '../../types';
 
@@ -25,7 +27,7 @@ const statusBadge: Record<TicketStatus, { label: string; style: string; icon: ty
   },
   USED: {
     label: 'TELAH DIGUNAKAN',
-    style: 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
+    style: 'bg-slate-200 text-slate-700 dark:bg-[#200c10] dark:text-[#decbaa] border border-[#ebdcc4] dark:border-[#381015]',
     icon: Clock,
   },
   VOID: {
@@ -56,6 +58,10 @@ export const TicketsPage = () => {
   const [selectedTicket, setSelectedTicket] = useState<Ticket | null>(null);
   const [search, setSearch] = useState('');
   const [isQrOpen, setIsQrOpen] = useState<boolean>(true);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const orderIdFromUrl = searchParams.get('order_id') || searchParams.get('orderId') || searchParams.get('payment_id');
+  const [syncStatusMsg, setSyncStatusMsg] = useState<{ text: string; type: 'info' | 'success' | 'error' } | null>(null);
+  const [isSyncingAll, setIsSyncingAll] = useState(false);
 
   // Grid Multiplier State (1x = max 3 cols, 2x = max 6 cols)
   const [gridMultiplier, setGridMultiplier] = useState<1 | 2>(() => {
@@ -76,13 +82,119 @@ export const TicketsPage = () => {
   const [ratingSuccessMsg, setRatingSuccessMsg] = useState<string | null>(null);
   const [ratingErrMsg, setRatingErrMsg] = useState<string | null>(null);
 
-  const { data, isLoading, isError, error } = useMyTickets(page, 12);
+  const { data, isLoading, isError, error, refetch } = useMyTickets(page, 12);
   const { data: detailedTicket, isLoading: isDetailLoading } = useTicket(selectedTicket?.id || '');
   const submitRatingMutation = useSubmitOrganizerRating();
+  const syncPaymentMutation = useSyncPaymentStatus();
+
+  const queryClient = useQueryClient();
+  const [barcodeDisplayMode, setBarcodeDisplayMode] = useState<'DYNAMIC' | 'STATIC'>('DYNAMIC');
+  const [countdownSeconds, setCountdownSeconds] = useState<number>(() => {
+    const sec = Math.floor(Date.now() / 1000) % 30;
+    return 30 - sec;
+  });
+  const [isManualRefreshing, setIsManualRefreshing] = useState(false);
 
   const tickets = data?.data ?? [];
   const pagination = data?.pagination;
   const activeTicket = detailedTicket || selectedTicket;
+
+  // If redirected from Midtrans finishURL or manual simulation (?order_id=...), immediately sync payment and fetch tickets
+  useEffect(() => {
+    if (orderIdFromUrl) {
+      const isSim = searchParams.get('payment_simulation') === 'success';
+      setSyncStatusMsg({
+        text: isSim
+          ? '⚡ Pembayaran Simulasi Manual Lunas! E-tiket Anda telah diterbitkan secara instan.'
+          : 'Memverifikasi status pembayaran tiket Anda...',
+        type: 'info',
+      });
+      syncPaymentMutation.mutate(orderIdFromUrl, {
+        onSuccess: () => {
+          setSyncStatusMsg({
+            text: isSim
+              ? '⚡ Pembayaran Simulasi Manual Berhasil Lunas! E-tiket resmi Anda telah aktif dan siap digunakan.'
+              : '🎉 Pembayaran berhasil dikonfirmasi! E-tiket Anda telah diterbitkan.',
+            type: 'success',
+          });
+          setPage(1);
+          setSearch('');
+          queryClient.invalidateQueries({ queryKey: ['tickets'] });
+          queryClient.invalidateQueries({ queryKey: ['my-active-tickets-summary'] });
+          refetch();
+          setTimeout(() => {
+            setSyncStatusMsg(null);
+            setSearchParams({}, { replace: true });
+          }, 4500);
+        },
+        onError: () => {
+          // Still refetch in case backend already reconciled it
+          queryClient.invalidateQueries({ queryKey: ['tickets'] });
+          queryClient.invalidateQueries({ queryKey: ['my-active-tickets-summary'] });
+          refetch();
+          setTimeout(() => {
+            setSyncStatusMsg(null);
+          }, 3000);
+        },
+      });
+    }
+  }, [orderIdFromUrl]);
+
+  // Full manual sync button handler
+  const handleFullSyncTickets = async () => {
+    setIsSyncingAll(true);
+    try {
+      await queryClient.invalidateQueries({ queryKey: ['tickets'] });
+      await queryClient.invalidateQueries({ queryKey: ['my-active-tickets-summary'] });
+      await refetch();
+      setSyncStatusMsg({ text: 'Daftar tiket telah disinkronkan & diperbarui.', type: 'success' });
+      setTimeout(() => setSyncStatusMsg(null), 3000);
+    } finally {
+      setIsSyncingAll(false);
+    }
+  };
+
+  // Hide footer when ticket detail modal is open
+  useEffect(() => {
+    if (selectedTicket) {
+      document.body.setAttribute('data-hide-footer', 'true');
+    } else {
+      document.body.removeAttribute('data-hide-footer');
+    }
+    return () => {
+      document.body.removeAttribute('data-hide-footer');
+    };
+  }, [selectedTicket]);
+
+  // Auto-refresh 30-second countdown for dynamic barcode
+  useEffect(() => {
+    if (!selectedTicket || !isQrOpen) return;
+    const currentType = activeTicket?.barcodeType || 'DYNAMIC';
+    const isDynamic = currentType === 'DYNAMIC' || (currentType === 'BOTH' && barcodeDisplayMode === 'DYNAMIC');
+    if (!isDynamic) return;
+
+    const interval = setInterval(() => {
+      const sec = Math.floor(Date.now() / 1000) % 30;
+      const remaining = 30 - sec;
+      setCountdownSeconds(remaining);
+
+      // On new 30s window boundary, refetch rotating dynamic token
+      if (remaining === 30 || remaining === 29) {
+        queryClient.invalidateQueries({ queryKey: ['ticket', selectedTicket.id] });
+      }
+    }, 1000);
+
+    return () => clearInterval(interval);
+  }, [selectedTicket?.id, isQrOpen, activeTicket?.barcodeType, barcodeDisplayMode, queryClient]);
+
+  const handleManualRefresh = async () => {
+    if (!selectedTicket?.id || isManualRefreshing) return;
+    setIsManualRefreshing(true);
+    await queryClient.invalidateQueries({ queryKey: ['ticket', selectedTicket.id] });
+    const sec = Math.floor(Date.now() / 1000) % 30;
+    setCountdownSeconds(30 - sec);
+    setTimeout(() => setIsManualRefreshing(false), 500);
+  };
 
   const filteredTickets = tickets.filter(
     (t) =>
@@ -134,10 +246,10 @@ export const TicketsPage = () => {
   if (isLoading) {
     return (
       <div className="space-y-6">
-        <div className="h-8 w-48 animate-pulse rounded-lg bg-slate-200 dark:bg-slate-800" />
+        <div className="h-8 w-48 animate-pulse rounded-lg bg-slate-200 dark:bg-[#200c10]" />
         <div className={is2x ? "grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-2.5 sm:gap-3.5" : "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6"}>
           {Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className={`${is2x ? 'h-48 sm:h-56' : 'h-64 sm:h-72'} animate-pulse rounded-2xl sm:rounded-3xl bg-slate-200 dark:bg-slate-800`} />
+            <div key={i} className={`${is2x ? 'h-48 sm:h-56' : 'h-64 sm:h-72'} animate-pulse rounded-2xl sm:rounded-3xl bg-slate-200 dark:bg-[#200c10]`} />
           ))}
         </div>
       </div>
@@ -171,7 +283,7 @@ export const TicketsPage = () => {
           </p>
         </div>
 
-        {/* Controls: Search Bar + Single Grid Toggle Button */}
+        {/* Controls: Search Bar + Refresh/Sync Button + Single Grid Toggle Button */}
         <div className="flex items-center gap-2.5 w-full sm:w-auto">
           {/* Search Bar */}
           <div className="relative flex-1 sm:w-72">
@@ -184,6 +296,18 @@ export const TicketsPage = () => {
               className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8]/90 py-2.5 pl-10 pr-4 text-xs sm:text-sm text-[#2c1710] placeholder:text-[#a88d7b] focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-500/20 dark:border-[#45141b] dark:bg-[#200c10]/90 dark:text-white dark:placeholder:text-[#8c715e] shadow-xs"
             />
           </div>
+
+          {/* Sync & Refresh Button */}
+          <button
+            type="button"
+            onClick={handleFullSyncTickets}
+            disabled={isSyncingAll}
+            className="flex h-10 sm:h-[42px] items-center space-x-1.5 rounded-2xl border border-[#ebdcc4] bg-white px-3 sm:px-3.5 text-xs font-bold text-[#5a3825] shadow-xs hover:border-red-400 hover:text-red-600 hover:bg-[#f7edd9] dark:border-[#45141b] dark:bg-[#200c10] dark:text-[#decbaa] dark:hover:border-red-500 cursor-pointer transition-all active:scale-95 shrink-0"
+            title="Sinkronkan & Muat Ulang Tiket Terbaru"
+          >
+            <RefreshCw className={`h-4 w-4 ${isSyncingAll ? 'animate-spin text-red-600 dark:text-amber-400' : ''}`} />
+            <span className="hidden sm:inline">Sinkronkan</span>
+          </button>
 
           {/* Single Grid Toggle Button: Kotak 4 Aja, Tanpa Tulisan, Biasa=Putih, x2=Merah Gradasi */}
           <button
@@ -201,6 +325,24 @@ export const TicketsPage = () => {
           </button>
         </div>
       </div>
+
+      {/* Sync / Midtrans Notification Banner */}
+      {syncStatusMsg && (
+        <div
+          className={`flex items-center space-x-2.5 rounded-2xl p-4 text-xs font-semibold border shadow-sm animate-in fade-in slide-in-from-top-2 ${
+            syncStatusMsg.type === 'success'
+              ? 'bg-emerald-50 text-emerald-800 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
+              : syncStatusMsg.type === 'error'
+              ? 'bg-red-50 text-red-800 border-red-200 dark:bg-red-950/60 dark:text-red-300 dark:border-red-800'
+              : 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800'
+          }`}
+        >
+          {syncStatusMsg.type === 'success' && <CheckCircle2 className="h-5 w-5 text-emerald-600 dark:text-emerald-400 shrink-0" />}
+          {syncStatusMsg.type === 'error' && <AlertCircle className="h-5 w-5 text-red-600 dark:text-red-400 shrink-0" />}
+          {syncStatusMsg.type === 'info' && <Loader2 className="h-5 w-5 animate-spin text-amber-600 dark:text-amber-400 shrink-0" />}
+          <span>{syncStatusMsg.text}</span>
+        </div>
+      )}
 
       {/* Empty State */}
       {filteredTickets.length === 0 ? (
@@ -355,7 +497,7 @@ export const TicketsPage = () => {
           <button
             onClick={() => setPage((p) => Math.max(1, p - 1))}
             disabled={page <= 1}
-            className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-300 text-slate-600 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800"
+            className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-300 text-slate-600 hover:bg-slate-100 disabled:opacity-40 dark:border-[#45141b] dark:text-[#decbaa] dark:hover:bg-[#200c10]"
           >
             <ChevronLeft className="h-5 w-5" />
           </button>
@@ -365,7 +507,7 @@ export const TicketsPage = () => {
           <button
             onClick={() => setPage((p) => Math.min(pagination.totalPages, p + 1))}
             disabled={page >= pagination.totalPages}
-            className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-300 text-slate-600 hover:bg-slate-100 disabled:opacity-40 dark:border-slate-700 dark:text-slate-400 dark:hover:bg-slate-800"
+            className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-300 text-slate-600 hover:bg-slate-100 disabled:opacity-40 dark:border-[#45141b] dark:text-[#decbaa] dark:hover:bg-[#200c10]"
           >
             <ChevronRight className="h-5 w-5" />
           </button>
@@ -377,10 +519,11 @@ export const TicketsPage = () => {
       {/* Payment Amount, Refund Policy, Inclusions, and Contact Details */}
       {/* ========================================================================= */}
       {selectedTicket && activeTicket && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 sm:p-4 backdrop-blur-sm overflow-y-auto">
-          <div className="relative w-full max-w-lg overflow-hidden rounded-3xl glass-card-rainbow shadow-2xl animate-in fade-in zoom-in-95 duration-150 my-6 bg-[#fffdfa] dark:bg-[#18080b] border border-[#ebdcc4] dark:border-[#381015]">
+        <div className="fixed inset-0 z-[100] overflow-y-auto bg-black/90 backdrop-blur-md p-3 sm:p-6 animate-fadeIn">
+          <div className="min-h-full flex items-start sm:items-center justify-center pt-4 sm:pt-8 pb-32 sm:pb-40">
+            <div className="relative w-full max-w-md sm:max-w-lg overflow-hidden rounded-3xl glass-card-rainbow shadow-2xl animate-in fade-in zoom-in-95 duration-150 bg-[#fffdfa] dark:bg-[#18080b] border border-[#ebdcc4] dark:border-[#381015] flex flex-col my-auto">
             {/* 1. Top Event Image / Thumbnail Inputted by Organizer */}
-            <div className="relative h-44 sm:h-52 w-full bg-gradient-to-r from-red-950 via-rose-950 to-amber-950 overflow-hidden shrink-0">
+            <div className="relative h-32 sm:h-40 w-full bg-gradient-to-r from-red-950 via-rose-950 to-amber-950 overflow-hidden shrink-0">
               {activeTicket.eventBannerUrl ? (
                 <img
                   src={activeTicket.eventBannerUrl}
@@ -395,41 +538,41 @@ export const TicketsPage = () => {
               <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent" />
 
               {/* Top Controls Overlay */}
-              <div className="absolute top-3.5 left-4 right-4 flex items-center justify-between z-10">
-                <span className="rounded-full bg-black/60 backdrop-blur-md px-3 py-1 text-[10px] font-black uppercase tracking-wider text-amber-300 border border-amber-500/30">
+              <div className="absolute top-3 left-3.5 right-3.5 flex items-center justify-between z-10">
+                <span className="rounded-full bg-black/60 backdrop-blur-md px-2.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-300 border border-amber-500/30">
                   RAMAIKAN E-TICKET PASS
                 </span>
                 <button
                   onClick={() => setSelectedTicket(null)}
-                  className="rounded-full bg-black/60 backdrop-blur-md p-1.5 text-white hover:bg-black/80 transition cursor-pointer"
+                  className="rounded-full bg-black/70 backdrop-blur-md p-1.5 text-white hover:bg-red-600 transition cursor-pointer shadow-md border border-white/20"
                   aria-label="Tutup Modal"
                 >
-                  <X className="h-5 w-5" />
+                  <X className="h-4 w-4" />
                 </button>
               </div>
 
               {/* Event Title & Venue on Banner */}
-              <div className="absolute bottom-3.5 left-4 right-4 z-10 text-white space-y-1">
-                <div className="flex items-center gap-2">
-                  <span className="rounded-full bg-emerald-500/90 text-white text-[10px] font-black px-2.5 py-0.5 shadow-xs">
+              <div className="absolute bottom-3 left-3.5 right-3.5 z-10 text-white space-y-0.5">
+                <div className="flex items-center gap-1.5">
+                  <span className="rounded-full bg-emerald-500/90 text-white text-[9px] font-black px-2 py-0.5 shadow-xs">
                     {activeTicket.status}
                   </span>
-                  <span className="rounded-full bg-white/20 backdrop-blur-md px-2.5 py-0.5 text-[10px] font-bold text-white">
+                  <span className="rounded-full bg-white/20 backdrop-blur-md px-2 py-0.5 text-[9px] font-bold text-white">
                     {activeTicket.categoryName || 'GENERAL'}
                   </span>
                 </div>
-                <h2 className="text-lg sm:text-xl font-black text-white leading-snug drop-shadow-md">
+                <h2 className="text-base sm:text-lg font-black text-white leading-snug drop-shadow-md truncate">
                   {activeTicket.eventTitle || 'Event Pass'}
                 </h2>
-                <div className="flex items-center text-xs text-white/80 gap-1 truncate">
-                  <MapPin className="h-3.5 w-3.5 text-rose-400 shrink-0" />
+                <div className="flex items-center text-[11px] text-white/80 gap-1 truncate">
+                  <MapPin className="h-3 w-3 text-rose-400 shrink-0" />
                   <span className="truncate">{activeTicket.venueName || 'Venue'} · {activeTicket.venueAddress || 'Lokasi'}</span>
                 </div>
               </div>
             </div>
 
-            {/* Modal Scrollable Content Body */}
-            <div className="p-5 sm:p-6 space-y-4 max-h-[calc(85vh-200px)] overflow-y-auto">
+            {/* Modal Content Body - Unified Single Card Scroll */}
+            <div className="p-4 sm:p-5 space-y-3">
               {/* 2. Order ID, Ticket ID, Jumlah Pembayaran & Tanggal Terbit */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 rounded-2xl bg-[#f7edd9]/60 dark:bg-[#200c10]/60 p-3.5 border border-[#ebdcc4]/60 dark:border-[#45141b]/60 text-xs">
                 <div className="space-y-0.5">
@@ -488,7 +631,7 @@ export const TicketsPage = () => {
                         <span>🟢 Bisa Refund (Dapat Dikembalikan)</span>
                       </div>
                     ) : (
-                      <div className="inline-flex items-center gap-1 rounded-full bg-neutral-100 dark:bg-neutral-800 px-2.5 py-0.5 text-[11px] font-black text-neutral-600 dark:text-neutral-300 border border-neutral-300 dark:border-neutral-700">
+                      <div className="inline-flex items-center gap-1 rounded-full bg-neutral-100 dark:bg-[#200c10] px-2.5 py-0.5 text-[11px] font-black text-neutral-600 dark:text-[#decbaa] border border-neutral-300 dark:border-[#381015]">
                         <span>🔴 Non-Refundable (Tidak Dapat Refund)</span>
                       </div>
                     )}
@@ -596,46 +739,140 @@ export const TicketsPage = () => {
                 </div>
 
                 {isQrOpen ? (
-                  <div className="rounded-3xl border-2 border-dashed border-red-400 bg-white p-5 text-center space-y-3 shadow-inner">
+                  <div className="rounded-3xl border-2 border-dashed border-red-400 bg-[#fffdf8] dark:bg-[#1a0a0d] p-4 sm:p-5 text-center space-y-3 shadow-inner animate-in fade-in duration-200">
+                    {/* Segmented Switch if event allows BOTH */}
+                    {activeTicket.barcodeType === 'BOTH' && (
+                      <div className="inline-flex p-1 rounded-2xl bg-stone-100 dark:bg-white/10 border border-stone-200 dark:border-white/10 text-xs font-bold">
+                        <button
+                          type="button"
+                          onClick={() => setBarcodeDisplayMode('DYNAMIC')}
+                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl transition cursor-pointer ${
+                            barcodeDisplayMode === 'DYNAMIC'
+                              ? 'bg-orange-600 text-white shadow-sm'
+                              : 'text-stone-600 dark:text-slate-300 hover:text-stone-900 dark:hover:text-white'
+                          }`}
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                          <span>Dinamis (30s)</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setBarcodeDisplayMode('STATIC')}
+                          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl transition cursor-pointer ${
+                            barcodeDisplayMode === 'STATIC'
+                              ? 'bg-orange-600 text-white shadow-sm'
+                              : 'text-stone-600 dark:text-slate-300 hover:text-stone-900 dark:hover:text-white'
+                          }`}
+                        >
+                          <QrCode className="w-3.5 h-3.5" />
+                          <span>Statis</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {/* QR Code Display - Large & Clear */}
                     {isDetailLoading && !activeTicket.dynamicQrToken ? (
-                      <div className="h-44 flex items-center justify-center">
+                      <div className="h-48 flex items-center justify-center">
                         <Loader2 className="h-8 w-8 animate-spin text-red-600" />
                       </div>
                     ) : (
-                      <div className="inline-flex flex-col items-center justify-center p-3 bg-white rounded-2xl shadow-md border border-slate-100">
+                      <div className="inline-flex flex-col items-center justify-center p-3.5 bg-white rounded-2xl shadow-lg border border-[#ebdcc4] dark:border-[#45141b] relative">
                         <QRCodeSVG
-                          value={activeTicket.dynamicQrToken || activeTicket.ticketCode}
-                          size={180}
+                          value={
+                            (activeTicket.barcodeType === 'STATIC' || (activeTicket.barcodeType === 'BOTH' && barcodeDisplayMode === 'STATIC'))
+                              ? activeTicket.ticketCode
+                              : (activeTicket.dynamicQrToken || activeTicket.ticketCode)
+                          }
+                          size={200}
                           level="H"
                           includeMargin
                         />
                       </div>
                     )}
 
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-center space-x-1 text-xs font-mono font-black text-[#2c1710]">
-                        <Sparkles className="h-3.5 w-3.5 text-amber-500" />
-                        <span>KODE TIKET: {activeTicket.ticketCode}</span>
+                    {/* Barcode Type Specific Banner & Refresh Timer */}
+                    {(activeTicket.barcodeType === 'DYNAMIC' || (activeTicket.barcodeType === 'BOTH' && barcodeDisplayMode === 'DYNAMIC') || !activeTicket.barcodeType) ? (
+                      <div className="space-y-2.5 max-w-sm mx-auto">
+                        {/* Live 30s Countdown Bar */}
+                        <div className="p-3 rounded-2xl bg-purple-50 dark:bg-purple-950/30 border border-purple-200/80 dark:border-purple-800/40 text-xs text-left">
+                          <div className="flex items-center justify-between font-bold text-purple-900 dark:text-purple-300">
+                            <span className="flex items-center gap-1.5">
+                              <RefreshCw className={`w-3.5 h-3.5 text-purple-600 ${isManualRefreshing ? 'animate-spin' : ''}`} />
+                              <span>Auto-refresh dalam:</span>
+                            </span>
+                            <span className="font-mono font-black text-sm text-purple-700 dark:text-purple-300">
+                              {countdownSeconds} detik
+                            </span>
+                          </div>
+
+                          {/* Progress bar */}
+                          <div className="mt-2 h-1.5 w-full rounded-full bg-purple-200 dark:bg-purple-900/50 overflow-hidden">
+                            <div
+                              className="h-full bg-gradient-to-r from-purple-500 to-indigo-600 transition-all duration-1000 ease-linear rounded-full"
+                              style={{ width: `${(countdownSeconds / 30) * 100}%` }}
+                            />
+                          </div>
+
+                          <div className="mt-2.5 flex items-center justify-between text-[11px]">
+                            <span className="text-purple-700/80 dark:text-purple-400 flex items-center gap-1 font-semibold">
+                              <ShieldCheck className="w-3.5 h-3.5 text-purple-600" />
+                              <span>Anti-Screenshot Aktif</span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={handleManualRefresh}
+                              disabled={isManualRefreshing}
+                              className="font-bold text-purple-700 dark:text-purple-300 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                            >
+                              <RefreshCw className={`w-3 h-3 ${isManualRefreshing ? 'animate-spin' : ''}`} />
+                              <span>Segarkan Sekarang</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="space-y-1 text-center">
+                          <div className="flex items-center justify-center space-x-1 text-xs font-mono font-black text-[#2c1710] dark:text-white">
+                            <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                            <span>KODE TIKET: {activeTicket.ticketCode}</span>
+                          </div>
+                          <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+                            Tunjukkan QR dinamis ini kepada petugas scanner di gate masuk. Barcode diperbarui tiap 30 detik untuk keamanan tiket Anda.
+                          </p>
+                        </div>
                       </div>
-                      <p className="text-[11px] text-[#7a5c48]">
-                        Tunjukkan layar barcode / QR ini kepada petugas scan tiket di pintu masuk acara.
-                      </p>
-                    </div>
+                    ) : (
+                      <div className="space-y-2 max-w-sm mx-auto">
+                        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300 text-xs font-bold border border-blue-200 dark:border-blue-800">
+                          <QrCode className="w-3.5 h-3.5" />
+                          <span>Barcode Biasa (Statis Standar)</span>
+                        </div>
+
+                        <div className="space-y-1 text-center">
+                          <div className="flex items-center justify-center space-x-1 text-xs font-mono font-black text-[#2c1710] dark:text-white">
+                            <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                            <span>KODE TIKET: {activeTicket.ticketCode}</span>
+                          </div>
+                          <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
+                            Barcode statis standar. Tunjukkan kepada petugas scanner di gate saat memasuki area acara.
+                          </p>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 ) : (
-                  <div className="rounded-3xl border border-[#ebdcc4] bg-[#f7edd9]/50 dark:border-[#45141b] dark:bg-[#200c10]/50 p-5 text-center space-y-2">
-                    <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-400">
-                      <ShieldCheck className="h-5 w-5" />
+                  <div className="rounded-2xl border border-[#ebdcc4] bg-[#f7edd9]/50 dark:border-[#45141b] dark:bg-[#200c10]/50 p-3.5 flex items-center justify-between">
+                    <div className="flex items-center space-x-2">
+                      <ShieldCheck className="h-4 w-4 text-amber-600" />
+                      <span className="text-xs font-bold text-[#2c1710] dark:text-[#fff8eb]">
+                        QR Pass Passcode (Disembunyikan)
+                      </span>
                     </div>
-                    <p className="text-xs font-bold text-[#2c1710] dark:text-[#fff8eb]">
-                      QR Pass Disembunyikan
-                    </p>
                     <button
                       type="button"
                       onClick={() => setIsQrOpen(true)}
-                      className="rounded-xl bg-gradient-to-r from-red-600 to-amber-500 px-4 py-1.5 text-xs font-bold text-white shadow-md hover:opacity-95 cursor-pointer"
+                      className="rounded-xl bg-gradient-to-r from-red-600 to-amber-500 px-3.5 py-1 text-xs font-bold text-white shadow-sm hover:opacity-95 cursor-pointer"
                     >
-                      Tampilkan QR Pass
+                      Buka QR Pass
                     </button>
                   </div>
                 )}
@@ -680,22 +917,24 @@ export const TicketsPage = () => {
               </button>
               <button
                 type="button"
-                onClick={handlePrintTicket}
-                className="flex items-center justify-center rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] dark:border-[#45141b] dark:bg-[#200c10] p-3 text-[#2c1710] dark:text-[#fff8eb] hover:bg-[#f7edd9] cursor-pointer"
-                title="Cetak Tiket"
+                onClick={() => setSelectedTicket(null)}
+                className="flex items-center justify-center space-x-1.5 rounded-2xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/60 transition cursor-pointer"
+                title="Tutup Modal"
               >
-                <Printer className="h-4 w-4" />
+                <X className="h-4 w-4" />
+                <span className="hidden sm:inline">Tutup</span>
               </button>
             </div>
           </div>
         </div>
+      </div>
       )}
 
       {/* ========================================================================= */}
       {/* Rating & Feedback Submission Modal (with 1-7 days rule notice) */}
       {/* ========================================================================= */}
       {ratingTicket && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs animate-fadeIn">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs animate-fadeIn">
           <div className="relative w-full max-w-md rounded-3xl glass-card p-6 sm:p-7 shadow-2xl space-y-5 border border-[#ebdcc4] dark:border-[#45141b] bg-[#fffdf8] dark:bg-[#1a0a0d]">
             {/* Header */}
             <div className="flex items-center justify-between border-b border-[#ebdcc4]/60 dark:border-[#381015]/60 pb-3">
