@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import {
   X,
   CheckCircle2,
@@ -27,6 +27,8 @@ import {
   AlertTriangle,
   Layers,
   Zap,
+  QrCode,
+  RefreshCw,
 } from 'lucide-react';
 import {
   EVENT_SCALES,
@@ -39,6 +41,8 @@ import {
 import type { EventScale, EventCategoryType, Venue } from '../../types/event';
 import { ConfirmActionModal } from '../common/ConfirmActionModal';
 import useAuthStore from '../../stores/useAuthStore';
+import { subscriptionService } from '../../api/subscriptionService';
+import { compressImageToDataUrl } from '../../utils/imageCompressor';
 
 export interface EventStudioData {
   id?: string;
@@ -49,11 +53,14 @@ export interface EventStudioData {
   category: EventCategoryType;
   complianceChecklist: Record<string, boolean>;
   complianceUploads?: Record<string, ComplianceUploadData>;
+  barcodeType?: 'DYNAMIC' | 'STATIC' | 'BOTH';
+  currentStep?: number;
   venueId: string;
   startAt: string;
   endAt: string;
   status: 'DRAFT' | 'PENDING_REVIEW' | 'PUBLISHED' | 'COMPLETED' | 'CANCELLED';
   ticketCategories: Array<{
+    id?: string;
     name: string;
     section: string;
     posture: 'DUDUK' | 'BERDIRI';
@@ -69,11 +76,13 @@ export interface EventStudioData {
   seatCols: number;
   seatLayoutUrl: string;
   schedules: Array<{
+    id?: string;
     name: string;
     startTime: string;
     endTime: string;
   }>;
   gates: Array<{
+    id?: string;
     name: string;
     location: string;
     accessCode: string;
@@ -83,10 +92,13 @@ export interface EventStudioData {
     scanEndTime?: string;
   }>;
   vendors: Array<{
+    id?: string;
+    vendorId?: string;
     name: string;
     category: string;
     picName: string;
     picPhone: string;
+    status?: string;
   }>;
 }
 
@@ -96,15 +108,24 @@ interface EventStudioModalProps {
   venues: Venue[];
   initialData?: Partial<EventStudioData> | null;
   onSave: (data: EventStudioData, isPublish: boolean) => Promise<void>;
-  onCreateVenue?: (venue: { name: string; address: string; city: string; capacity: number; openingTime?: string; closingTime?: string }) => Promise<string>;
+  onCreateVenue?: (venue: { name: string; address: string; city: string; capacity: number; rentalStartDate?: string; rentalEndDate?: string; openingTime?: string; closingTime?: string }) => Promise<string>;
   onNavigateToVenues?: () => void;
-  confirmedVendors?: Array<{ id: string; name: string; category?: string; picName?: string; picPhone?: string }>;
-  registeredGates?: Array<{
+  confirmedVendors?: Array<{
     id: string;
+    vendorId?: string;
+    name: string;
+    category?: string;
+    picName?: string;
+    picPhone?: string;
+    status?: string;
+  }>;
+  registeredGates?: Array<{
+    id?: string;
     name: string;
     location?: string;
     accessCode?: string;
     staffName?: string;
+    currentStaffName?: string;
     staffPhone?: string;
     scanStartTime?: string;
     scanEndTime?: string;
@@ -141,6 +162,21 @@ export const toDatetimeLocal = (dateStr?: string | null): string => {
   } catch {
     return '';
   }
+};
+
+export const toTimeInputString = (val?: string | null, fallback = '18:00'): string => {
+  if (!val) return fallback;
+  if (/^\d{2}:\d{2}$/.test(val)) return val;
+  if (/^\d{2}:\d{2}:\d{2}$/.test(val)) return val.slice(0, 5);
+  try {
+    const d = new Date(val);
+    if (!isNaN(d.getTime())) {
+      const hours = String(d.getHours()).padStart(2, '0');
+      const minutes = String(d.getMinutes()).padStart(2, '0');
+      return `${hours}:${minutes}`;
+    }
+  } catch {}
+  return fallback;
 };
 
 export const EventStudioModal: React.FC<EventStudioModalProps> = ({
@@ -198,6 +234,74 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
   const [startTime, setStartTime] = useState('18:00');
   const [endDate, setEndDate] = useState('');
   const [endTime, setEndTime] = useState('23:00');
+  const [barcodeType, setBarcodeType] = useState<'DYNAMIC' | 'STATIC' | 'BOTH'>('DYNAMIC');
+  const [allowedBarcodeEntitlement, setAllowedBarcodeEntitlement] = useState<string>('ALL');
+  const [allowCustomCategories, setAllowCustomCategories] = useState<boolean>(true);
+  const [allowedCategoriesEntitlement, setAllowedCategoriesEntitlement] = useState<string[] | null>(null);
+  const [maxPaxEntitlement, setMaxPaxEntitlement] = useState<number | null>(null);
+
+  // Fetch organizer subscription entitlement for barcode and categories
+  useEffect(() => {
+    subscriptionService.getOrganizerUsage().then((res: any) => {
+      const pLimit = res?.attendeeLimit ?? res?.planConfig?.attendeeLimit ?? res?.limits?.max_pax?.limit;
+      if (pLimit !== undefined) {
+        setMaxPaxEntitlement(pLimit);
+      }
+      const bType = res?.subscription?.barcodeType || res?.planConfig?.allowedBarcodeType || res?.barcodeType;
+      if (bType) {
+        setAllowedBarcodeEntitlement(bType);
+        if (bType === 'STATIC') {
+          setBarcodeType('STATIC');
+        } else if (bType === 'DYNAMIC') {
+          setBarcodeType('DYNAMIC');
+        }
+      }
+      const canCustomCat = res?.subscription?.allowCustomCategories ?? res?.planConfig?.allowCustomCategories ?? res?.allowCustomCategories;
+      if (canCustomCat !== undefined) {
+        setAllowCustomCategories(canCustomCat);
+      }
+      const catsList = res?.subscription?.allowedCategoriesList;
+      const catsStr = res?.subscription?.allowedCategories;
+      if (catsList && Array.isArray(catsList) && catsList.length > 0) {
+        setAllowedCategoriesEntitlement(catsList.map((c: string) => c.toUpperCase()));
+      } else if (catsStr && typeof catsStr === 'string' && catsStr.trim()) {
+        const parsed = catsStr.split(',').map((c: string) => c.trim().toUpperCase()).filter(Boolean);
+        if (parsed.length > 0) {
+          setAllowedCategoriesEntitlement(parsed);
+        }
+      }
+    }).catch(() => {});
+  }, []);
+
+  // Ensure selected scale is SMALL if maxPaxEntitlement < 500
+  useEffect(() => {
+    if (maxPaxEntitlement !== null && maxPaxEntitlement > 0 && maxPaxEntitlement < 500) {
+      if (scale === 'LARGE') {
+        setScale('SMALL');
+      }
+    }
+  }, [maxPaxEntitlement, scale]);
+
+  // Ensure selected category is valid within allowedCategoriesEntitlement
+  useEffect(() => {
+    if (allowedCategoriesEntitlement && allowedCategoriesEntitlement.length > 0) {
+      if (!allowedCategoriesEntitlement.includes(category)) {
+        const first = EVENT_CATEGORIES.find((c) => allowedCategoriesEntitlement.includes(c.id));
+        if (first) {
+          setCategory(first.id);
+        }
+      }
+    }
+  }, [allowedCategoriesEntitlement, category]);
+
+  // Ensure a valid venue is selected once venues are loaded
+  useEffect(() => {
+    if (venues && venues.length > 0) {
+      if (!venueId || !venues.some((v) => v.id === venueId)) {
+        setVenueId(venues[0].id);
+      }
+    }
+  }, [venues, venueId]);
 
   // Quick Venue Creator
   const [showQuickVenue, setShowQuickVenue] = useState(false);
@@ -205,6 +309,8 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
   const [newVenueAddress, setNewVenueAddress] = useState('');
   const [newVenueCity, setNewVenueCity] = useState('Jakarta');
   const [newVenueCapacity, setNewVenueCapacity] = useState(5000);
+  const [newVenueRentalStartDate, setNewVenueRentalStartDate] = useState('');
+  const [newVenueRentalEndDate, setNewVenueRentalEndDate] = useState('');
   const [newVenueOpeningTime, setNewVenueOpeningTime] = useState('08:00');
   const [newVenueClosingTime, setNewVenueClosingTime] = useState('23:00');
   const [isCreatingVenue, setIsCreatingVenue] = useState(false);
@@ -212,6 +318,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
   // Ticket Categories & Seating (Starts EMPTY for new event - no dummy data)
   const [ticketCategories, setTicketCategories] = useState<
     Array<{
+      id?: string;
       name: string;
       section: string;
       posture: 'DUDUK' | 'BERDIRI';
@@ -235,12 +342,14 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
 
   // Draft Persistence States & Refs
   const isInitializedRef = useRef(false);
+  const lastInitEventIdRef = useRef<string | null | undefined>(undefined);
   const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
   const [hasSavedDraft, setHasSavedDraft] = useState(false);
 
   // Rundown Schedules (Starts EMPTY for new event - no dummy data)
   const [schedules, setSchedules] = useState<
     Array<{
+      id?: string;
       name: string;
       startTime: string;
       endTime: string;
@@ -250,6 +359,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
   // Gates (Starts EMPTY for new event - no dummy data)
   const [gates, setGates] = useState<
     Array<{
+      id?: string;
       name: string;
       location: string;
       accessCode: string;
@@ -260,18 +370,35 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
     }>
   >([]);
 
-  // Vendors (Starts EMPTY for new event - no dummy data)
+  // Vendors (Starts EMPTY for new event - all platform vendors selectable with Baru Request ke Vendor status)
   const [vendors, setVendors] = useState<
     Array<{
+      id?: string;
+      vendorId?: string;
       name: string;
       category: string;
       picName: string;
       picPhone: string;
+      status?: string;
     }>
   >([]);
 
+  const [isHydrated, setIsHydrated] = useState(false);
+
   // Save current form state to localStorage as DRAFT
   const saveCurrentToDraft = useCallback(() => {
+    // GUARD 1: Only save if modal is open and fully hydrated
+    if (!isOpen || !isHydrated) return;
+
+    // GUARD 2: Never overwrite an existing draft with an empty form
+    const isEmptyForm =
+      !title?.trim() &&
+      !description?.trim() &&
+      ticketCategories.length === 0 &&
+      schedules.length === 0 &&
+      gates.length === 0;
+    if (isEmptyForm) return;
+
     const draftData: EventStudioData = {
       id: currentEventId || initialData?.id,
       title,
@@ -282,11 +409,14 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
       complianceChecklist,
       complianceUploads,
       venueId,
+      barcodeType,
+      currentStep,
       startAt: startDate && startTime ? `${startDate}T${startTime}:00Z` : '',
       endAt: endDate && endTime ? `${endDate}T${endTime}:00Z` : '',
       status: 'DRAFT',
       ticketCategories: ticketCategories.map((tc) => ({
         ...tc,
+        isRefundable: false,
         saleStartAt: toDatetimeLocal(tc.saleStartAt),
         saleEndAt: toDatetimeLocal(tc.saleEndAt),
       })),
@@ -300,21 +430,17 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
     try {
       localStorage.setItem(draftKey, JSON.stringify(draftData));
       const now = new Date();
-      setLastSavedTime(now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }));
-      setHasSavedDraft(true);
+      const timeStr = now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+      setLastSavedTime((prev) => (prev === timeStr ? prev : timeStr));
+      setHasSavedDraft((prev) => (prev ? prev : true));
     } catch (e) {
       console.warn('Failed to save draft to localStorage:', e);
     }
-  }, [currentEventId, initialData, title, description, bannerUrl, scale, category, complianceChecklist, complianceUploads, venueId, startDate, startTime, endDate, endTime, ticketCategories, seatRows, seatCols, seatLayoutUrl, schedules, gates, vendors, draftKey]);
-
-  // Continuous Autosave on Form Changes
-  // Autosave draft when form changes. Added missing dependency `saveCurrentToDraft`.
-  useEffect(() => {
-    if (!isOpen || !isInitializedRef.current) return;
-    const timer = setTimeout(() => saveCurrentToDraft(), 250);
-    return () => clearTimeout(timer);
   }, [
     isOpen,
+    isHydrated,
+    currentEventId,
+    initialData,
     title,
     description,
     bannerUrl,
@@ -323,6 +449,42 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
     complianceChecklist,
     complianceUploads,
     venueId,
+    barcodeType,
+    currentStep,
+    startDate,
+    startTime,
+    endDate,
+    endTime,
+    ticketCategories,
+    seatRows,
+    seatCols,
+    seatLayoutUrl,
+    schedules,
+    gates,
+    vendors,
+    draftKey,
+  ]);
+
+  // Continuous Autosave on Form Changes
+  useEffect(() => {
+    if (!isOpen || !isHydrated) return;
+    const timer = setTimeout(() => {
+      saveCurrentToDraft();
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [
+    isOpen,
+    isHydrated,
+    title,
+    description,
+    bannerUrl,
+    scale,
+    category,
+    complianceChecklist,
+    complianceUploads,
+    venueId,
+    barcodeType,
+    currentStep,
     startDate,
     startTime,
     endDate,
@@ -342,10 +504,13 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
     setTitle('');
     setDescription('');
     setBannerUrl('');
-    setScale('LARGE');
-    setCategory('CONCERT');
+    const defaultCat = (allowedCategoriesEntitlement && allowedCategoriesEntitlement.length > 0)
+      ? (EVENT_CATEGORIES.find((c) => allowedCategoriesEntitlement.includes(c.id))?.id || 'CONCERT')
+      : 'CONCERT';
+    setCategory(defaultCat);
     setComplianceChecklist({});
     setComplianceUploads({});
+    setBarcodeType(allowedBarcodeEntitlement === 'STATIC' ? 'STATIC' : 'DYNAMIC');
     setVenueId(venues[0]?.id || '');
     const nextWeek = new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0];
     setStartDate(nextWeek);
@@ -359,125 +524,166 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
     setSchedules([]);
     setGates([]);
     setVendors([]);
-  }, [venues]);
+  }, [venues, allowedBarcodeEntitlement, allowedCategoriesEntitlement]);
 
-  // Initialize or reset form when modal opens (guarded by isInitializedRef so external updates don't wipe data)
+  // Initialize or reset form when modal opens (guarded by isInitializedRef and event ID)
   useEffect(() => {
     if (isOpen) {
-      if (!isInitializedRef.current) {
+      const isNewEventOrIdChanged = (initialData?.id ?? null) !== (lastInitEventIdRef.current ?? null);
+      if (!isInitializedRef.current || isNewEventOrIdChanged) {
         isInitializedRef.current = true;
-        if (initialData) {
-          setCurrentEventId(initialData.id);
-          setTitle(initialData.title || '');
-          setDescription(initialData.description || '');
-          setBannerUrl(initialData.bannerUrl || '');
-          setScale(initialData.scale || 'LARGE');
-          setCategory(initialData.category || 'CONCERT');
-          setComplianceChecklist(initialData.complianceChecklist || {});
-          setComplianceUploads(initialData.complianceUploads || {});
-          setVenueId(initialData.venueId || (venues[0]?.id || ''));
-          if (initialData.startAt) {
-            const start = new Date(initialData.startAt);
-            setStartDate(start.toISOString().split('T')[0]);
-            setStartTime(start.toTimeString().slice(0, 5));
+        setIsHydrated(false);
+        lastInitEventIdRef.current = initialData?.id ?? null;
+
+        const hydrateFromData = (data: any) => {
+          if (data.id) setCurrentEventId(data.id);
+          setTitle(data.title || '');
+          setDescription(data.description || '');
+          setBannerUrl(data.bannerUrl || '');
+          setScale(data.scale || 'LARGE');
+          setCategory(data.category || 'CONCERT');
+          setComplianceChecklist(data.complianceChecklist || {});
+          setComplianceUploads(data.complianceUploads || {});
+          if (data.barcodeType) {
+            setBarcodeType(data.barcodeType);
+          } else {
+            setBarcodeType(allowedBarcodeEntitlement === 'STATIC' ? 'STATIC' : 'DYNAMIC');
+          }
+          setVenueId(data.venueId || (venues[0]?.id || ''));
+
+          if (data.startAt) {
+            const start = new Date(data.startAt);
+            if (!isNaN(start.getTime())) {
+              setStartDate(start.toISOString().split('T')[0]);
+              setStartTime(start.toTimeString().slice(0, 5));
+            } else {
+              setStartDate(new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0]);
+              setStartTime('18:00');
+            }
           } else {
             setStartDate(new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0]);
             setStartTime('18:00');
           }
-          if (initialData.endAt) {
-            const end = new Date(initialData.endAt);
-            setEndDate(end.toISOString().split('T')[0]);
-            setEndTime(end.toTimeString().slice(0, 5));
+
+          if (data.endAt) {
+            const end = new Date(data.endAt);
+            if (!isNaN(end.getTime())) {
+              setEndDate(end.toISOString().split('T')[0]);
+              setEndTime(end.toTimeString().slice(0, 5));
+            } else {
+              setEndDate(new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0]);
+              setEndTime('23:00');
+            }
           } else {
             setEndDate(new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0]);
             setEndTime('23:00');
           }
+
           setTicketCategories(
-            (initialData.ticketCategories || []).map((tc) => ({
-              ...tc,
-              saleStartAt: toDatetimeLocal(tc.saleStartAt),
-              saleEndAt: toDatetimeLocal(tc.saleEndAt),
+            (data.ticketCategories || []).map((tc: any) => {
+              const nameLower = (tc.name || '').toLowerCase();
+              const autoPosture: 'DUDUK' | 'BERDIRI' = tc.posture === 'DUDUK' || tc.posture === 'BERDIRI'
+                ? tc.posture
+                : (nameLower.includes('seat') || nameLower.includes('duduk') || nameLower.includes('vip') || nameLower.includes('tribun') ? 'DUDUK' : 'BERDIRI');
+              return {
+                ...tc,
+                id: tc.id,
+                posture: autoPosture,
+                isRefundable: false,
+                saleStartAt: toDatetimeLocal(tc.saleStartAt),
+                saleEndAt: toDatetimeLocal(tc.saleEndAt),
+              };
+            })
+          );
+
+          if (data.seatRows) setSeatRows(Number(data.seatRows));
+          if (data.seatCols) setSeatCols(Number(data.seatCols));
+          if (data.seatLayoutUrl) setSeatLayoutUrl(data.seatLayoutUrl);
+
+          setSchedules(
+            (data.schedules || []).map((sc: any) => ({
+              id: sc.id,
+              name: sc.name,
+              startTime: toTimeInputString(sc.startTime, '18:00'),
+              endTime: toTimeInputString(sc.endTime, '21:00'),
             }))
           );
-          if (initialData.seatRows) setSeatRows(initialData.seatRows);
-          if (initialData.seatCols) setSeatCols(initialData.seatCols);
-          if (initialData.seatLayoutUrl) setSeatLayoutUrl(initialData.seatLayoutUrl);
-          setSchedules(initialData.schedules || []);
-          setGates(initialData.gates || []);
-          setVendors(initialData.vendors || []);
+
+          setGates(
+            (data.gates || []).map((g: any) => ({
+              ...g,
+              id: g.id,
+              scanStartTime: toTimeInputString(g.scanStartTime, '16:00'),
+              scanEndTime: toTimeInputString(g.scanEndTime, '23:00'),
+            }))
+          );
+          setCustomGates([]);
+          setVendors(
+            (data.vendors || []).map((v: any) => ({
+              id: v.id,
+              vendorId: v.vendorId || v.id,
+              name: v.name,
+              category: v.category || 'Tenant Booth',
+              picName: v.picName || 'PIC Vendor',
+              picPhone: v.picPhone || '628123456789',
+              status: v.status || 'PENDING',
+            }))
+          );
+
+          if (data.currentStep && data.currentStep >= 1 && data.currentStep <= 7) {
+            setCurrentStep(data.currentStep);
+          } else {
+            setCurrentStep(1);
+          }
+          setHasSavedDraft(true);
+        };
+
+        if (initialData) {
+          hydrateFromData(initialData);
         } else {
           // Check if there is an active draft in localStorage
           const savedDraft = localStorage.getItem(draftKey);
           if (savedDraft) {
             try {
               const draft = JSON.parse(savedDraft);
-              if (draft.id) setCurrentEventId(draft.id);
-              setTitle(draft.title || '');
-              setDescription(draft.description || '');
-              setBannerUrl(draft.bannerUrl || '');
-              setScale(draft.scale || 'LARGE');
-              setCategory(draft.category || 'CONCERT');
-              setComplianceChecklist(draft.complianceChecklist || {});
-              setComplianceUploads(draft.complianceUploads || {});
-              setVenueId(draft.venueId || (venues[0]?.id || ''));
-              if (draft.startAt) {
-                const start = new Date(draft.startAt);
-                setStartDate(start.toISOString().split('T')[0]);
-                setStartTime(start.toTimeString().slice(0, 5));
-              } else {
-                const nextWeek = new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0];
-                setStartDate(nextWeek);
-                setStartTime('18:00');
-              }
-              if (draft.endAt) {
-                const end = new Date(draft.endAt);
-                setEndDate(end.toISOString().split('T')[0]);
-                setEndTime(end.toTimeString().slice(0, 5));
-              } else {
-                const nextWeek = new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0];
-                setEndDate(nextWeek);
-                setEndTime('23:00');
-              }
-              setTicketCategories(
-                (draft.ticketCategories || []).map((tc: any) => ({
-                  ...tc,
-                  saleStartAt: toDatetimeLocal(tc.saleStartAt),
-                  saleEndAt: toDatetimeLocal(tc.saleEndAt),
-                }))
-              );
-              if (draft.seatRows) setSeatRows(draft.seatRows);
-              if (draft.seatCols) setSeatCols(draft.seatCols);
-              if (draft.seatLayoutUrl) setSeatLayoutUrl(draft.seatLayoutUrl);
-              setSchedules(draft.schedules || []);
-              setGates(draft.gates || []);
-              setVendors(draft.vendors || []);
-              setHasSavedDraft(true);
+              hydrateFromData(draft);
             } catch {
               initCleanForm();
+              setCurrentStep(1);
             }
           } else {
             initCleanForm();
+            setCurrentStep(1);
           }
         }
-        setCurrentStep(1);
+
+        // Enable autosave only after state has rendered safely into DOM
+        const hydrationTimer = setTimeout(() => {
+          setIsHydrated(true);
+        }, 600);
+        return () => clearTimeout(hydrationTimer);
       }
     } else {
       isInitializedRef.current = false;
+      lastInitEventIdRef.current = undefined;
+      setIsHydrated(false);
     }
-  }, [isOpen, initialData, initCleanForm, draftKey, venues]);
+  }, [isOpen, initialData, initCleanForm, draftKey, venues, allowedBarcodeEntitlement]);
 
   const handleClearDraft = () => {
-    if (window.confirm('Hapus seluruh draf event ini dan mulai dari formulir kosong? Tindakan ini tidak dapat dibatalkan.')) {
-      localStorage.removeItem(draftKey);
-      setHasSavedDraft(false);
-      setLastSavedTime(null);
+    if (confirm('Yakin ingin mereset seluruh form dan menghapus draft lokal? Data yang belum tersimpan akan hilang.')) {
+      try {
+        localStorage.removeItem(draftKey);
+        localStorage.removeItem('ramaikan_event_studio_draft');
+      } catch {}
       initCleanForm();
+      setCustomGates([]);
       setCurrentStep(1);
+      setHasSavedDraft(false);
     }
   };
 
-  // Handle image upload from local file for Seating Blueprint (3:4)
-  const handleBlueprintFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleBlueprintFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     if (!file.type.startsWith('image/')) {
@@ -485,29 +691,81 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
       return;
     }
     setIsUploadingBlueprint(true);
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const result = event.target?.result as string;
-      if (result) {
-        setSeatLayoutUrl(result);
-      }
+    try {
+      const compressed = await compressImageToDataUrl(file, 1600, 1600, 0.82);
+      setSeatLayoutUrl(compressed);
+    } catch {
+      alert('Gagal memproses file gambar blueprint');
+    } finally {
       setIsUploadingBlueprint(false);
-    };
-    reader.onerror = () => {
-      alert('Gagal membaca file gambar blueprint');
-      setIsUploadingBlueprint(false);
-    };
-    reader.readAsDataURL(file);
+    }
   };
 
-  // Derive registered gates from props or venue defaults
-  // Derive registered gates from props, custom gates added, or defaults
+  // Derive registered gates from props, previous events, custom gates added, or defaults
   const selectedVenue = venues.find((v) => v.id === venueId);
-  const baseGates = registeredGates && registeredGates.length > 0 ? registeredGates : [];
-  const availableGates = [
-    ...customGates,
-    ...baseGates,
-  ];
+  const availableGates = useMemo(() => {
+    const map = new Map<string, any>();
+    // 1. Registered gates from props (all gates ever registered by organizer or from gates page)
+    (registeredGates || []).forEach((g) => {
+      if (g?.name) {
+        const key = g.name.trim().toLowerCase();
+        map.set(key, {
+          id: g.id,
+          name: g.name,
+          location: g.location || 'Area Entrance Acara',
+          accessCode: g.accessCode || `GATE-${g.name.toUpperCase().replace(/\s+/g, '-')}`,
+          staffName: g.staffName || g.currentStaffName || 'Staff Scanner Gate',
+          staffPhone: g.staffPhone || '08123456789',
+          scanStartTime: g.scanStartTime || startTime || '16:00',
+          scanEndTime: g.scanEndTime || endTime || '23:00',
+        });
+      }
+    });
+    // 2. Gates from initialData
+    (initialData?.gates || []).forEach((g) => {
+      if (g?.name) {
+        const key = g.name.trim().toLowerCase();
+        if (!map.has(key)) {
+          map.set(key, {
+            id: g.id,
+            name: g.name,
+            location: g.location || 'Area Entrance Acara',
+            accessCode: g.accessCode || `GATE-${g.name.toUpperCase().replace(/\s+/g, '-')}`,
+            staffName: g.staffName || (g as any).currentStaffName || 'Staff Scanner Gate',
+            staffPhone: g.staffPhone || '08123456789',
+            scanStartTime: g.scanStartTime || startTime || '16:00',
+            scanEndTime: g.scanEndTime || endTime || '23:00',
+          });
+        }
+      }
+    });
+    // 3. Gates currently configured in state
+    (gates || []).forEach((g) => {
+      if (g?.name) {
+        const key = g.name.trim().toLowerCase();
+        if (!map.has(key)) {
+          map.set(key, {
+            id: g.id,
+            name: g.name,
+            location: g.location || 'Area Entrance Acara',
+            accessCode: g.accessCode || `GATE-${g.name.toUpperCase().replace(/\s+/g, '-')}`,
+            staffName: g.staffName || (g as any).currentStaffName || 'Staff Scanner Gate',
+            staffPhone: g.staffPhone || '08123456789',
+            scanStartTime: g.scanStartTime || startTime || '16:00',
+            scanEndTime: g.scanEndTime || endTime || '23:00',
+          });
+        }
+      }
+    });
+    // 4. Custom gates added in modal
+    (customGates || []).forEach((g) => {
+      if (g?.name) {
+        const key = g.name.trim().toLowerCase();
+        map.set(key, g);
+      }
+    });
+    return Array.from(map.values());
+  }, [registeredGates, initialData?.gates, gates, customGates, startTime, endTime]);
 
   // Presets for Event Banner (Concerts, Festivals, Exhibitions)
   const BANNER_PRESETS = [
@@ -545,23 +803,34 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
     { bg: 'bg-cyan-500', text: 'text-cyan-500', border: 'border-cyan-500' },
   ];
 
+  // Helper to reliably detect seated categories
+  const isSeatedCategory = useCallback((tc: { posture?: string; name?: string }) => {
+    if (tc.posture === 'DUDUK') return true;
+    if (tc.posture === 'BERDIRI') return false;
+    const name = (tc.name || '').toLowerCase();
+    return name.includes('seat') || name.includes('duduk') || name.includes('vip') || name.includes('tribun');
+  }, []);
+
   // Accurate Capacity Calculation: Separate Kursi Duduk vs Festival Berdiri & Venue Pax Sync
   const totalSeatedCapacity = ticketCategories
-    .filter((tc) => tc.posture === 'DUDUK')
+    .filter((tc) => isSeatedCategory(tc))
     .reduce((acc, tc) => acc + (Number(tc.capacity) || 0), 0);
 
   const totalStandingCapacity = ticketCategories
-    .filter((tc) => tc.posture === 'BERDIRI')
+    .filter((tc) => !isSeatedCategory(tc))
     .reduce((acc, tc) => acc + (Number(tc.capacity) || 0), 0);
 
-  const totalTicketSeats = totalSeatedCapacity; // Hanya tiket DUDUK yang dihitung kursi fisik
   const totalAllocatedTickets = ticketCategories.reduce(
     (acc, tc) => acc + (Number(tc.capacity) || 0),
     0
   );
   const venueCapacity = selectedVenue?.capacity || 0;
-  const isCapacityExceeded = venueCapacity > 0 && totalAllocatedTickets > venueCapacity;
-  const remainingPaxQuota = venueCapacity > 0 ? venueCapacity - totalAllocatedTickets : 0;
+  const isPlanCapped = maxPaxEntitlement !== null && maxPaxEntitlement > 0 && (venueCapacity === 0 || maxPaxEntitlement < venueCapacity);
+  const effectiveMaxPax = (maxPaxEntitlement !== null && maxPaxEntitlement > 0)
+    ? (venueCapacity > 0 ? Math.min(venueCapacity, maxPaxEntitlement) : maxPaxEntitlement)
+    : venueCapacity;
+  const isCapacityExceeded = effectiveMaxPax > 0 && totalAllocatedTickets > effectiveMaxPax;
+  const remainingPaxQuota = effectiveMaxPax > 0 ? effectiveMaxPax - totalAllocatedTickets : 0;
 
   // Sync compliance requirements when scale or category changes
   const activeRequirements: ComplianceRequirement[] =
@@ -584,11 +853,10 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
     }));
   };
 
-  const handleComplianceFileUpload = (reqId: string, file: File) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = reader.result as string;
-      const isImg = file.type.startsWith('image/');
+  const handleComplianceFileUpload = async (reqId: string, file: File) => {
+    const isImg = file.type.startsWith('image/');
+    try {
+      const dataUrl = await compressImageToDataUrl(file, 1600, 1600, 0.82);
       setComplianceUploads((prev) => ({
         ...prev,
         [reqId]: {
@@ -605,8 +873,9 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
         ...prev,
         [reqId]: true,
       }));
-    };
-    reader.readAsDataURL(file);
+    } catch {
+      alert('Gagal memproses file dokumen/lampiran');
+    }
   };
 
   const handleRemoveComplianceUpload = (reqId: string) => {
@@ -621,12 +890,13 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
     }));
   };
 
-  const handleBannerFileUpload = (file: File) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      setBannerUrl(reader.result as string);
-    };
-    reader.readAsDataURL(file);
+  const handleBannerFileUpload = async (file: File) => {
+    try {
+      const compressed = await compressImageToDataUrl(file, 1920, 1080, 0.85);
+      setBannerUrl(compressed);
+    } catch {
+      alert('Gagal memproses file banner event');
+    }
   };
 
   // Venue Operating Hours Validation
@@ -649,10 +919,23 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
   if (!bannerUrl.trim()) unmetPublicationRequirements.push('Banner / Poster Acara wajib diunggah (URL atau File)');
   if (!venueId) unmetPublicationRequirements.push('Master Venue Acara belum dipilih');
   if (venueTimeWarning) unmetPublicationRequirements.push(venueTimeWarning);
-  if (ticketCategories.length === 0) unmetPublicationRequirements.push('Belum ada kategori tiket (wajib minimal 1 kategori tiket)');
+  if (ticketCategories.length === 0) {
+    unmetPublicationRequirements.push('Belum ada kategori tiket (wajib minimal 1 kategori tiket)');
+  } else {
+    if (ticketCategories.some((tc) => !tc.capacity || Number(tc.capacity) <= 0)) {
+      unmetPublicationRequirements.push('Setiap kategori tiket wajib memiliki kuota kapasitas lebih dari 0 kursi/pax');
+    }
+    if (totalAllocatedTickets <= 0) {
+      unmetPublicationRequirements.push('Total alokasi kuota tiket acara harus lebih dari 0 pax');
+    }
+  }
   if (schedules.length === 0) unmetPublicationRequirements.push('Belum ada jadwal rundown acara (wajib minimal 1 sesi rundown)');
+  if (gates.length === 0) unmetPublicationRequirements.push('Pintu akses masuk (Gate Scanner) belum didaftarkan (wajib minimal 1 gate)');
   if (isCapacityExceeded) {
-    unmetPublicationRequirements.push(`Total alokasi tiket (${totalAllocatedTickets.toLocaleString('id-ID')} pax) melebihi kapasitas venue (${venueCapacity.toLocaleString('id-ID')} pax). Sesuaikan kuota tiket agar tidak melebihi kapasitas venue.`);
+    const capReason = isPlanCapped
+      ? `batas paket langganan (${maxPaxEntitlement?.toLocaleString('id-ID')} pax)`
+      : `kapasitas venue (${venueCapacity.toLocaleString('id-ID')} pax)`;
+    unmetPublicationRequirements.push(`Total alokasi tiket (${totalAllocatedTickets.toLocaleString('id-ID')} pax) melebihi ${capReason}. Sesuaikan kuota tiket agar tidak melebihi ${effectiveMaxPax.toLocaleString('id-ID')} pax.`);
   }
 
   activeRequirements.forEach((r) => {
@@ -675,6 +958,8 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
         address: newVenueAddress,
         city: newVenueCity,
         capacity: Number(newVenueCapacity),
+        rentalStartDate: newVenueRentalStartDate || undefined,
+        rentalEndDate: newVenueRentalEndDate || undefined,
         openingTime: newVenueOpeningTime,
         closingTime: newVenueClosingTime,
       });
@@ -682,6 +967,8 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
       setShowQuickVenue(false);
       setNewVenueName('');
       setNewVenueAddress('');
+      setNewVenueRentalStartDate('');
+      setNewVenueRentalEndDate('');
     } catch (err: any) {
       alert(err.message || 'Gagal membuat venue baru');
     } finally {
@@ -736,8 +1023,8 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
       setCurrentStep(2);
       return;
     }
-    if (!isDraft && !canPublish) {
-      alert(`Event belum dapat dipublikasikan! Masih terdapat ${unmetPublicationRequirements.length} data/berkas wajib yang belum lengkap.`);
+    if (isDirectPublish && !canPublish) {
+      alert(`Event belum dapat dipublikasikan langsung! Masih terdapat ${unmetPublicationRequirements.length} data/berkas wajib yang belum lengkap.`);
       setCurrentStep(7);
       return;
     }
@@ -749,7 +1036,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
       ? 'DRAFT'
       : isDirectPublish
       ? 'PUBLISHED'
-      : 'PENDING_REVIEW';
+      : (initialData?.status === 'PUBLISHED' ? 'PUBLISHED' : 'PENDING_REVIEW');
 
     const formattedCategories = ticketCategories.map((tc) => {
       let saleStartIso = tc.saleStartAt;
@@ -770,6 +1057,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
       }
       return {
         ...tc,
+        isRefundable: false,
         saleStartAt: saleStartIso || undefined,
         saleEndAt: saleEndIso || undefined,
       };
@@ -785,6 +1073,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
       complianceChecklist,
       complianceUploads,
       venueId,
+      barcodeType,
       startAt: fullStartAt,
       endAt: fullEndAt,
       status: targetStatus,
@@ -876,7 +1165,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-full p-2 text-[#7a5c48] hover:bg-neutral-200 dark:hover:bg-neutral-800 transition"
+              className="rounded-full p-2 text-[#7a5c48] hover:bg-neutral-200 dark:hover:bg-[#200c10] transition"
             >
               <X className="h-5 w-5" />
             </button>
@@ -894,7 +1183,16 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
               <button
                 key={step.id}
                 type="button"
-                onClick={() => setCurrentStep(step.id)}
+                onClick={() => {
+                  if (currentStep === 3 && step.id > 3 && isCapacityExceeded) {
+                    const capReason = isPlanCapped
+                      ? `batas kuota paket langganan Anda (${maxPaxEntitlement?.toLocaleString('id-ID')} pax)`
+                      : `kapasitas venue (${venueCapacity.toLocaleString('id-ID')} pax)`;
+                    alert(`Total kuota tiket (${totalAllocatedTickets.toLocaleString('id-ID')} pax) melebihi ${capReason}! Kurangi kuota tiket terlebih dahulu agar tidak melebihi ${effectiveMaxPax.toLocaleString('id-ID')} pax.`);
+                    return;
+                  }
+                  setCurrentStep(step.id);
+                }}
                 className={`flex items-center gap-2.5 px-3 py-2 rounded-2xl transition shrink-0 text-left ${isActive
                     ? 'bg-gradient-to-r from-red-600/15 to-amber-500/15 border border-red-500/30 text-red-700 dark:text-red-400 font-black shadow-xs'
                     : isCompleted
@@ -907,7 +1205,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                       ? 'bg-red-600 text-white shadow-xs'
                       : isCompleted
                         ? 'bg-emerald-600 text-white'
-                        : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400'
+                        : 'bg-neutral-200 dark:bg-[#200c10] text-neutral-600 dark:text-neutral-400'
                     }`}
                 >
                   {isCompleted ? <Check className="h-4 w-4" /> : step.id}
@@ -945,62 +1243,109 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                   1. Pilih Skala Penyelenggaraan Event
                 </label>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {EVENT_SCALES.map((s) => (
-                    <div
-                      key={s.id}
-                      onClick={() => setScale(s.id)}
-                      className={`relative flex items-start gap-4 p-5 rounded-2xl border-2 transition cursor-pointer ${scale === s.id
-                          ? 'border-red-600 bg-red-500/10 dark:bg-red-950/40 shadow-md ring-2 ring-red-500/20'
-                          : 'border-[#ebdcc4] dark:border-[#381015] bg-white dark:bg-[#1c0c0f] hover:border-red-300'
+                  {EVENT_SCALES.map((s) => {
+                    const isScaleAllowed = s.id !== 'LARGE' || maxPaxEntitlement === null || maxPaxEntitlement <= 0 || maxPaxEntitlement >= 500;
+                    const isSelected = scale === s.id;
+                    return (
+                      <div
+                        key={s.id}
+                        onClick={() => {
+                          if (isScaleAllowed) setScale(s.id);
+                        }}
+                        className={`relative flex items-start gap-4 p-5 rounded-2xl border-2 transition ${
+                          !isScaleAllowed
+                            ? 'opacity-40 cursor-not-allowed bg-slate-100/70 dark:bg-[#150a0d] border-dashed border-slate-300 dark:border-slate-800 text-slate-400'
+                            : isSelected
+                            ? 'border-red-600 bg-red-500/10 dark:bg-red-950/40 shadow-md ring-2 ring-red-500/20 cursor-pointer'
+                            : 'border-[#ebdcc4] dark:border-[#381015] bg-white dark:bg-[#1c0c0f] hover:border-red-300 cursor-pointer'
                         }`}
-                    >
-                      <div className="text-3xl">{s.icon}</div>
-                      <div className="flex-1">
-                        <div className="flex items-center justify-between">
-                          <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
-                            {s.title}
-                          </h4>
-                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-neutral-200 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300">
-                            {s.badge}
-                          </span>
+                      >
+                        {!isScaleAllowed && (
+                          <div className="absolute top-3 right-3 flex items-center justify-center rounded-full bg-slate-200 dark:bg-zinc-800 p-1.5 text-slate-500 dark:text-zinc-400" title="Terkunci oleh Batas Kuota Paket">
+                            <Lock className="h-4 w-4 text-slate-500 dark:text-zinc-400" />
+                          </div>
+                        )}
+                        <div className="text-3xl">{s.icon}</div>
+                        <div className="flex-1">
+                          <div className="flex items-center justify-between pr-6">
+                            <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
+                              {s.title}
+                            </h4>
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-neutral-200 dark:bg-[#200c10] text-neutral-700 dark:text-neutral-300">
+                              {s.badge}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] mt-1">
+                            {s.description}
+                          </p>
+                          {!isScaleAllowed && (
+                            <div className="mt-2.5 inline-flex items-center gap-1 rounded-full bg-amber-100 dark:bg-amber-950/80 px-2.5 py-0.5 text-[10px] font-black text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
+                              🔒 Terkunci (Kuota Paket Anda: {maxPaxEntitlement} Pax &lt; 500 Pax)
+                            </div>
+                          )}
                         </div>
-                        <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] mt-1">
-                          {s.description}
-                        </p>
+                        {isSelected && isScaleAllowed && (
+                          <CheckCircle2 className="h-5 w-5 text-red-600 shrink-0" />
+                        )}
                       </div>
-                      {scale === s.id && (
-                        <CheckCircle2 className="h-5 w-5 text-red-600 shrink-0" />
-                      )}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
 
               {/* Kategori Event Selection */}
               <div>
-                <label className="block text-xs font-black text-[#5a3825] dark:text-[#decbaa] uppercase tracking-wider mb-2">
-                  2. Pilih Kategori Industri Event
-                </label>
+                <div className="flex items-center justify-between mb-2">
+                  <label className="block text-xs font-black text-[#5a3825] dark:text-[#decbaa] uppercase tracking-wider">
+                    2. Pilih Kategori Industri Event
+                  </label>
+                  {allowedCategoriesEntitlement && allowedCategoriesEntitlement.length > 0 && (
+                    <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded-full border border-amber-200 dark:border-amber-900/50">
+                      Paket mengizinkan {allowedCategoriesEntitlement.length} dari {EVENT_CATEGORIES.length} kategori
+                    </span>
+                  )}
+                </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-                  {EVENT_CATEGORIES.map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() => setCategory(c.id)}
-                      className={`flex flex-col items-center p-4 rounded-2xl border-2 text-center transition ${category === c.id
-                          ? 'border-red-600 bg-red-500/10 dark:bg-red-950/40 shadow-md'
-                          : 'border-[#ebdcc4] dark:border-[#381015] bg-white dark:bg-[#1c0c0f] hover:border-red-300'
+                  {EVENT_CATEGORIES.map((c) => {
+                    const isAllowed = !allowedCategoriesEntitlement || allowedCategoriesEntitlement.length === 0 || allowedCategoriesEntitlement.includes(c.id);
+                    const isSelected = category === c.id;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        disabled={!isAllowed}
+                        onClick={() => {
+                          if (isAllowed) setCategory(c.id);
+                        }}
+                        title={!isAllowed ? 'Kategori ini tidak dapat diakses sesuai batasan paket akun Anda oleh Admin.' : c.name}
+                        className={`relative flex flex-col items-center p-4 rounded-2xl border-2 text-center transition ${
+                          !isAllowed
+                            ? 'opacity-40 cursor-not-allowed bg-slate-100/70 dark:bg-[#150a0d] border-dashed border-slate-300 dark:border-slate-800 text-slate-400'
+                            : isSelected
+                            ? 'border-red-600 bg-red-500/10 dark:bg-red-950/40 shadow-md cursor-pointer'
+                            : 'border-[#ebdcc4] dark:border-[#381015] bg-white dark:bg-[#1c0c0f] hover:border-red-300 cursor-pointer'
                         }`}
-                    >
-                      <span className="text-3xl mb-1.5">{c.icon}</span>
-                      <span className="font-bold text-xs text-[#2c1710] dark:text-[#fff8eb] line-clamp-1">
-                        {c.name}
-                      </span>
-                      <span className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] mt-1 line-clamp-2">
-                        {c.description}
-                      </span>
-                    </button>
-                  ))}
+                      >
+                        {!isAllowed && (
+                          <div className="absolute top-2 right-2 flex items-center justify-center rounded-full bg-slate-200 dark:bg-zinc-800 p-1 text-slate-500 dark:text-zinc-400" title="Terkunci oleh Admin">
+                            <Lock className="h-3 w-3" />
+                          </div>
+                        )}
+                        <span className="text-3xl mb-1.5">{c.icon}</span>
+                        <span className="font-bold text-xs text-[#2c1710] dark:text-[#fff8eb] line-clamp-1">
+                          {c.name}
+                        </span>
+                        <span className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] mt-1 line-clamp-2">
+                          {c.description}
+                        </span>
+                        {!isAllowed && (
+                          <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-slate-200/80 dark:bg-zinc-800/80 px-2 py-0.5 text-[9px] font-black text-slate-600 dark:text-zinc-300 uppercase">
+                            🔒 Terkunci
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -1065,12 +1410,12 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                             {/* 3 Upload Modes Switcher Tabs: URL, FILE, IMAGE */}
                             <div className="flex items-center gap-2 pt-1 flex-wrap">
                               <span className="text-[10px] font-bold text-neutral-500">Pilih Tipe Upload:</span>
-                              <div className="inline-flex rounded-xl p-0.5 bg-neutral-200/80 dark:bg-neutral-800 text-xs">
+                              <div className="inline-flex rounded-xl p-0.5 bg-neutral-200/80 dark:bg-[#200c10] text-xs">
                                 <button
                                   type="button"
                                   onClick={() => setActiveUploadTabs((prev) => ({ ...prev, [req.id]: 'FILE' }))}
                                   className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${activeTab === 'FILE'
-                                      ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white shadow-xs'
+                                      ? 'bg-white dark:bg-[#1a0a0d] text-neutral-900 dark:text-white shadow-xs'
                                       : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900'
                                     }`}
                                 >
@@ -1080,7 +1425,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                   type="button"
                                   onClick={() => setActiveUploadTabs((prev) => ({ ...prev, [req.id]: 'IMAGE' }))}
                                   className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${activeTab === 'IMAGE'
-                                      ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white shadow-xs'
+                                      ? 'bg-white dark:bg-[#1a0a0d] text-neutral-900 dark:text-white shadow-xs'
                                       : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900'
                                     }`}
                                 >
@@ -1090,7 +1435,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                   type="button"
                                   onClick={() => setActiveUploadTabs((prev) => ({ ...prev, [req.id]: 'URL' }))}
                                   className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition ${activeTab === 'URL'
-                                      ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white shadow-xs'
+                                      ? 'bg-white dark:bg-[#1a0a0d] text-neutral-900 dark:text-white shadow-xs'
                                       : 'text-neutral-600 dark:text-neutral-400 hover:text-neutral-900'
                                     }`}
                                 >
@@ -1108,7 +1453,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                     value={upload?.type === 'URL' ? upload.value : ''}
                                     onChange={(e) => handleComplianceUrlChange(req.id, e.target.value)}
                                     placeholder="https://drive.google.com/... atau tautan izin resmi"
-                                    className="flex-1 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-2 text-xs text-neutral-900 dark:text-white"
+                                    className="flex-1 rounded-xl border border-neutral-300 dark:border-[#45141b] bg-white dark:bg-[#1a0a0d] p-2 text-xs text-neutral-900 dark:text-white"
                                   />
                                 </div>
                               ) : activeTab === 'IMAGE' ? (
@@ -1193,7 +1538,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                 </div>
                               </div>
                             ) : (
-                              <div className="aspect-[3/4] w-24 rounded-xl border-2 border-dashed border-neutral-300 dark:border-neutral-700 bg-neutral-100/50 dark:bg-neutral-900/50 flex flex-col items-center justify-center p-2 text-center text-neutral-400">
+                              <div className="aspect-[3/4] w-24 rounded-xl border-2 border-dashed border-neutral-300 dark:border-[#45141b] bg-neutral-100/50 dark:bg-[#200c10]/50 flex flex-col items-center justify-center p-2 text-center text-neutral-400">
                                 <Upload className="h-5 w-5 mb-1 opacity-50" />
                                 <span className="text-[8px] font-bold">Wajib 3:4</span>
                                 <span className="text-[7px] opacity-75">Kosong</span>
@@ -1402,7 +1747,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                       onClick={() => setShowQuickVenue(!showQuickVenue)}
                       className="text-xs font-bold text-red-600 hover:text-red-700 underline cursor-pointer"
                     >
-                      {showQuickVenue ? '← Pilih dari Daftar Master Venue' : '+ Tambah Venue Cepat (Langsung Disini)'}
+                      {showQuickVenue ? '← Pilih dari Daftar Master Venue' : 'Tambah Venue Cepat (Langsung Disini)'}
                     </button>
                   </div>
 
@@ -1443,16 +1788,20 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                   <h5 className="font-bold text-xs text-[#2c1710] dark:text-[#fff8eb]">
                                     {v.name}
                                   </h5>
-                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-neutral-200 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300">
+                                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-neutral-200 dark:bg-[#200c10] text-neutral-700 dark:text-neutral-300">
                                     Kapasitas: {v.capacity.toLocaleString('id-ID')} pax
                                   </span>
                                 </div>
                                 <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa] mt-0.5">
                                   {v.address}, {v.city || 'Indonesia'}
                                 </p>
-                                <p className="text-[10px] font-semibold text-neutral-500 dark:text-neutral-400 mt-1 flex items-center gap-1">
-                                  <Clock className="h-3 w-3 text-neutral-400" />
-                                  Jam Sewa Operasional: <span className="font-bold text-neutral-700 dark:text-neutral-200">{v.openingTime || '08:00'} - {v.closingTime || '23:00'} WIB</span>
+                                <p className="text-[10px] font-semibold text-neutral-500 dark:text-neutral-400 mt-1 flex items-center gap-1 flex-wrap">
+                                  <Clock className="h-3 w-3 text-neutral-400 shrink-0" />
+                                  <span>Periode & Jam Sewa:</span>
+                                  <span className="font-bold text-neutral-700 dark:text-neutral-200">
+                                    {v.rentalStartDate ? `${v.rentalStartDate} s/d ${v.rentalEndDate || v.rentalStartDate} • ` : ''}
+                                    {v.openingTime || '08:00'} - {v.closingTime || '23:00'} WIB
+                                  </span>
                                 </p>
                               </div>
                               {isSelected && <CheckCircle2 className="h-4 w-4 text-red-600 shrink-0" />}
@@ -1503,7 +1852,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                             <button
                               type="button"
                               onClick={() => setNewVenueCapacity((prev) => Math.max(50, prev - 50))}
-                              className="px-2.5 py-2 rounded-l-lg border border-r-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-neutral-800 text-xs font-bold select-none cursor-pointer"
+                              className="px-2.5 py-2 rounded-l-lg border border-r-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-[#200c10] text-xs font-bold select-none cursor-pointer"
                             >
                               -50
                             </button>
@@ -1517,20 +1866,40 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                             <button
                               type="button"
                               onClick={() => setNewVenueCapacity((prev) => prev + 50)}
-                              className="px-2.5 py-2 rounded-r-lg border border-l-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-neutral-800 text-xs font-bold select-none cursor-pointer"
+                              className="px-2.5 py-2 rounded-r-lg border border-l-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-[#200c10] text-xs font-bold select-none cursor-pointer"
                             >
                               +50
                             </button>
                           </div>
                         </div>
                       </div>
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div className="space-y-1">
+                          <label className="font-bold text-[#5a3825] dark:text-[#decbaa]">Tanggal Mulai Sewa</label>
+                          <input
+                            type="date"
+                            value={newVenueRentalStartDate}
+                            onChange={(e) => setNewVenueRentalStartDate(e.target.value)}
+                            className="w-full rounded-lg border border-[#ebdcc4] p-2 text-xs dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                          />
+                        </div>
                         <div className="space-y-1">
                           <label className="font-bold text-[#5a3825] dark:text-[#decbaa]">Jam Mulai Sewa</label>
                           <input
                             type="time"
                             value={newVenueOpeningTime}
                             onChange={(e) => setNewVenueOpeningTime(e.target.value)}
+                            className="w-full rounded-lg border border-[#ebdcc4] p-2 text-xs dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                          />
+                        </div>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        <div className="space-y-1">
+                          <label className="font-bold text-[#5a3825] dark:text-[#decbaa]">Tanggal Selesai Sewa</label>
+                          <input
+                            type="date"
+                            value={newVenueRentalEndDate}
+                            onChange={(e) => setNewVenueRentalEndDate(e.target.value)}
                             className="w-full rounded-lg border border-[#ebdcc4] p-2 text-xs dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
                           />
                         </div>
@@ -1573,7 +1942,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                         {selectedVenue.address} · Kapasitas: {selectedVenue.capacity.toLocaleString('id-ID')} pax
                       </p>
                       <p className="text-xs text-neutral-600 dark:text-neutral-300 mt-1 font-semibold">
-                        ⏰ Jam Operasional Sewa: {venueOpening} - {venueClosing} WIB
+                        ⏰ Periode & Jam Sewa: {selectedVenue.rentalStartDate ? `${selectedVenue.rentalStartDate} s/d ${selectedVenue.rentalEndDate || selectedVenue.rentalStartDate} • ` : ''}{venueOpening} - {venueClosing} WIB
                       </p>
                     </div>
                   )}
@@ -1594,31 +1963,35 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                       Pengaturan Tiket: Pembedaan Sesi Tampil Panggung vs Sesi War Tiket
                     </h4>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const nowLocal = toDatetimeLocal(new Date().toISOString());
-                      setTicketCategories([
-                        ...ticketCategories,
-                        {
-                          name: `Kategori Baru ${ticketCategories.length + 1}`,
-                          section: 'Tribun Reguler',
-                          posture: 'DUDUK',
-                          price: 350000,
-                          capacity: 100,
-                          perks: 'Akses masuk reguler',
-                          isRefundable: false,
-                          whatsIncluded: 'Akses masuk venue konser, gelang festival regular',
-                          saleStartAt: nowLocal,
-                          saleEndAt: startDate ? `${startDate}T${startTime || '18:00'}` : '',
-                        },
-                      ]);
-                    }}
-                    className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-red-600 text-white font-bold hover:bg-red-700 shadow-sm cursor-pointer"
-                  >
-                    <Plus className="h-4 w-4" />
-                    <span>Tambah Kategori Tiket</span>
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nowLocal = toDatetimeLocal(new Date().toISOString());
+                        const suggestedCap = effectiveMaxPax > 0 ? Math.max(1, Math.min(50, Math.max(10, remainingPaxQuota))) : 50;
+                        setTicketCategories([
+                          ...ticketCategories,
+                          {
+                            name: `Kategori Baru ${ticketCategories.length + 1}`,
+                            section: 'Tribun Reguler',
+                            posture: 'DUDUK',
+                            price: 350000,
+                            capacity: suggestedCap,
+                            perks: 'Akses masuk reguler',
+                            isRefundable: false,
+                            whatsIncluded: 'Akses masuk venue konser, gelang festival regular',
+                            saleStartAt: nowLocal,
+                            saleEndAt: startDate ? `${startDate}T${startTime || '18:00'}` : '',
+                          },
+                        ]);
+                      }}
+                      className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold shadow-sm transition-all bg-red-600 text-white hover:bg-red-700 cursor-pointer"
+                      title="Tambah kategori tiket baru"
+                    >
+                      <Plus className="h-4 w-4" />
+                      <span>Tambah Kategori Tiket</span>
+                    </button>
+                  </div>
                 </div>
 
                 {/* Sinkronisasi Kapasitas Tiket vs Pax Venue */}
@@ -1631,12 +2004,23 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                     <div>
                       <p className="font-black text-xs flex items-center gap-1.5">
                         {isCapacityExceeded ? <AlertTriangle className="h-4 w-4 text-red-600 shrink-0" /> : <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />}
-                        <span>Sinkronisasi Kapasitas: Total Tiket ({totalAllocatedTickets.toLocaleString('id-ID')} tiket) vs Venue {selectedVenue ? `"${selectedVenue.name}"` : ''} ({venueCapacity.toLocaleString('id-ID')} pax)</span>
+                        <span>
+                          Sinkronisasi Kapasitas Tiket: Total Tiket ({totalAllocatedTickets.toLocaleString('id-ID')} pax) vs Batas Maksimal ({effectiveMaxPax.toLocaleString('id-ID')} pax)
+                          {isPlanCapped && maxPaxEntitlement !== null && (
+                            <span className="ml-1 text-[10px] font-normal px-2 py-0.5 rounded bg-amber-500/20 text-amber-800 dark:text-amber-200">
+                              🔒 Dibatasi Paket Admin ({maxPaxEntitlement} Pax)
+                            </span>
+                          )}
+                        </span>
                       </p>
                       <p className="text-[11px] mt-0.5 opacity-90">
                         {isCapacityExceeded 
-                          ? `⚠️ Total kuota tiket dari seluruh kategori melebihi kapasitas venue sebanyak ${Math.abs(remainingPaxQuota).toLocaleString('id-ID')} tiket! Kurangi kuota tiket agar tidak melebihi ${venueCapacity.toLocaleString('id-ID')} pax.`
-                          : `✓ Kuota tiket sinkron dengan kapasitas venue. Sisa kuota belum dialokasikan: ${remainingPaxQuota.toLocaleString('id-ID')} pax.`
+                          ? `⚠️ Total kuota tiket dari seluruh kategori melebihi batas maksimal (${effectiveMaxPax.toLocaleString('id-ID')} pax) sebanyak ${Math.abs(remainingPaxQuota).toLocaleString('id-ID')} tiket! ${
+                              isPlanCapped 
+                                ? `Venue Anda muat ${venueCapacity.toLocaleString('id-ID')} pax, namun paket langganan Anda membatasi maksimal ${maxPaxEntitlement?.toLocaleString('id-ID')} pax.`
+                                : `Kapasitas venue hanya ${venueCapacity.toLocaleString('id-ID')} pax.`
+                            } Kurangi kuota tiket.`
+                          : `✓ Kuota tiket sinkron dengan batas maksimal (${effectiveMaxPax.toLocaleString('id-ID')} pax${isPlanCapped ? ` - Batas Paket Basic ${maxPaxEntitlement} Pax` : selectedVenue ? ` - Venue "${selectedVenue.name}"` : ''}). Sisa kuota: ${remainingPaxQuota.toLocaleString('id-ID')} pax.`
                         }
                       </p>
                     </div>
@@ -1644,24 +2028,24 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                       <span className={`inline-block px-3 py-1 rounded-full text-xs font-black font-mono ${
                         isCapacityExceeded ? 'bg-red-600 text-white animate-pulse' : 'bg-emerald-600 text-white'
                       }`}>
-                        {totalAllocatedTickets.toLocaleString('id-ID')} / {venueCapacity.toLocaleString('id-ID')} Pax
+                        {totalAllocatedTickets.toLocaleString('id-ID')} / {effectiveMaxPax.toLocaleString('id-ID')} Pax
                       </span>
                     </div>
                   </div>
-                  {venueCapacity > 0 && (
-                    <div className="mt-2.5 h-2 w-full rounded-full bg-neutral-200 dark:bg-neutral-800 overflow-hidden">
+                  {effectiveMaxPax > 0 && (
+                    <div className="mt-2.5 h-2 w-full rounded-full bg-neutral-200 dark:bg-[#200c10] overflow-hidden">
                       <div 
                         className={`h-full transition-all duration-300 ${
                           isCapacityExceeded ? 'bg-red-600' : 'bg-emerald-500'
                         }`}
-                        style={{ width: `${Math.min(100, Math.round((totalAllocatedTickets / venueCapacity) * 100))}%` }}
+                        style={{ width: `${Math.min(100, Math.round((totalAllocatedTickets / effectiveMaxPax) * 100))}%` }}
                       />
                     </div>
                   )}
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] pt-1 border-t border-amber-500/20">
-                  <div className="p-2 rounded-xl bg-white/70 dark:bg-black/30 border border-amber-500/20">
+                  <div className="p-2 rounded-xl bg-white/70 dark:bg-[#200c10]/70 border border-amber-500/20">
                     <p className="font-bold text-amber-900 dark:text-amber-300">
                       🎭 Sesi Tampil Acara (Panggung):
                     </p>
@@ -1669,7 +2053,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                       {startDate ? `${startDate} (${startTime} WIB) s/d ${endDate} (${endTime} WIB)` : 'Belum diatur pada Langkah 2'}. Waktu artis tampil, terikat batas sewa venue ({venueOpening} - {venueClosing} WIB).
                     </p>
                   </div>
-                  <div className="p-2 rounded-xl bg-white/70 dark:bg-black/30 border border-amber-500/20">
+                  <div className="p-2 rounded-xl bg-white/70 dark:bg-[#200c10]/70 border border-amber-500/20">
                     <p className="font-bold text-red-900 dark:text-red-300">
                       ⚡ Sesi War Tiket (Penjualan Publik):
                     </p>
@@ -1677,6 +2061,111 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                       Masa di mana calon penonton dapat berebut checkout tiket online. Bisa dimulai berminggu-minggu sebelum sesi tampil.
                     </p>
                   </div>
+                </div>
+              </div>
+
+              {/* Konfigurasi Tipe Barcode Tiket Acara */}
+              <div className="rounded-2xl bg-white dark:bg-[#140608] border border-stone-200/80 dark:border-white/10 p-5 shadow-sm space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5">
+                    <div className="p-2 rounded-xl bg-orange-100 dark:bg-orange-950/50 text-orange-600 dark:text-orange-400">
+                      <QrCode className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <h4 className="text-sm font-black text-stone-900 dark:text-white flex items-center gap-2">
+                        <span>Teknologi Barcode / QR Tiket Acara</span>
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-500/10 text-orange-600 dark:text-orange-400 border border-orange-500/20">
+                          Fitur Subscription
+                        </span>
+                      </h4>
+                      <p className="text-xs text-stone-500 dark:text-slate-400 mt-0.5">
+                        Tentukan jenis barcode tiket yang akan diterbitkan untuk penonton acara ini sesuai paket langganan Anda.
+                      </p>
+                    </div>
+                  </div>
+                  {allowedBarcodeEntitlement !== 'ALL' && allowedBarcodeEntitlement !== 'BOTH' ? (
+                    <div className="text-[11px] font-semibold px-2.5 py-1 rounded-xl bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-900/40">
+                      Izin Paket: {allowedBarcodeEntitlement === 'STATIC' ? 'Hanya Barcode Statis (Barcode Dinamis Dikunci)' : 'Hanya Barcode Dinamis (Barcode Statis Dikunci)'}
+                    </div>
+                  ) : (
+                    <div className="text-[11px] font-semibold px-2.5 py-1 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-900/40">
+                      Izin Paket: Kedua Fitur QR Terbuka (Silakan Pilih 1 Mode Jenis QR untuk Event Ini)
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  {/* Opsi 1: Dynamic 30s */}
+                  <label className={`relative flex flex-col p-3.5 rounded-2xl border-2 transition-all cursor-pointer ${
+                    barcodeType === 'DYNAMIC' || barcodeType === 'BOTH'
+                      ? 'border-orange-500 bg-orange-50/50 dark:bg-orange-950/20 shadow-sm' 
+                      : 'border-stone-200 dark:border-white/10 hover:border-stone-300 bg-stone-50/50 dark:bg-white/5'
+                  } ${allowedBarcodeEntitlement === 'STATIC' ? 'opacity-50 cursor-not-allowed pointer-events-none bg-stone-100 dark:bg-stone-900/50' : ''}`}>
+                    <div className="flex items-start justify-between">
+                      <input
+                        type="radio"
+                        name="eventBarcodeType"
+                        value="DYNAMIC"
+                        disabled={allowedBarcodeEntitlement === 'STATIC'}
+                        checked={barcodeType === 'DYNAMIC' || barcodeType === 'BOTH'}
+                        onChange={() => setBarcodeType('DYNAMIC')}
+                        className="sr-only"
+                      />
+                      <span className="p-1.5 rounded-lg bg-purple-100 text-purple-700 dark:bg-purple-950 dark:text-purple-300 font-bold text-xs flex items-center gap-1">
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        <span>Dinamis 30s</span>
+                      </span>
+                      {allowedBarcodeEntitlement === 'STATIC' ? (
+                        <span className="flex items-center gap-1 text-[10px] font-bold text-amber-700 bg-amber-100 dark:bg-amber-950/80 dark:text-amber-300 px-2 py-0.5 rounded-full">
+                          <Lock className="h-3 w-3" /> Dikunci Paket
+                        </span>
+                      ) : (
+                        (barcodeType === 'DYNAMIC' || barcodeType === 'BOTH') && <CheckCircle2 className="h-4 w-4 text-orange-600" />
+                      )}
+                    </div>
+                    <p className="font-black text-xs text-stone-900 dark:text-white mt-2">
+                      Barcode Dinamis (Auto-refresh 30s)
+                    </p>
+                    <p className="text-[11px] text-stone-500 dark:text-slate-400 mt-1 leading-snug">
+                      QR berganti tiap 30 detik di HP penonton. Anti-screenshot, anti-calo & pemalsuan tiket.
+                    </p>
+                  </label>
+
+                  {/* Opsi 2: Static */}
+                  <label className={`relative flex flex-col p-3.5 rounded-2xl border-2 transition-all cursor-pointer ${
+                    barcodeType === 'STATIC' 
+                      ? 'border-orange-500 bg-orange-50/50 dark:bg-orange-950/20 shadow-sm' 
+                      : 'border-stone-200 dark:border-white/10 hover:border-stone-300 bg-stone-50/50 dark:bg-white/5'
+                  } ${allowedBarcodeEntitlement === 'DYNAMIC' ? 'opacity-50 cursor-not-allowed pointer-events-none bg-stone-100 dark:bg-stone-900/50' : ''}`}>
+                    <div className="flex items-start justify-between">
+                      <input
+                        type="radio"
+                        name="eventBarcodeType"
+                        value="STATIC"
+                        disabled={allowedBarcodeEntitlement === 'DYNAMIC'}
+                        checked={barcodeType === 'STATIC'}
+                        onChange={() => setBarcodeType('STATIC')}
+                        className="sr-only"
+                      />
+                      <span className="p-1.5 rounded-lg bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300 font-bold text-xs flex items-center gap-1">
+                        <QrCode className="h-3.5 w-3.5" />
+                        <span>Biasa (Statis)</span>
+                      </span>
+                      {allowedBarcodeEntitlement === 'DYNAMIC' ? (
+                        <span className="flex items-center gap-1 text-[10px] font-bold text-amber-700 bg-amber-100 dark:bg-amber-950/80 dark:text-amber-300 px-2 py-0.5 rounded-full">
+                          <Lock className="h-3 w-3" /> Dikunci Paket
+                        </span>
+                      ) : (
+                        barcodeType === 'STATIC' && <CheckCircle2 className="h-4 w-4 text-orange-600" />
+                      )}
+                    </div>
+                    <p className="font-black text-xs text-stone-900 dark:text-white mt-2">
+                      Barcode Biasa (Statis)
+                    </p>
+                    <p className="text-[11px] text-stone-500 dark:text-slate-400 mt-1 leading-snug">
+                      Kode tiket permanen standar. Cocok untuk tiket cetak fisik atau pameran umum.
+                    </p>
+                  </label>
                 </div>
               </div>
 
@@ -1691,115 +2180,168 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                   </h4>
 
                   {ticketCategories.length === 0 ? (
-                    <div className="p-6 rounded-2xl border-2 border-dashed border-neutral-300 dark:border-neutral-800 bg-white/60 dark:bg-[#1a0a0d]/60 text-center space-y-3">
-                      <Ticket className="h-8 w-8 text-neutral-400 mx-auto" />
-                      <div>
-                        <p className="text-xs font-bold text-[#2c1710] dark:text-[#fff8eb]">
-                          Belum ada kategori tiket
-                        </p>
-                        <p className="text-[11px] text-neutral-500 mt-0.5">
-                          Event dimulai tanpa template bawaan. Silakan tambahkan kategori tiket sesuai kebutuhan acara Anda:
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap justify-center gap-2 pt-1">
+                    !allowCustomCategories ? (
+                      <div className="p-6 rounded-2xl border-2 border-dashed border-amber-300 dark:border-amber-900/50 bg-amber-50/40 dark:bg-amber-950/20 text-center space-y-3">
+                        <Lock className="h-8 w-8 text-amber-500 mx-auto" />
+                        <div>
+                          <p className="text-xs font-bold text-amber-900 dark:text-amber-200">
+                            Penambahan Kategori Baru Terkunci oleh Admin
+                          </p>
+                          <p className="text-[11px] text-stone-500 dark:text-slate-400 mt-0.5 max-w-md mx-auto">
+                            Paket langganan Anda menggunakan kategori tiket bawaan Organizer. Klik tombol di bawah untuk memuat kategori tiket yang telah disediakan:
+                          </p>
+                        </div>
                         <button
                           type="button"
                           onClick={() => {
                             const nowLocal = toDatetimeLocal(new Date().toISOString());
+                            const targetTotal = effectiveMaxPax > 0 ? effectiveMaxPax : 250;
+                            const standingCap = Math.max(1, Math.round(targetTotal * 0.75));
+                            const seatedCap = Math.max(1, targetTotal - standingCap);
                             setTicketCategories([
-                              ...ticketCategories,
+                              {
+                                name: 'Reguler Festival',
+                                section: 'Area Utama',
+                                posture: 'BERDIRI',
+                                price: 250000,
+                                capacity: standingCap,
+                                perks: 'Akses festival umum',
+                                isRefundable: false,
+                                whatsIncluded: 'Akses masuk venue konser & wristband regular',
+                                saleStartAt: nowLocal,
+                                saleEndAt: startDate ? `${startDate}T${startTime || '18:00'}` : '',
+                              },
                               {
                                 name: 'VIP Seated',
-                                section: 'VIP Seated (Row 1-5)',
+                                section: 'Tribun VIP',
                                 posture: 'DUDUK',
-                                price: 1250000,
-                                capacity: 50,
-                                perks: 'Kursi bernomor, Snack box, Merchandise eksklusif',
-                                isRefundable: true,
-                                whatsIncluded: 'Jalur Fast-Track VIP, Kursi Bernomor, Exclusive Merch & Snack Box',
-                                saleStartAt: nowLocal,
-                                saleEndAt: startDate ? `${startDate}T${startTime || '18:00'}` : '',
-                              },
-                            ]);
-                          }}
-                          className="px-3 py-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-xs font-bold text-amber-900 dark:text-amber-300 cursor-pointer"
-                        >
-                          + Tier VIP (Kursi Duduk · Bisa Refund)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const nowLocal = toDatetimeLocal(new Date().toISOString());
-                            setTicketCategories([
-                              ...ticketCategories,
-                              {
-                                name: 'Festival Standing',
-                                section: 'Festival Front Stage',
-                                posture: 'BERDIRI',
-                                price: 450000,
-                                capacity: 100,
-                                perks: 'Standing area dekat panggung utama, wristband',
+                                price: 750000,
+                                capacity: seatedCap,
+                                perks: 'Kursi bernomor & snack box',
                                 isRefundable: false,
-                                whatsIncluded: 'Akses Festival Pit dekat panggung utama, wristband resmi festival',
+                                whatsIncluded: 'Akses masuk VIP & kursi bernomor',
                                 saleStartAt: nowLocal,
                                 saleEndAt: startDate ? `${startDate}T${startTime || '18:00'}` : '',
                               },
                             ]);
                           }}
-                          className="px-3 py-1.5 rounded-xl border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-xs font-bold text-red-900 dark:text-red-300 cursor-pointer"
+                          className="px-4 py-2 rounded-xl bg-gradient-to-r from-orange-600 to-red-600 hover:brightness-110 text-white text-xs font-bold shadow-md cursor-pointer inline-flex items-center gap-1.5"
                         >
-                          + Tier Festival (Berdiri · Non-Refund)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const nowLocal = toDatetimeLocal(new Date().toISOString());
-                            setTicketCategories([
-                              ...ticketCategories,
-                              {
-                                name: 'Presale / Early Bird',
-                                section: 'Reguler Tribun',
-                                posture: 'DUDUK',
-                                price: 250000,
-                                capacity: 50,
-                                perks: 'Harga spesial kuota terbatas',
-                                isRefundable: false,
-                                whatsIncluded: 'Akses masuk venue konser tribun, kuota early bird',
-                                saleStartAt: nowLocal,
-                                saleEndAt: startDate ? `${startDate}T${startTime || '18:00'}` : '',
-                              },
-                            ]);
-                          }}
-                          className="px-3 py-1.5 rounded-xl border border-blue-500/40 bg-blue-500/10 hover:bg-blue-500/20 text-xs font-bold text-blue-900 dark:text-blue-300 cursor-pointer"
-                        >
-                          + Tier Presale (Non-Refund)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const nowLocal = toDatetimeLocal(new Date().toISOString());
-                            setTicketCategories([
-                              ...ticketCategories,
-                              {
-                                name: 'Kategori Kustom',
-                                section: 'Area Umum',
-                                posture: 'DUDUK',
-                                price: 300000,
-                                capacity: 50,
-                                perks: 'Akses standar',
-                                isRefundable: false,
-                                whatsIncluded: 'Akses standar area venue acara',
-                                saleStartAt: nowLocal,
-                                saleEndAt: startDate ? `${startDate}T${startTime || '18:00'}` : '',
-                              },
-                            ]);
-                          }}
-                          className="px-3 py-1.5 rounded-xl border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-800 hover:bg-neutral-100 text-xs font-bold cursor-pointer"
-                        >
-                          + Kustom Kosong
+                          <Check className="w-4 h-4" />
+                          <span>Gunakan Kategori Bawaan Organizer</span>
                         </button>
                       </div>
-                    </div>
+                    ) : (
+                      <div className="p-6 rounded-2xl border-2 border-dashed border-neutral-300 dark:border-[#381015] bg-white/60 dark:bg-[#1a0a0d]/60 text-center space-y-3">
+                        <Ticket className="h-8 w-8 text-neutral-400 mx-auto" />
+                        <div>
+                          <p className="text-xs font-bold text-[#2c1710] dark:text-[#fff8eb]">
+                            Belum ada kategori tiket
+                          </p>
+                          <p className="text-[11px] text-neutral-500 mt-0.5">
+                            Event dimulai tanpa template bawaan. Silakan tambahkan kategori tiket sesuai kebutuhan acara Anda:
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap justify-center gap-2 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nowLocal = toDatetimeLocal(new Date().toISOString());
+                              setTicketCategories([
+                                ...ticketCategories,
+                                {
+                                  name: 'VIP Seated',
+                                  section: 'VIP Seated (Row 1-5)',
+                                  posture: 'DUDUK',
+                                  price: 1250000,
+                                  capacity: 50,
+                                  perks: 'Kursi bernomor, Snack box, Merchandise eksklusif',
+                                  isRefundable: false,
+                                  whatsIncluded: 'Jalur Fast-Track VIP, Kursi Bernomor, Exclusive Merch & Snack Box',
+                                  saleStartAt: nowLocal,
+                                  saleEndAt: startDate ? `${startDate}T${startTime || '18:00'}` : '',
+                                },
+                              ]);
+                            }}
+                            className="px-3 py-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-xs font-bold text-amber-900 dark:text-amber-300 cursor-pointer"
+                          >
+                            + Tier VIP (Kursi Duduk · Non-Refund)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nowLocal = toDatetimeLocal(new Date().toISOString());
+                              setTicketCategories([
+                                ...ticketCategories,
+                                {
+                                  name: 'Festival Standing',
+                                  section: 'Festival Front Stage',
+                                  posture: 'BERDIRI',
+                                  price: 450000,
+                                  capacity: 100,
+                                  perks: 'Standing area dekat panggung utama, wristband',
+                                  isRefundable: false,
+                                  whatsIncluded: 'Akses Festival Pit dekat panggung utama, wristband resmi festival',
+                                  saleStartAt: nowLocal,
+                                  saleEndAt: startDate ? `${startDate}T${startTime || '18:00'}` : '',
+                                },
+                              ]);
+                            }}
+                            className="px-3 py-1.5 rounded-xl border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-xs font-bold text-red-900 dark:text-red-300 cursor-pointer"
+                          >
+                            + Tier Festival (Berdiri · Non-Refund)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nowLocal = toDatetimeLocal(new Date().toISOString());
+                              setTicketCategories([
+                                ...ticketCategories,
+                                {
+                                  name: 'Presale 1 (Hemat 30%)',
+                                  section: 'General Admission',
+                                  posture: 'BERDIRI',
+                                  price: 250000,
+                                  capacity: 150,
+                                  perks: 'Harga khusus early buyer, kuota terbatas',
+                                  isRefundable: false,
+                                  whatsIncluded: 'Tiket masuk festival early bird discount',
+                                  saleStartAt: nowLocal,
+                                  saleEndAt: startDate ? `${startDate}T${startTime || '18:00'}` : '',
+                                },
+                              ]);
+                            }}
+                            className="px-3 py-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-xs font-bold text-emerald-900 dark:text-emerald-300 cursor-pointer"
+                          >
+                            + Tier Presale (Hemat 30%)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nowLocal = toDatetimeLocal(new Date().toISOString());
+                              setTicketCategories([
+                                ...ticketCategories,
+                                {
+                                  name: 'Early Bird',
+                                  section: 'General Admission',
+                                  posture: 'BERDIRI',
+                                  price: 180000,
+                                  capacity: 80,
+                                  perks: 'Akses festival tier paling awal',
+                                  isRefundable: false,
+                                  whatsIncluded: 'Tiket masuk festival tier awal',
+                                  saleStartAt: nowLocal,
+                                  saleEndAt: startDate ? `${startDate}T${startTime || '18:00'}` : '',
+                                },
+                              ]);
+                            }}
+                            className="px-3 py-1.5 rounded-xl border border-purple-500/40 bg-purple-500/10 hover:bg-purple-500/20 text-xs font-bold text-purple-900 dark:text-purple-300 cursor-pointer"
+                          >
+                            + Tier Early Bird
+                          </button>
+                        </div>
+                      </div>
+                    )
                   ) : (
                     <div className="space-y-3 max-h-[500px] overflow-y-auto pr-1">
                       {ticketCategories.map((tc, idx) => (
@@ -1862,16 +2404,16 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                 Postur Penonton
                               </label>
                               <select
-                                value={tc.posture}
+                                value={tc.posture || (isSeatedCategory(tc) ? 'DUDUK' : 'BERDIRI')}
                                 onChange={(e) => {
                                   const next = [...ticketCategories];
                                   next[idx].posture = e.target.value as 'DUDUK' | 'BERDIRI';
                                   setTicketCategories(next);
                                 }}
-                                className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
+                                className="w-full rounded-lg border border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white font-bold text-xs"
                               >
-                                <option value="DUDUK">Kursi Duduk (Numbered Seat)</option>
-                                <option value="BERDIRI">Festival Berdiri (Free Standing)</option>
+                                <option value="DUDUK">💺 Kursi Duduk (Numbered Seat)</option>
+                                <option value="BERDIRI">🧍 Festival Berdiri (Free Standing)</option>
                               </select>
                             </div>
 
@@ -1887,7 +2429,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                     next[idx].price = Math.max(0, (next[idx].price || 0) - 10000);
                                     setTicketCategories(next);
                                   }}
-                                  className="px-2.5 py-2 rounded-l-lg border border-r-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-neutral-800 text-xs font-bold select-none cursor-pointer"
+                                  className="px-2.5 py-2 rounded-l-lg border border-r-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-[#200c10] text-xs font-bold select-none cursor-pointer"
                                   title="-10.000"
                                 >
                                   -
@@ -1911,7 +2453,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                     next[idx].price = (next[idx].price || 0) + 10000;
                                     setTicketCategories(next);
                                   }}
-                                  className="px-2.5 py-2 rounded-r-lg border border-l-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-neutral-800 text-xs font-bold select-none cursor-pointer"
+                                  className="px-2.5 py-2 rounded-r-lg border border-l-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-[#200c10] text-xs font-bold select-none cursor-pointer"
                                   title="+10.000"
                                 >
                                   +
@@ -1920,9 +2462,16 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                             </div>
 
                             <div>
-                              <label className="text-[11px] font-bold text-neutral-500 dark:text-neutral-400">
-                                Kuota Tiket (Pax)
-                              </label>
+                              <div className="flex items-center justify-between">
+                                <label className="text-[11px] font-bold text-neutral-500 dark:text-neutral-400">
+                                  {isSeatedCategory(tc) ? 'Kuota Kursi Duduk' : 'Kuota Tiket Berdiri'} (Pax)
+                                </label>
+                                {effectiveMaxPax > 0 && (
+                                  <span className={`text-[10px] font-bold ${isCapacityExceeded ? 'text-red-600' : 'text-neutral-400'}`}>
+                                    Maks: {effectiveMaxPax} Pax {isPlanCapped ? '(Paket Admin)' : '(Venue)'}
+                                  </span>
+                                )}
+                              </div>
                               <div className="flex items-center mt-1">
                                 <button
                                   type="button"
@@ -1931,7 +2480,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                     next[idx].capacity = Math.max(1, (next[idx].capacity || 0) - 1);
                                     setTicketCategories(next);
                                   }}
-                                  className="px-2.5 py-2 rounded-l-lg border border-r-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-neutral-800 text-xs font-bold select-none cursor-pointer"
+                                  className="px-2.5 py-2 rounded-l-lg border border-r-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-[#200c10] text-xs font-bold select-none cursor-pointer"
                                   title="-1 pax"
                                 >
                                   -
@@ -1942,11 +2491,16 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                   placeholder="0"
                                   value={tc.capacity === 0 ? '' : tc.capacity}
                                   onChange={(e) => {
+                                    const val = e.target.value === '' ? 0 : Math.max(0, parseInt(e.target.value, 10) || 0);
                                     const next = [...ticketCategories];
-                                    next[idx].capacity = e.target.value === '' ? 0 : Math.max(0, parseInt(e.target.value, 10) || 0);
+                                    next[idx].capacity = val;
                                     setTicketCategories(next);
                                   }}
-                                  className="w-full text-center border-y border-[#ebdcc4] p-2 dark:border-[#45141b] dark:bg-[#200c10] dark:text-white text-xs font-bold [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                                  className={`w-full text-center border-y p-2 dark:bg-[#200c10] dark:text-white text-xs font-bold [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none ${
+                                    isCapacityExceeded
+                                      ? 'border-red-500 bg-red-500/10 text-red-700 dark:border-red-500'
+                                      : 'border-[#ebdcc4] dark:border-[#45141b]'
+                                  }`}
                                 />
                                 <button
                                   type="button"
@@ -1955,12 +2509,18 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                     next[idx].capacity = (next[idx].capacity || 0) + 1;
                                     setTicketCategories(next);
                                   }}
-                                  className="px-2.5 py-2 rounded-r-lg border border-l-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-neutral-800 text-xs font-bold select-none cursor-pointer"
+                                  className="px-2.5 py-2 rounded-r-lg border border-l-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-[#200c10] text-xs font-bold select-none cursor-pointer"
                                   title="+1 pax"
                                 >
                                   +
                                 </button>
                               </div>
+                              {effectiveMaxPax > 0 && isCapacityExceeded && (
+                                <p className="text-[10px] font-bold text-red-600 dark:text-red-400 mt-1 flex items-center gap-1">
+                                  <AlertTriangle className="h-3 w-3 shrink-0" />
+                                  <span>Melebihi batas {isPlanCapped ? `paket admin (${maxPaxEntitlement} pax)` : `kapasitas venue (${venueCapacity} pax)`}!</span>
+                                </p>
+                              )}
                             </div>
 
                             <div>
@@ -2000,35 +2560,35 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                             />
                           </div>
 
-                          {/* Kebijakan Refund ON / OFF Toggle */}
-                          <div className="flex items-center justify-between rounded-xl bg-neutral-50 dark:bg-neutral-900/60 p-3 border border-neutral-200 dark:border-neutral-800">
+                          {/* Kebijakan Refund ON / OFF Toggle (LOCKED) */}
+                          <div className="flex items-center justify-between rounded-xl bg-neutral-100/80 dark:bg-[#200c10]/80 p-3 border border-neutral-200 dark:border-[#381015]">
                             <div>
-                              <span className="text-xs font-bold text-[#2c1710] dark:text-[#fff8eb] block">
-                                Kebijakan Refund Tiket (ON / OFF)
-                              </span>
-                              <p className="text-[11px] text-neutral-500 mt-0.5">
-                                {tc.isRefundable
-                                  ? '🟢 Bisa Refund: Pengunjung dapat mengajukan pengembalian dana.'
-                                  : '🔴 Non-Refundable: Tiket tidak dapat direfund setelah dibayar.'}
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-xs font-bold text-[#2c1710] dark:text-[#fff8eb] block">
+                                  Kebijakan Refund Tiket (ON / OFF)
+                                </span>
+                                <span className="inline-flex items-center gap-1 rounded-md bg-neutral-200 dark:bg-[#381015] px-2 py-0.5 text-[10px] font-bold text-neutral-600 dark:text-neutral-300 border border-neutral-300 dark:border-neutral-700">
+                                  <Lock className="h-2.5 w-2.5" /> Terkunci
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-0.5">
+                                🔴 Non-Refundable: Tiket tidak dapat direfund setelah dibayar. <span className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">(Fitur kebijakan refund saat ini dikunci)</span>
                               </p>
                             </div>
-                            <label className="relative inline-flex items-center cursor-pointer">
+                            <label className="relative inline-flex items-center cursor-not-allowed opacity-50" title="Fitur kebijakan refund tiket saat ini dikunci ke Non-Refundable">
                               <input
                                 type="checkbox"
-                                checked={!!tc.isRefundable}
-                                onChange={(e) => {
-                                  const next = [...ticketCategories];
-                                  next[idx].isRefundable = e.target.checked;
-                                  setTicketCategories(next);
-                                }}
+                                checked={false}
+                                disabled
+                                readOnly
                                 className="sr-only peer"
                               />
-                              <div className="w-11 h-6 bg-neutral-300 peer-focus:outline-none rounded-full peer dark:bg-neutral-700 peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-neutral-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-neutral-600 peer-checked:bg-emerald-600"></div>
+                              <div className="w-11 h-6 bg-neutral-300 rounded-full peer dark:bg-[#381015] after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-neutral-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all dark:border-neutral-600 cursor-not-allowed"></div>
                             </label>
                           </div>
 
                           {/* Periode War Tiket Input */}
-                          <div className="p-3 rounded-xl bg-neutral-50 dark:bg-neutral-900/60 border border-neutral-200 dark:border-neutral-800 space-y-2">
+                          <div className="p-3 rounded-xl bg-neutral-50 dark:bg-[#200c10]/60 border border-neutral-200 dark:border-[#381015] space-y-2">
                             <div className="flex items-center justify-between">
                               <span className="text-[10px] font-black uppercase text-red-600 dark:text-red-400 flex items-center gap-1">
                                 <Clock className="h-3 w-3" /> Periode Sesi War Tiket
@@ -2205,7 +2765,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                           <button
                             type="button"
                             onClick={() => setSeatRows((prev) => Math.max(1, prev - 1))}
-                            className="px-2.5 py-2 rounded-l-lg border border-r-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-neutral-800 text-xs font-bold select-none cursor-pointer"
+                            className="px-2.5 py-2 rounded-l-lg border border-r-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-[#200c10] text-xs font-bold select-none cursor-pointer"
                           >
                             -
                           </button>
@@ -2220,7 +2780,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                           <button
                             type="button"
                             onClick={() => setSeatRows((prev) => prev + 1)}
-                            className="px-2.5 py-2 rounded-r-lg border border-l-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-neutral-800 text-xs font-bold select-none cursor-pointer"
+                            className="px-2.5 py-2 rounded-r-lg border border-l-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-[#200c10] text-xs font-bold select-none cursor-pointer"
                           >
                             +
                           </button>
@@ -2234,7 +2794,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                           <button
                             type="button"
                             onClick={() => setSeatCols((prev) => Math.max(1, prev - 1))}
-                            className="px-2.5 py-2 rounded-l-lg border border-r-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-neutral-800 text-xs font-bold select-none cursor-pointer"
+                            className="px-2.5 py-2 rounded-l-lg border border-r-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-[#200c10] text-xs font-bold select-none cursor-pointer"
                           >
                             -
                           </button>
@@ -2249,12 +2809,47 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                           <button
                             type="button"
                             onClick={() => setSeatCols((prev) => prev + 1)}
-                            className="px-2.5 py-2 rounded-r-lg border border-l-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-neutral-800 text-xs font-bold select-none cursor-pointer"
+                            className="px-2.5 py-2 rounded-r-lg border border-l-0 border-[#ebdcc4] bg-[#f8f1e7] dark:border-[#45141b] dark:bg-[#2a0e14] hover:bg-neutral-200 dark:hover:bg-[#200c10] text-xs font-bold select-none cursor-pointer"
                           >
                             +
                           </button>
                         </div>
                       </div>
+                    </div>
+
+                    {/* Estimasi Baris & Kolom dengan Sync Tiket Duduk */}
+                    <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/20 text-xs flex items-center justify-between gap-2">
+                      <div>
+                        <span className="font-bold text-amber-900 dark:text-amber-300 block text-[11px]">
+                          💺 Kapasitas Denah Kursi: {seatRows * seatCols} Kursi ({seatRows} Baris × {seatCols} Kolom)
+                        </span>
+                        <span className="text-[10px] text-neutral-500 dark:text-neutral-400">
+                          {totalSeatedCapacity > 0
+                            ? `Tiket Duduk Terdaftar: ${totalSeatedCapacity} kursi ${
+                                seatRows * seatCols === totalSeatedCapacity
+                                  ? '✓ (Pas dengan denah)'
+                                  : seatRows * seatCols < totalSeatedCapacity
+                                  ? '⚠️ (Denah lebih kecil dari tiket duduk)'
+                                  : '(Kapasitas denah mencukupi)'
+                              }`
+                            : 'Belum ada kategori tiket duduk (postur DUDUK)'}
+                        </span>
+                      </div>
+                      {totalSeatedCapacity > 0 && seatRows * seatCols !== totalSeatedCapacity && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const bestCols = 10;
+                            const bestRows = Math.max(1, Math.ceil(totalSeatedCapacity / bestCols));
+                            setSeatRows(bestRows);
+                            setSeatCols(bestCols);
+                          }}
+                          className="px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10px] font-bold shrink-0 transition cursor-pointer"
+                          title="Sesuaikan baris dan kolom agar mendekati total tiket kursi duduk"
+                        >
+                          ⚡ Samakan ({totalSeatedCapacity} Kursi)
+                        </button>
+                      )}
                     </div>
 
                     {/* Visualizer 3:4 Container */}
@@ -2284,14 +2879,21 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                             ? `${ticketCategories.length} Kategori Tiket Terpetakan`
                             : 'Tambahkan kategori tiket di samping'}
                         </p>
-                        <span className="inline-block font-mono text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/30 px-2 py-0.5 rounded-full font-bold">
-                          {totalTicketSeats} Kursi/Tiket Total
-                        </span>
+                        <div className="flex flex-col gap-1 items-center">
+                          <span className="inline-block font-mono text-[10px] bg-amber-500/20 text-amber-300 border border-amber-500/30 px-2.5 py-0.5 rounded-full font-bold">
+                            {totalAllocatedTickets} Tiket Total ({totalSeatedCapacity} Duduk, {totalStandingCapacity} Berdiri)
+                          </span>
+                          {totalSeatedCapacity > 0 && (
+                            <span className="inline-block font-mono text-[9px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full font-semibold">
+                              Denah: {seatRows * seatCols} Kursi ({seatRows} Baris × {seatCols} Kolom)
+                            </span>
+                          )}
+                        </div>
                       </div>
 
                       <div className="relative z-10 w-full py-1 px-2 rounded-lg bg-black/80 backdrop-blur-md text-center text-[10px] text-neutral-300 border border-white/10 flex items-center justify-between">
                         <span>📍 Pintu Masuk / FOH Control</span>
-                        <span className="font-mono">{seatRows} Baris × {seatCols} Kolom</span>
+                        <span className="font-mono">{seatRows} Baris × {seatCols} Kolom ({seatRows * seatCols} Kursi)</span>
                       </div>
                     </div>
 
@@ -2303,7 +2905,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                           <span>Keterangan & Legenda Denah Otomatis</span>
                         </h5>
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
-                          {totalTicketSeats} Total Kursi
+                          {totalAllocatedTickets} Total Tiket ({totalSeatedCapacity} Duduk · {totalStandingCapacity} Berdiri)
                         </span>
                       </div>
                       <p className="text-[11px] text-neutral-600 dark:text-neutral-400">
@@ -2311,14 +2913,15 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                       </p>
 
                       {ticketCategories.length === 0 ? (
-                        <div className="p-3.5 rounded-xl border border-dashed border-neutral-300 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900/40 text-center text-[11px] text-neutral-500">
+                        <div className="p-3.5 rounded-xl border border-dashed border-neutral-300 dark:border-[#381015] bg-neutral-50 dark:bg-[#200c10]/40 text-center text-[11px] text-neutral-500">
                           Belum ada kategori tiket. Tambahkan kategori tiket di sebelah kiri untuk melihat pemetaan zona dan kuota kursi otomatis.
                         </div>
                       ) : (
                         <div className="space-y-2 max-h-[220px] overflow-y-auto pr-1">
                           {ticketCategories.map((tc, idx) => {
                             const color = CATEGORY_COLORS[idx % CATEGORY_COLORS.length];
-                            const pct = totalTicketSeats > 0 ? Math.round((tc.capacity / totalTicketSeats) * 100) : 0;
+                            const pct = totalAllocatedTickets > 0 ? Math.round((tc.capacity / totalAllocatedTickets) * 100) : 0;
+                            const isSeated = isSeatedCategory(tc);
                             return (
                               <div
                                 key={idx}
@@ -2330,9 +2933,18 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                                     <p className="font-bold text-[#2c1710] dark:text-[#fff8eb] truncate">
                                       {tc.name}
                                     </p>
-                                    <p className="text-[10px] text-neutral-500 truncate">
-                                      {tc.posture === 'DUDUK' ? '💺 Duduk Bernomor' : '🧍 Festival Berdiri'} ·{' '}
-                                      <span className="font-semibold text-neutral-700 dark:text-neutral-300">
+                                    <p className="text-[10px] text-neutral-500 truncate flex items-center gap-1">
+                                      {isSeated ? (
+                                        <span className="inline-flex items-center gap-0.5 text-amber-700 dark:text-amber-300 font-bold">
+                                          💺 Duduk Bernomor
+                                        </span>
+                                      ) : (
+                                        <span className="inline-flex items-center gap-0.5 text-emerald-700 dark:text-emerald-300 font-bold">
+                                          🧍 Festival Berdiri
+                                        </span>
+                                      )}
+                                      <span>·</span>
+                                      <span className="font-semibold text-neutral-700 dark:text-neutral-300 truncate">
                                         {tc.whatsIncluded || tc.perks || 'Akses Acara'}
                                       </span>
                                     </p>
@@ -2341,7 +2953,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
 
                                 <div className="text-right shrink-0">
                                   <p className="font-black text-amber-700 dark:text-amber-400">
-                                    {tc.capacity} Kursi ({pct}%)
+                                    {tc.capacity} {isSeated ? 'Kursi' : 'Pax'} ({pct}%)
                                   </p>
                                   <p className="text-[10px] font-bold text-neutral-600 dark:text-neutral-400">
                                     Rp {Number(tc.price).toLocaleString('id-ID')}
@@ -2412,7 +3024,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                             next[idx].name = e.target.value;
                             setSchedules(next);
                           }}
-                          className="w-full font-bold text-xs text-[#2c1710] dark:text-[#fff8eb] bg-transparent border-b border-neutral-300 dark:border-neutral-700 pb-1 focus:outline-none focus:border-blue-500"
+                          className="w-full font-bold text-xs text-[#2c1710] dark:text-[#fff8eb] bg-transparent border-b border-neutral-300 dark:border-[#45141b] pb-1 focus:outline-none focus:border-blue-500"
                         />
                       </div>
                     </div>
@@ -2481,7 +3093,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                       className="px-3 py-1.5 rounded-xl bg-neutral-900 dark:bg-white text-amber-400 dark:text-neutral-900 font-bold hover:opacity-90 text-xs shadow-xs flex items-center gap-1.5"
                     >
                       <Plus className="h-3.5 w-3.5" />
-                      <span>{showAddCustomGate ? 'Tutup Form' : '+ Daftarkan Gate Baru'}</span>
+                      <span>{showAddCustomGate ? 'Tutup Form' : 'Daftarkan Gate Baru'}</span>
                     </button>
                     <button
                       type="button"
@@ -2491,6 +3103,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                         } else {
                           setGates(
                             availableGates.map((gt) => ({
+                              id: gt.id,
                               name: gt.name,
                               location: gt.location || 'Area Entrance Acara',
                               accessCode: gt.accessCode || `GATE-${(gt.name || '01').toUpperCase().replace(/\s+/g, '-')}`,
@@ -2620,7 +3233,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                     <button
                       type="button"
                       onClick={() => setShowAddCustomGate(false)}
-                      className="px-3 py-1.5 rounded-xl border border-neutral-300 dark:border-neutral-700 text-xs font-bold"
+                      className="px-3 py-1.5 rounded-xl border border-neutral-300 dark:border-[#45141b] text-xs font-bold"
                     >
                       Batal
                     </button>
@@ -2676,13 +3289,13 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                               Terpasang
                             </span>
                           ) : (
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-neutral-200 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400">
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-neutral-200 dark:bg-[#200c10] text-neutral-600 dark:text-neutral-400">
                               Tersedia
                             </span>
                           )}
                         </div>
 
-                        <div className="p-2.5 rounded-xl bg-neutral-100/80 dark:bg-neutral-900/60 border border-neutral-200 dark:border-neutral-800 text-[11px] space-y-1">
+                        <div className="p-2.5 rounded-xl bg-neutral-100/80 dark:bg-[#200c10]/60 border border-neutral-200 dark:border-[#381015] text-[11px] space-y-1">
                           <div className="flex items-center justify-between">
                             <span className="text-neutral-500">Kode Akses Scanner:</span>
                             <span className="font-mono font-bold text-amber-600 dark:text-amber-400">
@@ -2713,6 +3326,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                             setGates([
                               ...gates,
                               {
+                                id: gt.id,
                                 name: gt.name,
                                 location: gt.location || 'Area Entrance Acara',
                                 accessCode: gt.accessCode || `GATE-${(gt.name || '01').toUpperCase().replace(/\s+/g, '-')}`,
@@ -2751,47 +3365,59 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
           {/* STEP 6: MITRA VENDOR EKSKLUSIF TERKONFIRMASI (SELECTION ONLY) */}
           {currentStep === 6 && (
             <div className="space-y-6 animate-fadeIn">
-              <div className="rounded-2xl bg-emerald-500/10 border border-emerald-500/25 p-4 text-xs space-y-1">
+              <div className="rounded-2xl bg-amber-500/10 border border-amber-500/25 p-4 text-xs space-y-1">
                 <div className="flex items-center justify-between">
-                  <h4 className="font-black text-sm text-emerald-900 dark:text-emerald-300 flex items-center gap-2">
-                    <Store className="h-4 w-4 text-emerald-600" />
-                    <span>Alokasi Mitra Vendor Resmi Event (Terkonfirmasi)</span>
+                  <h4 className="font-black text-sm text-amber-900 dark:text-amber-300 flex items-center gap-2">
+                    <Store className="h-4 w-4 text-amber-600" />
+                    <span>Mitra Vendor & Tenant Booth ({confirmedVendors?.length || 0} Akun Vendor Terdaftar)</span>
                   </h4>
-                  <span className="font-black text-emerald-700 dark:text-emerald-400 bg-emerald-100 dark:bg-emerald-950/60 px-2.5 py-1 rounded-full border border-emerald-300 dark:border-emerald-800">
-                    🏪 {vendors.length} Booth Terpasang
+                  <span className="font-black text-amber-700 dark:text-amber-400 bg-amber-100 dark:bg-amber-950/60 px-2.5 py-1 rounded-full border border-amber-300 dark:border-amber-800">
+                    🏪 {vendors.length} Booth Dipilih
                   </span>
                 </div>
                 <p className="text-neutral-600 dark:text-neutral-300">
-                  <strong className="text-amber-700 dark:text-amber-400">⚡ Langkah ini bersifat opsional.</strong> Anda dapat melewati tahap ini dan mengatur mitra vendor kapan saja setelah event dibuat, selama event belum mulai. Vendor/booth tidak harus dikonfigurasi sebelum war tiket dibuka.
+                  Semua akun mitra vendor yang terdaftar di sistem platform RamaiKan dapat diajukan ke event ini. Saat Anda memilih vendor, status awalnya adalah <strong className="text-amber-700 dark:text-amber-400">⏳ Baru Request ke Vendor (Pending)</strong> hingga pihak vendor menyetujui undangan kemitraan di portal vendor mereka.
                 </p>
               </div>
 
-              {/* Confirmed Vendors List */}
+              {/* Confirmed / Registered Platform Vendors List */}
               {confirmedVendors && confirmedVendors.length > 0 ? (
                 <div className="space-y-3">
-                  <h5 className="font-bold text-xs text-emerald-900 dark:text-emerald-300">
-                    Mitra Vendor Terkonfirmasi di Sistem RamaiKan ({confirmedVendors.length} Mitra)
+                  <h5 className="font-bold text-xs text-[#2c1710] dark:text-[#fff8eb]">
+                    Daftar Akun Mitra Vendor Terdaftar di Sistem RamaiKan ({confirmedVendors.length} Mitra)
                   </h5>
                   <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                     {confirmedVendors.map((cv) => {
-                      const isAdded = vendors.some((v) => v.name.toLowerCase() === cv.name.toLowerCase());
+                      const selectedVendor = vendors.find(
+                        (v) => (v.vendorId && cv.id ? v.vendorId === cv.id : v.name.toLowerCase() === cv.name.toLowerCase())
+                      );
+                      const isAdded = !!selectedVendor;
+                      const vendorStatus = selectedVendor ? (selectedVendor.status || 'PENDING') : cv.status;
+
                       return (
                         <div
                           key={cv.id}
-                          className={`p-4 rounded-2xl border transition shadow-xs flex flex-col justify-between gap-3 ${isAdded
-                              ? 'border-emerald-500 bg-emerald-50/40 dark:bg-emerald-950/20 ring-1 ring-emerald-500/30'
-                              : 'border-[#ebdcc4] dark:border-[#381015] bg-white dark:bg-[#1a0a0d] hover:border-emerald-400/50'
-                            }`}
+                          className={`p-4 rounded-2xl border transition shadow-xs flex flex-col justify-between gap-3 ${
+                            isAdded
+                              ? 'border-amber-500 bg-amber-50/40 dark:bg-amber-950/20 ring-1 ring-amber-500/30'
+                              : 'border-[#ebdcc4] dark:border-[#381015] bg-white dark:bg-[#1a0a0d] hover:border-amber-400/50'
+                          }`}
                         >
                           <div className="space-y-1.5">
                             <div className="flex items-center justify-between">
                               <span className="text-lg">🏪</span>
                               {isAdded ? (
-                                <span className="text-[10px] font-bold text-emerald-600 px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950">
-                                  Terpasang
-                                </span>
+                                vendorStatus === 'APPROVED' ? (
+                                  <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/80 border border-emerald-300 dark:border-emerald-800">
+                                    ✅ Disetujui Vendor
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] font-bold text-amber-700 dark:text-amber-400 px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/80 border border-amber-300 dark:border-amber-800">
+                                    ⏳ Baru Request
+                                  </span>
+                                )
                               ) : (
-                                <span className="text-[10px] font-bold text-neutral-500 px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800">
+                                <span className="text-[10px] font-bold text-neutral-500 px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-[#200c10]">
                                   Tersedia
                                 </span>
                               )}
@@ -2808,33 +3434,37 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                             type="button"
                             onClick={() => {
                               if (isAdded) {
-                                setVendors(vendors.filter((v) => v.name.toLowerCase() !== cv.name.toLowerCase()));
+                                setVendors(vendors.filter((v) => (v.vendorId && cv.id ? v.vendorId !== cv.id : v.name.toLowerCase() !== cv.name.toLowerCase())));
                               } else {
                                 setVendors([
                                   ...vendors,
                                   {
+                                    id: cv.id,
+                                    vendorId: cv.vendorId || cv.id,
                                     name: cv.name,
                                     category: cv.category || 'Tenant Booth',
                                     picName: cv.picName || 'PIC Vendor',
                                     picPhone: cv.picPhone || '628123456789',
+                                    status: cv.status === 'APPROVED' ? 'APPROVED' : 'PENDING',
                                   },
                                 ]);
                               }
                             }}
-                            className={`w-full py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1 ${isAdded
+                            className={`w-full py-2 px-3 rounded-xl text-xs font-bold transition flex items-center justify-center gap-1.5 ${
+                              isAdded
                                 ? 'bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/30'
-                                : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
-                              }`}
+                                : 'bg-amber-600 hover:bg-amber-700 text-white shadow-xs'
+                            }`}
                           >
                             {isAdded ? (
                               <>
                                 <X className="h-3.5 w-3.5" />
-                                <span>Lepas Booth</span>
+                                <span>Batalkan Request / Lepas</span>
                               </>
                             ) : (
                               <>
                                 <Plus className="h-3.5 w-3.5" />
-                                <span>+ Pasang Booth</span>
+                                <span>+ Ajukan Request Mitra Vendor</span>
                               </>
                             )}
                           </button>
@@ -2844,14 +3474,14 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                   </div>
                 </div>
               ) : (
-                <div className="p-8 rounded-2xl border-2 border-dashed border-neutral-300 dark:border-neutral-800 bg-white/60 dark:bg-[#1a0a0d]/60 text-center space-y-3">
+                <div className="p-8 rounded-2xl border-2 border-dashed border-neutral-300 dark:border-[#381015] bg-white/60 dark:bg-[#1a0a0d]/60 text-center space-y-3">
                   <Store className="h-8 w-8 text-neutral-400 mx-auto" />
                   <div>
                     <p className="text-xs font-bold text-[#2c1710] dark:text-[#fff8eb]">
-                      Belum ada mitra vendor terkonfirmasi di sistem
+                      Belum ada mitra vendor terdaftar di sistem platform
                     </p>
                     <p className="text-[11px] text-neutral-500 mt-0.5 max-w-md mx-auto">
-                      Mitra vendor dapat mendaftar melalui portal vendor atau undangan resmi penyelenggara. Setelah disetujui, mitra vendor akan otomatis muncul di daftar ini untuk dipilih.
+                      Semua akun vendor yang mendaftar di portal vendor RamaiKan akan otomatis muncul di sini sebagai mitra yang siap diajak bekerja sama.
                     </p>
                   </div>
                 </div>
@@ -2861,7 +3491,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
               {vendors.length > 0 && (
                 <div className="space-y-3 pt-2 border-t border-[#ebdcc4] dark:border-[#381015]">
                   <h5 className="font-bold text-xs text-[#2c1710] dark:text-[#fff8eb] flex items-center justify-between">
-                    <span>Daftar Booth Terpasang ({vendors.length} Vendor)</span>
+                    <span>Daftar Booth Diajukan / Terpasang ({vendors.length} Vendor)</span>
                   </h5>
                   <div className="grid gap-3">
                     {vendors.map((vn, idx) => (
@@ -2870,15 +3500,26 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                         className="rounded-2xl border border-[#ebdcc4] dark:border-[#381015] bg-white dark:bg-[#1a0a0d] p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 shadow-xs"
                       >
                         <div className="flex items-center gap-3">
-                          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-bold text-base">
+                          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/20 text-amber-700 dark:text-amber-300 font-bold text-base">
                             🏪
                           </div>
                           <div>
-                            <h5 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
-                              {vn.name}
-                            </h5>
-                            <p className="text-xs text-neutral-500">
-                              Kategori: <span className="font-semibold text-emerald-600">{vn.category}</span> · PIC: {vn.picName} ({vn.picPhone})
+                            <div className="flex items-center gap-2">
+                              <h5 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">
+                                {vn.name}
+                              </h5>
+                              {vn.status === 'APPROVED' ? (
+                                <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-950/80 px-2 py-0.5 rounded-full border border-emerald-300 dark:border-emerald-800">
+                                  ✅ Disetujui Vendor
+                                </span>
+                              ) : (
+                                <span className="text-[10px] font-bold text-amber-700 dark:text-amber-400 bg-amber-100 dark:bg-amber-950/80 px-2 py-0.5 rounded-full border border-amber-300 dark:border-amber-800">
+                                  ⏳ Status: Baru Request ke Vendor (Pending)
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-xs text-neutral-500 mt-0.5">
+                              Kategori: <span className="font-semibold text-amber-600">{vn.category}</span> · PIC: {vn.picName} ({vn.picPhone})
                             </p>
                           </div>
                         </div>
@@ -2886,7 +3527,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                         <div className="flex items-center gap-2">
                           {vn.picPhone && (
                             <a
-                              href={`https://wa.me/${vn.picPhone.replace(/\D/g, '')}?text=Halo%20${encodeURIComponent(vn.picName)}%2C%20kami%20dari%20tim%20penyelenggara%20event%20${encodeURIComponent(title || 'RamaiKan')}%20mengonfirmasi%20kehadiran%20booth%20Anda.`}
+                              href={`https://wa.me/${vn.picPhone.replace(/\D/g, '')}?text=Halo%20${encodeURIComponent(vn.picName)}%2C%20kami%20dari%20tim%20penyelenggara%20event%20${encodeURIComponent(title || 'RamaiKan')}%20mengajukan%20undangan%20kemitraan%20booth%20untuk%20Anda.`}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 shadow-xs"
@@ -2898,8 +3539,8 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                           <button
                             type="button"
                             onClick={() => setVendors(vendors.filter((_, i) => i !== idx))}
-                            className="text-red-500 hover:text-red-700 p-2 rounded-xl hover:bg-red-50 dark:hover:bg-red-950/40"
-                            title="Lepas Vendor"
+                            className="text-red-500 hover:text-red-700 p-2 rounded-xl hover:bg-red-50 dark:hover:bg-red-950/40 transition"
+                            title="Batalkan Request Vendor"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
@@ -2929,7 +3570,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                   </p>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2 pt-1">
                     {unmetPublicationRequirements.map((item, i) => (
-                      <div key={i} className="flex items-center gap-2 p-2.5 rounded-xl bg-white/80 dark:bg-black/40 border border-red-500/20 text-xs text-red-700 dark:text-red-400">
+                      <div key={i} className="flex items-center gap-2 p-2.5 rounded-xl bg-white/80 dark:bg-[#200c10] border border-red-500/20 text-xs text-red-700 dark:text-red-400">
                         <span className="text-red-500 font-bold shrink-0">❌</span>
                         <span>{item}</span>
                       </div>
@@ -3031,7 +3672,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
               <button
                 type="button"
                 onClick={() => setCurrentStep((prev) => prev - 1)}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-neutral-300 dark:border-neutral-700 text-xs font-bold text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition cursor-pointer"
+                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-neutral-300 dark:border-[#45141b] text-xs font-bold text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-[#200c10] transition cursor-pointer"
               >
                 <ChevronLeft className="h-4 w-4" />
                 <span>Kembali</span>
@@ -3057,7 +3698,10 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                 type="button"
                 onClick={() => {
                   if (currentStep === 3 && isCapacityExceeded) {
-                    alert(`Kapasitas kuota tiket (${totalAllocatedTickets.toLocaleString('id-ID')} pax) melebihi kapasitas venue (${venueCapacity.toLocaleString('id-ID')} pax)! Kurangi kuota tiket terlebih dahulu.`);
+                    const capReason = isPlanCapped
+                      ? `paket langganan (${maxPaxEntitlement?.toLocaleString('id-ID')} pax)`
+                      : `kapasitas venue (${venueCapacity.toLocaleString('id-ID')} pax)`;
+                    alert(`Kapasitas alokasi tiket (${totalAllocatedTickets.toLocaleString('id-ID')} pax) melebihi ${capReason}! Kurangi kuota tiket terlebih dahulu agar tidak melebihi ${effectiveMaxPax.toLocaleString('id-ID')} pax.`);
                     return;
                   }
                   setCurrentStep((prev) => prev + 1);
@@ -3065,11 +3709,17 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                 disabled={currentStep === 3 && isCapacityExceeded}
                 className={`flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs font-black transition shadow-sm ${
                   currentStep === 3 && isCapacityExceeded
-                    ? 'bg-neutral-300 text-neutral-500 cursor-not-allowed dark:bg-neutral-800 dark:text-neutral-500'
+                    ? 'bg-red-500/20 text-red-700 border border-red-500/40 cursor-not-allowed dark:bg-red-950/40 dark:text-red-400'
                     : 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 hover:opacity-90 cursor-pointer'
                 }`}
+                title={currentStep === 3 && isCapacityExceeded ? `Total alokasi tiket (${totalAllocatedTickets}) melebihi batas (${effectiveMaxPax} pax)` : undefined}
               >
-                <span>Lanjut: {STEPS.find((s) => s.id === currentStep + 1)?.title}</span>
+                <span>
+                  {currentStep === 3 && isCapacityExceeded
+                    ? `⚠️ Tiket Melebihi Batas (${totalAllocatedTickets}/${effectiveMaxPax})`
+                    : `Lanjut: ${STEPS.find((s) => s.id === currentStep + 1)?.title}`
+                  }
+                </span>
                 <ChevronRight className="h-4 w-4" />
               </button>
             ) : (
@@ -3084,7 +3734,7 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                   title="Terbitkan langsung ke publik tanpa verifikasi admin (Badge Belum Terverifikasi)"
                   className={`flex items-center gap-1.5 px-4 py-2.5 rounded-xl text-xs font-black transition shadow-sm ${canPublish
                       ? 'bg-amber-600 hover:bg-amber-700 text-white cursor-pointer'
-                      : 'bg-neutral-300 text-neutral-500 dark:bg-neutral-800 dark:text-neutral-500 cursor-not-allowed'
+                      : 'bg-neutral-300 text-neutral-500 dark:bg-[#200c10] dark:text-neutral-500 cursor-not-allowed'
                     }`}
                 >
                   <Zap className="h-4 w-4" />
@@ -3097,11 +3747,12 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                     setPublishActionType('REQUEST_REVIEW');
                     setShowPublishConfirm(true);
                   }}
-                  disabled={isSubmitting || !canPublish}
+                  disabled={isSubmitting || !title.trim() || !venueId}
                   title="Ajukan ke Superadmin untuk verifikasi resmi"
-                  className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-black transition shadow-lg ${canPublish
+                  className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs font-black transition shadow-lg ${
+                    title.trim() && venueId
                       ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white hover:from-red-700 hover:to-rose-700 shadow-red-500/30 cursor-pointer'
-                      : 'bg-neutral-300 text-neutral-500 dark:bg-neutral-800 dark:text-neutral-500 cursor-not-allowed shadow-none'
+                      : 'bg-neutral-300 text-neutral-500 dark:bg-[#200c10] dark:text-neutral-500 cursor-not-allowed shadow-none'
                     }`}
                 >
                   <Rocket className="h-4 w-4" />

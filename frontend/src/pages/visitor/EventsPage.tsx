@@ -12,12 +12,23 @@ import {
 
 const CATEGORIES = [
   { id: 'ALL', label: 'Semua Acara', icon: Sparkles },
-  { id: 'MUSIC', label: 'Konser & Musik', icon: Music, keyword: 'musik|concert|festival|band' },
-  { id: 'CULINARY', label: 'Kuliner & F&B', icon: UtensilsCrossed, keyword: 'kuliner|food|bazaar' },
-  { id: 'WORKSHOP', label: 'Workshop & Seminar', icon: BookOpen, keyword: 'workshop|seminar|talkshow' },
-  { id: 'EXHIBITION', label: 'Pameran & Ekspo', icon: Palette, keyword: 'pameran|art|expo' },
-  { id: 'SPORTS', label: 'Olahraga & Turnamen', icon: Trophy, keyword: 'sport|lari|turnamen' },
+  { id: 'CONCERT', label: 'Konser & Musik', icon: Music },
+  { id: 'CULINARY', label: 'Kuliner & F&B', icon: UtensilsCrossed },
+  { id: 'WORKSHOP', label: 'Workshop & Seminar', icon: BookOpen },
+  { id: 'EXHIBITION', label: 'Pameran & Ekspo', icon: Palette },
+  { id: 'SPORTS', label: 'Olahraga & Turnamen', icon: Trophy },
 ];
+
+export const normalizeCategory = (cat?: string): string => {
+  if (!cat) return 'CONCERT';
+  const c = cat.toUpperCase();
+  if (c === 'MUSIC' || c === 'CONCERT' || c.includes('MUSIK') || c.includes('KONSER')) return 'CONCERT';
+  if (c === 'CULINARY' || c.includes('KULINER') || c.includes('FOOD') || c.includes('F&B')) return 'CULINARY';
+  if (c === 'WORKSHOP' || c.includes('SEMINAR') || c.includes('TRAINING')) return 'WORKSHOP';
+  if (c === 'EXHIBITION' || c.includes('PAMERAN') || c.includes('EXPO')) return 'EXHIBITION';
+  if (c === 'SPORTS' || c.includes('OLAHRAGA') || c.includes('SPORT')) return 'SPORTS';
+  return c;
+};
 
 const formatDate = (iso: string) =>
   new Date(iso).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -87,14 +98,10 @@ export const EventsPage = () => {
         }
       }
 
-      // 2. Category Tab Filter
+      // 2. Category Tab Filter (Exact matching, no keyword collision)
       if (selectedCategory !== 'ALL') {
-        const catObj = CATEGORIES.find((c) => c.id === selectedCategory);
-        if (catObj?.keyword) {
-          const regex = new RegExp(catObj.keyword, 'i');
-          const isCatMatch = regex.test(ev.title) || (ev.description && regex.test(ev.description));
-          if (!isCatMatch) return false;
-        }
+        const evCat = normalizeCategory(ev.category);
+        if (evCat !== selectedCategory) return false;
       }
 
       // 3. Date Range / Specific Date Filter
@@ -379,13 +386,15 @@ export const EventsPage = () => {
                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
 
                 {/* Status & Badge */}
-                <div className="absolute top-2.5 left-2.5 flex items-center space-x-1">
-                  <span className={`rounded-full bg-red-600/90 backdrop-blur-md ${is2x ? 'px-1.5 py-0.5 text-[8px]' : 'px-2.5 py-1 text-[10px]'} font-black uppercase tracking-wider text-white shadow-xs truncate`}>
-                    {is2x ? 'Festival' : 'Konser Musik & Festival'}
+                <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1 z-10">
+                  <span className={`rounded-full backdrop-blur-md ${is2x ? 'px-1.5 py-0.5 text-[8px]' : 'px-2 py-0.5 text-[9px]'} font-black text-white border shadow-xs flex items-center gap-0.5 shrink-0 truncate max-w-[65%] ${
+                    event.isVerified
+                      ? 'bg-emerald-600/90 border-emerald-300/40'
+                      : 'bg-amber-500/90 border-amber-300/40'
+                  }`}>
+                    <span>{event.isVerified ? '🛡️ Terverifikasi' : '⚡ Belum Verifikasi'}</span>
                   </span>
-                </div>
 
-                <div className="absolute top-2.5 right-2.5 flex items-center space-x-1.5 z-10">
                   <button
                     type="button"
                     onClick={(e) => {
@@ -394,20 +403,16 @@ export const EventsPage = () => {
                       toggleFavorite(event.id, isAuthenticated);
                     }}
                     title={isFavorited(event.id) ? 'Hapus dari Wishlist / Favorit' : 'Simpan ke Wishlist / Favorit'}
-                    className={`flex items-center justify-center rounded-full backdrop-blur-md shadow-md transition-all duration-200 ${
-                      is2x ? 'h-6 w-6' : 'h-8 w-8'
+                    className={`flex items-center justify-center shrink-0 rounded-full backdrop-blur-md shadow-md transition-all duration-200 ${
+                      is2x ? 'h-6 w-6' : 'h-7 w-7 sm:h-8 sm:w-8'
                     } ${
                       isFavorited(event.id)
                         ? 'bg-rose-600 text-white scale-105 shadow-rose-600/40'
                         : 'bg-black/45 text-white hover:bg-rose-600 hover:text-white'
                     }`}
                   >
-                    <Heart className={`${is2x ? 'h-3 w-3' : 'h-4 w-4'} ${isFavorited(event.id) ? 'fill-white' : ''}`} />
+                    <Heart className={`${is2x ? 'h-3 w-3' : 'h-3.5 w-3.5 sm:h-4 sm:w-4'} ${isFavorited(event.id) ? 'fill-white' : ''}`} />
                   </button>
-
-                  <span className={`rounded-full bg-black/45 backdrop-blur-md ${is2x ? 'px-1.5 py-0.5 text-[8px]' : 'px-2.5 py-1 text-[10px]'} font-black uppercase tracking-wider text-white border border-white/20 truncate`}>
-                    {event.status}
-                  </span>
                 </div>
 
                 <div className="absolute bottom-2.5 left-2.5 right-2.5 text-white">
@@ -450,14 +455,14 @@ export const EventsPage = () => {
                 <div className="pt-2 sm:pt-3 border-t border-[#f0e4cf] dark:border-[#381015]/80 flex items-center justify-between gap-1">
                   {!is2x ? (
                     <div>
-                      <span className="text-[10px] font-bold text-[#a88d7b] block">Kategori Tiket</span>
+                      <span className="text-[10px] font-bold text-[#a88d7b] block">Kategori Acara</span>
                       <span className="text-xs font-black text-red-600 dark:text-amber-400 truncate block">
-                        VIP Skybox & Seated / Standing
+                        {CATEGORIES.find((c) => c.id === normalizeCategory(event.category))?.label || 'Konser & Musik'}
                       </span>
                     </div>
                   ) : (
                     <span className="text-[9px] font-black text-red-600 dark:text-amber-400 truncate">
-                      Tiket Resmi
+                      {CATEGORIES.find((c) => c.id === normalizeCategory(event.category))?.label || 'Tiket Resmi'}
                     </span>
                   )}
 

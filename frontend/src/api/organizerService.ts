@@ -132,12 +132,22 @@ export const organizerService = {
 
   // Gate & Vendor Registration & Listing
   registerGate: async (payload: RegisterGatePayload) => {
-    const response = await apiClient.post<ApiResponse<{ id: string; name: string }>>('/organizer/gates', payload);
+    const response = await apiClient.post<ApiResponse<any>>('/organizer/gates', payload);
+    return response.data.data;
+  },
+
+  updateGate: async (gateId: string, payload: any) => {
+    const response = await apiClient.patch<ApiResponse<any>>(`/organizer/gates/${gateId}`, payload);
     return response.data.data;
   },
 
   listEventGates: async (eventId: string) => {
     const response = await apiClient.get<ApiResponse<Array<{ id: string; name: string; status: string }>>>(`/organizer/events/${eventId}/gates`);
+    return response.data.data;
+  },
+
+  listAllOrganizerGates: async () => {
+    const response = await apiClient.get<ApiResponse<Array<any>>>('/organizer/gates');
     return response.data.data;
   },
 
@@ -152,8 +162,13 @@ export const organizerService = {
   },
 
   listOrganizerVendors: async () => {
-    const response = await apiClient.get<ApiResponse<Array<{ id: string; name: string; status: string }>>>('/organizer/vendors');
+    const response = await apiClient.get<ApiResponse<Array<{ id: string; name: string; status: string; type?: string; phone?: string; email?: string; owner?: any }>>>('/organizer/vendors');
     return response.data.data;
+  },
+
+  deleteOrganizerVendor: async (vendorId: string) => {
+    const response = await apiClient.delete<ApiResponse<any>>(`/organizer/vendors/${vendorId}`);
+    return response.data;
   },
 
   // Ticket Categories

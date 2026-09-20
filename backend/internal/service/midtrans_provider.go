@@ -42,10 +42,15 @@ type MidtransTransactionDetails struct {
 	GrossAmount int64  `json:"gross_amount"`
 }
 
+type MidtransCallbacks struct {
+	Finish string `json:"finish,omitempty"`
+}
+
 type MidtransSnapRequest struct {
 	TransactionDetails MidtransTransactionDetails `json:"transaction_details"`
 	CustomerDetails    *MidtransCustomerDetails    `json:"customer_details,omitempty"`
 	ItemDetails        []MidtransSnapItem          `json:"item_details,omitempty"`
+	Callbacks          *MidtransCallbacks          `json:"callbacks,omitempty"`
 }
 
 type MidtransSnapResponse struct {
@@ -71,6 +76,7 @@ type MidtransNotificationPayload struct {
 
 type PaymentProvider interface {
 	CreateSnapTransaction(req *MidtransSnapRequest) (*MidtransSnapResponse, error)
+	GetTransactionStatus(orderID string) (*MidtransNotificationPayload, error)
 	VerifySignature(orderID, statusCode, grossAmount, signatureKey string) bool
 	MapStatus(transactionStatus, fraudStatus string) string
 	MapPaymentMethod(paymentType string) string
@@ -199,3 +205,48 @@ func (p *midtransProvider) MapPaymentMethod(paymentType string) string {
 		return model.PaymentMethodVirtualAccount
 	}
 }
+
+// GetTransactionStatus fetches real-time transaction status from Midtrans API.
+func (p *midtransProvider) GetTransactionStatus(orderID string) (*MidtransNotificationPayload, error) {
+	if p.serverKey == "" {
+		return nil, errors.New("midtrans server key is not configured")
+	}
+
+	baseURL := "https://api.sandbox.midtrans.com/v2"
+	if p.isProduction {
+		baseURL = "https://api.midtrans.com/v2"
+	}
+
+	statusURL := fmt.Sprintf("%s/%s/status", baseURL, orderID)
+	httpReq, err := http.NewRequest(http.MethodGet, statusURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create http request for midtrans status: %w", err)
+	}
+
+	authHeader := "Basic " + base64.StdEncoding.EncodeToString([]byte(p.serverKey+":"))
+	httpReq.Header.Set("Authorization", authHeader)
+	httpReq.Header.Set("Accept", "application/json")
+
+	resp, err := p.httpClient.Do(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("midtrans status request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	respBody, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read midtrans status response: %w", err)
+	}
+
+	var payload MidtransNotificationPayload
+	if err := json.Unmarshal(respBody, &payload); err != nil {
+		return nil, fmt.Errorf("failed to parse midtrans status response: %w", err)
+	}
+
+	if payload.StatusCode == "404" {
+		return nil, fmt.Errorf("transaction not found on midtrans for order %s", orderID)
+	}
+
+	return &payload, nil
+}
+

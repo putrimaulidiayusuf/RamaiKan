@@ -16,6 +16,15 @@ export const userService = {
     return response.data.data;
   },
 
+  // Verify password before unlocking settings page (for Visitor)
+  verifyPassword: async (password: string): Promise<{ unlocked: boolean; message: string }> => {
+    const response = await apiClient.post<ApiResponse<{ unlocked: boolean; message: string }>>(
+      '/users/verify-password',
+      { password }
+    );
+    return response.data.data;
+  },
+
   // Fetch current user settings along with linked Organizer/Vendor details
   getSettings: async (): Promise<UserSettings> => {
     const response = await apiClient.get<ApiResponse<UserSettings>>('/users/settings');

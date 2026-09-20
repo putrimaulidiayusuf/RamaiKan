@@ -86,6 +86,7 @@ export const useCreatePayout = () => {
   return useMutation({
     mutationFn: (payload: CreatePayoutFormValues) => organizerService.createEventPayout(payload),
     onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['organizer-payouts'] });
       queryClient.invalidateQueries({ queryKey: ['organizer-events'] });
       queryClient.invalidateQueries({ queryKey: ['event-sales'] });
     },
@@ -103,6 +104,27 @@ export const useCreateVenue = () => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (payload: CreateVenueFormValues) => organizerService.createVenue(payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['organizer-venues'] });
+    },
+  });
+};
+
+export const useUpdateVenue = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: Partial<CreateVenueFormValues> }) =>
+      organizerService.updateVenue(id, payload),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['organizer-venues'] });
+    },
+  });
+};
+
+export const useDeleteVenue = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => organizerService.deleteVenue(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['organizer-venues'] });
     },
@@ -146,6 +168,12 @@ export const useEventGates = (eventId: string) =>
     enabled: !!eventId,
   });
 
+export const useOrganizerGates = () =>
+  useQuery({
+    queryKey: ['organizer-gates-all'],
+    queryFn: () => organizerService.listAllOrganizerGates(),
+  });
+
 export const useRegisterGate = () => {
   const queryClient = useQueryClient();
   return useMutation({
@@ -182,6 +210,18 @@ export const useRegisterVendor = () => {
     mutationFn: (payload: RegisterVendorPayload) => organizerService.registerVendor(payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['organizer-vendors'] });
+      queryClient.invalidateQueries({ queryKey: ['organizer', 'vendor-directory'] });
+    },
+  });
+};
+
+export const useDeleteOrganizerVendor = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (vendorId: string) => organizerService.deleteOrganizerVendor(vendorId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['organizer-vendors'] });
+      queryClient.invalidateQueries({ queryKey: ['organizer', 'vendor-directory'] });
     },
   });
 };

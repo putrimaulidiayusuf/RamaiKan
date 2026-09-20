@@ -1,14 +1,29 @@
-import 'dart:ui';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'dart:io' show Platform;
 
 /// Application-wide constants for the Cashier POS app.
 class AppConstants {
   AppConstants._();
 
   // ── API ──────────────────────────────────────────────────────────────────
-  static const String baseUrl = 'http://10.0.2.2:8080/api/v1'; // Android emulator
-  // Use 'http://localhost:8080/api/v1' for iOS simulator / web debug
+  static String get baseUrl {
+    if (kIsWeb) {
+      return 'http://127.0.0.1:8080/api/v1';
+    }
+    try {
+      if (Platform.isAndroid) {
+        return 'http://10.0.2.2:8080/api/v1';
+      }
+    } catch (_) {}
+    return 'http://127.0.0.1:8080/api/v1';
+  }
 
-  static const Duration requestTimeout = Duration(seconds: 15);
+  static const Duration requestTimeout = Duration(seconds: 30);
+
+  // ── Chatbot & Customer Service WhatsApp ──────────────────────────────────
+  static const String whatsAppCSNumber = ''; // Masukkan nomor WA CS (contoh: '6281234567890')
+  static const String geminiApiKey = '';     // Masukkan API Key Gemini jika ingin panggil langsung dari mobile
 
   // ── Chatbot & Customer Service WhatsApp ──────────────────────────────────
   static const String whatsAppCSNumber = ''; // Masukkan nomor WA CS (contoh: '6281234567890')

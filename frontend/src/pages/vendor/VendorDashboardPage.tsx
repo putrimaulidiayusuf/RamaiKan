@@ -30,11 +30,15 @@ import {
   useCreateVendorCashier,
   useDeleteVendorCashier,
   useResetCashierCode,
+  useAssignCashierToBooth,
+  useUnassignCashier,
 } from '../../hooks/useVendor';
 import type { Booth } from '../../types/vendor';
 import { ConfirmActionModal } from '../../components/common/ConfirmActionModal';
 import { Pagination } from '../../components/common/Pagination';
+import UsageDashboardCard from '../../components/subscription/UsageDashboardCard';
 import { formatCurrency } from '../../utils';
+import { getApiErrorMessage } from '../../api/client';
 import {
   Store, QrCode, RefreshCw, CheckCircle2,
   X, Loader2, RotateCcw, ChevronLeft,
@@ -42,9 +46,10 @@ import {
   Check, XCircle, ShieldCheck, Menu,
   Sparkles, Sun, Moon, LogOut, Shield, Plus, Trash2, Phone,
   Package, Search, Edit3, SlidersHorizontal, KeyRound,
-  AlertTriangle, Layers, Eye, Info, Clock, Building2, Upload, Mail, LayoutGrid,
-  Settings,
+  AlertTriangle, AlertCircle, Layers, Eye, Info, Clock, Building2, Upload, Mail, LayoutGrid,
+  Settings, FileSpreadsheet,
 } from 'lucide-react';
+import { exportCashierHistoryToExcel } from '../../utils/excelExportHelper';
 import type {
   BoothTransaction,
   Product,
@@ -84,6 +89,7 @@ export const VendorDashboardPage = () => {
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
   );
   const [eventsSubTab, setEventsSubTab] = useState<'available' | 'applications' | 'invitations'>('available');
+  const [posSubTab, setPosSubTab] = useState<'cashiers' | 'my_gates' | 'connected_gates'>('cashiers');
 
   // Backwards-compatible redirects for sub-tabs
   useEffect(() => {
@@ -92,6 +98,12 @@ export const VendorDashboardPage = () => {
       next.set('tab', 'events');
       setSearchParams(next, { replace: true });
       setEventsSubTab('invitations');
+    }
+    if (rawTab === 'gates') {
+      const next = new URLSearchParams(searchParams);
+      next.set('tab', 'cashiers');
+      setSearchParams(next, { replace: true });
+      setPosSubTab('my_gates');
     }
   }, [rawTab, searchParams, setSearchParams]);
 
@@ -127,11 +139,22 @@ export const VendorDashboardPage = () => {
   const [cashierFormName, setCashierFormName] = useState('');
   const [cashierFormEmail, setCashierFormEmail] = useState('');
   const [cashierFormPhone, setCashierFormPhone] = useState('');
+  const [cashierFormError, setCashierFormError] = useState<string | null>(null);
   const [selectedCashierQR, setSelectedCashierQR] = useState<{ loginCode: string; cashierCode: string; name: string; email: string } | null>(null);
   const [revealedCodes, setRevealedCodes] = useState<Record<string, string>>({}); // cashierId -> plain loginCode
   const createCashierMutation = useCreateVendorCashier();
   const deleteCashierMutation = useDeleteVendorCashier();
   const resetCodeMutation = useResetCashierCode();
+  const assignCashierMutation = useAssignCashierToBooth();
+  const unassignCashierMutation = useUnassignCashier();
+
+  const handleOpenCreateCashier = () => {
+    setCashierFormName('');
+    setCashierFormEmail('');
+    setCashierFormPhone('');
+    setCashierFormError(null);
+    setShowCreateCashierModal(true);
+  };
 
   // Booth Selection & Product Distribution Filter State
   const [selectedBoothFilter, setSelectedBoothFilter] = useState<string>('ALL');
@@ -189,19 +212,22 @@ export const VendorDashboardPage = () => {
         onSuccess: () => {
           setApplyModalEvent(null);
           setApplyNotes('');
+          alert('Pengajuan tenant vendor berhasil dikirim ke Penyelenggara Event!');
+          setEventsSubTab('applications');
+        },
+        onError: (err: any) => {
+          alert(err?.response?.data?.error?.message || err?.response?.data?.message || err?.message || 'Gagal mengirim pengajuan vendor');
         },
       }
     );
   };
 
   // Gate Management State
-  const [gateSubTab, setGateSubTab] = useState<'my_gates' | 'connected_gates'>('my_gates');
   const [showCreateGateModal, setShowCreateGateModal] = useState(false);
   const [selectedGateForQR, setSelectedGateForQR] = useState<any | null>(null);
   const [gateToDelete, setGateToDelete] = useState<any | null>(null);
 
   const [gateFormName, setGateFormName] = useState('');
-  const [gateFormEventId, setGateFormEventId] = useState('');
   const [gateFormLocation, setGateFormLocation] = useState('');
   const [gateFormAccessCode, setGateFormAccessCode] = useState('');
   const [gateFormStaffName, setGateFormStaffName] = useState('');
@@ -222,7 +248,7 @@ export const VendorDashboardPage = () => {
     createGateMutation.mutate(
       {
         name: gateFormName.trim(),
-        eventId: gateFormEventId || undefined,
+        eventId: undefined,
         location: gateFormLocation.trim() || undefined,
         accessCode: gateFormAccessCode.trim() || undefined,
         currentStaffName: gateFormStaffName.trim() || undefined,
@@ -233,7 +259,6 @@ export const VendorDashboardPage = () => {
         onSuccess: () => {
           setShowCreateGateModal(false);
           setGateFormName('');
-          setGateFormEventId('');
           setGateFormLocation('');
           setGateFormAccessCode('');
           setGateFormStaffName('');
@@ -269,6 +294,7 @@ export const VendorDashboardPage = () => {
   const [boothFormName, setBoothFormName] = useState('');
   const [boothFormLocation, setBoothFormLocation] = useState('');
   const [boothFormGateId, setBoothFormGateId] = useState('');
+  const [boothFormCashierId, setBoothFormCashierId] = useState('');
   const [boothFormStatus, setBoothFormStatus] = useState<'ACTIVE' | 'INACTIVE'>('ACTIVE');
 
   const activeBooths = boothsData || [];
@@ -278,6 +304,7 @@ export const VendorDashboardPage = () => {
     setBoothFormName('');
     setBoothFormLocation('');
     setBoothFormGateId('');
+    setBoothFormCashierId('');
     setBoothFormStatus('ACTIVE');
     setShowCreateBoothModal(true);
   };
@@ -288,6 +315,8 @@ export const VendorDashboardPage = () => {
     setBoothFormName(b.boothName);
     setBoothFormLocation(b.boothLocation || '');
     setBoothFormGateId(b.gateId || '');
+    const currC = (cashiersData || []).find((c: any) => c.currentBoothId === b.id || c.activeAssignment?.boothId === b.id);
+    setBoothFormCashierId(currC?.id || '');
     setBoothFormStatus(b.status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE');
   };
 
@@ -305,14 +334,18 @@ export const VendorDashboardPage = () => {
         gateId: boothFormGateId ? boothFormGateId : undefined,
       },
       {
-        onSuccess: () => {
+        onSuccess: (newBooth: any) => {
+          if (boothFormCashierId && newBooth?.id) {
+            assignCashierMutation.mutate({ cashierId: boothFormCashierId, boothId: newBooth.id });
+          }
           setShowCreateBoothModal(false);
           setBoothFormName('');
           setBoothFormLocation('');
           setBoothFormGateId('');
+          setBoothFormCashierId('');
         },
         onError: (err: any) => {
-          alert(err?.response?.data?.message || err?.message || 'Gagal membuat booth baru.');
+          alert(getApiErrorMessage(err, 'Gagal membuat booth baru.'));
         },
       }
     );
@@ -333,10 +366,16 @@ export const VendorDashboardPage = () => {
       },
       {
         onSuccess: () => {
+          const prevCashier = (cashiersData || []).find((c: any) => c.currentBoothId === editingBooth.id || c.activeAssignment?.boothId === editingBooth.id);
+          if (boothFormCashierId && boothFormCashierId !== prevCashier?.id) {
+            assignCashierMutation.mutate({ cashierId: boothFormCashierId, boothId: editingBooth.id });
+          } else if (!boothFormCashierId && prevCashier) {
+            unassignCashierMutation.mutate(prevCashier.id);
+          }
           setEditingBooth(null);
         },
         onError: (err: any) => {
-          alert(err?.response?.data?.message || err?.message || 'Gagal memperbarui booth.');
+          alert(getApiErrorMessage(err, 'Gagal memperbarui booth.'));
         },
       }
     );
@@ -349,7 +388,7 @@ export const VendorDashboardPage = () => {
         setBoothToDelete(null);
       },
       onError: (err: any) => {
-        alert(err?.response?.data?.message || err?.message || 'Gagal menghapus booth.');
+        alert(getApiErrorMessage(err, 'Gagal menghapus booth.'));
       },
     });
   };
@@ -435,7 +474,37 @@ export const VendorDashboardPage = () => {
     }
     const reader = new FileReader();
     reader.onload = () => {
-      setProdFormImageUrl(reader.result as string);
+      const rawDataUrl = reader.result as string;
+      const img = new Image();
+      img.onload = () => {
+        // Optimize and downscale image to max 800px on the longest side
+        const maxDim = 800;
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          if (width > height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, width, height);
+          const optimizedDataUrl = canvas.toDataURL('image/jpeg', 0.82);
+          setProdFormImageUrl(optimizedDataUrl);
+        } else {
+          setProdFormImageUrl(rawDataUrl);
+        }
+      };
+      img.onerror = () => {
+        setProdFormImageUrl(rawDataUrl);
+      };
+      img.src = rawDataUrl;
     };
     reader.readAsDataURL(file);
   };
@@ -453,11 +522,24 @@ export const VendorDashboardPage = () => {
   const [assignMasterProductId, setAssignMasterProductId] = useState<string>('');
   const [assignStock, setAssignStock] = useState<number>(10);
   const [assignPrice, setAssignPrice] = useState<number | ''>('');
+  const [assignCashierId, setAssignCashierId] = useState<string>('');
+  const [assignGateId, setAssignGateId] = useState<string>('');
   const [assignSuccessMsg, setAssignSuccessMsg] = useState<string | null>(null);
   const [assignErrorMsg, setAssignErrorMsg] = useState<string | null>(null);
 
+  const currentAssignMasterProduct = assignFromMasterProduct || productsList.find((p) => p.id === assignMasterProductId);
+  const currentAssignMaxStock = currentAssignMasterProduct?.stock ?? 0;
+
   // Event Detail Modal State
   const [selectedEventForDetail, setSelectedEventForDetail] = useState<any | null>(null);
+
+  // Active Event Participation Lookup
+  const activeEventParticipation = selectedEventForDetail
+    ? (selectedEventForDetail.participation ||
+       (availableEventsData || []).find((item: any) => item.event?.id === selectedEventForDetail?.id)?.participation ||
+       (applicationsData || []).find((app: any) => app.eventId === selectedEventForDetail?.id || app.event?.id === selectedEventForDetail?.id) ||
+       null)
+    : null;
 
   const handleOpenAssignFromMasterProduct = (p: Product) => {
     setAssignFromMasterProduct(p);
@@ -467,9 +549,14 @@ export const VendorDashboardPage = () => {
     if (activeBooths.length > 0) {
       setAssignBoothTarget(activeBooths[0]);
       setSelectedBoothIdForAssign(activeBooths[0].id);
+      const currC = (cashiersData || []).find((c: any) => c.currentBoothId === activeBooths[0].id || c.activeAssignment?.boothId === activeBooths[0].id);
+      setAssignCashierId(currC?.id || '');
+      setAssignGateId(activeBooths[0].gateId || '');
     } else {
       setAssignBoothTarget(null);
       setSelectedBoothIdForAssign('');
+      setAssignCashierId('');
+      setAssignGateId('');
     }
     setAssignErrorMsg(null);
     setAssignSuccessMsg(null);
@@ -479,6 +566,8 @@ export const VendorDashboardPage = () => {
     e.preventDefault();
     const targetBooth = assignBoothTarget || activeBooths.find((b) => b.id === selectedBoothIdForAssign);
     const targetMasterProductId = assignFromMasterProduct ? assignFromMasterProduct.id : assignMasterProductId;
+    const targetProduct = assignFromMasterProduct || productsList.find((p) => p.id === targetMasterProductId);
+    const maxAvailable = targetProduct?.stock ?? 0;
 
     if (!targetBooth) {
       setAssignErrorMsg('Pilih booth tujuan yang valid terlebih dahulu.');
@@ -488,8 +577,27 @@ export const VendorDashboardPage = () => {
       setAssignErrorMsg('Pilih produk master dan masukkan alokasi stok minimal 1.');
       return;
     }
+    if (Number(assignStock) > maxAvailable) {
+      setAssignErrorMsg(`Stok yang dialokasikan (${assignStock} unit) melebihi stok master yang tersedia (${maxAvailable} unit).`);
+      return;
+    }
 
     setAssignErrorMsg(null);
+
+    // Also update cashier and gate assignment for this booth if selected
+    if (assignCashierId) {
+      const prevC = (cashiersData || []).find((c: any) => c.currentBoothId === targetBooth.id || c.activeAssignment?.boothId === targetBooth.id);
+      if (assignCashierId !== prevC?.id) {
+        assignCashierMutation.mutate({ cashierId: assignCashierId, boothId: targetBooth.id });
+      }
+    }
+    if (assignGateId !== (targetBooth.gateId || '')) {
+      updateBoothMutation.mutate({
+        boothId: targetBooth.id,
+        payload: { gateId: assignGateId ? assignGateId : undefined },
+      });
+    }
+
     assignProductMutation.mutate(
       {
         boothId: targetBooth.id,
@@ -501,7 +609,7 @@ export const VendorDashboardPage = () => {
       },
       {
         onSuccess: () => {
-          setAssignSuccessMsg('Produk dari Master Katalog berhasil dialokasikan ke booth!');
+          setAssignSuccessMsg('Produk berhasil dialokasikan dan konfigurasi booth/kasir diperbarui!');
           refetchProducts();
           setTimeout(() => {
             setAssignSuccessMsg(null);
@@ -511,10 +619,17 @@ export const VendorDashboardPage = () => {
             setAssignMasterProductId('');
             setAssignStock(10);
             setAssignPrice('');
+            setAssignCashierId('');
+            setAssignGateId('');
           }, 1200);
         },
         onError: (err: any) => {
-          setAssignErrorMsg(err?.response?.data?.message || err?.message || 'Gagal mengalokasikan produk ke booth');
+          const errMsg =
+            err?.response?.data?.error?.message ||
+            err?.response?.data?.message ||
+            err?.message ||
+            'Gagal mengalokasikan produk ke booth';
+          setAssignErrorMsg(errMsg);
         },
       }
     );
@@ -583,7 +698,12 @@ export const VendorDashboardPage = () => {
           refetchProducts();
         },
         onError: (err: any) => {
-          alert(err?.response?.data?.message || err?.message || 'Gagal menambahkan produk ke katalog.');
+          const errMsg =
+            err?.response?.data?.error?.message ||
+            err?.response?.data?.message ||
+            err?.message ||
+            'Gagal menambahkan produk ke katalog.';
+          alert(`Gagal menambahkan produk: ${errMsg}`);
         },
       }
     );
@@ -615,7 +735,12 @@ export const VendorDashboardPage = () => {
           refetchProducts();
         },
         onError: (err: any) => {
-          alert(err?.response?.data?.message || err?.message || 'Gagal memperbarui produk.');
+          const errMsg =
+            err?.response?.data?.error?.message ||
+            err?.response?.data?.message ||
+            err?.message ||
+            'Gagal memperbarui produk.';
+          alert(`Gagal memperbarui produk: ${errMsg}`);
         },
       }
     );
@@ -643,7 +768,12 @@ export const VendorDashboardPage = () => {
           refetchProducts();
         },
         onError: (err: any) => {
-          alert(err?.response?.data?.message || err?.message || 'Gagal menyesuaikan stok produk.');
+          const errMsg =
+            err?.response?.data?.error?.message ||
+            err?.response?.data?.message ||
+            err?.message ||
+            'Gagal menyesuaikan stok produk.';
+          alert(`Gagal menyesuaikan stok: ${errMsg}`);
         },
       }
     );
@@ -657,7 +787,12 @@ export const VendorDashboardPage = () => {
         refetchProducts();
       },
       onError: (err: any) => {
-        alert(err?.response?.data?.message || err?.message || 'Gagal menghapus produk.');
+        const errMsg =
+          err?.response?.data?.error?.message ||
+          err?.response?.data?.message ||
+          err?.message ||
+          'Gagal menghapus produk.';
+        alert(`Gagal menghapus produk: ${errMsg}`);
       },
     });
   };
@@ -717,25 +852,26 @@ export const VendorDashboardPage = () => {
     ? overviewData.today_sales
     : fallbackTodaySales;
 
+  const totalPosAndGatesCount = (cashiersData || []).length + (vendorGatesData || []).length;
+
   // Navigation tabs ordered by vendor operational responsibilities:
   const vendorNavItems = [
     { id: 'overview', label: 'Ringkasan Dashboard', icon: Sparkles },
     { id: 'products', label: 'Katalog & Stok', icon: Package, count: productsList.length, badge: lowStockCount > 0 ? `${lowStockCount} Menipis` : undefined },
     { id: 'booths', label: 'Booth Saya', icon: MapPin, count: activeBooths.length },
-    { id: 'gates', label: 'Pintu Gate Booth', icon: Shield, count: (vendorGatesData || []).length },
-    { id: 'cashiers', label: 'Kasir POS', icon: KeyRound, count: (cashiersData || []).length },
+    { id: 'cashiers', label: 'Kasir & Gate POS', icon: KeyRound, count: totalPosAndGatesCount },
     { id: 'sales', label: 'Penjualan & Refund', icon: Receipt, count: effectiveTotalTransactions },
     { id: 'events', label: 'Partisipasi Event', icon: Calendar, count: (applicationsData || []).length, badge: pendingInvitesCount > 0 ? `${pendingInvitesCount} Undangan` : undefined },
     { id: 'profile', label: 'Profil Toko', icon: Store },
   ];
 
   return (
-    <div className="flex min-h-screen w-full relative bg-[#faf6ee] text-[#2c1710] dark:bg-[#140709] dark:text-[#fff8eb]">
+    <div className="flex min-h-screen w-full relative bg-transparent text-[#2c1710] dark:text-[#fff8eb]">
       {/* ========================================================================= */}
       {/* Left Full-Height Sidebar (Organizer-matched design)                       */}
       {/* ========================================================================= */}
       <aside
-        className={`fixed inset-y-0 left-0 h-screen z-30 shrink-0 border-r border-[#ebdcc4] dark:border-[#381015] bg-[#fffdfa]/95 dark:bg-[#1a0a0d]/95 backdrop-blur-xl transition-all duration-300 hidden lg:flex flex-col justify-between shadow-xs ${
+        className={`fixed inset-y-0 left-0 h-screen z-30 shrink-0 border-r border-[#ebdcc4] dark:border-[#381015] bg-[#fffdfa]/90 dark:bg-[#1a0a0d]/90 backdrop-blur-2xl transition-all duration-300 hidden lg:flex flex-col justify-between shadow-xs ${
           isSidebarExpanded ? 'w-64 xl:w-72' : 'w-20'
         }`}
       >
@@ -880,7 +1016,7 @@ export const VendorDashboardPage = () => {
       {isSidebarExpanded && (
         <div
           onClick={() => setIsSidebarExpanded(false)}
-          className="fixed inset-0 z-40 bg-[#140709]/40 dark:bg-black/60 backdrop-blur-md transition-all duration-300 animate-fadeIn cursor-pointer lg:hidden"
+          className="fixed inset-0 z-40 bg-[#140709]/40 dark:bg-[#140709]/80 backdrop-blur-md transition-all duration-300 animate-fadeIn cursor-pointer lg:hidden"
           aria-label="Tutup Menu"
         />
       )}
@@ -1111,17 +1247,19 @@ export const VendorDashboardPage = () => {
           {activeTab === 'overview' && (
             <div className="space-y-6 animate-fadeIn">
               {/* Grand Vendor Hero Banner */}
-              <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 p-6 sm:p-7 text-white shadow-xl shadow-red-500/15">
+              <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 p-6 sm:p-7 text-white shadow-xl shadow-red-500/15 border border-red-500/20">
                 <div className="absolute -right-10 -bottom-10 h-56 w-56 rounded-full bg-white/10 blur-2xl pointer-events-none" />
                 <div className="absolute right-36 -top-12 h-36 w-36 rounded-full bg-amber-300/20 blur-xl pointer-events-none" />
 
                 <div className="relative z-10 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="space-y-1.5">
-                    <div className="flex items-center space-x-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="rounded-full bg-white/20 px-3 py-0.5 text-xs font-black uppercase tracking-wider backdrop-blur-md">
                         🏪 Portal Merchant Vendor
                       </span>
-                      <span className="text-xs text-white/80">· Manajemen Terpadu RamaiKan</span>
+                      <span className="rounded-full bg-emerald-500/30 border border-emerald-300/40 px-2.5 py-0.5 text-[10px] font-bold text-emerald-100 backdrop-blur-md">
+                        ● POS Cashless Aktif
+                      </span>
                     </div>
                     <h1 className="text-2xl sm:text-3xl font-black tracking-tight">
                       Ringkasan Merchant Vendor
@@ -1134,8 +1272,16 @@ export const VendorDashboardPage = () => {
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <button
                       type="button"
+                      onClick={() => setShowCreateProductModal(true)}
+                      className="flex items-center space-x-1.5 rounded-2xl bg-white dark:bg-[#fffdf8] px-4 py-2.5 text-xs font-black text-red-700 shadow-md transition hover:bg-rose-50 hover:scale-[1.02] active:scale-95 cursor-pointer"
+                    >
+                      <Plus className="h-4 w-4" />
+                      <span>Tambah Produk</span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => setActiveTab('products')}
-                      className="flex items-center space-x-1.5 rounded-2xl bg-white px-4 py-2.5 text-xs font-black text-red-700 shadow-md transition hover:bg-rose-50 active:scale-95 cursor-pointer"
+                      className="flex items-center space-x-1.5 rounded-2xl bg-white/20 px-4 py-2.5 text-xs font-bold text-white backdrop-blur-md transition hover:bg-white/30 active:scale-95 cursor-pointer"
                     >
                       <Package className="h-4 w-4" />
                       <span>Katalog & Stok</span>
@@ -1152,6 +1298,13 @@ export const VendorDashboardPage = () => {
                 </div>
               </div>
 
+              {/* Entitlement & Subscription Quota Dashboard (Vendor) */}
+              <UsageDashboardCard
+                accountType="vendor"
+                accountName={user?.name}
+                email={user?.email}
+              />
+
               {/* Vendor Financial & Operational KPI Header Bar */}
               {isOverviewLoading ? (
                 <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
@@ -1162,14 +1315,14 @@ export const VendorDashboardPage = () => {
               ) : (
                 <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
                   {/* Card 1: Today Sales */}
-                  <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-4 sm:p-5 shadow-xs relative overflow-hidden group hover:shadow-md transition-all duration-300 space-y-1.5 bg-[#fffdfa] dark:bg-[#1a0a0d]">
+                  <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-4 sm:p-5 shadow-xs relative overflow-hidden group hover:-translate-y-1 hover:shadow-lg transition-all duration-300 space-y-1.5 bg-[#fffdfa] dark:bg-[#1a0a0d]">
                     <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa]">
-                      <span className="text-[11px] font-bold uppercase tracking-wider">Penjualan Hari Ini</span>
-                      <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white shadow-xs">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider">Penjualan Hari Ini</span>
+                      <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-500 text-white shadow-xs group-hover:scale-110 transition-transform">
                         <DollarSign className="h-4 w-4" />
                       </div>
                     </div>
-                    <div className="text-xl sm:text-2xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                    <div className="text-xl sm:text-2xl font-black text-[#2c1710] dark:text-[#fff8eb] tracking-tight">
                       {formatCurrency(effectiveTodaySales)}
                     </div>
                     <p className="text-[10px] text-emerald-700 dark:text-emerald-400 font-bold flex items-center space-x-1">
@@ -1179,42 +1332,42 @@ export const VendorDashboardPage = () => {
                   </div>
 
                   {/* Card 2: Total Transactions */}
-                  <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-4 sm:p-5 shadow-xs relative overflow-hidden group hover:shadow-md transition-all duration-300 space-y-1.5 bg-[#fffdfa] dark:bg-[#1a0a0d]">
+                  <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-4 sm:p-5 shadow-xs relative overflow-hidden group hover:-translate-y-1 hover:shadow-lg transition-all duration-300 space-y-1.5 bg-[#fffdfa] dark:bg-[#1a0a0d]">
                     <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa]">
-                      <span className="text-[11px] font-bold uppercase tracking-wider">Total Transaksi</span>
-                      <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-tr from-amber-500 to-orange-500 text-white shadow-xs">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider">Total Transaksi</span>
+                      <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-amber-500 to-orange-500 text-white shadow-xs group-hover:scale-110 transition-transform">
                         <Receipt className="h-4 w-4" />
                       </div>
                     </div>
-                    <div className="text-xl sm:text-2xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                    <div className="text-xl sm:text-2xl font-black text-[#2c1710] dark:text-[#fff8eb] tracking-tight">
                       {effectiveTotalTransactions}
                     </div>
                     <p className="text-[10px] text-[#7a5c48] dark:text-[#decbaa]">Seluruh kasir booth</p>
                   </div>
 
                   {/* Card 3: Successful */}
-                  <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-4 sm:p-5 shadow-xs relative overflow-hidden group hover:shadow-md transition-all duration-300 space-y-1.5 bg-[#fffdfa] dark:bg-[#1a0a0d]">
+                  <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-4 sm:p-5 shadow-xs relative overflow-hidden group hover:-translate-y-1 hover:shadow-lg transition-all duration-300 space-y-1.5 bg-[#fffdfa] dark:bg-[#1a0a0d]">
                     <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa]">
-                      <span className="text-[11px] font-bold uppercase tracking-wider">Transaksi Berhasil</span>
-                      <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-tr from-teal-500 to-emerald-600 text-white shadow-xs">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider">Transaksi Berhasil</span>
+                      <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-teal-500 to-emerald-600 text-white shadow-xs group-hover:scale-110 transition-transform">
                         <CheckCircle2 className="h-4 w-4" />
                       </div>
                     </div>
-                    <div className="text-xl sm:text-2xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                    <div className="text-xl sm:text-2xl font-black text-[#2c1710] dark:text-[#fff8eb] tracking-tight">
                       {effectiveSuccessfulTransactions}
                     </div>
                     <p className="text-[10px] text-teal-700 dark:text-teal-400 font-bold">Lunas terbayar</p>
                   </div>
 
                   {/* Card 4: Refunded */}
-                  <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-4 sm:p-5 shadow-xs relative overflow-hidden group hover:shadow-md transition-all duration-300 space-y-1.5 bg-[#fffdfa] dark:bg-[#1a0a0d]">
+                  <div className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-4 sm:p-5 shadow-xs relative overflow-hidden group hover:-translate-y-1 hover:shadow-lg transition-all duration-300 space-y-1.5 bg-[#fffdfa] dark:bg-[#1a0a0d]">
                     <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa]">
-                      <span className="text-[11px] font-bold uppercase tracking-wider">Transaksi Refund</span>
-                      <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-tr from-rose-500 to-red-600 text-white shadow-xs">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider">Transaksi Refund</span>
+                      <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-rose-500 to-red-600 text-white shadow-xs group-hover:scale-110 transition-transform">
                         <RotateCcw className="h-4 w-4" />
                       </div>
                     </div>
-                    <div className="text-xl sm:text-2xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                    <div className="text-xl sm:text-2xl font-black text-[#2c1710] dark:text-[#fff8eb] tracking-tight">
                       {effectiveRefundedTransactions}
                     </div>
                     <p className="text-[10px] text-rose-600 dark:text-rose-400 font-bold">Saldo kembali</p>
@@ -1820,531 +1973,330 @@ export const VendorDashboardPage = () => {
           )}
 
           {/* =========================================================
-              TAB: KASIR POS MANAGEMENT
+              TAB: KASIR & GATE POS BOOTH (UNIFIED FULL SYSTEM)
              ========================================================= */}
-          {activeTab === 'cashiers' && (
-            <div className="space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                <div>
-                  <div className="flex items-center gap-2">
-                    <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-tr from-[#EC5B13] to-amber-500 text-white shadow-xs">
-                      <KeyRound className="h-4 w-4" />
-                    </div>
-                    <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Manajemen Kasir POS</h3>
-                  </div>
-                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa] mt-1">
-                    Buat akun kasir dan berikan Login Code untuk masuk ke aplikasi mobile kasir.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCashierFormName('');
-                    setCashierFormEmail('');
-                    setCashierFormPhone('');
-                    setShowCreateCashierModal(true);
-                  }}
-                  className="flex items-center space-x-1.5 rounded-xl bg-[#EC5B13] px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-[#d44d0f] cursor-pointer self-start sm:self-auto"
-                >
-                  <Plus className="h-4 w-4" />
-                  <span>+ Tambah Kasir</span>
-                </button>
-              </div>
-
-              {isCashiersLoading ? (
-                <div className="h-24 animate-pulse rounded-2xl bg-[#ebdcc4]/40" />
-              ) : !cashiersData || cashiersData.length === 0 ? (
-                <div className="rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] space-y-2">
-                  <KeyRound className="mx-auto h-8 w-8 opacity-40 text-[#EC5B13]" />
-                  <p className="font-bold">Belum ada kasir yang terdaftar.</p>
-                  <p className="text-[11px] text-neutral-500">Klik "Tambah Kasir" untuk membuat akun kasir POS booth Anda.</p>
-                </div>
-              ) : (
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {(cashiersData || []).map((c: any) => (
-                    <div key={c.id} className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3">
-                      <div className="flex items-start justify-between">
-                        <div className="flex items-center space-x-2.5">
-                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EC5B13]/10 text-[#EC5B13] font-black text-sm">
-                            {c.name?.[0]?.toUpperCase() ?? 'K'}
-                          </div>
-                          <div>
-                            <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">{c.name}</h4>
-                            <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">Kode: <span className="font-mono font-bold text-[#EC5B13]">{c.cashierCode}</span></p>
-                          </div>
-                        </div>
-                        <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${c.status === 'ACTIVE' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300'}`}>
-                          {c.status === 'ACTIVE' ? 'AKTIF' : 'NONAKTIF'}
-                        </span>
-                      </div>
-
-                      <div className="p-3 rounded-2xl bg-[#ebdcc4]/20 dark:bg-[#250d11]/40 text-xs space-y-1.5">
-                        <div className="flex justify-between">
-                          <span className="text-neutral-500">Email:</span>
-                          <span className="font-mono text-[11px] truncate max-w-[160px]">{c.email || '-'}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-neutral-500">Booth Aktif:</span>
-                          <span className="font-bold">{c.currentBoothName || 'Belum ditugaskan'}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-neutral-500">Transaksi Hari Ini:</span>
-                          <span className="font-bold text-[#EC5B13]">{c.todayTransactions ?? 0}</span>
-                        </div>
-                      </div>
-
-                      {revealedCodes[c.id] && (
-                        <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300/50 text-xs">
-                          <p className="text-neutral-500 mb-0.5">Login Code (sekali tampil):</p>
-                          <p className="font-mono font-black text-lg text-amber-700 dark:text-amber-300 tracking-widest select-all">{revealedCodes[c.id]}</p>
-                        </div>
-                      )}
-
-                      <div className="space-y-2">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedCashierQR({ loginCode: revealedCodes[c.id] || c.cashierCode, cashierCode: c.cashierCode, name: c.name, email: c.email || '' })}
-                          className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl bg-neutral-900 dark:bg-[#2c1710] text-amber-400 text-xs font-bold hover:opacity-90 transition cursor-pointer"
-                        >
-                          <QrCode className="h-4 w-4" />
-                          <span>QR Login Kasir</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            if (!confirm(`Reset login code kasir ${c.name}?`)) return;
-                            try {
-                              const res = await resetCodeMutation.mutateAsync(c.id);
-                              const newCode = res?.loginCode || '';
-                              if (newCode) {
-                                setRevealedCodes(prev => ({ ...prev, [c.id]: newCode }));
-                                setSelectedCashierQR({ loginCode: newCode, cashierCode: c.cashierCode, name: c.name, email: c.email || '' });
-                              }
-                            } catch (e: any) {
-                              alert(e?.message || 'Gagal reset kode');
-                            }
-                          }}
-                          className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-xl border border-amber-500/30 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30 text-xs font-bold transition cursor-pointer"
-                        >
-                          <RefreshCw className="h-3.5 w-3.5" />
-                          <span>Reset Login Code</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (!confirm(`Hapus kasir ${c.name}?`)) return;
-                            deleteCashierMutation.mutate(c.id);
-                          }}
-                          className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-xl border border-red-500/30 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 text-xs font-bold transition cursor-pointer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                          <span>Hapus Kasir</span>
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* =========================================================
-              TAB 3: RIWAYAT PENJUALAN & REFUND (PRIORITY 3)
-             ========================================================= */}
-          {activeTab === 'sales' && (
-            <div className="space-y-6">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Riwayat Penjualan Booth</h3>
-                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                    Audit riwayat transaksi kasir merchant. Transaksi berstatus SUKSES dapat direfund jika ada pembatalan.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => refetchSales()}
-                  className="flex items-center space-x-1.5 rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] px-4 py-2.5 text-xs font-bold text-[#5a3825] hover:bg-[#ebdcc4]/30 dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#decbaa] transition active:scale-95 cursor-pointer shadow-xs"
-                >
-                  <RefreshCw className="h-4 w-4 text-red-600" />
-                  <span>Perbarui Data</span>
-                </button>
-              </div>
-
-              {isSalesLoading ? (
-                <div className="h-48 animate-pulse rounded-3xl bg-[#ebdcc4]/40" />
-              ) : transactions.length === 0 ? (
-                <div className="glass-card rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] shadow-md">
-                  Belum ada catatan penjualan dari kasir booth.
-                </div>
-              ) : (
-                <div className="overflow-x-auto rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
-                  <table className="w-full text-left text-xs">
-                    <thead className="border-b border-[#ebdcc4] bg-amber-500/5 text-[#5a3825] dark:border-[#381015] dark:text-[#decbaa]">
-                      <tr>
-                        <th className="p-4 font-black">No.</th>
-                        <th className="p-4 font-black">ID Transaksi</th>
-                        <th className="p-4 font-black">Booth ID</th>
-                        <th className="p-4 font-black">Nominal</th>
-                        <th className="p-4 font-black">Tipe Transaksi</th>
-                        <th className="p-4 font-black">Status</th>
-                        <th className="p-4 font-black">Waktu</th>
-                        <th className="p-4 text-right font-black">Aksi</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#ebdcc4]/60 dark:divide-[#381015]">
-                      {transactions.map((tx: BoothTransaction, index: number) => (
-                        <tr key={tx.id} className="hover:bg-amber-500/5 transition">
-                          <td className="p-4 font-mono font-bold text-[#7a5c48] dark:text-[#decbaa]">
-                            #{(salesPage - 1) * 10 + index + 1}
-                          </td>
-                          <td className="p-4 font-mono font-bold text-[#2c1710] dark:text-[#fff8eb]">
-                            {tx.id.slice(0, 8)}...
-                          </td>
-                          <td className="p-4 font-mono text-[11px] text-[#2c1710] dark:text-[#fff8eb]">
-                            {tx.boothId ? tx.boothId.slice(0, 8) + '...' : '-'}
-                          </td>
-                          <td className="p-4 font-black text-emerald-600 dark:text-emerald-400">
-                            {formatCurrency(tx.amount)}
-                          </td>
-                          <td className="p-4">
-                            <span className="font-mono text-[11px] font-bold text-[#7a5c48] dark:text-[#decbaa]">
-                              {tx.type}
-                            </span>
-                          </td>
-                          <td className="p-4">
-                            <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
-                              tx.status === 'COMPLETED' || tx.status === 'SUCCESS' || tx.status === 'PAID'
-                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
-                                : tx.status === 'REFUNDED'
-                                ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
-                                : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
-                            }`}>
-                              {tx.status}
-                            </span>
-                          </td>
-                          <td className="p-4 text-[#7a5c48] dark:text-[#decbaa]">{formatDate(tx.createdAt)}</td>
-                          <td className="p-4 text-right">
-                            {(tx.status === 'COMPLETED' || tx.status === 'SUCCESS') && (tx.type === 'PURCHASE' || tx.type === 'PAYMENT') ? (
-                              <button
-                                onClick={() => setSelectedRefundTx(tx)}
-                                className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-1 text-[11px] font-black text-rose-700 hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300 transition active:scale-95 cursor-pointer"
-                              >
-                                Refund
-                              </button>
-                            ) : (
-                              <span className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] italic">Selesai</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-
-                  {/* Pagination */}
-                  {pagination && (
-                    <Pagination
-                      totalItems={pagination.totalItems || transactions.length}
-                      currentPage={salesPage}
-                      totalPages={pagination.totalPages || 1}
-                      onPageChange={setSalesPage}
-                      pageSize={10}
-                      paginationId="vendor-sales-pagination"
-                    />
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* =========================================================
-              TAB 4: BOOTH SAYA (PRIORITY 4 - SELF MANAGEMENT & GATES)
-             ========================================================= */}
-          {activeTab === 'booths' && (
-            <div className="space-y-6">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                  <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Daftar Booth Saya</h3>
-                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                    Kelola booth kasir operasional secara mandiri, hubungkan pintu gate antrean, dan alokasikan stok produk.
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleOpenCreateBoothModal}
-                    className="flex items-center space-x-1.5 rounded-2xl bg-red-600 px-4 py-2 text-xs font-black text-white hover:bg-red-700 transition active:scale-95 cursor-pointer shadow-md shadow-red-600/20"
-                  >
-                    <Plus className="h-4 w-4" />
-                    <span>+ Buat Booth Baru</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setBoothGridCols((prev) => (prev === 1 ? 2 : 1))}
-                    className="flex items-center space-x-1.5 rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] px-3.5 py-2 text-xs font-bold text-[#5a3825] hover:bg-[#ebdcc4]/30 dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#decbaa] transition active:scale-95 cursor-pointer shadow-xs"
-                    title="Ubah Tampilan Grid Card"
-                  >
-                    <LayoutGrid className="h-4 w-4 text-red-600" />
-                    <span>Grid: {boothGridCols} Kolom</span>
-                  </button>
-                </div>
-              </div>
-
-              {isBoothsLoading ? (
-                <div className="h-32 animate-pulse rounded-3xl bg-[#ebdcc4]/40" />
-              ) : activeBooths.length === 0 ? (
-                <div className="glass-card rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] space-y-4 shadow-md">
-                  <MapPin className="mx-auto h-8 w-8 text-[#ebdcc4] dark:text-[#45141b]" />
-                  <div>
-                    <p className="font-bold text-sm text-[#2c1710] dark:text-[#fff8eb]">Belum ada booth yang terdaftar untuk merchant Anda.</p>
-                    <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa] mt-1">
-                      Anda dapat membuat booth baru mandiri untuk arena event yang Anda ikuti dan menautkan gate scanner antrean.
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleOpenCreateBoothModal}
-                    className="inline-flex items-center space-x-1.5 rounded-2xl bg-red-600 px-5 py-2.5 text-xs font-black text-white hover:bg-red-700 transition active:scale-95 shadow-md shadow-red-600/20 cursor-pointer"
-                  >
-                    <Plus className="h-4 w-4" />
-                    <span>+ Buat Booth Pertama Anda</span>
-                  </button>
-                </div>
-              ) : (
-                <div className="space-y-4">
-                  <div className={`grid gap-4 ${boothGridCols === 1 ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'}`}>
-                    {paginatedBooths.map((b) => {
-                      const servedGate = getGateDisplayName(b.gateId || b.gate?.id);
-                      return (
-                        <div
-                          key={b.id}
-                          className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-5 sm:p-6 shadow-md space-y-4 hover:shadow-lg transition-all"
-                        >
-                          <div className="flex items-center justify-between">
-                            <div className="flex items-center space-x-2.5">
-                              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-tr from-red-600 to-rose-600 text-white shadow-md shadow-red-500/20">
-                                <Store className="h-5 w-5" />
-                              </div>
-                              <div>
-                                <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">{b.boothName}</h4>
-                                <span className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] font-mono">
-                                  ID: {b.id.slice(0, 8)}...
-                                </span>
-                              </div>
-                            </div>
-                            <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black border ${
-                              b.status === 'ACTIVE'
-                                ? 'bg-emerald-500/15 border-emerald-500/20 text-emerald-800 dark:text-emerald-300'
-                                : 'bg-amber-500/15 border-amber-500/20 text-amber-800 dark:text-amber-300'
-                            }`}>
-                              {b.status}
-                            </span>
-                          </div>
-
-                          <div className="space-y-2 rounded-2xl bg-[#ebdcc4]/25 p-3.5 text-xs dark:bg-[#250d11]/60">
-                            <div className="flex items-center space-x-2 text-[#5a3825] dark:text-[#decbaa]">
-                              <Calendar className="h-4 w-4 text-red-600 shrink-0" />
-                              <span className="font-bold truncate">{b.event?.title || 'Event Terkait'}</span>
-                            </div>
-                            <div className="flex items-center space-x-2 text-[#7a5c48] dark:text-[#decbaa]">
-                              <MapPin className="h-4 w-4 text-amber-600 shrink-0" />
-                              <span className="truncate">{b.boothLocation || 'Lokasi Area Event Utama'}</span>
-                            </div>
-                            <div className="flex items-center space-x-2 text-[#5a3825] dark:text-[#decbaa] pt-1 border-t border-[#ebdcc4]/60 dark:border-[#381015]/60">
-                              <KeyRound className="h-4 w-4 text-purple-600 shrink-0" />
-                              <span className="font-semibold truncate">
-                                {servedGate ? `${servedGate}` : 'Semua Pintu Gate / Umum'}
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Produk Tersalur & List Preview */}
-                          <div className="space-y-2 pt-1 border-t border-[#ebdcc4]/60 dark:border-[#381015]/60">
-                            <div className="flex items-center justify-between text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
-                              <span className="flex items-center gap-1.5">
-                                <Package className="h-3.5 w-3.5 text-red-600" />
-                                Produk di Booth:
-                              </span>
-                              <span className="text-[10px] font-mono">
-                                {productsList.filter((p) => p.boothId === b.id).length} Item ({productsList.filter((p) => p.boothId === b.id).reduce((sum, p) => sum + (p.stock || 0), 0)} Unit)
-                              </span>
-                            </div>
-
-                            {productsList.filter((p) => p.boothId === b.id).length === 0 ? (
-                              <div className="rounded-xl border border-dashed border-[#ebdcc4] p-3 text-center text-[11px] text-[#7a5c48] dark:border-[#381015] dark:text-[#decbaa]">
-                                Belum ada produk dari master katalog yang dialokasikan ke booth ini.
-                              </div>
-                            ) : (
-                              <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
-                                {productsList
-                                  .filter((p) => p.boothId === b.id)
-                                  .map((bp) => (
-                                    <div
-                                      key={bp.id}
-                                      className="flex items-center justify-between rounded-xl bg-[#ebdcc4]/20 dark:bg-[#250d11]/40 border border-[#ebdcc4]/60 dark:border-[#381015]/60 px-2.5 py-1.5 text-xs"
-                                    >
-                                      <div className="truncate mr-2">
-                                        <div className="font-bold text-[#2c1710] dark:text-[#fff8eb] truncate text-[11px]">
-                                          {bp.name}
-                                        </div>
-                                        <div className="text-[10px] text-[#7a5c48] dark:text-[#decbaa]">
-                                          {formatCurrency(bp.price)}
-                                        </div>
-                                      </div>
-                                      <span className="font-black text-xs text-amber-800 dark:text-amber-300 font-mono shrink-0">
-                                        {bp.stock} unit
-                                      </span>
-                                    </div>
-                                  ))}
-                              </div>
-                            )}
-                          </div>
-
-                          {/* Quick Action: Assign & Manage */}
-                          <div className="space-y-2 pt-2 border-t border-[#ebdcc4]/60 dark:border-[#381015]/60">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelectedBoothIdForAssign(b.id);
-                                setAssignBoothTarget(b);
-                                setAssignMasterProductId('');
-                                setAssignStock(10);
-                                setAssignPrice('');
-                                setAssignErrorMsg(null);
-                                setAssignSuccessMsg(null);
-                              }}
-                              className="w-full rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 text-[#5a3825] dark:text-[#decbaa] border border-amber-500/30 py-2.5 text-xs font-black transition active:scale-95 cursor-pointer flex items-center justify-center space-x-1.5 shadow-2xs"
-                            >
-                              <Plus className="h-4 w-4 text-amber-600 dark:text-amber-400" />
-                              <span>+ Alokasikan dari Master Katalog</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setSelectedBoothFilter(b.id);
-                                setActiveTab('products');
-                              }}
-                              className="w-full rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 py-2.5 text-xs font-black text-white shadow-md hover:from-red-700 hover:to-rose-700 transition active:scale-95 cursor-pointer flex items-center justify-center space-x-2"
-                            >
-                              <Package className="h-4 w-4" />
-                              <span>Kelola Inventaris Booth Ini →</span>
-                            </button>
-
-                            {/* Self Management: Edit and Delete Booth */}
-                            <div className="flex items-center space-x-2 pt-1">
-                              <button
-                                type="button"
-                                onClick={() => handleOpenEditBoothModal(b)}
-                                className="flex-1 rounded-xl border border-[#ebdcc4] bg-[#fffdfa] hover:bg-[#ebdcc4]/40 dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#decbaa] py-2 text-xs font-bold text-[#5a3825] transition active:scale-95 cursor-pointer flex items-center justify-center space-x-1.5 shadow-2xs"
-                              >
-                                <Edit3 className="h-3.5 w-3.5 text-amber-600" />
-                                <span>Edit Booth & Gate</span>
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => setBoothToDelete(b)}
-                                className="rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 dark:border-red-900/50 dark:bg-red-950/40 px-3 py-2 text-xs font-bold text-red-600 dark:text-red-400 transition active:scale-95 cursor-pointer flex items-center justify-center space-x-1 shadow-2xs"
-                                title="Hapus Booth Ini"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                                <span>Hapus</span>
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-
-                  <Pagination
-                    totalItems={activeBooths.length}
-                    currentPage={boothPage}
-                    totalPages={Math.ceil(activeBooths.length / 10) || 1}
-                    onPageChange={setBoothPage}
-                    pageSize={10}
-                    paginationId="vendor-booths-pagination"
-                  />
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* =========================================================
-              TAB: PINTU GATE BOOTH (ACCESS CONTROL & SCANNER)
-             ========================================================= */}
-          {activeTab === 'gates' && (
+          {(activeTab === 'cashiers' || (activeTab as string) === 'gates') && (
             <div className="space-y-6 animate-fadeIn">
-              {/* Header */}
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-[#ebdcc4] pb-5 dark:border-[#381015]">
+              {/* Top Header */}
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between border-b border-[#ebdcc4] pb-5 dark:border-[#381015]">
                 <div>
-                  <div className="flex items-center space-x-2">
-                    <Shield className="h-6 w-6 text-red-600" />
-                    <h3 className="text-xl font-black text-[#2c1710] dark:text-[#fff8eb]">
-                      Manajemen Pintu Masuk & Gate Booth (Access Control)
-                    </h3>
+                  <div className="flex items-center space-x-2.5">
+                    <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-gradient-to-tr from-[#EC5B13] via-red-600 to-amber-500 text-white shadow-md shadow-red-500/20">
+                      <KeyRound className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                        Kasir & Gate POS Booth
+                      </h3>
+                      <p className="mt-0.5 text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                        Pusat kendali akun kasir mobile POS, penugasan booth, titik gate mandiri booth, dan integrasi scanner resmi event secara lengkap.
+                      </p>
+                    </div>
                   </div>
-                  <p className="mt-1 text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                    Vendor dapat membuat pintu gate antrean sendiri untuk booth atau terhubung dengan gate resmi event.
-                  </p>
                 </div>
 
-                <div className="flex items-center space-x-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleOpenCreateCashier}
+                    className="flex items-center space-x-1.5 rounded-xl bg-[#EC5B13] px-3.5 py-2 text-xs font-bold text-white shadow-md hover:bg-[#d44d0f] cursor-pointer transition active:scale-95"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Tambah Kasir POS</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => setShowCreateGateModal(true)}
-                    className="flex items-center space-x-2 rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 px-4 py-2.5 text-xs font-black text-white shadow-md shadow-red-500/20 hover:from-red-700 hover:to-rose-700 transition active:scale-95 cursor-pointer"
+                    className="flex items-center space-x-1.5 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 px-3.5 py-2 text-xs font-bold text-white shadow-md shadow-red-500/20 hover:from-red-700 hover:to-rose-700 transition active:scale-95 cursor-pointer"
                   >
                     <Plus className="h-4 w-4" />
-                    <span>Daftarkan Gate Baru</span>
+                    <span>Daftar Gate Kasir</span>
                   </button>
                 </div>
               </div>
 
-              {/* Sub-tabs for Own Booth Gates vs Connected Event Gates */}
+              {/* Executive Summary / Quick Stats Strip */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#381015] dark:bg-[#1a0a0d] shadow-xs">
+                  <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa] text-xs">
+                    <span>Total Kasir POS</span>
+                    <KeyRound className="h-4 w-4 text-[#EC5B13]" />
+                  </div>
+                  <div className="mt-2 flex items-baseline gap-2">
+                    <span className="text-2xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                      {(cashiersData || []).length}
+                    </span>
+                    <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
+                      {(cashiersData || []).filter((c: any) => c.status === 'ACTIVE').length} Aktif
+                    </span>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#381015] dark:bg-[#1a0a0d] shadow-xs">
+                  <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa] text-xs">
+                    <span>Kasir di Booth</span>
+                    <MapPin className="h-4 w-4 text-red-500" />
+                  </div>
+                  <div className="mt-2 flex items-baseline gap-2">
+                    <span className="text-2xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                      {(cashiersData || []).filter((c: any) => c.currentBoothId).length}
+                    </span>
+                    <span className="text-[11px] text-neutral-500">
+                      dari {activeBooths.length} Booth
+                    </span>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#381015] dark:bg-[#1a0a0d] shadow-xs">
+                  <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa] text-xs">
+                    <span>Gate Kasir Mandiri</span>
+                    <Shield className="h-4 w-4 text-amber-500" />
+                  </div>
+                  <div className="mt-2 flex items-baseline gap-2">
+                    <span className="text-2xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                      {(vendorGatesData || []).length}
+                    </span>
+                    <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400">
+                      Titik Counter
+                    </span>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] p-4 dark:border-[#381015] dark:bg-[#1a0a0d] shadow-xs">
+                  <div className="flex items-center justify-between text-[#7a5c48] dark:text-[#decbaa] text-xs">
+                    <span>Gate Resmi Event</span>
+                    <Store className="h-4 w-4 text-blue-500" />
+                  </div>
+                  <div className="mt-2 flex items-baseline gap-2">
+                    <span className="text-2xl font-black text-[#2c1710] dark:text-[#fff8eb]">
+                      {(connectedGatesData || []).length}
+                    </span>
+                    <span className="text-[11px] font-bold text-blue-600 dark:text-blue-400">
+                      Tersinkronisasi
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Sub-tab Navigation */}
               <div className="flex flex-wrap gap-2 border-b border-[#ebdcc4]/60 pb-3 dark:border-[#381015]">
                 <button
                   type="button"
-                  onClick={() => setGateSubTab('my_gates')}
-                  className={`flex items-center space-x-2 rounded-2xl px-4 py-2 text-xs font-bold transition-all active:scale-95 cursor-pointer ${
-                    gateSubTab === 'my_gates'
+                  onClick={() => setPosSubTab('cashiers')}
+                  className={`flex items-center space-x-2 rounded-2xl px-4 py-2.5 text-xs font-bold transition-all active:scale-95 cursor-pointer ${
+                    posSubTab === 'cashiers'
+                      ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white font-black shadow-md shadow-red-500/20'
+                      : 'bg-[#fffdfa] text-[#5a3825] hover:bg-amber-500/10 dark:bg-[#1a0a0d] dark:text-[#decbaa]'
+                  }`}
+                >
+                  <KeyRound className="h-4 w-4" />
+                  <span>Akun Kasir POS ({(cashiersData || []).length})</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setPosSubTab('my_gates')}
+                  className={`flex items-center space-x-2 rounded-2xl px-4 py-2.5 text-xs font-bold transition-all active:scale-95 cursor-pointer ${
+                    posSubTab === 'my_gates'
                       ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white font-black shadow-md shadow-red-500/20'
                       : 'bg-[#fffdfa] text-[#5a3825] hover:bg-amber-500/10 dark:bg-[#1a0a0d] dark:text-[#decbaa]'
                   }`}
                 >
                   <Shield className="h-4 w-4" />
-                  <span>Gate Milik Booth Saya ({(vendorGatesData || []).length})</span>
+                  <span>Gate Kasir Mandiri Booth ({(vendorGatesData || []).length})</span>
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => setGateSubTab('connected_gates')}
-                  className={`flex items-center space-x-2 rounded-2xl px-4 py-2 text-xs font-bold transition-all active:scale-95 cursor-pointer ${
-                    gateSubTab === 'connected_gates'
-                    ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white font-black shadow-md shadow-red-500/20'
+                  onClick={() => setPosSubTab('connected_gates')}
+                  className={`flex items-center space-x-2 rounded-2xl px-4 py-2.5 text-xs font-bold transition-all active:scale-95 cursor-pointer ${
+                    posSubTab === 'connected_gates'
+                      ? 'bg-gradient-to-r from-red-600 to-rose-600 text-white font-black shadow-md shadow-red-500/20'
                       : 'bg-[#fffdfa] text-[#5a3825] hover:bg-amber-500/10 dark:bg-[#1a0a0d] dark:text-[#decbaa]'
                   }`}
                 >
                   <Store className="h-4 w-4" />
-                  <span>Gate Terhubung dari Event ({(connectedGatesData || []).length})</span>
+                  <span>Gate Kasir Resmi Event ({(connectedGatesData || []).length})</span>
                 </button>
               </div>
 
-              {/* SUBTAB 1: MY VENDOR GATES */}
-              {gateSubTab === 'my_gates' && (
-                <div>
+              {/* SUBTAB 1: AKUN KASIR POS */}
+              {posSubTab === 'cashiers' && (
+                <div className="space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-4 rounded-2xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40">
+                    <div className="flex items-start gap-2.5 text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                      <Info className="h-4 w-4 text-[#EC5B13] shrink-0 mt-0.5" />
+                      <div>
+                        <span className="font-bold text-[#2c1710] dark:text-[#fff8eb]">Akses Aplikasi Mobile Kasir: </span>
+                        Kasir dapat login langsung di aplikasi mobile Kasir POS dengan memasukkan <strong>Login Code</strong> atau scan <strong>QR Login Kasir</strong>. Pastikan kasir telah ditugaskan ke booth terkait.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleOpenCreateCashier}
+                      className="flex items-center space-x-1.5 rounded-xl bg-[#EC5B13] px-3.5 py-2 text-xs font-bold text-white shadow-md hover:bg-[#d44d0f] cursor-pointer shrink-0 self-start sm:self-auto"
+                    >
+                      <Plus className="h-4 w-4" />
+                      <span>Tambah Kasir Baru</span>
+                    </button>
+                  </div>
+
+                  {isCashiersLoading ? (
+                    <div className="h-32 animate-pulse rounded-3xl bg-[#ebdcc4]/40" />
+                  ) : !cashiersData || cashiersData.length === 0 ? (
+                    <div className="glass-card rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] space-y-3 shadow-md">
+                      <KeyRound className="mx-auto h-10 w-10 text-[#EC5B13] opacity-50" />
+                      <p className="font-bold text-sm text-[#2c1710] dark:text-[#fff8eb]">Belum ada akun kasir yang terdaftar.</p>
+                      <p className="text-[11px] text-neutral-500 max-w-sm mx-auto">
+                        Klik tombol "Tambah Kasir Baru" untuk membuat akun kasir POS booth Anda dan dapatkan Login Code.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={handleOpenCreateCashier}
+                        className="inline-flex items-center space-x-1.5 rounded-xl bg-[#EC5B13] px-4 py-2 text-xs font-bold text-white shadow-md hover:bg-[#d44d0f] cursor-pointer"
+                      >
+                        <Plus className="h-4 w-4" />
+                        <span>Tambah Kasir Sekarang</span>
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                      {(cashiersData || []).map((c: any) => (
+                        <div key={c.id} className="rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-3 hover:shadow-md transition-all">
+                          <div className="flex items-start justify-between">
+                            <div className="flex items-center space-x-2.5">
+                              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#EC5B13]/10 text-[#EC5B13] font-black text-sm">
+                                {c.name?.[0]?.toUpperCase() ?? 'K'}
+                              </div>
+                              <div>
+                                <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">{c.name}</h4>
+                                <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa]">Kode: <span className="font-mono font-bold text-[#EC5B13]">{c.cashierCode}</span></p>
+                              </div>
+                            </div>
+                            <span className={`rounded-full px-2 py-0.5 text-[10px] font-black ${c.status === 'ACTIVE' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300' : 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300'}`}>
+                              {c.status === 'ACTIVE' ? 'AKTIF' : 'NONAKTIF'}
+                            </span>
+                          </div>
+
+                          <div className="p-3 rounded-2xl bg-[#ebdcc4]/20 dark:bg-[#250d11]/40 text-xs space-y-1.5">
+                            <div className="flex justify-between">
+                              <span className="text-neutral-500">Email:</span>
+                              <span className="font-mono text-[11px] truncate max-w-[160px]">{c.email || '-'}</span>
+                            </div>
+                            <div className="flex items-center justify-between gap-2 pt-1 border-t border-[#ebdcc4]/40 dark:border-[#381015]/40">
+                              <span className="text-neutral-500 shrink-0">Booth Bertugas:</span>
+                              <select
+                                value={c.currentBoothId || ''}
+                                onChange={(e) => {
+                                  const bId = e.target.value;
+                                  if (!bId) {
+                                    unassignCashierMutation.mutate(c.id);
+                                  } else {
+                                    assignCashierMutation.mutate({ cashierId: c.id, boothId: bId });
+                                  }
+                                }}
+                                className="rounded-xl border border-[#ebdcc4] bg-[#fffdfa] px-2 py-1 text-[11px] font-bold text-[#2c1710] dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#decbaa] max-w-[160px] truncate cursor-pointer focus:ring-1 focus:ring-red-500"
+                              >
+                                <option value="">-- Belum Ditugaskan --</option>
+                                {activeBooths.map((b) => (
+                                  <option key={b.id} value={b.id}>
+                                    {b.boothName}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <div className="flex justify-between">
+                              <span className="text-neutral-500">Transaksi Hari Ini:</span>
+                              <span className="font-bold text-[#EC5B13]">{c.todayTransactions ?? 0}</span>
+                            </div>
+                          </div>
+
+                          {revealedCodes[c.id] && (
+                            <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-300/50 text-xs">
+                              <p className="text-neutral-500 mb-0.5">Login Code (sekali tampil):</p>
+                              <p className="font-mono font-black text-lg text-amber-700 dark:text-amber-300 tracking-widest select-all">{revealedCodes[c.id]}</p>
+                            </div>
+                          )}
+
+                          <div className="space-y-2">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedCashierQR({ loginCode: revealedCodes[c.id] || c.cashierCode, cashierCode: c.cashierCode, name: c.name, email: c.email || '' })}
+                              className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl bg-neutral-900 dark:bg-[#2c1710] text-amber-400 text-xs font-bold hover:opacity-90 transition cursor-pointer"
+                            >
+                              <QrCode className="h-4 w-4" />
+                              <span>QR Login Kasir</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                if (!confirm(`Reset login code kasir ${c.name}?`)) return;
+                                try {
+                                  const res = await resetCodeMutation.mutateAsync(c.id);
+                                  const newCode = res?.loginCode || '';
+                                  if (newCode) {
+                                    setRevealedCodes(prev => ({ ...prev, [c.id]: newCode }));
+                                    setSelectedCashierQR({ loginCode: newCode, cashierCode: c.cashierCode, name: c.name, email: c.email || '' });
+                                  }
+                                } catch (e: any) {
+                                  alert(e?.message || 'Gagal reset kode');
+                                }
+                              }}
+                              className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-xl border border-amber-500/30 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30 text-xs font-bold transition cursor-pointer"
+                            >
+                              <RefreshCw className="h-3.5 w-3.5" />
+                              <span>Reset Login Code</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!confirm(`Hapus kasir ${c.name}?`)) return;
+                                deleteCashierMutation.mutate(c.id);
+                              }}
+                              className="w-full flex items-center justify-center gap-1.5 py-1.5 rounded-xl border border-red-500/30 text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 text-xs font-bold transition cursor-pointer"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              <span>Hapus Kasir</span>
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* SUBTAB 2: GATE KASIR MANDIRI BOOTH */}
+              {posSubTab === 'my_gates' && (
+                <div className="space-y-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-4 rounded-2xl bg-red-50/70 dark:bg-rose-950/20 border border-red-200 dark:border-rose-900/40">
+                    <div className="flex items-start gap-2.5 text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                      <Shield className="h-4 w-4 text-red-600 shrink-0 mt-0.5" />
+                      <div>
+                        <span className="font-bold text-[#2c1710] dark:text-[#fff8eb]">Gate Kasir / Counter Booth: </span>
+                        Titik pemeriksaan tiket atau counter antrean kasir mandiri milik booth Anda. Petugas dapat scan barcode login untuk bertugas di pos ini.
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowCreateGateModal(true)}
+                      className="flex items-center space-x-1.5 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 px-3.5 py-2 text-xs font-bold text-white shadow-md shadow-red-500/20 hover:from-red-700 hover:to-rose-700 cursor-pointer shrink-0 self-start sm:self-auto"
+                    >
+                      <Plus className="h-4 w-4" />
+                      <span>Daftarkan Gate Baru</span>
+                    </button>
+                  </div>
+
                   {isVendorGatesLoading ? (
                     <div className="h-32 animate-pulse rounded-3xl bg-[#ebdcc4]/40" />
                   ) : !vendorGatesData || vendorGatesData.length === 0 ? (
                     <div className="glass-card rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] space-y-3 shadow-md">
                       <Shield className="mx-auto h-10 w-10 text-[#ebdcc4] dark:text-[#45141b]" />
                       <p className="font-bold text-sm text-[#2c1710] dark:text-[#fff8eb]">
-                        Belum ada pintu gate yang didaftarkan untuk booth Anda.
+                        Belum ada gate kasir yang didaftarkan untuk booth Anda.
                       </p>
                       <p className="text-[11px] max-w-md mx-auto">
-                        Buat gate khusus untuk mengatur antrean booth, validasi barcode tiket pengunjung, atau jalur VIP merchandise.
+                        Buat gate kasir khusus untuk mengatur antrean booth, counter transaksi POS, atau scanner tiket pesanan.
                       </p>
                       <button
                         type="button"
@@ -2352,7 +2304,7 @@ export const VendorDashboardPage = () => {
                         className="inline-flex items-center space-x-1.5 rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white shadow-md hover:bg-red-700 cursor-pointer"
                       >
                         <Plus className="h-4 w-4" />
-                        <span>Daftarkan Gate Booth Pertama</span>
+                        <span>Daftarkan Gate Kasir Pertama</span>
                       </button>
                     </div>
                   ) : (
@@ -2460,9 +2412,17 @@ export const VendorDashboardPage = () => {
                 </div>
               )}
 
-              {/* SUBTAB 2: CONNECTED EVENT GATES */}
-              {gateSubTab === 'connected_gates' && (
-                <div>
+              {/* SUBTAB 3: GATE KASIR RESMI EVENT */}
+              {posSubTab === 'connected_gates' && (
+                <div className="space-y-4">
+                  <div className="flex items-start gap-2.5 p-4 rounded-2xl bg-blue-50/70 dark:bg-blue-950/20 border border-blue-200 dark:border-blue-900/40 text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                    <Store className="h-4 w-4 text-blue-600 shrink-0 mt-0.5" />
+                    <div>
+                      <span className="font-bold text-[#2c1710] dark:text-[#fff8eb]">Gate Kasir Resmi Penyelenggara Event: </span>
+                      Gate ini dikelola oleh pihak organizer dan tersinkronisasi otomatis saat booth Anda terdaftar dalam event.
+                    </div>
+                  </div>
+
                   {isConnectedGatesLoading ? (
                     <div className="h-32 animate-pulse rounded-3xl bg-[#ebdcc4]/40" />
                   ) : !connectedGatesData || connectedGatesData.length === 0 ? (
@@ -2570,6 +2530,374 @@ export const VendorDashboardPage = () => {
           )}
 
           {/* =========================================================
+              TAB 3: RIWAYAT PENJUALAN & REFUND (PRIORITY 3)
+             ========================================================= */}
+          {activeTab === 'sales' && (
+            <div className="space-y-6">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Riwayat Penjualan Booth</h3>
+                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                    Audit riwayat transaksi kasir merchant. Transaksi berstatus SUKSES dapat direfund jika ada pembatalan.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (transactions.length === 0) {
+                        alert('Belum ada data transaksi untuk diexport.');
+                        return;
+                      }
+                      exportCashierHistoryToExcel(transactions as any);
+                    }}
+                    disabled={transactions.length === 0}
+                    className="flex items-center space-x-1.5 rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-300 transition active:scale-95 disabled:opacity-40 disabled:pointer-events-none cursor-pointer shadow-xs"
+                    title="Unduh riwayat penjualan kasir booth ke file Excel (.xlsx)"
+                  >
+                    <FileSpreadsheet className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                    <span>Unduh Riwayat Kasir (.xlsx)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => refetchSales()}
+                    className="flex items-center space-x-1.5 rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] px-4 py-2.5 text-xs font-bold text-[#5a3825] hover:bg-[#ebdcc4]/30 dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#decbaa] transition active:scale-95 cursor-pointer shadow-xs"
+                  >
+                    <RefreshCw className="h-4 w-4 text-red-600" />
+                    <span>Perbarui Data</span>
+                  </button>
+                </div>
+              </div>
+
+              {isSalesLoading ? (
+                <div className="h-48 animate-pulse rounded-3xl bg-[#ebdcc4]/40" />
+              ) : transactions.length === 0 ? (
+                <div className="glass-card rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] shadow-md">
+                  Belum ada catatan penjualan dari kasir booth.
+                </div>
+              ) : (
+                <div className="overflow-x-auto rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-[#ebdcc4] bg-amber-500/5 text-[#5a3825] dark:border-[#381015] dark:text-[#decbaa]">
+                      <tr>
+                        <th className="p-4 font-black">No.</th>
+                        <th className="p-4 font-black">ID Transaksi</th>
+                        <th className="p-4 font-black">Booth ID</th>
+                        <th className="p-4 font-black">Nominal</th>
+                        <th className="p-4 font-black">Tipe Transaksi</th>
+                        <th className="p-4 font-black">Status</th>
+                        <th className="p-4 font-black">Waktu</th>
+                        <th className="p-4 text-right font-black">Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#ebdcc4]/60 dark:divide-[#381015]">
+                      {transactions.map((tx: BoothTransaction, index: number) => (
+                        <tr key={tx.id} className="hover:bg-amber-500/5 transition">
+                          <td className="p-4 font-mono font-bold text-[#7a5c48] dark:text-[#decbaa]">
+                            #{(salesPage - 1) * 10 + index + 1}
+                          </td>
+                          <td className="p-4 font-mono font-bold text-[#2c1710] dark:text-[#fff8eb]">
+                            {tx.id.slice(0, 8)}...
+                          </td>
+                          <td className="p-4 font-mono text-[11px] text-[#2c1710] dark:text-[#fff8eb]">
+                            {tx.boothId ? tx.boothId.slice(0, 8) + '...' : '-'}
+                          </td>
+                          <td className="p-4 font-black text-emerald-600 dark:text-emerald-400">
+                            {formatCurrency(tx.amount)}
+                          </td>
+                          <td className="p-4">
+                            <span className="font-mono text-[11px] font-bold text-[#7a5c48] dark:text-[#decbaa]">
+                              {tx.type}
+                            </span>
+                          </td>
+                          <td className="p-4">
+                            <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black uppercase ${
+                              tx.status === 'COMPLETED' || tx.status === 'SUCCESS' || tx.status === 'PAID'
+                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                : tx.status === 'REFUNDED'
+                                ? 'bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300'
+                                : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                            }`}>
+                              {tx.status}
+                            </span>
+                          </td>
+                          <td className="p-4 text-[#7a5c48] dark:text-[#decbaa]">{formatDate(tx.createdAt)}</td>
+                          <td className="p-4 text-right">
+                            {(tx.status === 'COMPLETED' || tx.status === 'SUCCESS') && (tx.type === 'PURCHASE' || tx.type === 'PAYMENT') ? (
+                              <button
+                                onClick={() => setSelectedRefundTx(tx)}
+                                className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-1 text-[11px] font-black text-rose-700 hover:bg-rose-100 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300 transition active:scale-95 cursor-pointer"
+                              >
+                                Refund
+                              </button>
+                            ) : (
+                              <span className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] italic">Selesai</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+
+                  {/* Pagination */}
+                  {pagination && (
+                    <Pagination
+                      totalItems={pagination.totalItems || transactions.length}
+                      currentPage={salesPage}
+                      totalPages={pagination.totalPages || 1}
+                      onPageChange={setSalesPage}
+                      pageSize={10}
+                      paginationId="vendor-sales-pagination"
+                    />
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* =========================================================
+              TAB 4: BOOTH SAYA (PRIORITY 4 - SELF MANAGEMENT & GATES)
+             ========================================================= */}
+          {activeTab === 'booths' && (
+            <div className="space-y-6">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Daftar Booth Saya</h3>
+                  <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                    Kelola booth kasir operasional secara mandiri, hubungkan titik gate kasir / POS, dan alokasikan stok produk.
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleOpenCreateBoothModal}
+                    className="flex items-center space-x-1.5 rounded-2xl bg-red-600 px-4 py-2 text-xs font-black text-white hover:bg-red-700 transition active:scale-95 cursor-pointer shadow-md shadow-red-600/20"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Buat Booth Baru</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setBoothGridCols((prev) => (prev === 1 ? 2 : 1))}
+                    className={`flex h-10 w-10 sm:h-[42px] sm:w-[42px] items-center justify-center rounded-2xl border transition-all duration-300 active:scale-95 shrink-0 cursor-pointer ${
+                      boothGridCols === 2
+                        ? 'bg-gradient-to-r from-red-600 to-amber-500 text-white border-red-500/40 shadow-md shadow-red-500/25'
+                        : 'bg-white text-[#5a3825] border-[#ebdcc4] shadow-xs hover:border-red-400 hover:text-red-600 dark:bg-[#200c10] dark:text-[#decbaa] dark:border-[#45141b] dark:hover:border-red-500/60'
+                    }`}
+                    aria-label={boothGridCols === 2 ? 'Grid 2 Kolom' : 'Grid 1 Kolom'}
+                    title={boothGridCols === 2 ? 'Grid 2 Kolom Aktif (Klik untuk 1 Kolom)' : 'Grid 1 Kolom Aktif (Klik untuk 2 Kolom)'}
+                  >
+                    <LayoutGrid className="h-5 w-5" />
+                  </button>
+                </div>
+              </div>
+
+              {isBoothsLoading ? (
+                <div className="h-32 animate-pulse rounded-3xl bg-[#ebdcc4]/40" />
+              ) : activeBooths.length === 0 ? (
+                <div className="glass-card rounded-3xl border border-dashed border-[#ebdcc4] p-10 text-center text-xs text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] space-y-4 shadow-md">
+                  <MapPin className="mx-auto h-8 w-8 text-[#ebdcc4] dark:text-[#45141b]" />
+                  <div>
+                    <p className="font-bold text-sm text-[#2c1710] dark:text-[#fff8eb]">Belum ada booth yang terdaftar untuk merchant Anda.</p>
+                    <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa] mt-1">
+                      Anda dapat membuat booth baru mandiri untuk arena event yang Anda ikuti dan menautkan gate kasir antrean.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleOpenCreateBoothModal}
+                    className="inline-flex items-center space-x-1.5 rounded-2xl bg-red-600 px-5 py-2.5 text-xs font-black text-white hover:bg-red-700 transition active:scale-95 shadow-md shadow-red-600/20 cursor-pointer"
+                  >
+                    <Plus className="h-4 w-4" />
+                    <span>Buat Booth Pertama Anda</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className={`grid gap-4 ${boothGridCols === 1 ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'}`}>
+                    {paginatedBooths.map((b) => {
+                      const servedGate = getGateDisplayName(b.gateId || b.gate?.id);
+                      const assignedCashier = (cashiersData || []).find(
+                        (c: any) => c.currentBoothId === b.id || c.activeAssignment?.boothId === b.id
+                      );
+                      return (
+                        <div
+                          key={b.id}
+                          className="glass-card rounded-3xl border border-[#ebdcc4] dark:border-[#381015] p-5 sm:p-6 shadow-md space-y-4 hover:shadow-lg transition-all"
+                        >
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center space-x-2.5">
+                              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-gradient-to-tr from-red-600 to-rose-600 text-white shadow-md shadow-red-500/20">
+                                <Store className="h-5 w-5" />
+                              </div>
+                              <div>
+                                <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">{b.boothName}</h4>
+                                <span className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] font-mono">
+                                  ID: {b.id.slice(0, 8)}...
+                                </span>
+                              </div>
+                            </div>
+                            <span className={`rounded-full px-2.5 py-0.5 text-[10px] font-black border ${
+                              b.status === 'ACTIVE'
+                                ? 'bg-emerald-500/15 border-emerald-500/20 text-emerald-800 dark:text-emerald-300'
+                                : 'bg-amber-500/15 border-amber-500/20 text-amber-800 dark:text-amber-300'
+                            }`}>
+                              {b.status}
+                            </span>
+                          </div>
+
+                          <div className="space-y-2 rounded-2xl bg-[#ebdcc4]/25 p-3.5 text-xs dark:bg-[#250d11]/60">
+                            <div className="flex items-center space-x-2 text-[#5a3825] dark:text-[#decbaa]">
+                              <Calendar className="h-4 w-4 text-red-600 shrink-0" />
+                              <span className="font-bold truncate">{b.event?.title || 'Event Terkait'}</span>
+                            </div>
+                            <div className="flex items-center space-x-2 text-[#7a5c48] dark:text-[#decbaa]">
+                              <MapPin className="h-4 w-4 text-amber-600 shrink-0" />
+                              <span className="truncate">{b.boothLocation || 'Lokasi Area Event Utama'}</span>
+                            </div>
+                            <div className="flex items-center space-x-2 text-[#5a3825] dark:text-[#decbaa] pt-1 border-t border-[#ebdcc4]/60 dark:border-[#381015]/60">
+                              <Shield className="h-4 w-4 text-purple-600 shrink-0" />
+                              <span className="font-semibold truncate">
+                                Gate Kasir: {servedGate ? `${servedGate}` : 'Semua Gate Kasir / Standar'}
+                              </span>
+                            </div>
+                            <div className="flex items-center justify-between text-[#5a3825] dark:text-[#decbaa] pt-1 border-t border-[#ebdcc4]/60 dark:border-[#381015]/60">
+                              <div className="flex items-center space-x-2 truncate">
+                                <KeyRound className="h-4 w-4 text-emerald-600 shrink-0" />
+                                <span className="font-semibold truncate">
+                                  Kasir: {assignedCashier ? `${assignedCashier.name} (${assignedCashier.cashierCode})` : 'Belum Ditugaskan'}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditBoothModal(b)}
+                                className="text-[10px] font-bold text-red-600 hover:underline cursor-pointer shrink-0 ml-1"
+                              >
+                                {assignedCashier ? 'Ganti' : '+ Tugaskan'}
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Produk Tersalur & List Preview */}
+                          <div className="space-y-2 pt-1 border-t border-[#ebdcc4]/60 dark:border-[#381015]/60">
+                            <div className="flex items-center justify-between text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">
+                              <span className="flex items-center gap-1.5">
+                                <Package className="h-3.5 w-3.5 text-red-600" />
+                                Produk di Booth:
+                              </span>
+                              <span className="text-[10px] font-mono">
+                                {productsList.filter((p) => p.boothId === b.id).length} Item ({productsList.filter((p) => p.boothId === b.id).reduce((sum, p) => sum + (p.stock || 0), 0)} Unit)
+                              </span>
+                            </div>
+
+                            {productsList.filter((p) => p.boothId === b.id).length === 0 ? (
+                              <div className="rounded-xl border border-dashed border-[#ebdcc4] p-3 text-center text-[11px] text-[#7a5c48] dark:border-[#381015] dark:text-[#decbaa]">
+                                Belum ada produk dari master katalog yang dialokasikan ke booth ini.
+                              </div>
+                            ) : (
+                              <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
+                                {productsList
+                                  .filter((p) => p.boothId === b.id)
+                                  .map((bp) => (
+                                    <div
+                                      key={bp.id}
+                                      className="flex items-center justify-between rounded-xl bg-[#ebdcc4]/20 dark:bg-[#250d11]/40 border border-[#ebdcc4]/60 dark:border-[#381015]/60 px-2.5 py-1.5 text-xs"
+                                    >
+                                      <div className="truncate mr-2">
+                                        <div className="font-bold text-[#2c1710] dark:text-[#fff8eb] truncate text-[11px]">
+                                          {bp.name}
+                                        </div>
+                                        <div className="text-[10px] text-[#7a5c48] dark:text-[#decbaa]">
+                                          {formatCurrency(bp.price)}
+                                        </div>
+                                      </div>
+                                      <span className="font-black text-xs text-amber-800 dark:text-amber-300 font-mono shrink-0">
+                                        {bp.stock} unit
+                                      </span>
+                                    </div>
+                                  ))}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Quick Action: Assign & Manage */}
+                          <div className="space-y-2 pt-2 border-t border-[#ebdcc4]/60 dark:border-[#381015]/60">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedBoothIdForAssign(b.id);
+                                setAssignBoothTarget(b);
+                                setAssignMasterProductId('');
+                                setAssignStock(10);
+                                setAssignPrice('');
+                                setAssignCashierId(assignedCashier?.id || '');
+                                setAssignGateId(b.gateId || '');
+                                setAssignErrorMsg(null);
+                                setAssignSuccessMsg(null);
+                              }}
+                              className="w-full rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 text-[#5a3825] dark:text-[#decbaa] border border-amber-500/30 py-2.5 text-xs font-black transition active:scale-95 cursor-pointer flex items-center justify-center space-x-1.5 shadow-2xs"
+                            >
+                              <Plus className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                              <span>+ Alokasikan dari Master Katalog</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedBoothFilter(b.id);
+                                setActiveTab('products');
+                              }}
+                              className="w-full rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 py-2.5 text-xs font-black text-white shadow-md hover:from-red-700 hover:to-rose-700 transition active:scale-95 cursor-pointer flex items-center justify-center space-x-2"
+                            >
+                              <Package className="h-4 w-4" />
+                              <span>Kelola Inventaris Booth Ini →</span>
+                            </button>
+
+                            {/* Self Management: Edit and Delete Booth */}
+                            <div className="flex items-center space-x-2 pt-1">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenEditBoothModal(b)}
+                                className="flex-1 rounded-xl border border-[#ebdcc4] bg-[#fffdfa] hover:bg-[#ebdcc4]/40 dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#decbaa] py-2 text-xs font-bold text-[#5a3825] transition active:scale-95 cursor-pointer flex items-center justify-center space-x-1.5 shadow-2xs"
+                              >
+                                <Edit3 className="h-3.5 w-3.5 text-amber-600" />
+                                <span>Edit Booth & Gate Kasir</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => setBoothToDelete(b)}
+                                className="rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 dark:border-red-900/50 dark:bg-red-950/40 px-3 py-2 text-xs font-bold text-red-600 dark:text-red-400 transition active:scale-95 cursor-pointer flex items-center justify-center space-x-1 shadow-2xs"
+                                title="Hapus Booth Ini"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                <span>Hapus</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <Pagination
+                    totalItems={activeBooths.length}
+                    currentPage={boothPage}
+                    totalPages={Math.ceil(activeBooths.length / 10) || 1}
+                    onPageChange={setBoothPage}
+                    pageSize={10}
+                    paginationId="vendor-booths-pagination"
+                  />
+                </div>
+              )}
+            </div>
+          )}
+
+
+
+          {/* =========================================================
               TAB 5: PARTISIPASI EVENT & PENGAJUAN (PRIORITY 5)
              ========================================================= */}
           {activeTab === 'events' && (
@@ -2629,11 +2957,15 @@ export const VendorDashboardPage = () => {
                   <button
                     type="button"
                     onClick={() => setEventGridCols((prev) => (prev === 1 ? 2 : 1))}
-                    className="flex items-center space-x-1.5 rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] px-3.5 py-2 text-xs font-bold text-[#5a3825] hover:bg-[#ebdcc4]/30 dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#decbaa] transition active:scale-95 cursor-pointer shadow-xs"
-                    title="Ubah Tampilan Grid Card"
+                    className={`flex h-10 w-10 sm:h-[42px] sm:w-[42px] items-center justify-center rounded-2xl border transition-all duration-300 active:scale-95 shrink-0 cursor-pointer ${
+                      eventGridCols === 2
+                        ? 'bg-gradient-to-r from-red-600 to-amber-500 text-white border-red-500/40 shadow-md shadow-red-500/25'
+                        : 'bg-white text-[#5a3825] border-[#ebdcc4] shadow-xs hover:border-red-400 hover:text-red-600 dark:bg-[#200c10] dark:text-[#decbaa] dark:border-[#45141b] dark:hover:border-red-500/60'
+                    }`}
+                    aria-label={eventGridCols === 2 ? 'Grid 2 Kolom' : 'Grid 1 Kolom'}
+                    title={eventGridCols === 2 ? 'Grid 2 Kolom Aktif (Klik untuk 1 Kolom)' : 'Grid 1 Kolom Aktif (Klik untuk 2 Kolom)'}
                   >
-                    <LayoutGrid className="h-4 w-4 text-red-600" />
-                    <span>Grid: {eventGridCols} Kolom</span>
+                    <LayoutGrid className="h-5 w-5" />
                   </button>
                 </div>
               </div>
@@ -2665,7 +2997,21 @@ export const VendorDashboardPage = () => {
                                 <Calendar className="h-8 w-8 opacity-40" />
                               </div>
                             )}
-                            <div>
+                            <div className="space-y-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className={`rounded-full px-2 py-0.5 text-[9px] font-black uppercase tracking-wider ${
+                                  event.status === 'PUBLISHED' ? 'bg-emerald-600 text-white' : 'bg-amber-600 text-white'
+                                }`}>
+                                  {event.status === 'PUBLISHED' ? 'Terbit' : event.status}
+                                </span>
+                                <span className={`rounded-full px-2 py-0.5 text-[9px] font-bold ${
+                                  event.isVerified
+                                    ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/30'
+                                    : 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30'
+                                }`}>
+                                  {event.isVerified ? '🛡️ Terverifikasi Resmi' : '⚡ Belum Terverifikasi'}
+                                </span>
+                              </div>
                               <h4 className="font-black text-sm text-[#2c1710] dark:text-[#fff8eb]">{event.title}</h4>
                               <p className="text-[11px] text-[#7a5c48] dark:text-[#decbaa] mt-0.5">
                                 {event.venue?.name || 'Venue Area Event'}
@@ -2691,26 +3037,84 @@ export const VendorDashboardPage = () => {
 
                           {participation ? (
                             <div className="space-y-2">
-                              <div className="rounded-2xl bg-[#ebdcc4]/30 p-3 text-center space-y-1 dark:bg-[#250d11]/60">
-                                <span className="text-[10px] font-bold text-[#7a5c48] dark:text-[#decbaa]">Status Partisipasi:</span>
-                                <div className="font-black text-xs text-amber-800 dark:text-amber-300">
-                                  {participation.status} ({participation.type})
-                                </div>
+                              {/* Status Partisipasi Indicator */}
+                              <div className={`rounded-2xl p-2.5 text-xs border flex items-center justify-between ${
+                                participation.status === 'APPROVED'
+                                  ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-800 dark:text-emerald-300'
+                                  : participation.status === 'REJECTED'
+                                  ? 'bg-rose-500/10 border-rose-500/25 text-rose-800 dark:text-rose-300'
+                                  : 'bg-amber-500/10 border-amber-500/25 text-amber-800 dark:text-amber-300'
+                              }`}>
+                                <span className="text-[10px] font-bold">Status Partisipasi:</span>
+                                <span className="font-black text-xs uppercase flex items-center space-x-1">
+                                  {participation.status === 'APPROVED' ? (
+                                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
+                                  ) : participation.status === 'REJECTED' ? (
+                                    <XCircle className="h-3.5 w-3.5 text-rose-600" />
+                                  ) : (
+                                    <Clock className="h-3.5 w-3.5 text-amber-600" />
+                                  )}
+                                  <span>{participation.status === 'APPROVED' ? 'Disetujui' : participation.status === 'REJECTED' ? 'Ditolak' : 'Pending'}</span>
+                                </span>
                               </div>
-                              <button
-                                type="button"
-                                onClick={() => setSelectedEventForDetail(event)}
-                                className="w-full rounded-2xl border border-[#ebdcc4] dark:border-[#381015] bg-[#fffdfa] dark:bg-[#1a0a0d] py-2.5 text-xs font-bold text-[#5a3825] dark:text-[#decbaa] hover:bg-amber-500/10 transition active:scale-95 cursor-pointer flex items-center justify-center space-x-1.5 shadow-2xs"
-                              >
-                                <Eye className="h-3.5 w-3.5 text-red-600" />
-                                <span>Lihat Detail Event Lengkap</span>
-                              </button>
+
+                              {/* 2 Tombol Aksi Simetris */}
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedEventForDetail({ ...event, participation })}
+                                  className="flex-1 rounded-2xl border border-[#ebdcc4] dark:border-[#381015] bg-[#fffdfa] dark:bg-[#1a0a0d] py-2.5 text-xs font-bold text-[#5a3825] dark:text-[#decbaa] hover:bg-amber-500/10 transition active:scale-95 cursor-pointer flex items-center justify-center space-x-1.5 shadow-2xs"
+                                >
+                                  <Eye className="h-3.5 w-3.5 text-red-600" />
+                                  <span>Detail Event</span>
+                                </button>
+
+                                {participation.status === 'APPROVED' ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setActiveTab('booths')}
+                                    className="flex-1 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 py-2.5 text-xs font-black text-white shadow-md hover:from-emerald-700 hover:to-teal-700 transition active:scale-95 cursor-pointer flex items-center justify-center space-x-1"
+                                    title="Pengajuan disetujui! Kelola booth di menu Booth Saya"
+                                  >
+                                    <CheckCircle2 className="h-3.5 w-3.5" />
+                                    <span>Kelola Booth →</span>
+                                  </button>
+                                ) : participation.status === 'REJECTED' || participation.status === 'CANCELLED' ? (
+                                  <div className="flex items-center gap-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => setSelectedEventForDetail({ ...event, participation })}
+                                      className="flex-1 rounded-2xl border border-[#ebdcc4] dark:border-[#381015] bg-[#fffdfa] dark:bg-[#1a0a0d] py-2.5 text-xs font-bold text-[#5a3825] dark:text-[#decbaa] hover:bg-amber-500/10 transition active:scale-95 cursor-pointer flex items-center justify-center space-x-1 shadow-2xs"
+                                    >
+                                      <Eye className="h-3.5 w-3.5 text-red-600" />
+                                      <span>Detail</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setApplyModalEvent({ id: event.id, title: event.title })}
+                                      className="flex-1 rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 py-2.5 text-xs font-black text-white shadow-md hover:from-red-700 hover:to-rose-700 transition active:scale-95 cursor-pointer text-center"
+                                    >
+                                      Ajukan Ulang →
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => setEventsSubTab('applications')}
+                                    className="w-full rounded-2xl border border-amber-500/30 bg-amber-500/15 py-2.5 text-xs font-black text-amber-800 dark:text-amber-300 hover:bg-amber-500/25 transition active:scale-95 cursor-pointer flex items-center justify-center space-x-1 shadow-2xs"
+                                    title="Pengajuan sedang menunggu verifikasi organizer. Klik untuk melihat di Pengajuan Saya"
+                                  >
+                                    <Clock className="h-3.5 w-3.5" />
+                                    <span>Status: Menunggu Persetujuan Organizer (Pending)</span>
+                                  </button>
+                                )}
+                              </div>
                             </div>
                           ) : (
                             <div className="flex items-center gap-2">
                               <button
                                 type="button"
-                                onClick={() => setSelectedEventForDetail(event)}
+                                onClick={() => setSelectedEventForDetail({ ...event, participation: null })}
                                 className="flex-1 rounded-2xl border border-[#ebdcc4] dark:border-[#381015] bg-[#fffdfa] dark:bg-[#1a0a0d] py-2.5 text-xs font-bold text-[#5a3825] dark:text-[#decbaa] hover:bg-amber-500/10 transition active:scale-95 cursor-pointer flex items-center justify-center space-x-1.5 shadow-2xs"
                               >
                                 <Eye className="h-3.5 w-3.5 text-red-600" />
@@ -2826,6 +3230,15 @@ export const VendorDashboardPage = () => {
                               Booth Terpilih: {app.booth.boothName}
                             </div>
                           )}
+
+                          <button
+                            type="button"
+                            onClick={() => setSelectedEventForDetail({ ...app.event, participation: app })}
+                            className="w-full rounded-2xl border border-[#ebdcc4] dark:border-[#381015] bg-[#fffdfa] dark:bg-[#1a0a0d] py-2 text-xs font-bold text-[#5a3825] dark:text-[#decbaa] hover:bg-amber-500/10 transition active:scale-95 cursor-pointer flex items-center justify-center space-x-1.5 shadow-2xs mt-2"
+                          >
+                            <Eye className="h-3.5 w-3.5 text-red-600" />
+                            <span>Lihat Detail Event</span>
+                          </button>
                         </div>
                       ))}
                     </div>
@@ -2886,7 +3299,7 @@ export const VendorDashboardPage = () => {
                                       inv.status === 'APPROVED'
                                         ? 'bg-emerald-500/15 text-emerald-700 border-emerald-500/20 dark:text-emerald-300'
                                         : inv.status === 'CANCELLED'
-                                        ? 'bg-slate-200 text-slate-700 border-slate-300 dark:bg-slate-800 dark:text-slate-300'
+                                        ? 'bg-slate-200 text-slate-700 border-slate-300 dark:bg-[#200c10] dark:text-[#decbaa]'
                                         : 'bg-amber-500/15 text-amber-800 border-amber-500/20 dark:text-amber-300'
                                     }`}
                                   >
@@ -2948,10 +3361,20 @@ export const VendorDashboardPage = () => {
                                     type="button"
                                     disabled={respondInviteMutation.isPending}
                                     onClick={() =>
-                                      respondInviteMutation.mutate({
-                                        invitationId: inv.id,
-                                        accept: true,
-                                      })
+                                      respondInviteMutation.mutate(
+                                        {
+                                          invitationId: inv.id,
+                                          accept: true,
+                                        },
+                                        {
+                                          onSuccess: () => {
+                                            alert('Undangan berhasil diterima! Anda kini resmi terhubung dengan event ini.');
+                                          },
+                                          onError: (err: any) => {
+                                            alert(err?.response?.data?.error?.message || err?.response?.data?.message || err?.message || 'Gagal menerima undangan');
+                                          },
+                                        }
+                                      )
                                     }
                                     className="flex-1 flex items-center justify-center space-x-1 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 py-2.5 text-xs font-black text-white shadow-md hover:from-emerald-700 hover:to-teal-700 transition active:scale-95 disabled:opacity-50 cursor-pointer"
                                   >
@@ -2962,10 +3385,20 @@ export const VendorDashboardPage = () => {
                                     type="button"
                                     disabled={respondInviteMutation.isPending}
                                     onClick={() =>
-                                      respondInviteMutation.mutate({
-                                        invitationId: inv.id,
-                                        accept: false,
-                                      })
+                                      respondInviteMutation.mutate(
+                                        {
+                                          invitationId: inv.id,
+                                          accept: false,
+                                        },
+                                        {
+                                          onSuccess: () => {
+                                            alert('Undangan telah ditolak.');
+                                          },
+                                          onError: (err: any) => {
+                                            alert(err?.response?.data?.error?.message || err?.response?.data?.message || err?.message || 'Gagal menolak undangan');
+                                          },
+                                        }
+                                      )
                                     }
                                     className="flex-1 flex items-center justify-center space-x-1 rounded-2xl border border-rose-300 bg-rose-50 py-2.5 text-xs font-black text-rose-700 hover:bg-rose-100 transition active:scale-95 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300 disabled:opacity-50 cursor-pointer"
                                   >
@@ -2978,7 +3411,7 @@ export const VendorDashboardPage = () => {
                                   Telah Diterima ✓
                                 </div>
                               ) : (
-                                <div className="rounded-2xl bg-slate-100 p-2.5 text-center text-xs font-bold text-slate-600 dark:bg-slate-900 dark:text-slate-400">
+                                <div className="rounded-2xl bg-slate-100 p-2.5 text-center text-xs font-bold text-slate-600 dark:bg-[#1a0a0d] dark:text-[#decbaa]">
                                   Telah Ditolak / Dibatalkan
                                 </div>
                               )}
@@ -3057,7 +3490,7 @@ export const VendorDashboardPage = () => {
 
       {/* Modal: Refund Booth Transaction */}
       {selectedRefundTx && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/50 dark:bg-black/70 p-4 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/80 p-4 backdrop-blur-sm animate-fadeIn">
           <form
             onSubmit={handleRefundSubmit}
             className="glass-card relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa]/98 p-6 sm:p-7 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d]/98 space-y-4"
@@ -3111,7 +3544,7 @@ export const VendorDashboardPage = () => {
 
       {/* Modal: Apply to Event */}
       {applyModalEvent && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/50 dark:bg-black/70 p-4 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/80 p-4 backdrop-blur-sm animate-fadeIn">
           <form
             onSubmit={handleApplySubmit}
             className="glass-card relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa]/98 p-6 sm:p-7 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d]/98 space-y-4"
@@ -3168,6 +3601,7 @@ export const VendorDashboardPage = () => {
             onSubmit={async (e) => {
               e.preventDefault();
               if (!cashierFormName.trim()) return;
+              setCashierFormError(null);
               try {
                 const result = await createCashierMutation.mutateAsync({
                   name: cashierFormName.trim(),
@@ -3178,7 +3612,8 @@ export const VendorDashboardPage = () => {
                 setRevealedCodes(prev => ({ ...prev, [result.id]: result.loginCode }));
                 setSelectedCashierQR({ loginCode: result.loginCode, cashierCode: result.cashierCode, name: result.name, email: result.email });
               } catch (err: any) {
-                alert(err?.response?.data?.message || err?.message || 'Gagal membuat kasir');
+                const msg = getApiErrorMessage(err, 'Gagal membuat akun kasir. Pastikan kuota paket mencukupi dan data valid.');
+                setCashierFormError(msg);
               }
             }}
             className="relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa] p-6 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4"
@@ -3192,29 +3627,85 @@ export const VendorDashboardPage = () => {
               </div>
               <h3 className="text-lg font-black text-[#2c1710] dark:text-[#fff8eb]">Tambah Kasir Baru</h3>
             </div>
-            <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Login Code akan ditampilkan sekali setelah kasir dibuat. Scan QR atau catat kodenya.</p>
+            <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Login Code akan ditampilkan sekali setelah kasir dibuat. Scan QR atau catat kodenya untuk login di aplikasi POS.</p>
+
+            {cashierFormError && (
+              <div className="flex items-start gap-2.5 rounded-2xl border border-red-500/30 bg-red-50/90 dark:bg-red-950/40 p-3.5 text-xs text-red-700 dark:text-red-300 shadow-sm animate-fadeIn">
+                <AlertCircle className="h-4 w-4 shrink-0 text-red-500 mt-0.5" />
+                <div className="flex-1 space-y-1">
+                  <p className="font-bold">{cashierFormError}</p>
+                  {cashierFormError.toLowerCase().includes('upgrade') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowCreateCashierModal(false);
+                        setActiveTab('overview');
+                      }}
+                      className="mt-1 inline-flex items-center gap-1 font-black text-red-800 dark:text-red-200 underline hover:no-underline cursor-pointer"
+                    >
+                      <span>Upgrade Paket Vendor Sekarang →</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
 
             <div className="space-y-3">
               <div className="space-y-1">
                 <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Nama Kasir *</label>
-                <input type="text" required value={cashierFormName} onChange={e => setCashierFormName(e.target.value)} placeholder="Contoh: Budi Santoso" className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white" />
+                <input
+                  type="text"
+                  required
+                  value={cashierFormName}
+                  onChange={e => {
+                    setCashierFormName(e.target.value);
+                    if (cashierFormError) setCashierFormError(null);
+                  }}
+                  placeholder="Contoh: Budi Santoso"
+                  className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white focus:border-[#EC5B13] focus:outline-none"
+                />
               </div>
               <div className="space-y-1">
                 <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Email (opsional)</label>
-                <input type="email" value={cashierFormEmail} onChange={e => setCashierFormEmail(e.target.value)} placeholder="kasir@booth.com" className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white" />
+                <input
+                  type="email"
+                  value={cashierFormEmail}
+                  onChange={e => {
+                    setCashierFormEmail(e.target.value);
+                    if (cashierFormError) setCashierFormError(null);
+                  }}
+                  placeholder="kasir@booth.com (kosongkan untuk auto-generate)"
+                  className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white focus:border-[#EC5B13] focus:outline-none"
+                />
               </div>
               <div className="space-y-1">
                 <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">No. Telp (opsional)</label>
-                <input type="tel" value={cashierFormPhone} onChange={e => setCashierFormPhone(e.target.value)} placeholder="08xxxxxxxxxx" className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white" />
+                <input
+                  type="tel"
+                  value={cashierFormPhone}
+                  onChange={e => {
+                    setCashierFormPhone(e.target.value);
+                    if (cashierFormError) setCashierFormError(null);
+                  }}
+                  placeholder="08xxxxxxxxxx"
+                  className="w-full rounded-xl border border-[#ebdcc4] p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white focus:border-[#EC5B13] focus:outline-none"
+                />
               </div>
             </div>
 
             <button
               type="submit"
               disabled={createCashierMutation.isPending}
-              className="w-full py-2.5 rounded-xl bg-[#EC5B13] text-white font-bold text-xs hover:bg-[#d44d0f] disabled:opacity-60 transition"
+              className="w-full py-2.5 rounded-xl bg-[#EC5B13] text-white font-bold text-xs hover:bg-[#d44d0f] disabled:opacity-60 transition cursor-pointer flex items-center justify-center gap-2"
             >
-              {createCashierMutation.isPending ? 'Membuat...' : 'Buat Kasir & Lihat QR Login'}
+              {createCashierMutation.isPending ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Membuat Akun Kasir...</span>
+                </>
+              ) : (
+                'Buat Kasir & Lihat QR Login'
+              )}
             </button>
           </form>
         </div>
@@ -3239,7 +3730,7 @@ export const VendorDashboardPage = () => {
               <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">Scan QR ini di aplikasi Kasir Flutter untuk login otomatis</p>
             </div>
 
-            <div className="flex flex-col items-center gap-3 p-5 rounded-2xl bg-white dark:bg-neutral-950 border-2 border-dashed border-[#EC5B13]/40">
+            <div className="flex flex-col items-center gap-3 p-5 rounded-2xl bg-white dark:bg-[#140709] border-2 border-dashed border-[#EC5B13]/40">
               <div className="p-3 bg-white rounded-xl shadow-sm">
                 <QRCodeSVG
                   value={JSON.stringify({
@@ -3291,7 +3782,7 @@ export const VendorDashboardPage = () => {
 
       {/* Modal: Register Vendor Gate */}
       {showCreateGateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/50 dark:bg-black/70 p-4 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/80 p-4 backdrop-blur-sm animate-fadeIn">
           <form
             onSubmit={handleCreateGateSubmit}
             className="glass-card relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa]/98 p-6 sm:p-7 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d]/98 space-y-4"
@@ -3309,18 +3800,18 @@ export const VendorDashboardPage = () => {
                 <Shield className="h-5 w-5" />
               </div>
               <div>
-                <h3 className="text-base font-black text-[#2c1710] dark:text-[#fff8eb]">Registrasi Pintu Gate Booth</h3>
+                <h3 className="text-base font-black text-[#2c1710] dark:text-[#fff8eb]">Registrasi Gate Kasir Booth</h3>
                 <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                  Atur pintu gerbang antrean scanner tiket mandiri untuk booth Anda
+                  Atur titik gate kasir / antrean scanner tiket & pesanan mandiri untuk booth Anda (bukan pintu masuk venue)
                 </p>
               </div>
             </div>
 
             <div className="space-y-1">
-              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Nama Pintu Gate *</label>
+              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Nama Gate Kasir / Counter POS *</label>
               <input
                 type="text"
-                placeholder="Contoh: Gate 1 - Antrean Booth Minuman"
+                placeholder="Contoh: Gate Kasir 1 - Antrean Booth Minuman"
                 value={gateFormName}
                 onChange={(e) => setGateFormName(e.target.value)}
                 required
@@ -3328,20 +3819,12 @@ export const VendorDashboardPage = () => {
               />
             </div>
 
-            <div className="space-y-1">
-              <label className="block text-xs font-bold text-[#5a3825] dark:text-[#decbaa]">Hubungkan ke Event / Booth</label>
-              <select
-                value={gateFormEventId}
-                onChange={(e) => setGateFormEventId(e.target.value)}
-                className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
-              >
-                <option value="">Gate Mandiri (Seluruh Event / Booth)</option>
-                {activeBooths.map((b) => (
-                  <option key={b.id} value={b.eventId}>
-                    {b.event?.title ? `Event: ${b.event.title} (${b.boothName})` : b.boothName}
-                  </option>
-                ))}
-              </select>
+            {/* Informasi Penautan ke Event dilakukan di Booth */}
+            <div className="rounded-2xl bg-amber-500/10 border border-amber-500/20 p-3 text-[11px] text-[#7a5c48] dark:text-[#decbaa] flex items-start space-x-2">
+              <Info className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+              <span>
+                Gate kasir ini adalah counter mandiri merchant. Penautan ke <strong>Event</strong> dilakukan di menu <strong>Booth Saya</strong> saat Anda membuat atau mengalokasikan booth.
+              </span>
             </div>
 
             <div className="space-y-1">
@@ -3398,7 +3881,7 @@ export const VendorDashboardPage = () => {
               className="w-full rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 py-3.5 text-xs font-black text-white shadow-md hover:from-red-700 hover:to-rose-700 transition active:scale-95 disabled:opacity-50 flex items-center justify-center space-x-2 cursor-pointer"
             >
               <Shield className="h-4 w-4" />
-              <span>{createGateMutation.isPending ? 'Mendaftarkan Gate...' : 'Registrasi Pintu Gate Booth →'}</span>
+              <span>{createGateMutation.isPending ? 'Mendaftarkan Gate...' : 'Registrasi Gate Kasir Booth →'}</span>
             </button>
           </form>
         </div>
@@ -3427,12 +3910,12 @@ export const VendorDashboardPage = () => {
                 {selectedGateForQR.name}
               </h3>
               <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
-                Akses Khusus Login Petugas Scanner Pintu Gerbang Booth
+                Akses Khusus Login Petugas Scanner & Kasir Booth (Gate Cashier)
               </p>
             </div>
 
             {/* Visual Barcode Token Box */}
-            <div className="p-4 rounded-2xl bg-white dark:bg-black/40 border-2 border-dashed border-amber-500/40 space-y-3">
+            <div className="p-4 rounded-2xl bg-white dark:bg-[#200c10] border-2 border-dashed border-amber-500/40 space-y-3">
               <div className="p-3 bg-neutral-950 rounded-xl flex flex-col items-center justify-center text-amber-400 font-mono">
                 <div className="text-2xl tracking-widest font-black py-2 select-all">
                   ||||| | |||| ||| |||| |
@@ -3486,7 +3969,7 @@ export const VendorDashboardPage = () => {
           isOpen={!!gateToDelete}
           onClose={() => setGateToDelete(null)}
           onConfirm={handleConfirmDeleteGate}
-          title="Hapus Pintu Gate Booth?"
+          title="Hapus Gate Kasir Booth?"
           description={`Tindakan ini akan menonaktifkan gate '${gateToDelete.name}'. Petugas scanner di gate ini tidak akan dapat login lagi.`}
           expectedPhrase="HAPUS GATE"
           confirmButtonLabel="Hapus Gate Sekarang"
@@ -3499,7 +3982,7 @@ export const VendorDashboardPage = () => {
       {/* MODAL 1: TAMBAH PRODUK BARU                               */}
       {/* ========================================================= */}
       {showCreateProductModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/50 dark:bg-black/70 p-4 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/80 p-4 backdrop-blur-sm animate-fadeIn">
           <form
             onSubmit={handleCreateProductSubmit}
             className="glass-card relative w-full max-w-lg rounded-3xl border border-[#ebdcc4] bg-[#fffdfa]/98 p-6 sm:p-7 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d]/98 space-y-4 max-h-[90vh] overflow-y-auto"
@@ -3787,7 +4270,7 @@ export const VendorDashboardPage = () => {
       {/* MODAL 2: EDIT PRODUK                                      */}
       {/* ========================================================= */}
       {editingProduct && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/50 dark:bg-black/70 p-4 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/80 p-4 backdrop-blur-sm animate-fadeIn">
           <form
             onSubmit={handleUpdateProductSubmit}
             className="glass-card relative w-full max-w-lg rounded-3xl border border-[#ebdcc4] bg-[#fffdfa]/98 p-6 sm:p-7 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d]/98 space-y-4 max-h-[90vh] overflow-y-auto"
@@ -4083,7 +4566,7 @@ export const VendorDashboardPage = () => {
       {/* MODAL 3: ATUR STOK CEPAT (RESTOCK / ADJUSTMENT)           */}
       {/* ========================================================= */}
       {adjustingProduct && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/50 dark:bg-black/70 p-4 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/80 p-4 backdrop-blur-sm animate-fadeIn">
           <form
             onSubmit={handleAdjustStockSubmit}
             className="glass-card relative w-full max-w-md rounded-3xl border border-[#ebdcc4] bg-[#fffdfa]/98 p-6 sm:p-7 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d]/98 space-y-4"
@@ -4127,7 +4610,7 @@ export const VendorDashboardPage = () => {
               </label>
               <div className="grid grid-cols-3 gap-1.5">
                 {[
-                  { mode: 'ADD', label: '+ Tambah', desc: 'Restock' },
+                  { mode: 'ADD', label: 'Tambah', desc: 'Restock' },
                   { mode: 'SUBTRACT', label: '- Kurangi', desc: 'Rusak/Hilang' },
                   { mode: 'SET', label: '= Set Baru', desc: 'Opname' },
                 ].map((item) => (
@@ -4222,7 +4705,7 @@ export const VendorDashboardPage = () => {
       {/* MODAL: ALOKASIKAN PRODUK DARI MASTER KATALOG KE BOOTH    */}
       {/* ========================================================= */}
       {(assignBoothTarget || assignFromMasterProduct) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/50 dark:bg-black/70 p-4 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/80 p-4 backdrop-blur-sm animate-fadeIn">
           <form
             onSubmit={handleAssignProductSubmit}
             className="glass-card relative w-full max-w-lg rounded-3xl border border-[#ebdcc4] bg-[#fffdfa]/98 p-6 sm:p-7 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d]/98 space-y-4 max-h-[90vh] overflow-y-auto"
@@ -4293,9 +4776,13 @@ export const VendorDashboardPage = () => {
                   <select
                     value={selectedBoothIdForAssign || assignBoothTarget?.id || ''}
                     onChange={(e) => {
-                      setSelectedBoothIdForAssign(e.target.value);
-                      const b = activeBooths.find((ab) => ab.id === e.target.value);
+                      const bId = e.target.value;
+                      setSelectedBoothIdForAssign(bId);
+                      const b = activeBooths.find((ab) => ab.id === bId);
                       setAssignBoothTarget(b || null);
+                      const currC = (cashiersData || []).find((c: any) => c.currentBoothId === bId || c.activeAssignment?.boothId === bId);
+                      setAssignCashierId(currC?.id || '');
+                      setAssignGateId(b?.gateId || '');
                     }}
                     required
                     className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs font-bold text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
@@ -4313,6 +4800,96 @@ export const VendorDashboardPage = () => {
                   <span className="text-[11px] text-[#7a5c48] dark:text-[#decbaa] font-normal">{assignBoothTarget?.boothLocation || 'Lokasi Aktif'}</span>
                 </div>
               )}
+            </div>
+
+            {/* Konfigurasi Gate Kasir & Petugas Kasir Booth */}
+            <div className="rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3.5 space-y-3 dark:border-[#45141b] dark:bg-[#200c10]">
+              <div className="flex items-center justify-between border-b border-[#ebdcc4]/60 pb-2 dark:border-[#381015]/60">
+                <div className="flex items-center space-x-2">
+                  <KeyRound className="h-4 w-4 text-emerald-600" />
+                  <span className="text-xs font-black text-[#2c1710] dark:text-[#fff8eb]">
+                    Gate Kasir & Petugas Cashier
+                  </span>
+                </div>
+                <span className="text-[10px] text-[#7a5c48] dark:text-[#decbaa]">
+                  Poin kasir booth (bukan pintu masuk acara)
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* Petugas Kasir Bertugas */}
+                <div className="space-y-1">
+                  <label className="block text-[11px] font-bold text-[#5a3825] dark:text-[#decbaa]">
+                    Petugas Kasir / Gate Cashier
+                  </label>
+                  {(!cashiersData || cashiersData.length === 0) ? (
+                    <div className="text-[11px] text-[#7a5c48] dark:text-[#decbaa] bg-amber-500/5 p-2 rounded-xl border border-amber-500/20">
+                      Belum ada kasir.{' '}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAssignBoothTarget(null);
+                          setAssignFromMasterProduct(null);
+                          setSelectedBoothIdForAssign('');
+                          handleOpenCreateCashier();
+                        }}
+                        className="text-red-600 font-bold underline cursor-pointer"
+                      >
+                        Buat Kasir
+                      </button>
+                    </div>
+                  ) : (
+                    <select
+                      value={assignCashierId}
+                      onChange={(e) => setAssignCashierId(e.target.value)}
+                      className="w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs font-bold text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-white"
+                    >
+                      <option value="">-- Belum Ditugaskan --</option>
+                      {cashiersData.map((c: any) => {
+                        const targetB = assignBoothTarget || activeBooths.find((b) => b.id === selectedBoothIdForAssign);
+                        const isCurrentBooth = c.currentBoothId === targetB?.id || c.activeAssignment?.boothId === targetB?.id;
+                        return (
+                          <option key={c.id} value={c.id}>
+                            {c.name} ({c.cashierCode}) {isCurrentBooth ? '✓ Sedang di Booth Ini' : c.currentBoothName ? `(di ${c.currentBoothName})` : ''}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  )}
+                </div>
+
+                {/* Gate Kasir / Poin Layanan */}
+                <div className="space-y-1">
+                  <label className="block text-[11px] font-bold text-[#5a3825] dark:text-[#decbaa]">
+                    Titik Gate Kasir / Access Point
+                  </label>
+                  <select
+                    value={assignGateId}
+                    onChange={(e) => setAssignGateId(e.target.value)}
+                    className="w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs font-bold text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-white"
+                  >
+                    <option value="">-- Bebas / Semua Gate Kasir --</option>
+                    {connectedGatesData && connectedGatesData.length > 0 && (
+                      <optgroup label="Gate Kasir Event">
+                        {connectedGatesData.map((g: any) => (
+                          <option key={g.id} value={g.id}>
+                            Gate Event: {g.name} ({g.location || 'Utama'})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                    {vendorGatesData && vendorGatesData.length > 0 && (
+                      <optgroup label="Gate Kasir Mandiri Booth">
+                        {vendorGatesData.map((g: any) => (
+                          <option key={g.id} value={g.id}>
+                            Gate Kasir: {g.name} ({g.location || 'Booth'})
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
+                  </select>
+                </div>
+              </div>
             </div>
 
             {/* Produk dari Master Katalog */}
@@ -4346,6 +4923,9 @@ export const VendorDashboardPage = () => {
                     const chosen = productsList.find((p) => p.id === pid);
                     if (chosen) {
                       setAssignPrice(chosen.price);
+                      if (assignStock > chosen.stock) {
+                        setAssignStock(Math.max(1, chosen.stock));
+                      }
                     }
                   }}
                   required
@@ -4372,14 +4952,31 @@ export const VendorDashboardPage = () => {
                 <input
                   type="number"
                   min="1"
+                  max={currentAssignMaxStock > 0 ? currentAssignMaxStock : undefined}
                   value={assignStock}
-                  onChange={(e) => setAssignStock(Number(e.target.value))}
+                  onChange={(e) => {
+                    const val = Number(e.target.value);
+                    if (currentAssignMaxStock > 0 && val > currentAssignMaxStock) {
+                      setAssignStock(currentAssignMaxStock);
+                      setAssignErrorMsg(`Maksimal alokasi adalah ${currentAssignMaxStock} unit sesuai stok master yang tersedia.`);
+                    } else {
+                      setAssignStock(val);
+                      setAssignErrorMsg(null);
+                    }
+                  }}
                   required
                   className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdf8] p-3 text-xs font-mono font-black text-[#2c1710] focus:border-red-500 focus:ring-2 focus:ring-red-500/20 focus:outline-none dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
                 />
-                <span className="text-[10px] text-[#7a5c48] dark:text-[#decbaa]">
-                  Unit fisik yang dibawa ke booth ini
-                </span>
+                <div className="flex items-center justify-between text-[10px]">
+                  <span className="text-[#7a5c48] dark:text-[#decbaa]">
+                    Unit fisik yang dibawa ke booth ini
+                  </span>
+                  {currentAssignMasterProduct && (
+                    <span className={`font-bold ${assignStock > currentAssignMaxStock ? 'text-rose-600' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                      Maksimal: {currentAssignMaxStock} unit
+                    </span>
+                  )}
+                </div>
               </div>
 
               <div className="space-y-1">
@@ -4421,7 +5018,9 @@ export const VendorDashboardPage = () => {
                 disabled={
                   assignProductMutation.isPending ||
                   (!assignBoothTarget && !selectedBoothIdForAssign) ||
-                  (!assignMasterProductId && !assignFromMasterProduct)
+                  (!assignMasterProductId && !assignFromMasterProduct) ||
+                  assignStock <= 0 ||
+                  (currentAssignMaxStock > 0 && assignStock > currentAssignMaxStock)
                 }
                 className="w-2/3 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 py-3 text-xs font-black text-white shadow-md hover:brightness-105 transition active:scale-95 disabled:opacity-50 flex items-center justify-center space-x-2 cursor-pointer"
               >
@@ -4446,7 +5045,7 @@ export const VendorDashboardPage = () => {
       {/* MODAL: DETAIL EVENT LENGKAP SEBELUM JOIN                 */}
       {/* ========================================================= */}
       {selectedEventForDetail && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/50 dark:bg-black/70 p-4 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/80 p-4 backdrop-blur-sm animate-fadeIn">
           <div className="glass-card relative w-full max-w-2xl rounded-3xl border border-[#ebdcc4] bg-[#fffdfa]/98 p-6 sm:p-7 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d]/98 space-y-4 max-h-[90vh] overflow-y-auto">
             <button
               type="button"
@@ -4478,6 +5077,17 @@ export const VendorDashboardPage = () => {
                     <span className="rounded-full bg-emerald-500/20 border border-emerald-400/30 px-2.5 py-0.5 text-[10px] font-black text-emerald-300">
                       STATUS: {selectedEventForDetail.status}
                     </span>
+                    {activeEventParticipation && (
+                      <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-black uppercase ${
+                        activeEventParticipation.status === 'APPROVED'
+                          ? 'bg-emerald-500/30 border-emerald-400/50 text-emerald-200'
+                          : activeEventParticipation.status === 'REJECTED'
+                          ? 'bg-rose-500/30 border-rose-400/50 text-rose-200'
+                          : 'bg-amber-500/30 border-amber-400/50 text-amber-200'
+                      }`}>
+                        PENGAJUAN: {activeEventParticipation.status === 'APPROVED' ? 'DISETUJUI' : activeEventParticipation.status === 'REJECTED' ? 'DITOLAK' : 'PENDING'}
+                      </span>
+                    )}
                   </div>
                   <h2 className="text-xl sm:text-2xl font-black text-white leading-tight">
                     {selectedEventForDetail.title}
@@ -4485,6 +5095,45 @@ export const VendorDashboardPage = () => {
                 </div>
               </div>
             </div>
+
+            {/* Status Pengajuan Partisipasi Alert */}
+            {activeEventParticipation && (
+              <div className={`rounded-2xl p-4 border flex items-start space-x-3 ${
+                activeEventParticipation.status === 'APPROVED'
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-900 dark:text-emerald-200'
+                  : activeEventParticipation.status === 'REJECTED'
+                  ? 'bg-rose-500/10 border-rose-500/30 text-rose-900 dark:text-rose-200'
+                  : 'bg-amber-500/10 border-amber-500/30 text-amber-900 dark:text-amber-200'
+              }`}>
+                {activeEventParticipation.status === 'APPROVED' ? (
+                  <CheckCircle2 className="h-5 w-5 text-emerald-600 shrink-0 mt-0.5" />
+                ) : activeEventParticipation.status === 'REJECTED' ? (
+                  <XCircle className="h-5 w-5 text-rose-600 shrink-0 mt-0.5" />
+                ) : (
+                  <Clock className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+                )}
+                <div className="space-y-1 text-xs">
+                  <div className="flex items-center space-x-2">
+                    <span className="font-black text-sm">
+                      Status Pengajuan: {activeEventParticipation.status === 'APPROVED' ? 'Disetujui' : activeEventParticipation.status === 'REJECTED' ? 'Ditolak' : 'PENDING (Menunggu Persetujuan Organizer)'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] opacity-90 leading-relaxed">
+                    {activeEventParticipation.status === 'APPROVED'
+                      ? 'Selamat! Pengajuan tenant Anda telah disetujui pihak organizer. Anda sekarang dapat mulai mengelola booth kasir dan alokasi produk di menu Booth Saya.'
+                      : activeEventParticipation.status === 'REJECTED'
+                      ? 'Mohon maaf, pengajuan tenant Anda untuk event ini belum dapat diterima oleh pihak penyelenggara.'
+                      : 'Pengajuan partisipasi Anda sudah berhasil dikirimkan dan tercatat di sistem. Saat ini pengajuan berstatus PENDING dan sedang menunggu review serta verifikasi dari pihak penyelenggara acara (organizer).'}
+                  </p>
+                  {activeEventParticipation.notes && (
+                    <div className="text-[11px] bg-black/5 dark:bg-white/5 p-2 rounded-xl mt-1.5 space-y-0.5">
+                      <span className="font-bold">Catatan Pengajuan Anda:</span>
+                      <p className="italic">"{activeEventParticipation.notes}"</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Window Pendaftaran Tenant Highlight Alert */}
             <div className="rounded-2xl bg-amber-500/10 border border-amber-500/25 p-4 text-xs text-[#5a3825] dark:text-[#decbaa] space-y-2">
@@ -4594,26 +5243,61 @@ export const VendorDashboardPage = () => {
             )}
 
             {/* Action Footer */}
-            <div className="flex items-center justify-end space-x-3 pt-3 border-t border-[#ebdcc4]/60 dark:border-[#381015]/60">
-              <button
-                type="button"
-                onClick={() => setSelectedEventForDetail(null)}
-                className="rounded-2xl border border-[#ebdcc4] px-5 py-2.5 text-xs font-bold text-[#7a5c48] hover:bg-[#ebdcc4]/30 dark:border-[#45141b] dark:text-[#decbaa] cursor-pointer"
-              >
-                Tutup
-              </button>
+            <div className="flex items-center justify-between pt-3 border-t border-[#ebdcc4]/60 dark:border-[#381015]/60">
+              <div>
+                {activeEventParticipation ? (
+                  <span className={`inline-flex items-center space-x-1.5 text-xs font-bold ${
+                    activeEventParticipation.status === 'APPROVED'
+                      ? 'text-emerald-700 dark:text-emerald-300'
+                      : activeEventParticipation.status === 'REJECTED'
+                      ? 'text-rose-700 dark:text-rose-300'
+                      : 'text-amber-700 dark:text-amber-300'
+                  }`}>
+                    {activeEventParticipation.status === 'APPROVED' ? (
+                      <CheckCircle2 className="h-4 w-4" />
+                    ) : activeEventParticipation.status === 'REJECTED' ? (
+                      <XCircle className="h-4 w-4" />
+                    ) : (
+                      <Clock className="h-4 w-4" />
+                    )}
+                    <span>
+                      {activeEventParticipation.status === 'APPROVED'
+                        ? 'Pengajuan Disetujui (APPROVED)'
+                        : activeEventParticipation.status === 'REJECTED'
+                        ? 'Pengajuan Ditolak (REJECTED)'
+                        : 'Pengajuan Terkirim (Status: PENDING)'}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
+                    Pendaftaran tenant terbuka untuk event ini
+                  </span>
+                )}
+              </div>
 
-              <button
-                type="button"
-                onClick={() => {
-                  const evt = selectedEventForDetail;
-                  setSelectedEventForDetail(null);
-                  setApplyModalEvent({ id: evt.id, title: evt.title });
-                }}
-                className="rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 px-6 py-2.5 text-xs font-black text-white shadow-md hover:from-red-700 hover:to-rose-700 transition active:scale-95 cursor-pointer flex items-center space-x-1.5"
-              >
-                <span>Ajukan Sebagai Vendor Sekarang →</span>
-              </button>
+              <div className="flex items-center space-x-2">
+                <button
+                  type="button"
+                  onClick={() => setSelectedEventForDetail(null)}
+                  className="rounded-2xl border border-[#ebdcc4] px-5 py-2.5 text-xs font-bold text-[#7a5c48] hover:bg-[#ebdcc4]/30 dark:border-[#45141b] dark:text-[#decbaa] cursor-pointer"
+                >
+                  Tutup
+                </button>
+
+                {!activeEventParticipation && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const evt = selectedEventForDetail;
+                      setSelectedEventForDetail(null);
+                      setApplyModalEvent({ id: evt.id, title: evt.title });
+                    }}
+                    className="rounded-2xl bg-gradient-to-r from-red-600 to-rose-600 px-6 py-2.5 text-xs font-black text-white shadow-md hover:from-red-700 hover:to-rose-700 transition active:scale-95 cursor-pointer flex items-center space-x-1.5"
+                  >
+                    <span>Ajukan Sebagai Vendor Sekarang →</span>
+                  </button>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -4640,7 +5324,7 @@ export const VendorDashboardPage = () => {
       {/* MODAL: BUAT / EDIT BOOTH VENDOR                           */}
       {/* ========================================================= */}
       {(showCreateBoothModal || editingBooth) && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/50 dark:bg-black/70 p-4 backdrop-blur-sm animate-fadeIn">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#140709]/80 p-4 backdrop-blur-sm animate-fadeIn">
           <form
             onSubmit={editingBooth ? handleUpdateBoothSubmit : handleCreateBoothSubmit}
             className="glass-card relative w-full max-w-lg rounded-3xl border border-[#ebdcc4] bg-[#fffdfa]/98 p-6 sm:p-7 shadow-2xl dark:border-[#381015] dark:bg-[#1a0a0d]/98 space-y-4 max-h-[90vh] overflow-y-auto"
@@ -4662,12 +5346,12 @@ export const VendorDashboardPage = () => {
               </div>
               <div>
                 <h3 className="text-base font-black text-[#2c1710] dark:text-[#fff8eb]">
-                  {editingBooth ? 'Edit Informasi Booth' : 'Buat Booth Kasir Baru'}
+                  {editingBooth ? 'Edit Informasi Booth & Gate Kasir' : 'Buat Booth Kasir Baru'}
                 </h3>
                 <p className="text-xs text-[#7a5c48] dark:text-[#decbaa]">
                   {editingBooth
-                    ? 'Perbarui data lokasi dan pintu gate yang melayani booth Anda.'
-                    : 'Daftarkan titik booth baru dan hubungkan ke event serta gate scanner.'}
+                    ? 'Perbarui data lokasi, titik gate kasir, dan petugas kasir yang melayani booth Anda.'
+                    : 'Daftarkan titik booth baru, hubungkan ke event, titik gate kasir, dan tugaskan petugas kasir POS.'}
                 </p>
               </div>
             </div>
@@ -4733,7 +5417,7 @@ export const VendorDashboardPage = () => {
                 </label>
                 <input
                   type="text"
-                  placeholder="Contoh: Zona Kuliner Blok B-08, Dekat Gate 2"
+                  placeholder="Contoh: Zona Kuliner Blok B-08, Dekat Gate Kasir 2"
                   value={boothFormLocation}
                   onChange={(e) => setBoothFormLocation(e.target.value)}
                   className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] px-3.5 py-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#fff8eb] focus:outline-none focus:ring-2 focus:ring-red-500"
@@ -4743,7 +5427,7 @@ export const VendorDashboardPage = () => {
               {/* Gate Assignment */}
               <div>
                 <label className="block text-[11px] font-black uppercase text-[#5a3825] dark:text-[#decbaa] mb-1">
-                  Pintu Akses / Gate yang Melayani Booth
+                  Titik Gate Kasir / Counter POS yang Melayani Booth
                 </label>
                 <select
                   value={boothFormGateId}
@@ -4752,26 +5436,68 @@ export const VendorDashboardPage = () => {
                 >
                   <option value="">-- Bebas / Tidak Terikat Gate Khusus --</option>
                   {connectedGatesData && connectedGatesData.length > 0 && (
-                    <optgroup label="Gate Resmi Event">
+                    <optgroup label="Gate Kasir Event">
                       {connectedGatesData.map((g: any) => (
                         <option key={g.id} value={g.id}>
-                          Gate Resmi: {g.name} ({g.location || 'Utama'})
+                          Gate Event: {g.name} ({g.location || 'Utama'})
                         </option>
                       ))}
                     </optgroup>
                   )}
                   {vendorGatesData && vendorGatesData.length > 0 && (
-                    <optgroup label="Gate Khusus Vendor">
+                    <optgroup label="Gate Kasir Mandiri Booth">
                       {vendorGatesData.map((g: any) => (
                         <option key={g.id} value={g.id}>
-                          Gate Vendor: {g.name} ({g.location || 'Booth'})
+                          Gate Kasir: {g.name} ({g.location || 'Booth'})
                         </option>
                       ))}
                     </optgroup>
                   )}
                 </select>
                 <p className="mt-1 text-[10px] text-[#7a5c48] dark:text-[#decbaa]">
-                  Pengunjung yang check-in pada gate ini dapat diarahkan langsung ke booth kasir Anda.
+                  Poin transaksi / gate antrean yang melayani booth kasir Anda (bukan pintu masuk acara).
+                </p>
+              </div>
+
+              {/* Petugas Kasir Assignment */}
+              <div>
+                <label className="block text-[11px] font-black uppercase text-[#5a3825] dark:text-[#decbaa] mb-1">
+                  Petugas Kasir / Gate Cashier Bertugas
+                </label>
+                {(!cashiersData || cashiersData.length === 0) ? (
+                  <div className="rounded-2xl border border-dashed border-[#ebdcc4] p-3 text-[11px] text-[#7a5c48] dark:border-[#45141b] dark:text-[#decbaa] bg-[#ebdcc4]/10">
+                    Belum ada kasir terdaftar.{' '}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowCreateBoothModal(false);
+                        setEditingBooth(null);
+                        handleOpenCreateCashier();
+                      }}
+                      className="text-red-600 font-bold underline cursor-pointer"
+                    >
+                      Buat Akun Kasir
+                    </button>
+                  </div>
+                ) : (
+                  <select
+                    value={boothFormCashierId}
+                    onChange={(e) => setBoothFormCashierId(e.target.value)}
+                    className="w-full rounded-2xl border border-[#ebdcc4] bg-[#fffdfa] px-3.5 py-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-[#fff8eb] focus:outline-none focus:ring-2 focus:ring-red-500 font-semibold"
+                  >
+                    <option value="">-- Belum Ditugaskan / Bebas --</option>
+                    {cashiersData.map((c: any) => {
+                      const isCurrentBooth = editingBooth && (c.currentBoothId === editingBooth.id || c.activeAssignment?.boothId === editingBooth.id);
+                      return (
+                        <option key={c.id} value={c.id}>
+                          {c.name} ({c.cashierCode}) {isCurrentBooth ? '✓ Saat Ini di Booth Ini' : c.currentBoothName ? `(di ${c.currentBoothName})` : ''}
+                        </option>
+                      );
+                    })}
+                  </select>
+                )}
+                <p className="mt-1 text-[10px] text-[#7a5c48] dark:text-[#decbaa]">
+                  Kasir yang ditugaskan dapat login di aplikasi Flutter POS untuk melayani transaksi booth ini.
                 </p>
               </div>
 

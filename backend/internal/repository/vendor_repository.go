@@ -4,6 +4,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/model"
 	"gorm.io/gorm"
 )
@@ -15,6 +16,7 @@ type VendorRepository interface {
 	FindVendorByOwnerID(ownerID string) (*model.Vendor, error)
 	FindVendorsByTenantID(tenantID string) ([]model.Vendor, error)
 	FindVendorsByOrganizerID(organizerID string) ([]model.Vendor, error)
+	DeleteVendor(id string) error
 	FindBoothByID(id string) (*model.Booth, error)
 	CreateBoothTransaction(tx *model.BoothTransaction) error
 	UpdateBoothTransaction(tx *model.BoothTransaction) error
@@ -70,9 +72,45 @@ func (r *vendorRepository) UpdateVendor(vendor *model.Vendor) error {
 }
 
 func (r *vendorRepository) FindVendorsByOrganizerID(organizerID string) ([]model.Vendor, error) {
+	// Auto sync any active VENDOR users without a Vendor record so they are always discoverable
+	var vendorUsers []model.User
+	if err := r.db.Where("role = ? AND status = ? AND deleted_at IS NULL", model.RoleVendor, model.StatusActive).Find(&vendorUsers).Error; err == nil {
+		now := time.Now()
+		for _, u := range vendorUsers {
+			var count int64
+			r.db.Model(&model.Vendor{}).Where("owner_id = ?", u.ID).Count(&count)
+			if count == 0 {
+				tid := "system"
+				if u.TenantID != nil && *u.TenantID != "" {
+					tid = *u.TenantID
+				}
+				_ = r.db.Create(&model.Vendor{
+					ID:        uuid.New().String(),
+					TenantID:  tid,
+					OwnerID:   &u.ID,
+					Name:      u.Name + " Store",
+					Phone:     u.Phone,
+					Email:     &u.Email,
+					Type:      model.VendorTypeFood,
+					Status:    model.VendorStatusActive,
+					CreatedAt: now,
+					UpdatedAt: now,
+				}).Error
+			}
+		}
+	}
+
 	var vendors []model.Vendor
-	err := r.db.Where("organizer_id = ?", organizerID).Order("created_at DESC").Find(&vendors).Error
+	err := r.db.Preload("Owner").
+		Joins("LEFT JOIN users ON users.id = vendors.owner_id").
+		Where("vendors.status = ? AND (users.deleted_at IS NULL OR vendors.owner_id IS NULL)", model.VendorStatusActive).
+		Order("vendors.name ASC, vendors.created_at DESC").
+		Find(&vendors).Error
 	return vendors, err
+}
+
+func (r *vendorRepository) DeleteVendor(id string) error {
+	return r.db.Where("id = ?", id).Delete(&model.Vendor{}).Error
 }
 
 func (r *vendorRepository) FindVendorByID(id string) (*model.Vendor, error) {
@@ -96,8 +134,8 @@ func (r *vendorRepository) FindVendorByOwnerID(ownerID string) (*model.Vendor, e
 			if uErr := r.db.Where("id = ?", ownerID).First(&user).Error; uErr == nil {
 				// 1. Try matching by email
 				if vErr := r.db.Where("email = ?", user.Email).First(&vendor).Error; vErr == nil {
+					_ = r.db.Model(&model.Vendor{}).Where("id = ?", vendor.ID).Update("owner_id", ownerID).Error
 					vendor.OwnerID = &ownerID
-					_ = r.db.Save(&vendor)
 					return &vendor, nil
 				}
 				// 2. If user is VENDOR role, auto-provision default vendor record so product/booth management succeeds
@@ -110,8 +148,13 @@ func (r *vendorRepository) FindVendorByOwnerID(ownerID string) (*model.Vendor, e
 						tenantID = tenant.ID
 					}
 				}
+				// Scope organizer lookup by user's tenant_id to prevent cross-tenant phantom vendors
 				var org model.Organizer
-				_ = r.db.Order("created_at ASC").First(&org)
+				if tenantID != "" {
+					_ = r.db.Where("tenant_id = ?", tenantID).Order("created_at ASC").First(&org)
+				} else {
+					_ = r.db.Order("created_at ASC").First(&org)
+				}
 
 				newVendor := model.Vendor{
 					ID:          ownerID,
@@ -232,6 +275,15 @@ func (r *vendorRepository) FindEventVendorByEventAndVendor(eventID, vendorID str
 }
 
 func (r *vendorRepository) ListEventVendorsByEventID(eventID string, status string) ([]model.EventVendor, error) {
+	// Sync booth_id to any approved event_vendors record if booth was assigned
+	var unlinkedBooths []model.Booth
+	_ = r.db.Where("event_id = ?", eventID).Find(&unlinkedBooths).Error
+	for _, b := range unlinkedBooths {
+		_ = r.db.Model(&model.EventVendor{}).
+			Where("event_id = ? AND vendor_id = ? AND status = ? AND (booth_id IS NULL OR booth_id = '')", eventID, b.VendorID, model.EventVendorStatusApproved).
+			Update("booth_id", b.ID).Error
+	}
+
 	var list []model.EventVendor
 	query := r.db.Preload("Vendor").Preload("Vendor.Owner").Preload("Booth").Where("event_id = ?", eventID)
 	if status != "" {
@@ -310,21 +362,53 @@ func (r *vendorRepository) GetVendorOverviewMetrics(boothIDs []string) (todaySal
 	return todaySales, totalTx, successTx, refundTx, nil
 }
 
-func (r *vendorRepository) SearchVendorsInTenant(tenantID string, query string) ([]model.Vendor, error) {
-	var vendors []model.Vendor
-	dbQuery := r.db.Where("tenant_id = ? AND status = ?", tenantID, model.VendorStatusActive)
-	if query != "" {
-		searchTerm := "%" + query + "%"
-		dbQuery = dbQuery.Where("name LIKE ? OR type LIKE ?", searchTerm, searchTerm)
+func (r *vendorRepository) SearchVendorsInTenant(tenantID string, search string) ([]model.Vendor, error) {
+	// Auto sync any active VENDOR users without a Vendor record so they are always discoverable
+	var vendorUsers []model.User
+	if err := r.db.Where("role = ? AND status = ? AND deleted_at IS NULL", model.RoleVendor, model.StatusActive).Find(&vendorUsers).Error; err == nil {
+		now := time.Now()
+		for _, u := range vendorUsers {
+			var count int64
+			r.db.Model(&model.Vendor{}).Where("owner_id = ?", u.ID).Count(&count)
+			if count == 0 {
+				tid := tenantID
+				if u.TenantID != nil && *u.TenantID != "" {
+					tid = *u.TenantID
+				}
+				_ = r.db.Create(&model.Vendor{
+					ID:        uuid.New().String(),
+					TenantID:  tid,
+					OwnerID:   &u.ID,
+					Name:      u.Name + " Store",
+					Phone:     u.Phone,
+					Email:     &u.Email,
+					Type:      model.VendorTypeFood,
+					Status:    model.VendorStatusActive,
+					CreatedAt: now,
+					UpdatedAt: now,
+				}).Error
+			}
+		}
 	}
-	err := dbQuery.Order("name ASC").Find(&vendors).Error
+
+	var vendors []model.Vendor
+	dbQuery := r.db.Model(&model.Vendor{}).
+		Preload("Owner").
+		Joins("LEFT JOIN users ON users.id = vendors.owner_id").
+		Where("vendors.status = ? AND (users.deleted_at IS NULL OR vendors.owner_id IS NULL)", model.VendorStatusActive)
+	if search != "" {
+		pattern := "%" + search + "%"
+		dbQuery = dbQuery.Where("vendors.name LIKE ? OR vendors.location LIKE ? OR vendors.phone LIKE ? OR users.name LIKE ? OR users.email LIKE ?", pattern, pattern, pattern, pattern, pattern)
+	}
+	err := dbQuery.Order("vendors.name ASC").Find(&vendors).Error
 	return vendors, err
 }
 
 func (r *vendorRepository) ListPublishedEventsInTenant(tenantID string) ([]model.Event, error) {
 	var events []model.Event
-	err := r.db.Preload("Venue").
-		Where("tenant_id = ? AND status = ?", tenantID, model.EventStatusPublished).
+	// Allow vendors to see all active upcoming platform events so they can participate across organizers
+	err := r.db.Preload("Venue").Preload("Organizer").Preload("Organizer.User").
+		Where("status IN ?", []string{model.EventStatusPublished, model.EventStatusPendingReview, model.EventStatusDraft}).
 		Order("start_at ASC").
 		Find(&events).Error
 	return events, err

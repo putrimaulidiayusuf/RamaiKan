@@ -63,4 +63,16 @@ class GateService {
       throw Exception(errorMsg);
     }
   }
+
+  Future<List<Map<String, dynamic>>> getMyGateLogs() async {
+    try {
+      final response = await _apiClient.get('/gates/logs');
+      final body = jsonDecode(response.body);
+      if (response.statusCode == 200 && body['success'] == true) {
+        final List<dynamic> list = body['data'] ?? [];
+        return list.map((e) => Map<String, dynamic>.from(e as Map)).toList();
+      }
+    } catch (_) {}
+    return [];
+  }
 }

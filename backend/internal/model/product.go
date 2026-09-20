@@ -32,7 +32,7 @@ type Product struct {
 	CostPrice     *float64  `gorm:"column:cost_price;type:decimal(12,2);default:0.00" json:"costPrice,omitempty"`
 	Stock         int       `gorm:"type:int;default:0;not null" json:"stock"`
 	MinStockAlert int       `gorm:"column:min_stock_alert;type:int;default:5;not null" json:"minStockAlert"`
-	ImageURL      *string   `gorm:"column:image_url;type:varchar(500)" json:"imageUrl,omitempty"`
+	ImageURL      *string   `gorm:"column:image_url;type:longtext" json:"imageUrl,omitempty"`
 	Status        string    `gorm:"type:enum('ACTIVE','INACTIVE','OUT_OF_STOCK');default:'ACTIVE';not null" json:"status"`
 	CreatedAt     time.Time `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
 	UpdatedAt     time.Time `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
