@@ -42,6 +42,17 @@ type Config struct {
 	MidtransServerKey    string
 	MidtransClientKey    string
 	MidtransIsProduction bool
+
+	// SMTP / Email Notification
+	SMTPHost     string
+	SMTPPort     string
+	SMTPUser     string
+	SMTPPassword string
+	SMTPFrom     string
+
+	// Gemini AI Chatbot & Customer Service WhatsApp
+	GeminiAPIKey     string
+	WhatsAppCSNumber string
 }
 
 // Load reads the .env file and returns a populated Config struct.
@@ -83,6 +94,17 @@ func Load() (*Config, error) {
 		MidtransServerKey:    getEnv("MIDTRANS_SERVER_KEY", ""),
 		MidtransClientKey:    getEnv("MIDTRANS_CLIENT_KEY", ""),
 		MidtransIsProduction: getEnv("MIDTRANS_IS_PRODUCTION", "false") == "true",
+
+		// SMTP
+		SMTPHost:     getEnv("SMTP_HOST", ""),
+		SMTPPort:     getEnv("SMTP_PORT", "587"),
+		SMTPUser:     getEnv("SMTP_USER", ""),
+		SMTPPassword: getEnv("SMTP_PASSWORD", ""),
+		SMTPFrom:     getEnv("SMTP_FROM", "RamaiKan Tiket <tiket@ramaikan.com>"),
+
+		// Gemini AI & WhatsApp CS
+		GeminiAPIKey:     getEnv("GEMINI_API_KEY", ""),
+		WhatsAppCSNumber: getEnv("WHATSAPP_CS_NUMBER", ""),
 	}
 
 	if cfg.DBName == "" {
@@ -95,7 +117,7 @@ func Load() (*Config, error) {
 // DSN returns the MariaDB/MySQL Data Source Name for GORM.
 func (c *Config) DSN() string {
 	return fmt.Sprintf(
-		"%s:%s@tcp(%s:%s)/%s?charset=utf8mb4&parseTime=True&loc=Local",
+		"%s:%s@tcp(%s:%s)/%s?charset=utf8mb4&parseTime=True&loc=Local&maxAllowedPacket=67108864",
 		c.DBUser,
 		c.DBPassword,
 		c.DBHost,

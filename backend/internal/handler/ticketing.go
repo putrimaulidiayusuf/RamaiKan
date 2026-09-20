@@ -71,6 +71,34 @@ func (h *TicketingHandler) CreateHold(c *gin.Context) {
 	})
 }
 
+// GetHoldDetails retrieves full summary and financial breakdown for a reservation hold.
+// GET /api/v1/ticket-holds/:holdId
+func (h *TicketingHandler) GetHoldDetails(c *gin.Context) {
+	userIDVal, exists := c.Get("userId")
+	if !exists {
+		h.respondError(c, http.StatusUnauthorized, "UNAUTHORIZED", "Sesi tidak valid.")
+		return
+	}
+	userID := userIDVal.(string)
+	holdID := c.Param("holdId")
+
+	details, err := h.ticketingSvc.GetHoldDetails(userID, holdID)
+	if err != nil {
+		if errors.Is(err, service.ErrHoldNotFound) {
+			h.respondError(c, http.StatusNotFound, "NOT_FOUND", "Reservasi tiket tidak ditemukan atau telah berakhir.")
+			return
+		}
+		h.respondError(c, http.StatusBadRequest, "HOLD_INVALID", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    details,
+	})
+}
+
+
 // ReleaseHold explicitly releases a temporary hold.
 // DELETE /api/v1/ticket-holds/:holdId
 func (h *TicketingHandler) ReleaseHold(c *gin.Context) {
@@ -378,3 +406,55 @@ func (h *TicketingHandler) GetPayment(c *gin.Context) {
 		"data":    mapPaymentDTO(payment),
 	})
 }
+
+// SyncPaymentStatus verifies live transaction status directly with Midtrans and settles the order.
+// POST /api/v1/payments/:paymentId/sync
+func (h *TicketingHandler) SyncPaymentStatus(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+
+	paymentID := c.Param("paymentId")
+
+	payment, err := h.ticketingSvc.SyncPaymentStatus(userID, paymentID)
+	if err != nil {
+		if errors.Is(err, service.ErrPaymentNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Failed to sync payment status with Midtrans: "+err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "Payment status synchronized with Midtrans",
+		"data":    mapPaymentDTO(payment),
+	})
+}
+
+// SimulateManualPayment simulates a completed direct manual payment without Midtrans.
+// POST /api/v1/payments/:paymentId/simulate-manual
+func (h *TicketingHandler) SimulateManualPayment(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+
+	paymentID := c.Param("paymentId")
+
+	payment, err := h.ticketingSvc.SimulateManualPayment(userID, paymentID)
+	if err != nil {
+		if errors.Is(err, service.ErrPaymentNotFound) {
+			h.respondError(c, http.StatusNotFound, "RESOURCE_NOT_FOUND", err.Error())
+			return
+		}
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal memproses simulasi pembayaran manual: "+err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "Pembayaran manual berhasil disimulasikan lunas",
+		"data":    mapPaymentDTO(payment),
+	})
+}
+
+

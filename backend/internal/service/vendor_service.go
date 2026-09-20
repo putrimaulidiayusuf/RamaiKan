@@ -10,8 +10,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/config"
+	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/database"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/model"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/repository"
+	"golang.org/x/crypto/bcrypt"
 )
 
 var (
@@ -24,6 +26,7 @@ var (
 
 type VendorService interface {
 	CreateVendor(organizerUserID string, name string, ownerEmail string) (*model.Vendor, error)
+	DeleteOrganizerVendor(organizerUserID string, vendorID string) error
 	ListVendorsByOrganizer(organizerUserID string) ([]model.Vendor, error)
 	ProcessBoothPayment(callerUserID string, boothID string, qrToken string, amount float64) (*model.BoothTransaction, error)
 	ListBoothSales(callerUserID string, page, limit int) ([]model.BoothTransaction, int64, error)
@@ -61,6 +64,7 @@ type VendorService interface {
 	DeleteProduct(vendorUserID string, productID string) error
 	AdjustStock(vendorUserID string, productID string, req *AdjustStockRequest) (*model.Product, error)
 	AssignProductToBooth(vendorUserID string, req *AssignProductToBoothRequest) (*model.Product, error)
+	SetEntitlementService(entitlementSvc EntitlementService)
 }
 
 type CreateBoothRequest struct {
@@ -81,7 +85,7 @@ type UpdateBoothRequest struct {
 
 type AssignProductToBoothRequest struct {
 	MasterProductID string   `json:"masterProductId" binding:"required"`
-	BoothID         string   `json:"boothId" binding:"required"`
+	BoothID         string   `json:"boothId"`
 	Stock           int      `json:"stock" binding:"required,gt=0"`
 	Price           *float64 `json:"price"`
 }
@@ -102,7 +106,7 @@ type CreateProductRequest struct {
 	SKU           *string  `json:"sku"`
 	Category      string   `json:"category"`
 	Description   *string  `json:"description"`
-	Price         float64  `json:"price" binding:"required,gte=0"`
+	Price         float64  `json:"price" binding:"gte=0"`
 	CostPrice     *float64 `json:"costPrice"`
 	Stock         int      `json:"stock" binding:"gte=0"`
 	MinStockAlert *int     `json:"minStockAlert"`
@@ -115,9 +119,9 @@ type UpdateProductRequest struct {
 	SKU           *string  `json:"sku"`
 	Category      *string  `json:"category"`
 	Description   *string  `json:"description"`
-	Price         *float64 `json:"price"`
+	Price         *float64 `json:"price" binding:"omitempty,gte=0"`
 	CostPrice     *float64 `json:"costPrice"`
-	Stock         *int     `json:"stock"`
+	Stock         *int     `json:"stock" binding:"omitempty,gte=0"`
 	MinStockAlert *int     `json:"minStockAlert"`
 	ImageURL      *string  `json:"imageUrl"`
 	Status        *string  `json:"status"`
@@ -130,11 +134,16 @@ type AdjustStockRequest struct {
 }
 
 type vendorService struct {
-	vendorRepo    repository.VendorRepository
-	walletRepo    repository.WalletRepository
-	userRepo      repository.UserRepository
-	organizerRepo repository.OrganizerRepository
-	cfg           *config.Config
+	vendorRepo     repository.VendorRepository
+	walletRepo     repository.WalletRepository
+	userRepo       repository.UserRepository
+	organizerRepo  repository.OrganizerRepository
+	cfg            *config.Config
+	entitlementSvc EntitlementService
+}
+
+func (s *vendorService) SetEntitlementService(entitlementSvc EntitlementService) {
+	s.entitlementSvc = entitlementSvc
 }
 
 func NewVendorService(
@@ -168,15 +177,40 @@ func (s *vendorService) CreateVendor(organizerUserID string, name string, ownerE
 	if err != nil {
 		return nil, err
 	}
-	if owner == nil {
-		return nil, ErrUserNotFound
-	}
 
-	// Set/update owner's role to VENDOR and set their TenantID to match organizer's TenantID
-	owner.Role = model.RoleVendor
-	owner.TenantID = &org.TenantID
-	if err := s.userRepo.Update(owner); err != nil {
-		return nil, err
+	now := time.Now()
+
+	if owner == nil {
+		defaultHashed, _ := bcrypt.GenerateFromPassword([]byte("password"), bcrypt.DefaultCost)
+		newUID := uuid.NewString()
+		code := database.GenerateRandomAccessCode()
+		owner = &model.User{
+			ID:         newUID,
+			TenantID:   &org.TenantID,
+			Name:       name,
+			Email:      ownerEmail,
+			Password:   string(defaultHashed),
+			Role:       model.RoleVendor,
+			Provider:   "LOCAL",
+			AccessCode: &code,
+			Status:     model.StatusActive,
+			CreatedAt:  now,
+			UpdatedAt:  now,
+		}
+		if err := s.userRepo.Create(owner); err != nil {
+			return nil, err
+		}
+	} else {
+		// Set/update owner's role to VENDOR and set their TenantID to match organizer's TenantID
+		owner.Role = model.RoleVendor
+		if owner.TenantID == nil || *owner.TenantID == "" {
+			owner.TenantID = &org.TenantID
+		}
+		owner.Status = model.StatusActive
+		owner.DeletedAt = nil
+		if err := s.userRepo.Update(owner); err != nil {
+			return nil, err
+		}
 	}
 
 	// Check if vendor record already exists for this owner
@@ -185,6 +219,8 @@ func (s *vendorService) CreateVendor(organizerUserID string, name string, ownerE
 		existingVendor.TenantID = org.TenantID
 		existingVendor.OrganizerID = org.ID
 		existingVendor.Name = name
+		existingVendor.Email = &owner.Email
+		existingVendor.Phone = owner.Phone
 		existingVendor.Status = model.VendorStatusActive
 		if err := s.vendorRepo.UpdateVendor(existingVendor); err != nil {
 			return nil, err
@@ -198,8 +234,12 @@ func (s *vendorService) CreateVendor(organizerUserID string, name string, ownerE
 		OrganizerID: org.ID,
 		OwnerID:     &owner.ID,
 		Name:        name,
+		Email:       &owner.Email,
+		Phone:       owner.Phone,
 		Type:        model.VendorTypeFood,
 		Status:      model.VendorStatusActive,
+		CreatedAt:   now,
+		UpdatedAt:   now,
 	}
 
 	if err := s.vendorRepo.CreateVendor(vendor); err != nil {
@@ -207,6 +247,26 @@ func (s *vendorService) CreateVendor(organizerUserID string, name string, ownerE
 	}
 
 	return vendor, nil
+}
+
+func (s *vendorService) DeleteOrganizerVendor(organizerUserID string, vendorID string) error {
+	org, err := s.organizerRepo.FindContextByUserID(organizerUserID)
+	if err != nil {
+		return err
+	}
+	if org == nil {
+		return errors.New("organizer profile not found")
+	}
+
+	vendor, err := s.vendorRepo.FindVendorByID(vendorID)
+	if err != nil {
+		return err
+	}
+	if vendor == nil {
+		return ErrVendorNotFound
+	}
+
+	return s.vendorRepo.DeleteVendor(vendorID)
 }
 
 func (s *vendorService) ListVendorsByOrganizer(organizerUserID string) ([]model.Vendor, error) {
@@ -510,31 +570,50 @@ func (s *vendorService) ApplyToEvent(vendorUserID string, eventID string, notes 
 		return nil, ErrVendorNotFound
 	}
 
-	existing, err := s.vendorRepo.FindEventVendorByEventAndVendor(eventID, vendor.ID)
-	if err != nil {
-		return nil, err
-	}
-	if existing != nil {
-		return nil, errors.New("vendor has already applied or been invited to this event")
-	}
-
 	event, err := s.vendorRepo.FindEventByID(eventID)
 	if err != nil {
 		return nil, err
 	}
-	if event != nil {
-		if event.Status == model.EventStatusCancelled || event.Status == model.EventStatusCompleted {
-			return nil, errors.New("event telah dibatalkan atau selesai, pendaftaran vendor tidak dapat dilakukan")
-		}
-		if !event.StartAt.IsZero() && time.Now().After(event.StartAt) {
-			return nil, errors.New("pendaftaran vendor telah ditutup karena event telah dimulai")
-		}
+	if event == nil {
+		return nil, errors.New("event tidak ditemukan")
+	}
+	if event.Status == model.EventStatusCancelled || event.Status == model.EventStatusCompleted {
+		return nil, errors.New("event telah dibatalkan atau selesai, pendaftaran vendor tidak dapat dilakukan")
+	}
+	if !event.StartAt.IsZero() && time.Now().After(event.StartAt) {
+		return nil, errors.New("pendaftaran vendor telah ditutup karena event telah dimulai")
 	}
 
 	var notesPtr *string
 	if strings.TrimSpace(notes) != "" {
 		trimmed := strings.TrimSpace(notes)
 		notesPtr = &trimmed
+	}
+
+	existing, err := s.vendorRepo.FindEventVendorByEventAndVendor(eventID, vendor.ID)
+	if err != nil {
+		return nil, err
+	}
+	if existing != nil {
+		if existing.Status == model.EventVendorStatusRejected || existing.Status == model.EventVendorStatusCancelled {
+			now := time.Now()
+			existing.Type = model.EventVendorTypeApplication
+			existing.Status = model.EventVendorStatusPending
+			existing.Notes = notesPtr
+			existing.RequestedAt = now
+			existing.ReviewedAt = nil
+			if err := s.vendorRepo.UpdateEventVendor(existing); err != nil {
+				return nil, err
+			}
+			return existing, nil
+		}
+		if existing.Status == model.EventVendorStatusPending {
+			return nil, errors.New("Pengajuan Anda untuk event ini sedang menunggu peninjauan dari pihak organizer.")
+		}
+		if existing.Status == model.EventVendorStatusApproved {
+			return nil, errors.New("Akun vendor Anda sudah disetujui untuk event ini.")
+		}
+		return nil, errors.New("Vendor telah terdaftar pada event ini.")
 	}
 
 	ev := &model.EventVendor{
@@ -571,8 +650,27 @@ func (s *vendorService) InviteVendorToEvent(organizerUserID string, eventID stri
 		return nil, ErrVendorNotFound
 	}
 
-	if targetVendor.TenantID != org.TenantID {
-		return nil, ErrTenantMismatch
+	event, err := s.vendorRepo.FindEventByID(eventID)
+	if err != nil {
+		return nil, err
+	}
+	if event == nil {
+		return nil, errors.New("event tidak ditemukan")
+	}
+	if event.OrganizerID != org.ID && (event.TenantID != org.TenantID) {
+		return nil, errors.New("unauthorized: event tidak berada di bawah wewenang organizer Anda")
+	}
+	if event.Status == model.EventStatusCancelled || event.Status == model.EventStatusCompleted {
+		return nil, errors.New("event telah dibatalkan atau selesai, tidak dapat mengundang mitra vendor")
+	}
+	if !event.StartAt.IsZero() && time.Now().After(event.StartAt) {
+		return nil, errors.New("undangan vendor telah ditutup karena event telah dimulai")
+	}
+
+	var notesPtr *string
+	if strings.TrimSpace(notes) != "" {
+		trimmed := strings.TrimSpace(notes)
+		notesPtr = &trimmed
 	}
 
 	existing, err := s.vendorRepo.FindEventVendorByEventAndVendor(eventID, vendorID)
@@ -580,26 +678,25 @@ func (s *vendorService) InviteVendorToEvent(organizerUserID string, eventID stri
 		return nil, err
 	}
 	if existing != nil {
-		return nil, errors.New("vendor is already associated with this event")
-	}
-
-	event, err := s.vendorRepo.FindEventByID(eventID)
-	if err != nil {
-		return nil, err
-	}
-	if event != nil {
-		if event.Status == model.EventStatusCancelled || event.Status == model.EventStatusCompleted {
-			return nil, errors.New("event telah dibatalkan atau selesai, tidak dapat mengundang mitra vendor")
+		if existing.Status == model.EventVendorStatusRejected || existing.Status == model.EventVendorStatusCancelled {
+			now := time.Now()
+			existing.Type = model.EventVendorTypeInvitation
+			existing.Status = model.EventVendorStatusPending
+			existing.Notes = notesPtr
+			existing.RequestedAt = now
+			existing.ReviewedAt = nil
+			if err := s.vendorRepo.UpdateEventVendor(existing); err != nil {
+				return nil, err
+			}
+			return existing, nil
 		}
-		if !event.StartAt.IsZero() && time.Now().After(event.StartAt) {
-			return nil, errors.New("undangan vendor telah ditutup karena event telah dimulai")
+		if existing.Status == model.EventVendorStatusPending {
+			return nil, errors.New("Vendor ini sudah memiliki pengajuan / undangan tertunda untuk event ini.")
 		}
-	}
-
-	var notesPtr *string
-	if strings.TrimSpace(notes) != "" {
-		trimmed := strings.TrimSpace(notes)
-		notesPtr = &trimmed
+		if existing.Status == model.EventVendorStatusApproved {
+			return nil, errors.New("Vendor ini sudah menjadi mitra terdaftar di event ini.")
+		}
+		return nil, errors.New("Vendor sudah terdaftar pada event ini.")
 	}
 
 	ev := &model.EventVendor{
@@ -804,6 +901,13 @@ func (s *vendorService) CreateVendorBooth(vendorUserID string, req *CreateBoothR
 		return nil, ErrVendorNotFound
 	}
 
+	// 0. Entitlement & Subscription Limit check
+	if s.entitlementSvc != nil {
+		if err := s.entitlementSvc.CheckVendorLimit(vendorUserID, "booths", 1); err != nil {
+			return nil, err
+		}
+	}
+
 	eventID := ""
 	if req.EventID != nil && *req.EventID != "" {
 		eventID = *req.EventID
@@ -843,6 +947,30 @@ func (s *vendorService) CreateVendorBooth(vendorUserID string, req *CreateBoothR
 	if err := s.vendorRepo.CreateBooth(booth); err != nil {
 		return nil, err
 	}
+
+	if eventID != "" {
+		ev, _ := s.vendorRepo.FindEventVendorByEventAndVendor(eventID, vendor.ID)
+		if ev != nil {
+			ev.BoothID = &booth.ID
+			ev.Status = model.EventVendorStatusApproved
+			_ = s.vendorRepo.UpdateEventVendor(ev)
+		} else {
+			bID := booth.ID
+			newEv := &model.EventVendor{
+				ID:          uuid.NewString(),
+				EventID:     eventID,
+				VendorID:    vendor.ID,
+				BoothID:     &bID,
+				Type:        model.EventVendorTypeApplication,
+				Status:      model.EventVendorStatusApproved,
+				RequestedAt: time.Now(),
+				CreatedAt:   time.Now(),
+				UpdatedAt:   time.Now(),
+			}
+			_ = s.vendorRepo.CreateEventVendor(newEv)
+		}
+	}
+
 	return booth, nil
 }
 
@@ -1161,6 +1289,13 @@ func (s *vendorService) CreateProduct(vendorUserID string, req *CreateProductReq
 		return nil, ErrVendorNotFound
 	}
 
+	// 0. Entitlement & Subscription Limit check
+	if s.entitlementSvc != nil {
+		if err := s.entitlementSvc.CheckVendorLimit(vendorUserID, "products", 1); err != nil {
+			return nil, err
+		}
+	}
+
 	minStock := 5
 	if req.MinStockAlert != nil && *req.MinStockAlert >= 0 {
 		minStock = *req.MinStockAlert
@@ -1184,10 +1319,18 @@ func (s *vendorService) CreateProduct(vendorUserID string, req *CreateProductReq
 		sku = &generated
 	}
 
+	var boothID *string
+	if req.BoothID != nil && *req.BoothID != "" {
+		booth, err := s.vendorRepo.FindBoothByID(*req.BoothID)
+		if err == nil && booth != nil && booth.VendorID == vendor.ID {
+			boothID = req.BoothID
+		}
+	}
+
 	product := &model.Product{
 		ID:            uuid.NewString(),
 		VendorID:      vendor.ID,
-		BoothID:       req.BoothID,
+		BoothID:       boothID,
 		Name:          req.Name,
 		SKU:           sku,
 		Category:      category,
@@ -1263,7 +1406,16 @@ func (s *vendorService) UpdateProduct(vendorUserID string, productID string, req
 	}
 
 	if req.BoothID != nil {
-		product.BoothID = req.BoothID
+		if *req.BoothID == "" {
+			product.BoothID = nil
+		} else {
+			booth, err := s.vendorRepo.FindBoothByID(*req.BoothID)
+			if err == nil && booth != nil && booth.VendorID == vendor.ID {
+				product.BoothID = req.BoothID
+			} else {
+				product.BoothID = nil
+			}
+		}
 	}
 	if req.Name != nil && *req.Name != "" {
 		product.Name = *req.Name
@@ -1401,6 +1553,10 @@ func (s *vendorService) AssignProductToBooth(vendorUserID string, req *AssignPro
 		return nil, errors.New("master produk tidak ditemukan")
 	}
 
+	if req.Stock > masterProduct.Stock {
+		return nil, fmt.Errorf("stok yang dialokasikan (%d unit) melebihi stok yang tersedia di master katalog (%d unit)", req.Stock, masterProduct.Stock)
+	}
+
 	booth, err := s.vendorRepo.FindBoothByID(req.BoothID)
 	if err != nil {
 		return nil, err
@@ -1412,6 +1568,15 @@ func (s *vendorService) AssignProductToBooth(vendorUserID string, req *AssignPro
 	price := masterProduct.Price
 	if req.Price != nil && *req.Price >= 0 {
 		price = *req.Price
+	}
+
+	// Deduct distributed stock from master catalog
+	masterProduct.Stock -= req.Stock
+	if masterProduct.Stock <= 0 {
+		masterProduct.Status = model.ProductStatusOutOfStock
+	}
+	if err := s.vendorRepo.UpdateProduct(masterProduct); err != nil {
+		return nil, err
 	}
 
 	products, err := s.vendorRepo.FindProductsByVendorID(vendor.ID, "", "")

@@ -109,7 +109,7 @@ func (r *cashierRepository) ListCashiersByVendorID(vendorID string) ([]model.Cas
 func (r *cashierRepository) ListAllActiveCashiers() ([]model.Cashier, error) {
 	var list []model.Cashier
 	err := r.db.Preload("User").Preload("Vendor").
-		Where("status = ? AND deleted_at IS NULL", model.CashierStatusActive).
+		Where("deleted_at IS NULL").
 		Find(&list).Error
 	return list, err
 }

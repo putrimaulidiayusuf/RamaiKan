@@ -914,7 +914,7 @@ export const HomePage = () => {
                   )}
                   <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
                   {/* Top Bar: Heart Toggle & Status Badge */}
-                  <div className="absolute top-3 inset-x-3 flex items-center justify-between z-10">
+                  <div className="absolute top-2.5 inset-x-2.5 flex items-center justify-between gap-1 z-10">
                     <button
                       type="button"
                       onClick={(e) => {
@@ -923,17 +923,21 @@ export const HomePage = () => {
                         toggleFavorite(event.id, isAuthenticated);
                       }}
                       title={isFavorited(event.id) ? 'Hapus dari Wishlist / Favorit' : 'Simpan ke Wishlist / Favorit'}
-                      className={`flex h-8 w-8 items-center justify-center rounded-full backdrop-blur-md shadow-md transition-all duration-200 ${
+                      className={`flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full backdrop-blur-md shadow-md transition-all duration-200 ${
                         isFavorited(event.id)
                           ? 'bg-rose-600 text-white scale-105 shadow-rose-600/40'
                           : 'bg-black/40 text-white hover:bg-rose-600 hover:text-white'
                       }`}
                     >
-                      <Heart className={`h-4 w-4 ${isFavorited(event.id) ? 'fill-white' : ''}`} />
+                      <Heart className={`h-3.5 w-3.5 sm:h-4 sm:w-4 ${isFavorited(event.id) ? 'fill-white' : ''}`} />
                     </button>
 
-                    <span className="rounded-full bg-black/45 backdrop-blur-md px-3 py-1 text-[10px] font-black uppercase tracking-wider text-white border border-white/20">
-                      {event.status}
+                    <span className={`rounded-full backdrop-blur-md px-2 py-0.5 text-[9px] sm:text-[10px] font-black text-white shadow-xs shrink-0 truncate max-w-[70%] ${
+                      event.isVerified
+                        ? 'bg-emerald-600/90 border border-emerald-300/40'
+                        : 'bg-amber-500/90 border border-amber-300/40'
+                    }`}>
+                      {event.isVerified ? '🛡️ Terverifikasi' : '⚡ Belum Verifikasi'}
                     </span>
                   </div>
                   <div className="absolute bottom-3 left-3 right-3 text-white">

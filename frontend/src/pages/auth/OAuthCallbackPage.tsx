@@ -92,11 +92,11 @@ export const OAuthCallbackPage = () => {
 
   return (
     <div className="flex min-h-[70vh] items-center justify-center p-4">
-      <div className="w-full max-w-md overflow-hidden rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-xl dark:border-slate-800 dark:bg-slate-900 space-y-6">
+      <div className="w-full max-w-md overflow-hidden rounded-3xl border border-[#ebdcc4] bg-white p-8 text-center shadow-xl dark:border-[#381015] dark:bg-[#1a0a0d] space-y-6">
         {/* Loading State */}
         {status === 'loading' && (
           <div className="space-y-4 py-6">
-            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-indigo-50 text-indigo-600 dark:bg-indigo-950/60 dark:text-indigo-400">
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-amber-50 text-amber-600 dark:bg-[#250d11] dark:text-amber-400">
               <Loader2 className="h-8 w-8 animate-spin" />
             </div>
             <h2 className="text-xl font-bold text-slate-900 dark:text-white">

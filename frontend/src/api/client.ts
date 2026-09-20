@@ -22,10 +22,27 @@ apiClient.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Response interceptor: centralized 401 Unauthorized handling
+// Extract friendly error message from any backend API error
+export const getApiErrorMessage = (error: any, fallback = 'Terjadi kesalahan pada sistem'): string => {
+  if (!error) return fallback;
+  if (typeof error === 'string') return error;
+  if (error.response?.data?.error?.message) return String(error.response.data.error.message);
+  if (error.response?.data?.message) return String(error.response.data.message);
+  if (error.response?.data?.error && typeof error.response.data.error === 'string') return error.response.data.error;
+  if (error.message && !error.message.toLowerCase().includes('status code')) return error.message;
+  return fallback;
+};
+
+// Response interceptor: centralized error message extraction & 401 Unauthorized handling
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
+    // Populate human-readable Indonesian error message from backend if available
+    const backendMsg = error.response?.data?.error?.message || error.response?.data?.message;
+    if (backendMsg && typeof backendMsg === 'string') {
+      error.message = backendMsg;
+    }
+
     if (error.response?.status === 401) {
       localStorage.removeItem('token');
       localStorage.removeItem('refreshToken');
