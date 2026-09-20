@@ -1,5 +1,8 @@
+// ignore_for_file: deprecated_member_use
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import '../core/database_helper.dart';
+import '../core/ramainkan_theme.dart';
 import '../models/gate_assignment.dart';
 import '../services/sync_service.dart';
 
@@ -67,99 +70,125 @@ class _SyncStatusScreenState extends State<SyncStatusScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
     return Scaffold(
-      backgroundColor: const Color(0xFF140A0C),
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF1A0A0D),
-        elevation: 0,
-        iconTheme: const IconThemeData(color: Colors.white),
-        title: const Text('Status Sinkronisasi Luring', style: TextStyle(color: Colors.white, fontSize: 18)),
-      ),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Pending Queue Status Banner
-              Container(
-                padding: const EdgeInsets.all(24),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF1F1013),
-                  borderRadius: BorderRadius.circular(24),
-                  border: Border.all(color: const Color(0xFFEC5B13).withAlpha(77)),
+      backgroundColor: Colors.transparent,
+      extendBodyBehindAppBar: true,
+      appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(kToolbarHeight),
+        child: ClipRRect(
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+            child: AppBar(
+              backgroundColor: RamaiKanTheme.card(isDark).withAlpha(isDark ? 160 : 190),
+              elevation: 0,
+              iconTheme: IconThemeData(color: RamaiKanTheme.textPrimary(isDark)),
+              title: Text(
+                'Status Sinkronisasi Luring HD',
+                style: TextStyle(
+                  color: RamaiKanTheme.textPrimary(isDark),
+                  fontSize: 17,
+                  fontWeight: FontWeight.w900,
                 ),
-                child: Column(
-                  children: [
-                    const Icon(Icons.cloud_upload_outlined, size: 56, color: Color(0xFFEC5B13)),
-                    const SizedBox(height: 16),
-                    Text(
-                      '$_pendingCount Log Scan Menunggu Sync',
-                      style: const TextStyle(
-                        fontSize: 20,
+              ),
+            ),
+          ),
+        ),
+      ),
+      body: RamaiKanBackground(
+        isDark: isDark,
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SizedBox(height: 10),
+
+                // Pending Queue Status Glass Card
+                GlassCard(
+                  borderRadius: 28,
+                  padding: const EdgeInsets.all(28),
+                  child: Column(
+                    children: [
+                      Container(
+                        width: 80,
+                        height: 80,
+                        decoration: BoxDecoration(
+                          color: RamaiKanTheme.coral.withAlpha(isDark ? 40 : 25),
+                          shape: BoxShape.circle,
+                          boxShadow: [
+                            BoxShadow(
+                              color: RamaiKanTheme.coral.withAlpha(50),
+                              blurRadius: 18,
+                              spreadRadius: 2,
+                            ),
+                          ],
+                        ),
+                        child: const Icon(Icons.cloud_upload_outlined, size: 48, color: RamaiKanTheme.coral),
+                      ),
+                      const SizedBox(height: 20),
+                      Text(
+                        '$_pendingCount Log Menunggu Sync',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w900,
+                          color: RamaiKanTheme.textPrimary(isDark),
+                          letterSpacing: -0.3,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Log scan tiket disimpan secara offline di database SQLite lokal perangkat ini dan akan dikirim saat terhubung ke server.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: RamaiKanTheme.textSecondary(isDark), fontSize: 12, height: 1.5),
+                      ),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 20),
+
+                if (_syncResultMsg != null) ...[
+                  GlassCard(
+                    borderRadius: 18,
+                    padding: const EdgeInsets.all(16),
+                    customBgColor: _syncResultMsg!.startsWith('Sinkronisasi berhasil')
+                        ? const Color(0xFF10B981).withAlpha(isDark ? 40 : 25)
+                        : const Color(0xFFEF4444).withAlpha(isDark ? 40 : 25),
+                    customBorderColor: _syncResultMsg!.startsWith('Sinkronisasi berhasil')
+                        ? const Color(0xFF10B981).withAlpha(160)
+                        : const Color(0xFFEF4444).withAlpha(160),
+                    child: Text(
+                      _syncResultMsg!,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: _syncResultMsg!.startsWith('Sinkronisasi berhasil')
+                            ? const Color(0xFF10B981)
+                            : const Color(0xFFEF4444),
+                        fontSize: 13,
                         fontWeight: FontWeight.bold,
-                        color: Colors.white,
                       ),
                     ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Log scan di atas tersimpan aman di SQLite lokal dan belum dikirimkan ke server backend.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: Color(0xFFCBB59D), fontSize: 12),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 20),
-
-              if (_syncResultMsg != null) ...[
-                Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(
-                    color: _syncResultMsg!.startsWith('Sinkronisasi berhasil')
-                        ? Colors.green.withAlpha(38)
-                        : Colors.red.withAlpha(38),
-                    borderRadius: BorderRadius.circular(14),
                   ),
-                  child: Text(
-                    _syncResultMsg!,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      color: _syncResultMsg!.startsWith('Sinkronisasi berhasil')
-                          ? Colors.green
-                          : Colors.redAccent,
-                      fontSize: 13,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
+                  const SizedBox(height: 20),
+                ],
+
+                const Spacer(),
+
+                // Manual Sync Gradient Button
+                RamaiKanGradientButton(
+                  height: 56,
+                  borderRadius: 18,
+                  icon: Icons.sync_rounded,
+                  isLoading: _isSyncing,
+                  text: _isSyncing ? 'MENYINKRONKAN...' : 'SINKRONKAN SEKARANG (SYNC NOW)',
+                  onPressed: (_isSyncing || _pendingCount == 0) ? null : _handleSyncNow,
                 ),
-                const SizedBox(height: 20),
               ],
-
-              const Spacer(),
-
-              // Manual Sync Button
-              ElevatedButton.icon(
-                onPressed: (_isSyncing || _pendingCount == 0) ? null : _handleSyncNow,
-                icon: _isSyncing
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                      )
-                    : const Icon(Icons.sync, color: Colors.white),
-                label: Text(
-                  _isSyncing ? 'MENYINKRONKAN...' : 'SINKRONKAN SEKARANG (SYNC NOW)',
-                  style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white),
-                ),
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFEC5B13),
-                  padding: const EdgeInsets.symmetric(vertical: 18),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),

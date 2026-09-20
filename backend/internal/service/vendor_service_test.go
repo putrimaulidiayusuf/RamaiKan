@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/config"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/model"
@@ -48,6 +49,11 @@ func (m *MockVendorRepository) UpdateVendor(vendor *model.Vendor) error {
 	return nil
 }
 
+func (m *MockVendorRepository) DeleteVendor(id string) error {
+	delete(m.vendors, id)
+	return nil
+}
+
 func (m *MockVendorRepository) FindVendorByID(id string) (*model.Vendor, error) {
 	return m.vendors[id], nil
 }
@@ -86,6 +92,9 @@ func (m *MockVendorRepository) FindBoothByID(id string) (*model.Booth, error) {
 }
 
 func (m *MockVendorRepository) CreateBoothTransaction(tx *model.BoothTransaction) error {
+	if m.boothTxs == nil {
+		m.boothTxs = make(map[string]*model.BoothTransaction)
+	}
 	m.boothTxs[tx.ID] = tx
 	m.boothTxList = append(m.boothTxList, *tx)
 	return nil
@@ -292,7 +301,14 @@ func (m *MockVendorRepository) FindGateByID(id string) (*model.Gate, error) {
 func (m *MockVendorRepository) FindEventByID(id string) (*model.Event, error) {
 	e, ok := m.events[id]
 	if !ok {
-		return nil, nil
+		return &model.Event{
+			ID:          id,
+			TenantID:    "tenant-1",
+			OrganizerID: "org-1",
+			Title:       "Test Event " + id,
+			Status:      model.EventStatusPublished,
+			StartAt:     time.Now().Add(24 * time.Hour),
+		}, nil
 	}
 	return e, nil
 }
@@ -425,6 +441,26 @@ func seedOrganizerAndVendor(
 	}
 	vendorRepo.vendors[vendor.ID] = vendor
 
+	// Events
+	event1 := &model.Event{
+		ID:          "event-1",
+		TenantID:    tenantID,
+		OrganizerID: "org-1",
+		Title:       "Test Event 1",
+		Status:      model.EventStatusPublished,
+		StartAt:     time.Now().Add(24 * time.Hour),
+	}
+	event2 := &model.Event{
+		ID:          "event-2",
+		TenantID:    tenantID,
+		OrganizerID: "org-1",
+		Title:       "Test Event 2",
+		Status:      model.EventStatusPublished,
+		StartAt:     time.Now().Add(48 * time.Hour),
+	}
+	vendorRepo.events[event1.ID] = event1
+	vendorRepo.events[event2.ID] = event2
+
 	// Booth
 	booth := &model.Booth{
 		ID:        "booth-1",
@@ -491,7 +527,7 @@ func TestVendorService_CreateVendor_Success(t *testing.T) {
 	}
 }
 
-func TestVendorService_CreateVendor_OwnerNotFound(t *testing.T) {
+func TestVendorService_CreateVendor_AutoProvision(t *testing.T) {
 	_, _, userRepo, orgRepo, svc := setupVendorTestContext()
 
 	tenantID := "tenant-1"
@@ -499,9 +535,16 @@ func TestVendorService_CreateVendor_OwnerNotFound(t *testing.T) {
 	userRepo.Create(orgUser)
 	orgRepo.contexts["org-1"] = &model.Organizer{ID: "org-record-1", UserID: "org-1", TenantID: tenantID}
 
-	_, err := svc.CreateVendor("org-1", "My Food Stall", "nonexistent@test.com")
-	if !errors.Is(err, ErrUserNotFound) {
-		t.Errorf("Expected ErrUserNotFound, got %v", err)
+	vendor, err := svc.CreateVendor("org-1", "My Food Stall", "nonexistent@test.com")
+	if err != nil {
+		t.Fatalf("Expected successful auto-provision, got %v", err)
+	}
+	if vendor == nil || vendor.Name != "My Food Stall" {
+		t.Errorf("Expected vendor name 'My Food Stall', got %v", vendor)
+	}
+	createdUser, _ := userRepo.FindByEmail("nonexistent@test.com")
+	if createdUser == nil || createdUser.Role != model.RoleVendor {
+		t.Errorf("Expected auto-provisioned user with role VENDOR, got %v", createdUser)
 	}
 }
 

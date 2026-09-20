@@ -21,12 +21,16 @@ class ApiClient {
   Future<http.Response> get(String endpoint) async {
     final headers = await _getHeaders();
     final url = Uri.parse('${AppConstants.baseUrl}$endpoint');
-    return await http.get(url, headers: headers);
+    return await http
+        .get(url, headers: headers)
+        .timeout(const Duration(seconds: 10));
   }
 
   Future<http.Response> post(String endpoint, Map<String, dynamic> body) async {
     final headers = await _getHeaders();
     final url = Uri.parse('${AppConstants.baseUrl}$endpoint');
-    return await http.post(url, headers: headers, body: jsonEncode(body));
+    return await http
+        .post(url, headers: headers, body: jsonEncode(body))
+        .timeout(const Duration(seconds: 10));
   }
 }

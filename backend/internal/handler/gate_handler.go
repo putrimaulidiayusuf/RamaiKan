@@ -92,6 +92,23 @@ func (h *GateHandler) ListGates(c *gin.Context) {
 	})
 }
 
+// ListOrganizerGates handles GET /api/v1/organizer/gates (all gates across events of organizer)
+func (h *GateHandler) ListOrganizerGates(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+
+	gates, err := h.gateSvc.ListGatesByOrganizer(userID)
+	if err != nil {
+		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    gates,
+	})
+}
+
 // DownloadWhitelist returns ticket validation metadata for offline scanners.
 // GET /api/v1/gates/devices/:deviceId
 func (h *GateHandler) DownloadWhitelist(c *gin.Context) {

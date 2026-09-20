@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -52,7 +53,7 @@ func NewOAuthService(repo repository.UserRepository, cfg *config.Config, authSvc
 		repo:    repo,
 		cfg:     cfg,
 		authSvc: authSvc,
-		client:  &http.Client{Timeout: 10 * time.Second},
+		client:  &http.Client{Timeout: 30 * time.Second},
 	}
 }
 
@@ -236,7 +237,14 @@ func (s *oauthService) exchangeGoogle(code string) (*OAuthUserProfile, error) {
 		return nil, fmt.Errorf("failed to parse google token response: %w", err)
 	}
 
-	// 2. Fetch User Profile
+	// 2. Direct fast-path: Decode id_token JWT claims if present (0ms latency, eliminates userinfo timeout)
+	if tokenData.IDToken != "" {
+		if profile, err := parseGoogleIDToken(tokenData.IDToken); err == nil && profile != nil && profile.Email != "" {
+			return profile, nil
+		}
+	}
+
+	// Fallback: Fetch User Profile via HTTP if id_token was absent or failed to parse
 	userInfoURL := "https://www.googleapis.com/oauth2/v3/userinfo"
 	req, err := http.NewRequest("GET", userInfoURL, nil)
 	if err != nil {
@@ -287,6 +295,60 @@ func (s *oauthService) exchangeGoogle(code string) (*OAuthUserProfile, error) {
 		Provider:  "GOOGLE",
 	}, nil
 }
+
+// parseGoogleIDToken safely extracts claims from Google's signed ID Token JWT payload without network calls
+func parseGoogleIDToken(idToken string) (*OAuthUserProfile, error) {
+	if idToken == "" {
+		return nil, errors.New("empty id_token")
+	}
+	parts := strings.Split(idToken, ".")
+	if len(parts) < 2 {
+		return nil, errors.New("invalid jwt format in id_token")
+	}
+
+	payloadPart := parts[1]
+	// Handle URL-safe base64 encoding (with or without padding)
+	payloadBytes, err := base64.RawURLEncoding.DecodeString(payloadPart)
+	if err != nil {
+		payloadBytes, err = base64.URLEncoding.DecodeString(payloadPart)
+		if err != nil {
+			return nil, fmt.Errorf("failed to base64 decode id_token payload: %w", err)
+		}
+	}
+
+	var claims struct {
+		Sub     string `json:"sub"`
+		Name    string `json:"name"`
+		Email   string `json:"email"`
+		Picture string `json:"picture"`
+	}
+	if err := json.Unmarshal(payloadBytes, &claims); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal id_token claims: %w", err)
+	}
+
+	if claims.Email == "" {
+		return nil, errors.New("id_token missing email claim")
+	}
+
+	name := claims.Name
+	if name == "" {
+		name = strings.Split(claims.Email, "@")[0]
+	}
+
+	var avatar *string
+	if claims.Picture != "" {
+		avatar = &claims.Picture
+	}
+
+	return &OAuthUserProfile{
+		ID:        claims.Sub,
+		Name:      name,
+		Email:     claims.Email,
+		AvatarURL: avatar,
+		Provider:  "GOOGLE",
+	}, nil
+}
+
 
 func (s *oauthService) exchangeFacebook(code string) (*OAuthUserProfile, error) {
 	if s.cfg.FacebookClientID == "" || s.cfg.FacebookClientSecret == "" {

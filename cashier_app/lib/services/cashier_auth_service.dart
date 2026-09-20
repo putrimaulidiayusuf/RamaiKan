@@ -14,7 +14,7 @@ class CashierAuthService {
     );
 
     final data = response['data'] as Map<String, dynamic>? ?? {};
-    final token = data['token'] as String?;
+    final token = (data['accessToken'] ?? data['token']) as String?;
     if (token == null || token.isEmpty) {
       throw ApiException('Token tidak ditemukan dalam respons.', 401);
     }
@@ -24,12 +24,12 @@ class CashierAuthService {
     // Persist profile info for quick access without re-fetching
     final prefs = await SharedPreferences.getInstance();
     final cashier = data['cashier'] as Map<String, dynamic>? ?? {};
-    final user = cashier['user'] as Map<String, dynamic>? ?? {};
-    final vendor = cashier['vendor'] as Map<String, dynamic>? ?? {};
+    final user = (data['user'] ?? cashier['user']) as Map<String, dynamic>? ?? {};
+    final vendor = (cashier['vendor'] ?? data['vendor']) as Map<String, dynamic>? ?? {};
 
-    await prefs.setString(AppConstants.cashierIdKey, cashier['id'] ?? '');
-    await prefs.setString(AppConstants.cashierNameKey, user['name'] ?? '');
-    await prefs.setString(AppConstants.vendorNameKey, vendor['businessName'] ?? '');
+    await prefs.setString(AppConstants.cashierIdKey, cashier['id']?.toString() ?? '');
+    await prefs.setString(AppConstants.cashierNameKey, user['name']?.toString() ?? cashier['name']?.toString() ?? 'Kasir');
+    await prefs.setString(AppConstants.vendorNameKey, vendor['name']?.toString() ?? vendor['businessName']?.toString() ?? 'Vendor Booth');
 
     // Return active assignment if present
     final assignmentData = data['activeAssignment'] as Map<String, dynamic>?;
