@@ -14,6 +14,7 @@ type UserRepository interface {
 	FindByID(id string) (*model.User, error)
 	Update(user *model.User) error
 	FindStaffByUserID(userID string) (*model.OrganizerStaff, error)
+	FindStaffByCode(staffCode string) (*model.OrganizerStaff, error)
 	FindLatestSubscriptionByUserID(userID string) (*model.Subscription, error)
 	UpdateSubscriptionStatus(subscriptionID string, status string) error
 	// DeleteAllExcept removes all users except those with emails in the whitelist.
@@ -69,6 +70,19 @@ func (r *userRepository) Update(user *model.User) error {
 func (r *userRepository) FindStaffByUserID(userID string) (*model.OrganizerStaff, error) {
 	var staff model.OrganizerStaff
 	err := r.db.Preload("Gate").Where("user_id = ?", userID).First(&staff).Error
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &staff, nil
+}
+
+// FindStaffByCode retrieves the organizer staff record by staff code with preloaded User and Gate.
+func (r *userRepository) FindStaffByCode(staffCode string) (*model.OrganizerStaff, error) {
+	var staff model.OrganizerStaff
+	err := r.db.Preload("User").Preload("Gate").Where("staff_code = ?", staffCode).First(&staff).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, nil

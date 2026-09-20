@@ -30,8 +30,6 @@ import {
   useUpdateVenue,
   useUpdateVenueStatus,
   useDeleteVenue,
-  useAdminWallet,
-  useAdminRevenue,
   useAdminPayouts,
   useApprovePayout,
   useRejectPayout,
@@ -48,6 +46,7 @@ import type { EventScale, EventCategoryType } from '../../types/event';
 import useAuthStore from '../../stores/useAuthStore';
 import useThemeStore from '../../stores/useThemeStore';
 import { ConfirmActionModal } from '../../components/common/ConfirmActionModal';
+import VenueLocationPicker from '../../components/common/VenueLocationPicker';
 import { Link, useNavigate } from 'react-router-dom';
 import { formatCurrency } from '../../utils';
 import {
@@ -82,7 +81,32 @@ export const AdminDashboardPage = () => {
 
   const [activeNav, setActiveNav] = useState<
     'overview' | 'events' | 'promotions' | 'organizers' | 'vendors' | 'venues' | 'plans' | 'subscriptions' | 'access-codes' | 'users' | 'revenue' | 'payouts' | 'health' | 'audit'
-  >('overview');
+  >(() => {
+    if (typeof window !== 'undefined') {
+      const param = new URLSearchParams(window.location.search).get('nav');
+      const validNavs = [
+        'overview', 'events', 'promotions', 'organizers', 'vendors', 'venues',
+        'plans', 'subscriptions', 'access-codes', 'users', 'revenue', 'payouts', 'health', 'audit'
+      ];
+      if (param && validNavs.includes(param)) {
+        return param as any;
+      }
+    }
+    return 'overview';
+  });
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (activeNav === 'overview') {
+        url.searchParams.delete('nav');
+      } else {
+        url.searchParams.set('nav', activeNav);
+      }
+      window.history.replaceState(null, '', url.toString());
+    }
+  }, [activeNav]);
+
   const [isSidebarExpanded, setIsSidebarExpanded] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
       return localStorage.getItem('admin_sidebar_expanded') !== 'false';
@@ -92,22 +116,30 @@ export const AdminDashboardPage = () => {
 
   // Dynamic Plans (synced from Admin Plan Management)
   const [availablePlans, setAvailablePlans] = useState<AdminPlanModel[]>([]);
-  useEffect(() => {
-    adminPlanService.listPlans(undefined, true).then(setAvailablePlans).catch(() => {});
-  }, []);
-  const refetchPlans = () => adminPlanService.listPlans(undefined, true).then(setAvailablePlans).catch(() => {});
-  const getPlansForRole = (role: string) => availablePlans.filter(p => p.accountType === role && p.status === 'ACTIVE');
-  const getSelectedPlanInfo = (code: string) => availablePlans.find(p => p.code === code);
+  const refetchPlans = () => adminPlanService.listPlans().then(setAvailablePlans).catch(() => {});
+  const getPlansForRole = (role: string, plansList?: AdminPlanModel[]) => (plansList || availablePlans).filter(p => p.accountType === role && p.status === 'ACTIVE');
+  const getSelectedPlanInfo = (code: string) => {
+    if (!code) return undefined;
+    const clean = code.trim().toUpperCase();
+    return availablePlans.find(p => p.code === clean || p.code === `ORGANIZER_${clean}` || p.code === `VENDOR_${clean}` || p.code.endsWith(`_${clean}`));
+  };
+  const getDefaultPlanCode = (role: string, plansList?: AdminPlanModel[]) => {
+    const plans = getPlansForRole(role, plansList);
+    if (plans.length === 0) return role === 'VENDOR' ? 'VENDOR_BASIC' : 'ORGANIZER_BASIC';
+    return plans[0].code;
+  };
+  const normalizePlanCode = (code: string | undefined, role: string) => {
+    if (!code) return getDefaultPlanCode(role);
+    const clean = code.trim().toUpperCase();
+    const plans = getPlansForRole(role);
+    const found = plans.find(p => p.code === clean || p.code === `${role}_${clean}` || p.code.endsWith(`_${clean}`));
+    if (found) return found.code;
+    return getDefaultPlanCode(role);
+  };
 
   // Overview stats
   const { data: overview, isLoading: isOverviewLoading, refetch: refetchOverview } = useAdminDashboardOverview();
   const { data: health, refetch: refetchHealth } = useSystemHealth();
-
-  // Admin Wallet & Revenue State
-  const [revenuePage, setRevenuePage] = useState(1);
-  const [revenueCategory, setRevenueCategory] = useState<'ALL' | 'ORGANIZER' | 'VENDOR'>('ALL');
-  const { data: adminWalletData, isLoading: isAdminWalletLoading, refetch: refetchAdminWallet } = useAdminWallet();
-  const { data: adminRevenueData, isLoading: isAdminRevenueLoading, refetch: refetchAdminRevenue } = useAdminRevenue(revenuePage, 10, revenueCategory);
 
   // Admin Payouts State
   const [payoutsPage, setPayoutsPage] = useState(1);
@@ -141,6 +173,8 @@ export const AdminDashboardPage = () => {
     city: '',
     address: '',
     capacity: 1000,
+    rentalStartDate: '',
+    rentalEndDate: '',
     openingTime: '08:00',
     closingTime: '22:00',
     latitude: undefined,
@@ -154,6 +188,8 @@ export const AdminDashboardPage = () => {
     city: '',
     address: '',
     capacity: 1000,
+    rentalStartDate: '',
+    rentalEndDate: '',
     openingTime: '08:00',
     closingTime: '22:00',
     latitude: undefined,
@@ -169,6 +205,8 @@ export const AdminDashboardPage = () => {
       city: venue.city,
       address: venue.address,
       capacity: venue.capacity,
+      rentalStartDate: venue.rentalStartDate || '',
+      rentalEndDate: venue.rentalEndDate || '',
       openingTime: venue.openingTime || '08:00',
       closingTime: venue.closingTime || '22:00',
       latitude: venue.latitude,
@@ -273,7 +311,7 @@ export const AdminDashboardPage = () => {
     role: 'ORGANIZER' as 'VISITOR' | 'ORGANIZER' | 'VENDOR',
     status: 'ACTIVE' as 'ACTIVE' | 'INACTIVE' | 'SUSPENDED',
     accessCode: '',
-    subscriptionPlan: 'PRO',
+    subscriptionPlan: getDefaultPlanCode('ORGANIZER'),
     subscriptionDuration: '1 Month',
     barcodeType: 'ALL',
     allowedCategories: ['CONCERT', 'CULINARY', 'WORKSHOP', 'EXHIBITION', 'SPORTS'] as string[],
@@ -292,7 +330,7 @@ export const AdminDashboardPage = () => {
     role: 'VISITOR' as any,
     status: 'ACTIVE' as any,
     accessCode: '',
-    subscriptionPlan: 'PRO',
+    subscriptionPlan: getDefaultPlanCode('ORGANIZER'),
     subscriptionDuration: '1 Month',
     barcodeType: 'ALL',
     allowedCategories: ['CONCERT', 'CULINARY', 'WORKSHOP', 'EXHIBITION', 'SPORTS'] as string[],
@@ -331,7 +369,7 @@ export const AdminDashboardPage = () => {
     email: '',
     phone: '',
     password: '',
-    subscriptionPlan: 'PRO',
+    subscriptionPlan: getDefaultPlanCode('ORGANIZER'),
     subscriptionDuration: '1 Month',
     startDate: new Date().toISOString().split('T')[0],
     endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
@@ -349,13 +387,33 @@ export const AdminDashboardPage = () => {
     email: '',
     phone: '',
     password: '',
-    subscriptionPlan: 'PRO',
+    subscriptionPlan: getDefaultPlanCode('VENDOR'),
     subscriptionDuration: '3 Months',
     startDate: new Date().toISOString().split('T')[0],
     endDate: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
     contractFile: '',
   });
   const [isUploadingContractVendor, setIsUploadingContractVendor] = useState(false);
+
+  // Sync available plans and form defaults from database
+  useEffect(() => {
+    adminPlanService.listPlans().then((plans) => {
+      setAvailablePlans(plans);
+      const defaultOrg = getDefaultPlanCode('ORGANIZER', plans);
+      const defaultVendor = getDefaultPlanCode('VENDOR', plans);
+      setUserForm(prev => {
+        const targetPlan = prev.role === 'VENDOR' ? defaultVendor : defaultOrg;
+        const pInfo = plans.find(p => p.code === targetPlan);
+        return {
+          ...prev,
+          subscriptionPlan: targetPlan,
+          barcodeType: pInfo?.allowedBarcodeType || 'ALL',
+        };
+      });
+      setOrgForm(prev => ({ ...prev, subscriptionPlan: defaultOrg }));
+      setVendorForm(prev => ({ ...prev, subscriptionPlan: defaultVendor }));
+    }).catch(() => {});
+  }, []);
 
   // Form State: Renew Subscription
   const [renewForm, setRenewForm] = useState({
@@ -425,7 +483,7 @@ export const AdminDashboardPage = () => {
         email: '',
         phone: '',
         password: '',
-        subscriptionPlan: 'PRO',
+        subscriptionPlan: getDefaultPlanCode('ORGANIZER'),
         subscriptionDuration: '1 Month',
         startDate: new Date().toISOString().split('T')[0],
         endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
@@ -457,7 +515,7 @@ export const AdminDashboardPage = () => {
         email: '',
         phone: '',
         password: '',
-        subscriptionPlan: 'PRO',
+        subscriptionPlan: getDefaultPlanCode('VENDOR'),
         subscriptionDuration: '3 Months',
         startDate: new Date().toISOString().split('T')[0],
         endDate: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
@@ -519,9 +577,13 @@ export const AdminDashboardPage = () => {
       if (userForm.role === 'ORGANIZER' || userForm.role === 'VENDOR') {
         payload.subscriptionPlan = userForm.subscriptionPlan;
         payload.subscriptionDuration = userForm.subscriptionDuration;
-        payload.barcodeType = userForm.barcodeType;
+        const pInfo = getSelectedPlanInfo(userForm.subscriptionPlan);
+        payload.barcodeType = pInfo?.allowedBarcodeType || userForm.barcodeType || 'ALL';
         if (userForm.role === 'ORGANIZER') {
-          payload.allowedCategories = userForm.allowedCategories;
+          const planCats = typeof pInfo?.allowedCategories === 'string'
+            ? (pInfo.allowedCategories ? pInfo.allowedCategories.split(',').map(s => s.trim().toUpperCase()).filter(Boolean) : undefined)
+            : pInfo?.allowedCategories;
+          payload.allowedCategories = planCats || userForm.allowedCategories;
         }
         if (userForm.startDate) {
           const s = new Date(userForm.startDate);
@@ -539,6 +601,11 @@ export const AdminDashboardPage = () => {
       await createUserMutation.mutateAsync(payload);
       alert(`Pengguna baru "${userForm.name}" (${userForm.role}) berhasil ditambahkan!`);
       setIsCreateUserModalOpen(false);
+      const resetPlan = getDefaultPlanCode('ORGANIZER');
+      const resetInfo = getSelectedPlanInfo(resetPlan);
+      const resetCats = typeof resetInfo?.allowedCategories === 'string'
+        ? (resetInfo.allowedCategories ? resetInfo.allowedCategories.split(',').map(s => s.trim().toUpperCase()).filter(Boolean) : ['CONCERT', 'CULINARY', 'WORKSHOP', 'EXHIBITION', 'SPORTS'])
+        : (resetInfo?.allowedCategories || ['CONCERT', 'CULINARY', 'WORKSHOP', 'EXHIBITION', 'SPORTS']);
       setUserForm({
         name: '',
         email: '',
@@ -547,10 +614,10 @@ export const AdminDashboardPage = () => {
         role: 'ORGANIZER',
         status: 'ACTIVE',
         accessCode: '',
-        subscriptionPlan: 'PRO',
+        subscriptionPlan: resetPlan,
         subscriptionDuration: '1 Month',
-        barcodeType: 'ALL',
-        allowedCategories: ['CONCERT', 'CULINARY', 'WORKSHOP', 'EXHIBITION', 'SPORTS'],
+        barcodeType: resetInfo?.allowedBarcodeType || 'ALL',
+        allowedCategories: resetCats,
         startDate: new Date().toISOString().split('T')[0],
         endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
         contractFile: '',
@@ -580,9 +647,13 @@ export const AdminDashboardPage = () => {
       if (editUserForm.role === 'ORGANIZER' || editUserForm.role === 'VENDOR') {
         payload.subscriptionPlan = editUserForm.subscriptionPlan;
         payload.subscriptionDuration = editUserForm.subscriptionDuration;
-        payload.barcodeType = editUserForm.barcodeType;
+        const pInfo = getSelectedPlanInfo(editUserForm.subscriptionPlan);
+        payload.barcodeType = pInfo?.allowedBarcodeType || editUserForm.barcodeType || 'ALL';
         if (editUserForm.role === 'ORGANIZER') {
-          payload.allowedCategories = editUserForm.allowedCategories;
+          const planCats = typeof pInfo?.allowedCategories === 'string'
+            ? (pInfo.allowedCategories ? pInfo.allowedCategories.split(',').map(s => s.trim().toUpperCase()).filter(Boolean) : undefined)
+            : pInfo?.allowedCategories;
+          payload.allowedCategories = planCats || editUserForm.allowedCategories;
         }
         if (editUserForm.startDate) {
           const s = new Date(editUserForm.startDate);
@@ -673,6 +744,8 @@ export const AdminDashboardPage = () => {
         city: createVenueForm.city.trim(),
         address: createVenueForm.address.trim(),
         capacity: Number(createVenueForm.capacity),
+        rentalStartDate: createVenueForm.rentalStartDate || undefined,
+        rentalEndDate: createVenueForm.rentalEndDate || undefined,
         openingTime: createVenueForm.openingTime || undefined,
         closingTime: createVenueForm.closingTime || undefined,
         latitude: createVenueForm.latitude ? Number(createVenueForm.latitude) : undefined,
@@ -710,6 +783,8 @@ export const AdminDashboardPage = () => {
           city: editVenueForm.city.trim(),
           address: editVenueForm.address.trim(),
           capacity: Number(editVenueForm.capacity),
+          rentalStartDate: editVenueForm.rentalStartDate || undefined,
+          rentalEndDate: editVenueForm.rentalEndDate || undefined,
           openingTime: editVenueForm.openingTime || undefined,
           closingTime: editVenueForm.closingTime || undefined,
           latitude: editVenueForm.latitude ? Number(editVenueForm.latitude) : undefined,
@@ -791,8 +866,12 @@ export const AdminDashboardPage = () => {
       await adminService.approveEvent(selectedReviewEvent.id, checklistItems);
       alert(`Event "${selectedReviewEvent.title}" berhasil disetujui & dipublikasikan ke publik!`);
       setSelectedReviewEvent(null);
-      queryClient.invalidateQueries({ queryKey: ['admin-events-review'] });
-      queryClient.invalidateQueries({ queryKey: ['admin-dashboard-overview'] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['admin-events-review'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin-dashboard-overview'] }),
+        queryClient.invalidateQueries({ queryKey: ['organizer-events'] }),
+        queryClient.invalidateQueries({ queryKey: ['events'] }),
+      ]);
     } catch (err: any) {
       alert(err?.response?.data?.error?.message || err.message || 'Gagal menyetujui event');
     } finally {
@@ -812,8 +891,12 @@ export const AdminDashboardPage = () => {
       setSelectedReviewEvent(null);
       setIsRejectingEvent(false);
       setRejectReason('');
-      queryClient.invalidateQueries({ queryKey: ['admin-events-review'] });
-      queryClient.invalidateQueries({ queryKey: ['admin-dashboard-overview'] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['admin-events-review'] }),
+        queryClient.invalidateQueries({ queryKey: ['admin-dashboard-overview'] }),
+        queryClient.invalidateQueries({ queryKey: ['organizer-events'] }),
+        queryClient.invalidateQueries({ queryKey: ['events'] }),
+      ]);
     } catch (err: any) {
       alert(err?.response?.data?.error?.message || err.message || 'Gagal menolak event');
     } finally {
@@ -876,6 +959,7 @@ export const AdminDashboardPage = () => {
       id: 'plans',
       label: 'Paket & Limit Platform',
       icon: Zap,
+      badge: availablePlans.length > 0 ? availablePlans.length : undefined,
     },
     {
       id: 'subscriptions',
@@ -965,7 +1049,7 @@ export const AdminDashboardPage = () => {
                   key={item.id}
                   onClick={() => setActiveNav(item.id as any)}
                   title={!isSidebarExpanded ? item.label : undefined}
-                  className={`group flex w-full items-center rounded-2xl transition-all duration-200 cursor-pointer ${
+                  className={`group relative flex w-full items-center rounded-2xl transition-all duration-200 cursor-pointer ${
                     isSidebarExpanded ? 'justify-between px-3.5 py-2.5 text-xs font-bold' : 'justify-center p-3'
                   } ${
                     isActive
@@ -982,6 +1066,12 @@ export const AdminDashboardPage = () => {
                       isActive ? 'bg-white/20 text-white' : 'bg-[#ebdcc4]/60 text-[#5a3825] dark:bg-[#381015] dark:text-[#decbaa]'
                     }`}>
                       {item.badge}
+                    </span>
+                  )}
+                  {!isSidebarExpanded && item.badge !== undefined && (
+                    <span className="absolute top-1.5 right-1.5 flex h-2 w-2">
+                      <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
+                      <span className="relative inline-flex rounded-full h-2 w-2 bg-red-500"></span>
                     </span>
                   )}
                 </button>
@@ -1095,7 +1185,7 @@ export const AdminDashboardPage = () => {
             </button>
             <div className="flex items-center space-x-2 truncate">
               <span className="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-black text-red-700 dark:bg-red-950/80 dark:text-red-300 border border-red-200 dark:border-red-800">
-                🛡️ Super Admin Control Center
+                🛡️ Admin Control Center
               </span>
               <span className="hidden sm:inline text-xs font-bold text-[#7a5c48] dark:text-[#decbaa]">
                 · Platform Root Governance
@@ -1180,7 +1270,7 @@ export const AdminDashboardPage = () => {
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="rounded-full bg-white/20 px-3 py-0.5 text-xs font-black uppercase tracking-wider backdrop-blur-md">
-                    🛡️ Super Admin Control Tower
+                    🛡️ Admin Control Tower
                   </span>
                   <span className="rounded-full bg-emerald-500/30 border border-emerald-300/40 px-2.5 py-0.5 text-[10px] font-bold text-emerald-100 backdrop-blur-md flex items-center gap-1">
                     <span className="h-1.5 w-1.5 rounded-full bg-emerald-300 animate-pulse" />
@@ -1652,7 +1742,23 @@ export const AdminDashboardPage = () => {
             </div>
 
             <button
-              onClick={() => setIsCreateOrgModalOpen(true)}
+              onClick={() => {
+                setOrgForm({
+                  name: '',
+                  companyName: '',
+                  idCard: '',
+                  location: '',
+                  email: '',
+                  phone: '',
+                  password: '',
+                  subscriptionPlan: getDefaultPlanCode('ORGANIZER'),
+                  subscriptionDuration: '1 Month',
+                  startDate: new Date().toISOString().split('T')[0],
+                  endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+                  contractFile: '',
+                });
+                setIsCreateOrgModalOpen(true);
+              }}
               className="flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 transition self-start sm:self-auto"
             >
               <Plus className="h-4 w-4" />
@@ -1845,7 +1951,24 @@ export const AdminDashboardPage = () => {
             </div>
 
             <button
-              onClick={() => setIsCreateVendorModalOpen(true)}
+              onClick={() => {
+                setVendorForm({
+                  name: '',
+                  ownerName: '',
+                  type: 'FOOD',
+                  idCard: '',
+                  location: '',
+                  email: '',
+                  phone: '',
+                  password: '',
+                  subscriptionPlan: getDefaultPlanCode('VENDOR'),
+                  subscriptionDuration: '3 Months',
+                  startDate: new Date().toISOString().split('T')[0],
+                  endDate: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+                  contractFile: '',
+                });
+                setIsCreateVendorModalOpen(true);
+              }}
               className="flex items-center gap-1.5 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-red-700 transition self-start sm:self-auto"
             >
               <Plus className="h-4 w-4" />
@@ -2063,6 +2186,8 @@ export const AdminDashboardPage = () => {
                     city: '',
                     address: '',
                     capacity: 1000,
+                    rentalStartDate: '',
+                    rentalEndDate: '',
                     openingTime: '08:00',
                     closingTime: '22:00',
                     latitude: undefined,
@@ -2217,6 +2342,18 @@ export const AdminDashboardPage = () => {
                             <p className="text-[11px] text-slate-400 truncate" title={venue.address}>
                               {venue.address}
                             </p>
+                            {venue.latitude != null && venue.longitude != null && (
+                              <a
+                                href={`https://www.google.com/maps?q=${venue.latitude},${venue.longitude}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1 text-[10px] font-bold text-red-600 dark:text-red-400 hover:underline mt-0.5"
+                                title="Buka lokasi di Google Maps"
+                              >
+                                <ExternalLink className="h-2.5 w-2.5" />
+                                <span>{venue.latitude.toFixed(4)}, {venue.longitude.toFixed(4)} (GMap)</span>
+                              </a>
+                            )}
                           </td>
 
                           <td className="px-5 py-4">
@@ -2240,10 +2377,17 @@ export const AdminDashboardPage = () => {
                           </td>
 
                           <td className="px-5 py-4">
-                            <span className="inline-flex items-center gap-1 text-[11px] text-slate-600 dark:text-[#fff8eb]">
-                              <Clock className="h-3 w-3 text-slate-400" />
-                              {venue.openingTime || '08:00'} - {venue.closingTime || '22:00'}
-                            </span>
+                            <div className="space-y-0.5">
+                              {venue.rentalStartDate && (
+                                <p className="text-[10px] font-bold text-slate-700 dark:text-slate-300">
+                                  {venue.rentalStartDate} {venue.rentalEndDate && venue.rentalEndDate !== venue.rentalStartDate ? `s/d ${venue.rentalEndDate}` : ''}
+                                </p>
+                              )}
+                              <span className="inline-flex items-center gap-1 text-[11px] text-slate-600 dark:text-[#fff8eb]">
+                                <Clock className="h-3 w-3 text-slate-400" />
+                                {venue.openingTime || '08:00'} - {venue.closingTime || '22:00'} WIB
+                              </span>
+                            </div>
                           </td>
 
                           <td className="px-5 py-4">
@@ -2577,6 +2721,11 @@ export const AdminDashboardPage = () => {
             <button
               type="button"
               onClick={() => {
+                const defPlan = getDefaultPlanCode('ORGANIZER');
+                const defInfo = getSelectedPlanInfo(defPlan);
+                const defCats = typeof defInfo?.allowedCategories === 'string'
+                  ? (defInfo.allowedCategories ? defInfo.allowedCategories.split(',').map(s => s.trim().toUpperCase()).filter(Boolean) : ['CONCERT', 'CULINARY', 'WORKSHOP', 'EXHIBITION', 'SPORTS'])
+                  : (defInfo?.allowedCategories || ['CONCERT', 'CULINARY', 'WORKSHOP', 'EXHIBITION', 'SPORTS']);
                 setUserForm({
                   name: '',
                   email: '',
@@ -2585,10 +2734,10 @@ export const AdminDashboardPage = () => {
                   role: 'ORGANIZER',
                   status: 'ACTIVE',
                   accessCode: '',
-                  subscriptionPlan: 'PRO',
+                  subscriptionPlan: defPlan,
                   subscriptionDuration: '1 Month',
-                  barcodeType: 'ALL',
-                  allowedCategories: ['CONCERT', 'CULINARY', 'WORKSHOP', 'EXHIBITION', 'SPORTS'],
+                  barcodeType: defInfo?.allowedBarcodeType || 'ALL',
+                  allowedCategories: defCats,
                   startDate: new Date().toISOString().split('T')[0],
                   endDate: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
                   contractFile: '',
@@ -2772,23 +2921,35 @@ export const AdminDashboardPage = () => {
                             >
                               {user.role}
                             </span>
-                            {user.subscription ? (
+                            {user.subscription ? (() => {
+                              const planInfo = getSelectedPlanInfo(user.subscription.plan);
+                              const displayName = planInfo?.name || (
+                                user.subscription.plan === 'ORGANIZER_BASIC' ? 'Organizer Basic' :
+                                user.subscription.plan === 'ORGANIZER_PRO' ? 'Organizer Pro' :
+                                user.subscription.plan === 'ORGANIZER_ENTERPRISE' ? 'Organizer Enterprise' :
+                                user.subscription.plan === 'VENDOR_BASIC' ? 'Vendor Starter' :
+                                user.subscription.plan === 'VENDOR_PRO' ? 'Vendor Pro' :
+                                user.subscription.plan === 'VENDOR_ENTERPRISE' ? 'Vendor Enterprise' :
+                                user.subscription.plan
+                              );
+                              return (
+                                <span
+                                  className={`inline-block rounded-md px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider ${
+                                    user.subscription.status === 'ACTIVE'
+                                      ? 'bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-300/40'
+                                      : 'bg-stone-200 dark:bg-white/10 text-stone-600 dark:text-slate-400'
+                                  }`}
+                                  title={`Subscription: ${displayName} (${user.subscription.status})`}
+                                >
+                                  {displayName}
+                                </span>
+                              );
+                            })() : (user.role === 'ORGANIZER' || user.role === 'VENDOR') ? (
                               <span
-                                className={`inline-block rounded-md px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider ${
-                                  user.subscription.status === 'ACTIVE'
-                                    ? 'bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-300/40'
-                                    : 'bg-stone-200 dark:bg-white/10 text-stone-600 dark:text-slate-400'
-                                }`}
-                                title={`Subscription: ${user.subscription.plan} (${user.subscription.status})`}
+                                className="inline-flex items-center gap-1 rounded-md bg-stone-100 dark:bg-stone-800/80 px-1.5 py-0.5 text-[9px] font-bold text-stone-500 dark:text-stone-400 border border-stone-200 dark:border-stone-700 uppercase tracking-wider"
+                                title="Akun ini belum memiliki paket subscription aktif"
                               >
-                                {user.subscription.plan}
-                              </span>
-                            ) : (user.role === 'ORGANIZER' || user.role === 'VENDOR') ? (
-                              <span
-                                className="inline-flex items-center gap-1 rounded-md bg-rose-100 dark:bg-rose-950/80 px-1.5 py-0.5 text-[9px] font-black text-rose-700 dark:text-rose-300 border border-rose-300/40 uppercase tracking-wider"
-                                title="Akun ini belum memiliki paket subscription aktif (Not Found)"
-                              >
-                                ⚠️ Not Found
+                                Tanpa Paket
                               </span>
                             ) : null}
                           </div>
@@ -2920,8 +3081,14 @@ export const AdminDashboardPage = () => {
                                 type="button"
                                 onClick={() => {
                                   const existingSub = user.subscription || subsData?.data?.find((s: any) => s.userId === user.id || s.user?.id === user.id);
+                                  const normalizedPlan = normalizePlanCode(existingSub?.plan, user.role);
+                                  const pInfo = getSelectedPlanInfo(normalizedPlan);
                                   let cats = ['CONCERT', 'CULINARY', 'WORKSHOP', 'EXHIBITION', 'SPORTS'];
-                                  if (existingSub?.allowedCategories && existingSub.allowedCategories.trim()) {
+                                  if (pInfo?.allowedCategories) {
+                                    cats = typeof pInfo.allowedCategories === 'string'
+                                      ? pInfo.allowedCategories.split(',').map(s => s.trim().toUpperCase()).filter(Boolean)
+                                      : pInfo.allowedCategories;
+                                  } else if (existingSub?.allowedCategories && existingSub.allowedCategories.trim()) {
                                     cats = existingSub.allowedCategories.split(',').map((c: string) => c.trim().toUpperCase()).filter(Boolean);
                                   }
                                   setSelectedEditUser(user);
@@ -2933,9 +3100,9 @@ export const AdminDashboardPage = () => {
                                     status: user.status,
                                     password: '',
                                     accessCode: user.accessCode || '',
-                                    subscriptionPlan: existingSub?.plan || 'PRO',
+                                    subscriptionPlan: normalizedPlan,
                                     subscriptionDuration: existingSub?.contractDuration || '1 Month',
-                                    barcodeType: existingSub?.barcodeType || 'ALL',
+                                    barcodeType: pInfo?.allowedBarcodeType || existingSub?.barcodeType || 'ALL',
                                     allowedCategories: cats,
                                     startDate: existingSub?.startDate
                                       ? existingSub.startDate.split('T')[0]
@@ -4965,7 +5132,14 @@ export const AdminDashboardPage = () => {
                       value={userForm.role}
                       onChange={(e) => {
                         const newRole = e.target.value as 'VISITOR' | 'ORGANIZER' | 'VENDOR';
-                        setUserForm({ ...userForm, role: newRole });
+                        const newPlan = getDefaultPlanCode(newRole);
+                        const pInfo = getSelectedPlanInfo(newPlan);
+                        setUserForm({
+                          ...userForm,
+                          role: newRole,
+                          subscriptionPlan: newPlan,
+                          barcodeType: pInfo?.allowedBarcodeType || 'ALL',
+                        });
                       }}
                       className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs font-bold text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
                     >
@@ -5071,7 +5245,7 @@ export const AdminDashboardPage = () => {
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
                     <div>
                       <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Paket Plan *</label>
                       <select
@@ -5079,10 +5253,14 @@ export const AdminDashboardPage = () => {
                         onChange={(e) => {
                           const pCode = e.target.value;
                           const pInfo = getSelectedPlanInfo(pCode);
+                          const pCats = typeof pInfo?.allowedCategories === 'string'
+                            ? (pInfo.allowedCategories ? pInfo.allowedCategories.split(',').map(s => s.trim().toUpperCase()).filter(Boolean) : ['CONCERT', 'CULINARY', 'WORKSHOP', 'EXHIBITION', 'SPORTS'])
+                            : (pInfo?.allowedCategories || ['CONCERT', 'CULINARY', 'WORKSHOP', 'EXHIBITION', 'SPORTS']);
                           setUserForm({
                             ...userForm,
                             subscriptionPlan: pCode,
-                            barcodeType: pInfo?.allowedBarcodeType || userForm.barcodeType || 'ALL',
+                            barcodeType: pInfo?.allowedBarcodeType || 'ALL',
+                            allowedCategories: pCats,
                           });
                         }}
                         className="mt-1 w-full rounded-xl border border-amber-200 bg-white p-2.5 text-xs font-bold text-[#2c1710] dark:border-amber-900/50 dark:bg-[#200c10] dark:text-white"
@@ -5101,19 +5279,16 @@ export const AdminDashboardPage = () => {
                           </>
                         )}
                       </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Ketentuan Barcode Tiket *</label>
-                      <select
-                        value={userForm.barcodeType || 'ALL'}
-                        onChange={(e) => setUserForm({ ...userForm, barcodeType: e.target.value })}
-                        className="mt-1 w-full rounded-xl border border-amber-200 bg-white p-2.5 text-xs font-bold text-[#2c1710] dark:border-amber-900/50 dark:bg-[#200c10] dark:text-white"
-                      >
-                        <option value="ALL">ALL (Bebas: Statis & Dinamis)</option>
-                        <option value="STATIC">STATIC (Hanya Barcode Statis)</option>
-                        <option value="DYNAMIC">DYNAMIC (Wajib Dinamis 30s)</option>
-                      </select>
+                      {(() => {
+                        const pInfo = getSelectedPlanInfo(userForm.subscriptionPlan);
+                        if (!pInfo) return null;
+                        const bLabel = pInfo.allowedBarcodeType === 'DYNAMIC' ? '🔄 Dinamis (30s)' : pInfo.allowedBarcodeType === 'STATIC' ? '🏷️ Statis' : '⚡ Bebas (2-in-1)';
+                        return (
+                          <p className="mt-1 text-[10px] text-amber-800/80 dark:text-amber-300/80 font-medium">
+                            Fitur Barcode: <span className="font-bold">{bLabel}</span> <span className="text-[9px] opacity-75">(diatur di Paket)</span>
+                          </p>
+                        );
+                      })()}
                     </div>
 
                     <div>
@@ -5185,14 +5360,19 @@ export const AdminDashboardPage = () => {
                     if (!info) return null;
                     return (
                       <div className="rounded-xl bg-amber-100/60 dark:bg-amber-950/40 p-3 border border-amber-200/80 dark:border-amber-900/40 space-y-2.5">
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between flex-wrap gap-2">
                           <span className="text-xs font-black text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
                             <Sparkles className="h-3.5 w-3.5 text-amber-600" />
                             Limit & Kuota Platform ({info.name}):
                           </span>
-                          <span className="text-[11px] font-bold text-amber-800 dark:text-amber-300">
-                            {info.tagline}
-                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className="inline-flex items-center gap-1 text-[10px] font-black px-2.5 py-0.5 rounded-full bg-white dark:bg-[#1a0a0d] border border-amber-300/80 dark:border-amber-700/60 text-amber-900 dark:text-amber-200 shadow-2xs">
+                              Barcode: {info.allowedBarcodeType === 'DYNAMIC' ? '🔄 Dinamis (30s)' : info.allowedBarcodeType === 'STATIC' ? '🏷️ Statis' : '⚡ Bebas (2-in-1)'}
+                            </span>
+                            <span className="text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                              {info.tagline}
+                            </span>
+                          </div>
                         </div>
                         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2 pt-1 text-[11px]">
                           {userForm.role === 'ORGANIZER' ? (
@@ -5437,7 +5617,21 @@ export const AdminDashboardPage = () => {
                     <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Peran (Role) *</label>
                     <select
                       value={editUserForm.role}
-                      onChange={(e) => setEditUserForm({ ...editUserForm, role: e.target.value as any })}
+                      onChange={(e) => {
+                        const newRole = e.target.value as any;
+                        const newPlan = normalizePlanCode(editUserForm.subscriptionPlan, newRole);
+                        const pInfo = getSelectedPlanInfo(newPlan);
+                        const pCats = typeof pInfo?.allowedCategories === 'string'
+                          ? (pInfo.allowedCategories ? pInfo.allowedCategories.split(',').map(s => s.trim().toUpperCase()).filter(Boolean) : ['CONCERT', 'CULINARY', 'WORKSHOP', 'EXHIBITION', 'SPORTS'])
+                          : (pInfo?.allowedCategories || ['CONCERT', 'CULINARY', 'WORKSHOP', 'EXHIBITION', 'SPORTS']);
+                        setEditUserForm({
+                          ...editUserForm,
+                          role: newRole,
+                          subscriptionPlan: newPlan,
+                          barcodeType: pInfo?.allowedBarcodeType || 'ALL',
+                          allowedCategories: pCats,
+                        });
+                      }}
                       className="mt-1 w-full rounded-xl border border-[#ebdcc4] bg-white p-2.5 text-xs text-[#2c1710] dark:border-[#45141b] dark:bg-[#200c10] dark:text-white"
                     >
                       <option value="VISITOR">VISITOR (Pengunjung)</option>
@@ -5556,7 +5750,7 @@ export const AdminDashboardPage = () => {
                     </div>
                   )}
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
                     <div>
                       <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Paket Plan *</label>
                       <select
@@ -5564,10 +5758,14 @@ export const AdminDashboardPage = () => {
                         onChange={(e) => {
                           const pCode = e.target.value;
                           const pInfo = getSelectedPlanInfo(pCode);
+                          const pCats = typeof pInfo?.allowedCategories === 'string'
+                            ? (pInfo.allowedCategories ? pInfo.allowedCategories.split(',').map(s => s.trim().toUpperCase()).filter(Boolean) : ['CONCERT', 'CULINARY', 'WORKSHOP', 'EXHIBITION', 'SPORTS'])
+                            : (pInfo?.allowedCategories || ['CONCERT', 'CULINARY', 'WORKSHOP', 'EXHIBITION', 'SPORTS']);
                           setEditUserForm({
                             ...editUserForm,
                             subscriptionPlan: pCode,
-                            barcodeType: pInfo?.allowedBarcodeType || editUserForm.barcodeType || 'ALL',
+                            barcodeType: pInfo?.allowedBarcodeType || 'ALL',
+                            allowedCategories: pCats,
                           });
                         }}
                         className="mt-1 w-full rounded-xl border border-amber-200 bg-white p-2.5 text-xs font-bold text-[#2c1710] dark:border-amber-900/50 dark:bg-[#200c10] dark:text-white"
@@ -5586,19 +5784,16 @@ export const AdminDashboardPage = () => {
                           </>
                         )}
                       </select>
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-semibold text-[#5a3825] dark:text-[#decbaa]">Ketentuan Barcode Tiket *</label>
-                      <select
-                        value={editUserForm.barcodeType || 'ALL'}
-                        onChange={(e) => setEditUserForm({ ...editUserForm, barcodeType: e.target.value })}
-                        className="mt-1 w-full rounded-xl border border-amber-200 bg-white p-2.5 text-xs font-bold text-[#2c1710] dark:border-amber-900/50 dark:bg-[#200c10] dark:text-white"
-                      >
-                        <option value="ALL">ALL (Bebas: Statis & Dinamis)</option>
-                        <option value="STATIC">STATIC (Hanya Barcode Statis)</option>
-                        <option value="DYNAMIC">DYNAMIC (Wajib Dinamis 30s)</option>
-                      </select>
+                      {(() => {
+                        const pInfo = getSelectedPlanInfo(editUserForm.subscriptionPlan);
+                        if (!pInfo) return null;
+                        const bLabel = pInfo.allowedBarcodeType === 'DYNAMIC' ? '🔄 Dinamis (30s)' : pInfo.allowedBarcodeType === 'STATIC' ? '🏷️ Statis' : '⚡ Bebas (2-in-1)';
+                        return (
+                          <p className="mt-1 text-[10px] text-amber-800/80 dark:text-amber-300/80 font-medium">
+                            Fitur Barcode: <span className="font-bold">{bLabel}</span> <span className="text-[9px] opacity-75">(diatur di Paket)</span>
+                          </p>
+                        );
+                      })()}
                     </div>
 
                     <div>
@@ -5670,14 +5865,19 @@ export const AdminDashboardPage = () => {
                     if (!info) return null;
                     return (
                       <div className="rounded-xl bg-amber-100/60 dark:bg-amber-950/40 p-3 border border-amber-200/80 dark:border-amber-900/40 space-y-2.5">
-                        <div className="flex items-center justify-between">
+                        <div className="flex items-center justify-between flex-wrap gap-2">
                           <span className="text-xs font-black text-amber-900 dark:text-amber-200 flex items-center gap-1.5">
                             <Sparkles className="h-3.5 w-3.5 text-amber-600" />
                             Limit & Kuota Platform ({info.name}):
                           </span>
-                          <span className="text-[11px] font-bold text-amber-800 dark:text-amber-300">
-                            {info.tagline}
-                          </span>
+                          <div className="flex items-center gap-2">
+                            <span className="inline-flex items-center gap-1 text-[10px] font-black px-2.5 py-0.5 rounded-full bg-white dark:bg-[#1a0a0d] border border-amber-300/80 dark:border-amber-700/60 text-amber-900 dark:text-amber-200 shadow-2xs">
+                              Barcode: {info.allowedBarcodeType === 'DYNAMIC' ? '🔄 Dinamis (30s)' : info.allowedBarcodeType === 'STATIC' ? '🏷️ Statis' : '⚡ Bebas (2-in-1)'}
+                            </span>
+                            <span className="text-[11px] font-bold text-amber-800 dark:text-amber-300">
+                              {info.tagline}
+                            </span>
+                          </div>
                         </div>
                         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2 pt-1 text-[11px]">
                           {editUserForm.role === 'ORGANIZER' ? (
@@ -6014,7 +6214,7 @@ export const AdminDashboardPage = () => {
       {/* ========================================================================= */}
       {isCreateVenueModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm overflow-y-auto">
-          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl dark:bg-[#1a0a0d] border border-slate-200 dark:border-[#381015]">
+          <div className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl dark:bg-[#1a0a0d] border border-slate-200 dark:border-[#381015]">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-[#381015]">
               <div className="flex items-center gap-2.5">
                 <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-100 text-red-600 dark:bg-red-950/60 dark:text-red-400">
@@ -6102,11 +6302,22 @@ export const AdminDashboardPage = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 dark:text-[#fff8eb]">
-                      Jam Buka Operasional
+                      Tanggal Mulai Sewa
                     </label>
                     <input
-                      type="text"
-                      placeholder="08:00"
+                      type="date"
+                      value={createVenueForm.rentalStartDate || ''}
+                      onChange={(e) => setCreateVenueForm({ ...createVenueForm, rentalStartDate: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-[#fff8eb]">
+                      Jam Buka Sewa
+                    </label>
+                    <input
+                      type="time"
                       value={createVenueForm.openingTime || ''}
                       onChange={(e) => setCreateVenueForm({ ...createVenueForm, openingTime: e.target.value })}
                       className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-white"
@@ -6115,42 +6326,43 @@ export const AdminDashboardPage = () => {
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 dark:text-[#fff8eb]">
-                      Jam Tutup Operasional
+                      Tanggal Selesai Sewa
                     </label>
                     <input
-                      type="text"
-                      placeholder="22:00"
+                      type="date"
+                      value={createVenueForm.rentalEndDate || ''}
+                      onChange={(e) => setCreateVenueForm({ ...createVenueForm, rentalEndDate: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-[#fff8eb]">
+                      Jam Tutup Sewa
+                    </label>
+                    <input
+                      type="time"
                       value={createVenueForm.closingTime || ''}
                       onChange={(e) => setCreateVenueForm({ ...createVenueForm, closingTime: e.target.value })}
                       className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-white"
                     />
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-[#fff8eb]">
-                      Latitude GPS (Opsional)
-                    </label>
-                    <input
-                      type="number"
-                      step="any"
-                      placeholder="-6.2183"
-                      value={createVenueForm.latitude ?? ''}
-                      onChange={(e) => setCreateVenueForm({ ...createVenueForm, latitude: e.target.value ? Number(e.target.value) : undefined })}
-                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-white"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-[#fff8eb]">
-                      Longitude GPS (Opsional)
-                    </label>
-                    <input
-                      type="number"
-                      step="any"
-                      placeholder="106.8025"
-                      value={createVenueForm.longitude ?? ''}
-                      onChange={(e) => setCreateVenueForm({ ...createVenueForm, longitude: e.target.value ? Number(e.target.value) : undefined })}
-                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-white"
+                  <div className="sm:col-span-2">
+                    <VenueLocationPicker
+                      latitude={createVenueForm.latitude}
+                      longitude={createVenueForm.longitude}
+                      defaultCity={createVenueForm.city}
+                      defaultAddress={createVenueForm.address}
+                      onChange={({ latitude, longitude, city, address }) => {
+                        setCreateVenueForm((prev) => ({
+                          ...prev,
+                          latitude,
+                          longitude,
+                          city: prev.city.trim() ? prev.city : (city || prev.city),
+                          address: prev.address.trim() ? prev.address : (address || prev.address),
+                        }));
+                      }}
                     />
                   </div>
                 </div>
@@ -6219,7 +6431,7 @@ export const AdminDashboardPage = () => {
       {/* ========================================================================= */}
       {venueToEdit && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm overflow-y-auto">
-          <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl dark:bg-[#1a0a0d] border border-slate-200 dark:border-[#381015]">
+          <div className="w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl dark:bg-[#1a0a0d] border border-slate-200 dark:border-[#381015]">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-[#381015]">
               <div className="flex items-center gap-2.5">
                 <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-100 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
@@ -6303,11 +6515,22 @@ export const AdminDashboardPage = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 dark:text-[#fff8eb]">
-                      Jam Buka Operasional
+                      Tanggal Mulai Sewa
                     </label>
                     <input
-                      type="text"
-                      placeholder="08:00"
+                      type="date"
+                      value={editVenueForm.rentalStartDate || ''}
+                      onChange={(e) => setEditVenueForm({ ...editVenueForm, rentalStartDate: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-[#fff8eb]">
+                      Jam Buka Sewa
+                    </label>
+                    <input
+                      type="time"
                       value={editVenueForm.openingTime || ''}
                       onChange={(e) => setEditVenueForm({ ...editVenueForm, openingTime: e.target.value })}
                       className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-white"
@@ -6316,42 +6539,43 @@ export const AdminDashboardPage = () => {
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 dark:text-[#fff8eb]">
-                      Jam Tutup Operasional
+                      Tanggal Selesai Sewa
                     </label>
                     <input
-                      type="text"
-                      placeholder="22:00"
+                      type="date"
+                      value={editVenueForm.rentalEndDate || ''}
+                      onChange={(e) => setEditVenueForm({ ...editVenueForm, rentalEndDate: e.target.value })}
+                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-[#fff8eb]">
+                      Jam Tutup Sewa
+                    </label>
+                    <input
+                      type="time"
                       value={editVenueForm.closingTime || ''}
                       onChange={(e) => setEditVenueForm({ ...editVenueForm, closingTime: e.target.value })}
                       className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-white"
                     />
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-[#fff8eb]">
-                      Latitude GPS (Opsional)
-                    </label>
-                    <input
-                      type="number"
-                      step="any"
-                      placeholder="-6.2183"
-                      value={editVenueForm.latitude ?? ''}
-                      onChange={(e) => setEditVenueForm({ ...editVenueForm, latitude: e.target.value ? Number(e.target.value) : undefined })}
-                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-white"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-[#fff8eb]">
-                      Longitude GPS (Opsional)
-                    </label>
-                    <input
-                      type="number"
-                      step="any"
-                      placeholder="106.8025"
-                      value={editVenueForm.longitude ?? ''}
-                      onChange={(e) => setEditVenueForm({ ...editVenueForm, longitude: e.target.value ? Number(e.target.value) : undefined })}
-                      className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs dark:border-[#45141b] dark:bg-[#1a0a0d] dark:text-white"
+                  <div className="sm:col-span-2">
+                    <VenueLocationPicker
+                      latitude={editVenueForm.latitude}
+                      longitude={editVenueForm.longitude}
+                      defaultCity={editVenueForm.city}
+                      defaultAddress={editVenueForm.address}
+                      onChange={({ latitude, longitude, city, address }) => {
+                        setEditVenueForm((prev) => ({
+                          ...prev,
+                          latitude,
+                          longitude,
+                          city: prev.city && prev.city.trim() ? prev.city : (city || prev.city),
+                          address: prev.address && prev.address.trim() ? prev.address : (address || prev.address),
+                        }));
+                      }}
                     />
                   </div>
                 </div>
@@ -6472,9 +6696,10 @@ export const AdminDashboardPage = () => {
                 </div>
 
                 <div className="rounded-xl border border-[#ebdcc4] bg-white p-3 dark:border-[#45141b] dark:bg-[#1a0a0d]">
-                  <span className="text-[10px] font-bold uppercase text-slate-400">Jam Operasional</span>
+                  <span className="text-[10px] font-bold uppercase text-slate-400">Periode & Jam Sewa Operasional</span>
                   <p className="text-sm font-bold text-slate-800 dark:text-slate-200 mt-0.5">
-                    {selectedVenueDetail.openingTime || '08:00'} - {selectedVenueDetail.closingTime || '22:00'}
+                    {selectedVenueDetail.rentalStartDate ? `${selectedVenueDetail.rentalStartDate} s/d ${selectedVenueDetail.rentalEndDate || selectedVenueDetail.rentalStartDate} • ` : ''}
+                    {selectedVenueDetail.openingTime || '08:00'} - {selectedVenueDetail.closingTime || '22:00'} WIB
                   </p>
                 </div>
 
@@ -6486,10 +6711,23 @@ export const AdminDashboardPage = () => {
                 </div>
                 {selectedVenueDetail.latitude != null && selectedVenueDetail.longitude != null && (
                   <div className="rounded-xl border border-[#ebdcc4] bg-white p-3 dark:border-[#45141b] dark:bg-[#1a0a0d] col-span-2">
-                    <span className="text-[10px] font-bold uppercase text-slate-400">Koordinat Lokasi (GPS)</span>
-                    <p className="text-sm font-bold text-slate-800 dark:text-slate-200 mt-0.5">
-                      {selectedVenueDetail.latitude}, {selectedVenueDetail.longitude}
-                    </p>
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <span className="text-[10px] font-bold uppercase text-slate-400">Koordinat Lokasi (GPS)</span>
+                        <p className="text-sm font-bold text-slate-800 dark:text-slate-200 mt-0.5 font-mono">
+                          {selectedVenueDetail.latitude}, {selectedVenueDetail.longitude}
+                        </p>
+                      </div>
+                      <a
+                        href={`https://www.google.com/maps?q=${selectedVenueDetail.latitude},${selectedVenueDetail.longitude}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/60 text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-100 transition"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        <span>Buka di Google Maps</span>
+                      </a>
+                    </div>
                   </div>
                 )}
               </div>
@@ -6619,7 +6857,6 @@ export const AdminDashboardPage = () => {
           }}
           title="Hapus Master Venue"
           description={`Apakah Anda yakin ingin menghapus master venue "${venueToDelete.name}" (${venueToDelete.city}) secara permanen? Perhatian: Tindakan ini tidak dapat dibatalkan.`}
-          expectedPhrase="HAPUS VENUE"
           confirmButtonLabel="Ya, Hapus Venue"
           variant="danger"
           isLoading={deleteVenueMutation.isPending}

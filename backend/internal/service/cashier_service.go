@@ -125,14 +125,26 @@ type CashierService interface {
 
 	// Vendor Reporting
 	GetVendorSalesReport(vendorUserID string) (*VendorSalesReportResponse, error)
+	SetWalletRepository(repo repository.WalletRepository)
+	SetEntitlementService(entitlementSvc EntitlementService)
 }
 
 type cashierService struct {
-	cashierRepo repository.CashierRepository
-	userRepo    repository.UserRepository
-	vendorRepo  repository.VendorRepository
-	authSvc     AuthService
-	cfg         *config.Config
+	cashierRepo    repository.CashierRepository
+	userRepo       repository.UserRepository
+	vendorRepo     repository.VendorRepository
+	walletRepo     repository.WalletRepository
+	authSvc        AuthService
+	cfg            *config.Config
+	entitlementSvc EntitlementService
+}
+
+func (s *cashierService) SetWalletRepository(repo repository.WalletRepository) {
+	s.walletRepo = repo
+}
+
+func (s *cashierService) SetEntitlementService(entitlementSvc EntitlementService) {
+	s.entitlementSvc = entitlementSvc
 }
 
 func NewCashierService(
@@ -174,6 +186,13 @@ func (s *cashierService) CreateCashier(vendorUserID string, req *CreateCashierRe
 	vendor, err := s.resolveVendorByUserID(vendorUserID)
 	if err != nil {
 		return nil, err
+	}
+
+	// 0. Entitlement & Subscription Limit check
+	if s.entitlementSvc != nil {
+		if err := s.entitlementSvc.CheckVendorLimit(vendorUserID, "cashiers", 1); err != nil {
+			return nil, err
+		}
 	}
 
 	cashierCode := generateSecureCode("CSH", 6)
@@ -497,32 +516,70 @@ func (s *cashierService) UnassignCashier(vendorUserID string, cashierID string) 
 // Cashier Mobile Auth via Login Code
 func (s *cashierService) CashierLogin(loginCode string) (*CashierLoginResponse, error) {
 	cleanCode := strings.TrimSpace(loginCode)
+	cleanCode = strings.Trim(cleanCode, `"'`)
 	if cleanCode == "" {
 		return nil, errors.New("login code tidak boleh kosong")
 	}
 
-	// If cashier entered format "CSH-XXXXX" or "PIN-XXXXXX", search
-	// We check cashiers with active status
 	var matchedCashier *model.Cashier
 	var matchedUser *model.User
 
-	// Try lookup by cashier_code first if passed
-	if strings.HasPrefix(strings.ToUpper(cleanCode), "CSH-") {
-		c, err := s.cashierRepo.FindCashierByCode(strings.ToUpper(cleanCode))
+	upperCode := strings.ToUpper(cleanCode)
+
+	// 1. Try lookup by cashier_code first if code looks like CashierCode
+	if strings.HasPrefix(upperCode, "CSH-") {
+		c, err := s.cashierRepo.FindCashierByCode(upperCode)
+		if err == nil && c != nil {
+			matchedCashier = c
+			matchedUser = c.User
+		}
+	} else if !strings.HasPrefix(upperCode, "PIN-") {
+		c, err := s.cashierRepo.FindCashierByCode("CSH-" + upperCode)
 		if err == nil && c != nil {
 			matchedCashier = c
 			matchedUser = c.User
 		}
 	}
 
-	// If not found by cashier_code directly, scan active cashiers and verify hash
+	// 2. If not found by cashier_code, scan cashiers and verify hash against candidates
 	if matchedCashier == nil {
-		activeCashiers, err := s.cashierRepo.ListAllActiveCashiers()
+		allCashiers, err := s.cashierRepo.ListAllActiveCashiers()
 		if err == nil {
-			for _, c := range activeCashiers {
-				if bcrypt.CompareHashAndPassword([]byte(c.LoginCodeHash), []byte(cleanCode)) == nil {
-					matchedCashier = &c
+			rawNoPrefix := cleanCode
+			if strings.HasPrefix(upperCode, "PIN-") || strings.HasPrefix(upperCode, "CSH-") {
+				rawNoPrefix = cleanCode[4:]
+			}
+			upperNoPrefix := strings.ToUpper(rawNoPrefix)
+
+			candidates := []string{
+				cleanCode,
+				upperCode,
+				rawNoPrefix,
+				upperNoPrefix,
+				"PIN-" + upperNoPrefix,
+				"CSH-" + upperNoPrefix,
+			}
+
+			for idx := range allCashiers {
+				c := &allCashiers[idx]
+				if strings.EqualFold(c.CashierCode, cleanCode) || strings.EqualFold(c.CashierCode, "CSH-"+cleanCode) || strings.EqualFold(c.CashierCode, "CSH-"+upperNoPrefix) {
+					matchedCashier = c
 					matchedUser = c.User
+					break
+				}
+				for _, cand := range candidates {
+					if c.LoginCodeHash != "" && bcrypt.CompareHashAndPassword([]byte(c.LoginCodeHash), []byte(cand)) == nil {
+						matchedCashier = c
+						matchedUser = c.User
+						break
+					}
+					if c.User != nil && c.User.Password != "" && bcrypt.CompareHashAndPassword([]byte(c.User.Password), []byte(cand)) == nil {
+						matchedCashier = c
+						matchedUser = c.User
+						break
+					}
+				}
+				if matchedCashier != nil {
 					break
 				}
 			}
@@ -533,7 +590,7 @@ func (s *cashierService) CashierLogin(loginCode string) (*CashierLoginResponse, 
 		return nil, errors.New("kode login kasir tidak valid atau tidak terdaftar")
 	}
 
-	if matchedCashier.Status != model.CashierStatusActive || matchedUser.Status != model.StatusActive {
+	if matchedCashier.Status != model.CashierStatusActive || (matchedUser != nil && matchedUser.Status != model.StatusActive) {
 		return nil, errors.New("akun kasir sedang dinonaktifkan oleh Vendor")
 	}
 
@@ -734,6 +791,40 @@ func (s *cashierService) ConfirmVisitorPayment(orderID string) (*model.PosOrder,
 
 	order.Status = model.PosOrderStatusCompleted
 	order.ConfirmedAt = &now
+
+	// 1. Record BoothTransaction for booth sales metrics
+	boothTxID := uuid.NewString()
+	boothTx := &model.BoothTransaction{
+		ID:                  boothTxID,
+		BoothID:             order.BoothID,
+		Amount:              order.TotalAmount,
+		Type:                model.BoothTxTypePurchase,
+		Status:              model.BoothTxStatusCompleted,
+		CreatedAt:           now,
+		UpdatedAt:           now,
+	}
+	_ = s.vendorRepo.CreateBoothTransaction(boothTx)
+
+	// 2. Credit Vendor's wallet
+	if s.walletRepo != nil {
+		if vendor, err := s.vendorRepo.FindVendorByID(order.VendorID); err == nil && vendor != nil {
+			desc := fmt.Sprintf("Penjualan Kasir POS (%s) - Ref #%s", order.OrderNumber, order.PaymentReference)
+			if vendor.OwnerID != nil && *vendor.OwnerID != "" {
+				if wallet, err := s.walletRepo.GetOrCreateWallet(*vendor.OwnerID); err == nil && wallet != nil {
+					_, _ = s.walletRepo.UpdateWalletBalanceWithTx(
+						wallet.ID,
+						order.TotalAmount,
+						model.TxTypePayment,
+						model.RefTypeBoothTransaction,
+						boothTxID,
+						desc,
+						model.TxStatusCompleted,
+					)
+				}
+			}
+		}
+	}
+
 	return order, nil
 }
 

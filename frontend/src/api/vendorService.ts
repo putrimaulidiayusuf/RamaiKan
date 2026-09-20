@@ -55,7 +55,10 @@ export const vendorService = {
     boothId: string,
     payload: { masterProductId: string; stock: number; price?: number }
   ): Promise<Product> => {
-    const res = await apiClient.post<ApiResponse<Product>>(`/vendors/booths/${boothId}/assign-product`, payload);
+    const res = await apiClient.post<ApiResponse<Product>>(`/vendors/booths/${boothId}/assign-product`, {
+      boothId,
+      ...payload,
+    });
     return res.data.data;
   },
   // Vendor-side endpoints

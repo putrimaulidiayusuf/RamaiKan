@@ -1,5 +1,6 @@
 // ignore_for_file: deprecated_member_use
 import 'dart:convert';
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -195,6 +196,9 @@ class _LoginScreenState extends State<LoginScreen>
           opacity: _fadeAnim,
           child: Stack(
             children: [
+              // ── Visitor-Inspired Ambient Glowing Popcorn Background & Grid ───
+              _AmbientPopcornBackground(isDark: _isDark),
+
               // ── Main login form ───────────────────────────────────
               Center(
                 child: SingleChildScrollView(
@@ -202,15 +206,35 @@ class _LoginScreenState extends State<LoginScreen>
                   child: ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 440),
                     child: Container(
-                      padding: const EdgeInsets.all(28),
                       decoration: BoxDecoration(
-                        color: _cardBg,
                         borderRadius: BorderRadius.circular(28),
-                        border: Border.all(color: _border, width: 1.5),
-                        boxShadow: [BoxShadow(color: Colors.black.withAlpha(120), blurRadius: 32, offset: const Offset(0, 16))],
+                        boxShadow: [
+                          BoxShadow(
+                            color: Colors.black.withAlpha(_isDark ? 140 : 40),
+                            blurRadius: 32,
+                            offset: const Offset(0, 16),
+                          ),
+                          if (_isDark)
+                            BoxShadow(
+                              color: _coral.withAlpha(25),
+                              blurRadius: 24,
+                              offset: const Offset(0, 4),
+                            ),
+                        ],
                       ),
-                      child: Form(
-                        key: _formKey,
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(28),
+                        child: BackdropFilter(
+                          filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
+                          child: Container(
+                            padding: const EdgeInsets.all(28),
+                            decoration: BoxDecoration(
+                              color: _cardBg.withAlpha(_isDark ? 190 : 220),
+                              borderRadius: BorderRadius.circular(28),
+                              border: Border.all(color: _border, width: 1.5),
+                            ),
+                            child: Form(
+                              key: _formKey,
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -333,6 +357,9 @@ class _LoginScreenState extends State<LoginScreen>
                   ),
                 ),
               ),
+            ),
+          ),
+        ),
 
               // ── Theme toggle button ───────────────────────────────
               Positioned(
@@ -445,3 +472,152 @@ class _LoginScreenState extends State<LoginScreen>
     );
   }
 }
+
+// ── Visitor-Inspired Ambient Glowing Popcorn Mesh Background ────────────────
+class _AmbientPopcornBackground extends StatelessWidget {
+  final bool isDark;
+  const _AmbientPopcornBackground({required this.isDark});
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: Stack(
+          children: [
+            // Top ambient radial glow
+            Positioned(
+              top: -80,
+              left: 0,
+              right: 0,
+              height: 320,
+              child: Container(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    center: Alignment.topCenter,
+                    radius: 1.0,
+                    colors: [
+                      const Color(0xFFEC5B13).withAlpha(isDark ? 45 : 30),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            // Glowing Blob 1: Top-Left Cherry & Rose
+            Positioned(
+              top: -50,
+              left: -50,
+              width: 240,
+              height: 240,
+              child: Container(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      const Color(0xFFDC2626).withAlpha(isDark ? 60 : 40),
+                      const Color(0xFFFB7185).withAlpha(isDark ? 35 : 20),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            // Glowing Blob 2: Top-Right Melted Butter Amber
+            Positioned(
+              top: 70,
+              right: -60,
+              width: 250,
+              height: 250,
+              child: Container(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      const Color(0xFFF59E0B).withAlpha(isDark ? 50 : 35),
+                      const Color(0xFFFEF08A).withAlpha(isDark ? 30 : 15),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            // Glowing Blob 3: Bottom-Left Crimson
+            Positioned(
+              bottom: 40,
+              left: -40,
+              width: 230,
+              height: 230,
+              child: Container(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      const Color(0xFFB91C1C).withAlpha(isDark ? 50 : 30),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            // Glowing Blob 4: Bottom-Right Warm Caramel
+            Positioned(
+              bottom: -40,
+              right: -30,
+              width: 240,
+              height: 240,
+              child: Container(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      const Color(0xFFEA580C).withAlpha(isDark ? 45 : 25),
+                      Colors.transparent,
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            // Popcorn Grid Overlay (Exact mirror of visitor [size:32px_32px])
+            Positioned.fill(
+              child: CustomPaint(
+                painter: _GridPatternPainter(
+                  gridColor: isDark
+                      ? Colors.white.withAlpha(12)
+                      : const Color(0xFFB91C1C).withAlpha(14),
+                  step: 32.0,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _GridPatternPainter extends CustomPainter {
+  final Color gridColor;
+  final double step;
+
+  _GridPatternPainter({required this.gridColor, required this.step});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = gridColor
+      ..strokeWidth = 1.0;
+
+    for (double x = 0; x < size.width; x += step) {
+      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
+    }
+    for (double y = 0; y < size.height; y += step) {
+      canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _GridPatternPainter oldDelegate) {
+    return oldDelegate.gridColor != gridColor || oldDelegate.step != step;
+  }
+}
+
