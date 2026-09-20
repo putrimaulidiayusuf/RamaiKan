@@ -126,9 +126,9 @@ export const GlobalSearchModal = ({ isOpen, onClose }: GlobalSearchModalProps) =
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center p-4 pt-16 sm:pt-24 backdrop-blur-md bg-black/60 animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 flex items-start justify-center p-4 pt-16 sm:pt-24 backdrop-blur-md bg-[#140709]/80 animate-in fade-in duration-200">
       <div
-        className="w-full max-w-2xl rounded-3xl bg-[#fffdfa] dark:bg-[#1a080c] border border-[#ebdcc4] dark:border-[#45141b] shadow-2xl overflow-hidden flex flex-col max-h-[85vh] transition-all"
+        className="w-full max-w-2xl rounded-3xl bg-[#fffdfa] dark:bg-[#1a0a0d] border border-[#ebdcc4] dark:border-[#45141b] shadow-2xl overflow-hidden flex flex-col max-h-[85vh] transition-all"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Search Header Input */}
@@ -457,7 +457,7 @@ export const GlobalSearchModal = ({ isOpen, onClose }: GlobalSearchModalProps) =
         {/* Footer Quick Hints */}
         <div className="p-3 sm:p-4 border-t border-[#ebdcc4] dark:border-[#45141b] bg-[#fffdf8] dark:bg-[#200c10] flex items-center justify-between text-[11px] text-[#7a5c48] dark:text-[#decbaa]">
           <div className="flex items-center space-x-2">
-            <span>Tekan <kbd className="px-1.5 py-0.5 rounded-md bg-white dark:bg-black/40 border border-[#ebdcc4] dark:border-[#45141b] font-mono text-[10px]">Esc</kbd> untuk menutup</span>
+            <span>Tekan <kbd className="px-1.5 py-0.5 rounded-md bg-white dark:bg-[#200c10] border border-[#ebdcc4] dark:border-[#45141b] font-mono text-[10px]">Esc</kbd> untuk menutup</span>
           </div>
           <span className="font-bold">RamaiKan Omnisearch</span>
         </div>

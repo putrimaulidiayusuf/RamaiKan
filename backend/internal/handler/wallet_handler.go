@@ -143,7 +143,7 @@ func (h *WalletHandler) TopUpBalance(c *gin.Context) {
 		return
 	}
 
-	tx, paymentURL, err := h.walletSvc.InitiateTopUp(userID, req.Amount, req.PaymentMethod)
+	tx, paymentURL, snapToken, err := h.walletSvc.InitiateTopUp(userID, req.Amount, req.PaymentMethod)
 	if err != nil {
 		if errors.Is(err, service.ErrWalletInactive) {
 			h.respondError(c, http.StatusForbidden, "WALLET_INACTIVE", err.Error())
@@ -153,13 +153,18 @@ func (h *WalletHandler) TopUpBalance(c *gin.Context) {
 		return
 	}
 
+	data := gin.H{
+		"transactionId": tx.ID,
+		"paymentUrl":    paymentURL,
+		"amount":        tx.Amount,
+	}
+	if snapToken != "" {
+		data["snapToken"] = snapToken
+	}
+
 	resp := gin.H{
 		"success": true,
-		"data": gin.H{
-			"transactionId": tx.ID,
-			"paymentUrl":    paymentURL,
-			"amount":         tx.Amount,
-		},
+		"data":    data,
 	}
 
 	// Cache the response for 10 minutes
@@ -241,3 +246,28 @@ func (h *WalletHandler) RefundWalletBalance(c *gin.Context) {
 		"data":    mapWalletTransaction(tx),
 	})
 }
+
+// POST /wallet/top-up/:txId/sync
+func (h *WalletHandler) SyncTopUp(c *gin.Context) {
+	userIDVal, _ := c.Get("userId")
+	userID := userIDVal.(string)
+
+	txID := c.Param("txId")
+
+	tx, err := h.walletSvc.SyncTopUpStatus(userID, txID)
+	if err != nil {
+		h.respondError(c, http.StatusBadRequest, "SYNC_FAILED", err.Error())
+		return
+	}
+
+	wallet, _ := h.walletSvc.GetWallet(userID)
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "Top-up status synchronized with Midtrans",
+		"data": gin.H{
+			"transaction": mapWalletTransaction(tx),
+			"wallet":      mapWallet(wallet),
+		},
+	})
+}
+

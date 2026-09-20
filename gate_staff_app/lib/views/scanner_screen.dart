@@ -1,12 +1,16 @@
+// ignore_for_file: deprecated_member_use
+import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../core/network_service.dart';
+import '../core/ramainkan_theme.dart';
 import '../models/gate_assignment.dart';
 import '../models/validation_result.dart';
 import '../services/auth_service.dart';
 import '../services/gate_service.dart';
 import '../services/sync_service.dart';
 import 'validation_result_screen.dart';
+import 'help_support_screen.dart';
 
 class ScannerScreen extends StatefulWidget {
   final GateAssignment? assignment;
@@ -67,6 +71,15 @@ class _ScannerScreenState extends State<ScannerScreen> {
           gateId: gateId,
           deviceId: deviceId,
         );
+        _syncService.saveOnlineScanToHistory(
+          ticketCode: result.ticketCode.isNotEmpty ? result.ticketCode : code.trim(),
+          gateId: gateId,
+          deviceId: deviceId,
+          staffId: staffId,
+          eventId: eventId,
+          result: result.isValid ? 'SUCCESS' : 'FAILED',
+          errorReason: result.errorReason,
+        );
       } else {
         result = await _syncService.validateOffline(
           ticketCode: code.trim(),
@@ -106,66 +119,95 @@ class _ScannerScreenState extends State<ScannerScreen> {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      backgroundColor: const Color(0xFF1F1013),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
+      backgroundColor: Colors.transparent,
       builder: (ctx) {
-        return Padding(
-          padding: EdgeInsets.only(
-            bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
-            top: 24,
-            left: 24,
-            right: 24,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const Text(
-                'Input Kode Tiket Manual (Fallback)',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
+        return ClipRRect(
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+            child: Container(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.of(ctx).viewInsets.bottom + 24,
+                top: 24,
+                left: 24,
+                right: 24,
+              ),
+              decoration: BoxDecoration(
+                color: const Color(0xFF1C0D11).withAlpha(240),
+                borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
+                border: Border(
+                  top: BorderSide(color: RamaiKanTheme.coral.withAlpha(120), width: 1.5),
                 ),
               ),
-              const SizedBox(height: 8),
-              const Text(
-                'Ketik 16 digit kode tiket pengunjung jika QR Code fisik rusak/tidak terbaca.',
-                style: TextStyle(color: Color(0xFFCBB59D), fontSize: 12),
-              ),
-              const SizedBox(height: 20),
-              TextField(
-                controller: _manualCodeController,
-                autofocus: true,
-                style: const TextStyle(color: Colors.white),
-                decoration: InputDecoration(
-                  labelText: 'Kode Tiket (misal: TCK-99123-X)',
-                  labelStyle: const TextStyle(color: Color(0xFFCBB59D)),
-                  filled: true,
-                  fillColor: const Color(0xFF2C1710),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 44,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withAlpha(60),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
                   ),
-                ),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Input Kode Tiket Manual (Fallback)',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Ketik 16 digit kode tiket pengunjung jika QR Code fisik rusak/tidak terbaca.',
+                    style: TextStyle(color: Color(0xFFDECBAA), fontSize: 12),
+                  ),
+                  const SizedBox(height: 20),
+                  TextField(
+                    controller: _manualCodeController,
+                    autofocus: true,
+                    style: const TextStyle(
+                      color: Color(0xFFFCA5A5),
+                      fontFamily: 'monospace',
+                      fontWeight: FontWeight.w900,
+                      fontSize: 16,
+                      letterSpacing: 1.5,
+                    ),
+                    textCapitalization: TextCapitalization.characters,
+                    decoration: InputDecoration(
+                      labelText: 'KODE TIKET (MISAL: TCK-99123-X)',
+                      labelStyle: const TextStyle(color: Color(0xFFDECBAA), fontSize: 12),
+                      filled: true,
+                      fillColor: const Color(0xFF261217),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: const BorderSide(color: Color(0xFF381015)),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(16),
+                        borderSide: const BorderSide(color: RamaiKanTheme.coral, width: 1.5),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  RamaiKanGradientButton(
+                    text: 'Validasi Kode Tiket',
+                    icon: Icons.check_circle_rounded,
+                    onPressed: () {
+                      final text = _manualCodeController.text;
+                      _manualCodeController.clear();
+                      Navigator.pop(ctx);
+                      _processScannedCode(text);
+                    },
+                  ),
+                ],
               ),
-              const SizedBox(height: 20),
-              ElevatedButton(
-                onPressed: () {
-                  final text = _manualCodeController.text;
-                  _manualCodeController.clear();
-                  Navigator.pop(ctx);
-                  _processScannedCode(text);
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFFEC5B13),
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-                ),
-                child: const Text('Validasi Kode Tiket', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-              ),
-            ],
+            ),
           ),
         );
       },
@@ -176,31 +218,54 @@ class _ScannerScreenState extends State<ScannerScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: Colors.black,
-        iconTheme: const IconThemeData(color: Colors.white),
-        title: const Text('QR Code Ticket Scanner', style: TextStyle(color: Colors.white)),
-        actions: [
-          IconButton(
-            icon: ValueListenableBuilder(
-              valueListenable: _cameraController,
-              builder: (context, state, child) {
-                switch (state.torchState) {
-                  case TorchState.on:
-                    return const Icon(Icons.flash_on, color: Colors.amber);
-                  default:
-                    return const Icon(Icons.flash_off, color: Colors.grey);
-                }
-              },
+      extendBodyBehindAppBar: true,
+      appBar: PreferredSize(
+        preferredSize: const Size.fromHeight(kToolbarHeight),
+        child: ClipRRect(
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+            child: AppBar(
+              backgroundColor: Colors.black.withAlpha(140),
+              elevation: 0,
+              iconTheme: const IconThemeData(color: Colors.white),
+              title: const Text(
+                'QR Scanner Validasi Tiket HD',
+                style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+              ),
+              actions: [
+                IconButton(
+                  icon: ValueListenableBuilder(
+                    valueListenable: _cameraController,
+                    builder: (context, state, child) {
+                      switch (state.torchState) {
+                        case TorchState.on:
+                          return const Icon(Icons.flash_on, color: Colors.amber);
+                        default:
+                          return const Icon(Icons.flash_off, color: Colors.white70);
+                      }
+                    },
+                  ),
+                  onPressed: () => _cameraController.toggleTorch(),
+                ),
+                IconButton(
+                  tooltip: 'Bantuan AI & CS WhatsApp',
+                  icon: const Icon(Icons.support_agent_rounded, color: Colors.white),
+                  onPressed: () {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const HelpSupportScreen()),
+                    );
+                  },
+                ),
+                IconButton(
+                  tooltip: _isFrontCamera ? 'Ganti ke Kamera Belakang' : 'Ganti ke Kamera Depan',
+                  icon: const Icon(Icons.cameraswitch_rounded, color: Colors.white),
+                  onPressed: _switchCamera,
+                ),
+              ],
             ),
-            onPressed: () => _cameraController.toggleTorch(),
           ),
-          IconButton(
-            tooltip: _isFrontCamera ? 'Ganti ke Kamera Belakang' : 'Ganti ke Kamera Depan',
-            icon: const Icon(Icons.cameraswitch_rounded, color: Colors.white),
-            onPressed: _switchCamera,
-          ),
-        ],
+        ),
       ),
       body: Stack(
         children: [
@@ -217,86 +282,79 @@ class _ScannerScreenState extends State<ScannerScreen> {
             },
           ),
 
-          // Floating Top Camera Switch Pill
+          // Floating Top Camera Switch Pill with Glassmorphism
           Positioned(
-            top: 16,
+            top: 80,
             left: 20,
             right: 20,
             child: Center(
-              child: InkWell(
+              child: GlassCard(
+                borderRadius: 20,
+                blurSigma: 16,
+                customBgColor: Colors.black.withAlpha(170),
+                customBorderColor: RamaiKanTheme.coral.withAlpha(180),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
                 onTap: _switchCamera,
-                borderRadius: BorderRadius.circular(20),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withAlpha(200),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: const Color(0xFFEC5B13), width: 1.5),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withAlpha(100),
-                        blurRadius: 8,
-                        offset: const Offset(0, 3),
-                      ),
-                    ],
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.cameraswitch_rounded, color: Color(0xFFEC5B13), size: 18),
-                      const SizedBox(width: 8),
-                      Text(
-                        _isFrontCamera ? 'Aktif: Kamera Depan (Tap ganti ke Belakang)' : 'Aktif: Kamera Belakang (Tap ganti ke Depan)',
-                        style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
-                      ),
-                    ],
-                  ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.cameraswitch_rounded, color: RamaiKanTheme.coral, size: 18),
+                    const SizedBox(width: 8),
+                    Text(
+                      _isFrontCamera ? 'Kamera Depan Aktif (Tap switch)' : 'Kamera Belakang Aktif (Tap switch)',
+                      style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w700),
+                    ),
+                  ],
                 ),
               ),
             ),
           ),
 
-          // Scanner Overlay Frame
+          // Scanner Overlay Frame with Coral Glow
           Center(
             child: Container(
               width: 260,
               height: 260,
               decoration: BoxDecoration(
-                border: Border.all(color: const Color(0xFFEC5B13), width: 3),
+                border: Border.all(color: RamaiKanTheme.coral, width: 2.8),
                 borderRadius: BorderRadius.circular(24),
+                boxShadow: [
+                  BoxShadow(
+                    color: RamaiKanTheme.coral.withAlpha(50),
+                    blurRadius: 20,
+                    spreadRadius: 2,
+                  ),
+                ],
               ),
             ),
           ),
 
-          // Bottom Action Bar: Manual Input
+          // Bottom Action Bar: Manual Input with GlassCard
           Positioned(
             bottom: 30,
             left: 20,
             right: 20,
-            child: Container(
-              padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: const Color(0xFF140A0C).withAlpha(230),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: Colors.white24),
-              ),
+            child: GlassCard(
+              borderRadius: 24,
+              blurSigma: 18,
+              customBgColor: const Color(0xFF140A0C).withAlpha(210),
+              customBorderColor: Colors.white.withAlpha(35),
+              padding: const EdgeInsets.all(18),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   const Text(
-                    'Arahkan kamera ke QR Code Tiket pengunjung',
-                    style: TextStyle(color: Colors.white, fontSize: 12),
+                    'Arahkan kamera ke QR Code Tiket fisik / digital pengunjung',
+                    style: TextStyle(color: Color(0xFFDECBAA), fontSize: 12, fontWeight: FontWeight.w500),
+                    textAlign: TextAlign.center,
                   ),
                   const SizedBox(height: 12),
-                  OutlinedButton.icon(
+                  RamaiKanGradientButton(
+                    text: 'Input Kode Tiket Manual (Ketik)',
+                    icon: Icons.keyboard_rounded,
+                    height: 48,
+                    borderRadius: 14,
                     onPressed: _showManualInputModal,
-                    icon: const Icon(Icons.keyboard, color: Color(0xFFEC5B13)),
-                    label: const Text('Input Kode Tiket Manual (Ketik)', style: TextStyle(color: Colors.white)),
-                    style: OutlinedButton.styleFrom(
-                      side: const BorderSide(color: Color(0xFFEC5B13)),
-                      minimumSize: const Size(double.infinity, 46),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                    ),
                   ),
                 ],
               ),
@@ -305,14 +363,17 @@ class _ScannerScreenState extends State<ScannerScreen> {
 
           if (_isProcessing)
             Container(
-              color: Colors.black.withAlpha(179),
+              color: Colors.black.withAlpha(190),
               child: const Center(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    CircularProgressIndicator(color: Color(0xFFEC5B13)),
+                    CircularProgressIndicator(color: RamaiKanTheme.coral),
                     SizedBox(height: 16),
-                    Text('Memvalidasi Tiket...', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                    Text(
+                      'Memvalidasi Tiket...',
+                      style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 16),
+                    ),
                   ],
                 ),
               ),

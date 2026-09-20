@@ -49,8 +49,8 @@ export interface UpdateSettingsPayload {
 }
 
 export interface ChangePasswordPayload {
-  currentPassword?: string;
+  currentPassword: string;
   newPassword: string;
   confirmPassword: string;
-  accessCode?: string;
 }
+

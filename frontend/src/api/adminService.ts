@@ -19,6 +19,8 @@ import type {
   CreateUserPayload,
   UpdateUserPayload,
   AccessCodeUser,
+  AdminWallet,
+  AdminRevenueRecord,
 } from '../types';
 
 export const adminService = {
@@ -247,6 +249,38 @@ export const adminService = {
     const response = await apiClient.post<ApiResponse<any>>(`/admin/promotions/${id}/reject`, { reason });
     return response.data;
   },
+
+  // Platform Admin Wallet & Revenue
+  getAdminWallet: async () => {
+    const response = await apiClient.get<ApiResponse<AdminWallet>>('/admin/wallet');
+    return response.data.data;
+  },
+
+  listAdminRevenue: async (page = 1, limit = 20, category = 'ALL') => {
+    const response = await apiClient.get<PaginatedResponse<AdminRevenueRecord>>('/admin/wallet/revenue', {
+      params: { page, limit, category },
+    });
+    return response.data;
+  },
+
+  // Platform Payout Management
+  listPayouts: async (page = 1, limit = 10, status = '') => {
+    const response = await apiClient.get<PaginatedResponse<any>>('/admin/payouts', {
+      params: { page, limit, status: status || undefined },
+    });
+    return response.data;
+  },
+
+  approvePayout: async (payoutId: string) => {
+    const response = await apiClient.post<ApiResponse<any>>(`/admin/payouts/${payoutId}/approve`);
+    return response.data;
+  },
+
+  rejectPayout: async (payoutId: string, reason = '') => {
+    const response = await apiClient.post<ApiResponse<any>>(`/admin/payouts/${payoutId}/reject`, { reason });
+    return response.data;
+  },
 };
 
 export default adminService;
+

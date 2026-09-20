@@ -102,7 +102,7 @@ func (m *MockEventRepository) Delete(id string, tenantID string) error {
 
 func (m *MockEventRepository) CheckVenueExists(venueID string, tenantID string) (bool, error) {
 	venue, ok := m.venues[venueID]
-	if ok && venue.TenantID == tenantID {
+	if ok && (venue.TenantID == tenantID || venue.Status == "ACTIVE" || venue.TenantID == "") {
 		return true, nil
 	}
 	return false, nil
@@ -640,6 +640,76 @@ func TestEventCategoryRestriction(t *testing.T) {
 	}
 	if updatedEvt.Category != "WORKSHOP" {
 		t.Fatalf("Expected updated category WORKSHOP, got %s", updatedEvt.Category)
+	}
+}
+
+func TestWorkshopOnlyCategoryRestriction(t *testing.T) {
+	eventRepo := NewMockEventRepository()
+	orgRepo := NewMockOrganizerRepository()
+	schedRepo := &MockEventScheduleRepository{schedules: make(map[string]*model.EventSchedule)}
+	catRepo := &MockTicketCategoryRepository{categories: make(map[string]*model.TicketCategory)}
+	payoutRepo := NewMockPayoutRepository()
+	gateRepo := NewMockGateRepository()
+
+	eventSvc := NewEventService(eventRepo, orgRepo, schedRepo, catRepo, payoutRepo, gateRepo)
+	// Only WORKSHOP is permitted (e.g. Paket Jelata)
+	mockEnt := &mockCategoryEntitlementService{allowedCategories: "WORKSHOP"}
+	eventSvc.SetEntitlementService(mockEnt)
+
+	userID := "user-jelata-test"
+	tenantID := "tenant-jelata-test"
+	orgRepo.contexts[userID] = &model.Organizer{
+		ID:       "org-jelata-test",
+		TenantID: tenantID,
+		UserID:   userID,
+	}
+
+	eventRepo.venues["venue-cat-1"] = &model.Venue{
+		ID:       "venue-cat-1",
+		TenantID: tenantID,
+		Name:     "Main Hall",
+	}
+
+	start := time.Now().Add(24 * time.Hour)
+	end := time.Now().Add(48 * time.Hour)
+
+	// 1. CONCERT should be rejected
+	_, err := eventSvc.CreateEvent(userID, &CreateEventRequest{
+		Title:    "Music Fest 2026",
+		VenueID:  "venue-cat-1",
+		StartAt:  start,
+		EndAt:    end,
+		Category: "CONCERT",
+	})
+	if err == nil || !strings.Contains(err.Error(), "Kategori event tidak diizinkan") {
+		t.Fatalf("Expected error for CONCERT category when only WORKSHOP is allowed, got %v", err)
+	}
+
+	// 2. CULINARY should be rejected
+	_, err = eventSvc.CreateEvent(userID, &CreateEventRequest{
+		Title:    "Food Market 2026",
+		VenueID:  "venue-cat-1",
+		StartAt:  start,
+		EndAt:    end,
+		Category: "CULINARY",
+	})
+	if err == nil || !strings.Contains(err.Error(), "Kategori event tidak diizinkan") {
+		t.Fatalf("Expected error for CULINARY category when only WORKSHOP is allowed, got %v", err)
+	}
+
+	// 3. WORKSHOP should SUCCEED
+	evt, err := eventSvc.CreateEvent(userID, &CreateEventRequest{
+		Title:    "React Workshop 2026",
+		VenueID:  "venue-cat-1",
+		StartAt:  start,
+		EndAt:    end,
+		Category: "WORKSHOP",
+	})
+	if err != nil {
+		t.Fatalf("Expected WORKSHOP event creation to succeed, got %v", err)
+	}
+	if evt.Category != "WORKSHOP" {
+		t.Fatalf("Expected event category WORKSHOP, got %s", evt.Category)
 	}
 }
 

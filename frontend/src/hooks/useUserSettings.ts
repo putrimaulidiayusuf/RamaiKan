@@ -30,3 +30,9 @@ export const useVerifyAccessCode = () => {
     mutationFn: (accessCode: string) => userService.verifyAccessCode(accessCode),
   });
 };
+
+export const useVerifyPassword = () => {
+  return useMutation({
+    mutationFn: (password: string) => userService.verifyPassword(password),
+  });
+};

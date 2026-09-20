@@ -19,24 +19,28 @@ type CreateVenueRequest struct {
 	Name        string   `json:"name" binding:"required"`
 	Address     string   `json:"address" binding:"required"`
 	City        string   `json:"city" binding:"required"`
-	Capacity    int      `json:"capacity" binding:"required,gt=0"`
-	OpeningTime *string  `json:"openingTime"`
-	ClosingTime *string  `json:"closingTime"`
-	Latitude    *float64 `json:"latitude"`
-	Longitude   *float64 `json:"longitude"`
+	Capacity        int      `json:"capacity" binding:"required,gt=0"`
+	RentalStartDate *string  `json:"rentalStartDate"`
+	RentalEndDate   *string  `json:"rentalEndDate"`
+	OpeningTime     *string  `json:"openingTime"`
+	ClosingTime     *string  `json:"closingTime"`
+	Latitude        *float64 `json:"latitude"`
+	Longitude       *float64 `json:"longitude"`
 }
 
 // UpdateVenueRequest holds payload for updating a venue.
 type UpdateVenueRequest struct {
-	Name        *string  `json:"name"`
-	Address     *string  `json:"address"`
-	City        *string  `json:"city"`
-	Capacity    *int     `json:"capacity" binding:"omitempty,gt=0"`
-	OpeningTime *string  `json:"openingTime"`
-	ClosingTime *string  `json:"closingTime"`
-	Latitude    *float64 `json:"latitude"`
-	Longitude   *float64 `json:"longitude"`
-	Status      *string  `json:"status" binding:"omitempty,oneof=ACTIVE INACTIVE"`
+	Name            *string  `json:"name"`
+	Address         *string  `json:"address"`
+	City            *string  `json:"city"`
+	Capacity        *int     `json:"capacity" binding:"omitempty,gt=0"`
+	RentalStartDate *string  `json:"rentalStartDate"`
+	RentalEndDate   *string  `json:"rentalEndDate"`
+	OpeningTime     *string  `json:"openingTime"`
+	ClosingTime     *string  `json:"closingTime"`
+	Latitude        *float64 `json:"latitude"`
+	Longitude       *float64 `json:"longitude"`
+	Status          *string  `json:"status" binding:"omitempty,oneof=ACTIVE INACTIVE"`
 }
 
 // VenueService defines business operations for venues.
@@ -84,13 +88,15 @@ func (s *venueService) CreateVenue(userID string, req *CreateVenueRequest) (*mod
 		OrganizerID: org.ID,
 		Name:        req.Name,
 		Address:     req.Address,
-		City:        req.City,
-		Capacity:    req.Capacity,
-		OpeningTime: req.OpeningTime,
-		ClosingTime: req.ClosingTime,
-		Latitude:    req.Latitude,
-		Longitude:   req.Longitude,
-		Status:      "ACTIVE",
+		City:            req.City,
+		Capacity:        req.Capacity,
+		RentalStartDate: req.RentalStartDate,
+		RentalEndDate:   req.RentalEndDate,
+		OpeningTime:     req.OpeningTime,
+		ClosingTime:     req.ClosingTime,
+		Latitude:        req.Latitude,
+		Longitude:       req.Longitude,
+		Status:          "ACTIVE",
 	}
 
 	if err := s.venueRepo.Create(venue); err != nil {
@@ -163,6 +169,12 @@ func (s *venueService) UpdateVenue(userID string, id string, req *UpdateVenueReq
 	}
 	if req.Capacity != nil {
 		venue.Capacity = *req.Capacity
+	}
+	if req.RentalStartDate != nil {
+		venue.RentalStartDate = req.RentalStartDate
+	}
+	if req.RentalEndDate != nil {
+		venue.RentalEndDate = req.RentalEndDate
 	}
 	if req.OpeningTime != nil {
 		venue.OpeningTime = req.OpeningTime

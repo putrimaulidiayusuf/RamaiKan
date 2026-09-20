@@ -69,7 +69,7 @@ export interface CreateOrderPayload {
   attendees?: AttendeePayload[];
 }
 
-export type PaymentMethod = 'VIRTUAL_ACCOUNT' | 'CREDIT_CARD' | 'QRIS' | 'BANK_TRANSFER' | 'E_WALLET' | 'CASHLESS_WALLET';
+export type PaymentMethod = 'VIRTUAL_ACCOUNT' | 'CREDIT_CARD' | 'QRIS' | 'BANK_TRANSFER' | 'E_WALLET' | 'CASHLESS_WALLET' | 'MANUAL_SIMULATION';
 export type PaymentStatus = 'PENDING' | 'SETTLED' | 'SUCCESS' | 'FAILED' | 'EXPIRED';
 
 export interface Payment {

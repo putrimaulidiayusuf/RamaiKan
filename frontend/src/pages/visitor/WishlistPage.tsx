@@ -207,11 +207,11 @@ export const WishlistPage = () => {
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
           {[1, 2, 3].map((i) => (
             <div key={i} className="glass-card rounded-3xl overflow-hidden h-96 animate-pulse">
-              <div className="h-48 bg-slate-200 dark:bg-slate-800" />
+              <div className="h-48 bg-slate-200 dark:bg-[#200c10]" />
               <div className="p-5 space-y-3">
-                <div className="h-4 w-3/4 rounded bg-slate-200 dark:bg-slate-800" />
-                <div className="h-3 w-1/2 rounded bg-slate-200 dark:bg-slate-800" />
-                <div className="h-3 w-2/3 rounded bg-slate-200 dark:bg-slate-800" />
+                <div className="h-4 w-3/4 rounded bg-slate-200 dark:bg-[#200c10]" />
+                <div className="h-3 w-1/2 rounded bg-slate-200 dark:bg-[#200c10]" />
+                <div className="h-3 w-2/3 rounded bg-slate-200 dark:bg-[#200c10]" />
               </div>
             </div>
           ))}
