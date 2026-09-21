@@ -176,6 +176,7 @@ func Connect(cfg *config.Config) (*gorm.DB, error) {
 		&model.Favorite{},
 		&model.OrganizerRating{},
 		&model.Plan{},
+		&model.CustomPricingConfig{},
 	}
 	for _, m := range models {
 		if err := db.AutoMigrate(m); err != nil {
@@ -192,6 +193,11 @@ func Connect(cfg *config.Config) (*gorm.DB, error) {
 	// Seed default plans if empty
 	if err := model.SeedDefaultPlans(db); err != nil {
 		log.Printf("[DB] SeedDefaultPlans warning: %v", err)
+	}
+
+	// Seed custom pricing configuration if empty
+	if err := model.SeedCustomPricingConfig(db); err != nil {
+		log.Printf("[DB] SeedCustomPricingConfig warning: %v", err)
 	}
 
 	// Ensure default plans have proper allowed_barcode_type & allowed_categories

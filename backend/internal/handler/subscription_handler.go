@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/model"
 	"github.com/putrimaulidiayusuf/ramaikan-backend/internal/service"
 )
 
@@ -93,6 +94,138 @@ func (h *SubscriptionHandler) CalculateCustomPrice(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data":    breakdown,
+	})
+}
+
+// GET /api/v1/subscription/pricing-config
+// GET /api/v1/admin/pricing-config
+func (h *SubscriptionHandler) GetPricingConfig(c *gin.Context) {
+	cfg, err := h.subscriptionSvc.GetPricingConfig()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{
+			"success": false,
+			"error": gin.H{
+				"code":    "CONFIG_FETCH_FAILED",
+				"message": "Gagal mengambil data konfigurasi pricing: " + err.Error(),
+			},
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data": gin.H{
+			"config":     cfg,
+			"categories": cfg.GetCategories(),
+		},
+	})
+}
+
+// PUT /api/v1/admin/pricing-config
+func (h *SubscriptionHandler) UpdatePricingConfig(c *gin.Context) {
+	var req model.CustomPricingConfig
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"error": gin.H{
+				"code":    "INVALID_REQUEST",
+				"message": "Data konfigurasi pricing tidak valid: " + err.Error(),
+			},
+		})
+		return
+	}
+
+	updated, err := h.subscriptionSvc.UpdatePricingConfig(&req)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"error": gin.H{
+				"code":    "CONFIG_UPDATE_FAILED",
+				"message": err.Error(),
+			},
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "Konfigurasi tarif dan batas kapasitas custom plan berhasil diperbarui",
+		"data": gin.H{
+			"config":     updated,
+			"categories": updated.GetCategories(),
+		},
+	})
+}
+
+// POST /api/v1/admin/event-categories
+func (h *SubscriptionHandler) AddEventCategory(c *gin.Context) {
+	var req model.EventCategoryItem
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"error": gin.H{
+				"code":    "INVALID_REQUEST",
+				"message": "Data kategori event tidak valid: " + err.Error(),
+			},
+		})
+		return
+	}
+
+	cfg, err := h.subscriptionSvc.AddEventCategory(req)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"error": gin.H{
+				"code":    "CATEGORY_ADD_FAILED",
+				"message": err.Error(),
+			},
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "Kategori event baru berhasil ditambahkan",
+		"data": gin.H{
+			"config":     cfg,
+			"categories": cfg.GetCategories(),
+		},
+	})
+}
+
+// DELETE /api/v1/admin/event-categories/:categoryId
+func (h *SubscriptionHandler) DeleteEventCategory(c *gin.Context) {
+	categoryID := c.Param("categoryId")
+	if categoryID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"error": gin.H{
+				"code":    "INVALID_CATEGORY_ID",
+				"message": "Category ID wajib disertakan",
+			},
+		})
+		return
+	}
+
+	cfg, err := h.subscriptionSvc.DeleteEventCategory(categoryID)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"error": gin.H{
+				"code":    "CATEGORY_DELETE_FAILED",
+				"message": err.Error(),
+			},
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"message": "Kategori event berhasil dihapus",
+		"data": gin.H{
+			"config":     cfg,
+			"categories": cfg.GetCategories(),
+		},
 	})
 }
 
