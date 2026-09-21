@@ -171,6 +171,7 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 
 		// Public Plans Endpoint & Self-Service Subscription Checkout (for Landing Page & frontend)
 		v1.GET("/plans", entitlementHandler.ListPlans)
+		v1.POST("/subscription/calculate-custom", subscriptionHandler.CalculateCustomPrice)
 		v1.POST("/subscription/checkout", subscriptionHandler.CreateCheckout)
 		v1.GET("/subscription/checkout/:orderId", subscriptionHandler.GetCheckoutStatus)
 

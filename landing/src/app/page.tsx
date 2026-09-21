@@ -12,6 +12,7 @@ import TechTrustSection from '@/components/sections/TechTrustSection';
 import PricingSection from '@/components/sections/PricingSection';
 import FaqSection from '@/components/sections/FaqSection';
 import SubscriptionCheckoutModal from '@/components/sections/SubscriptionCheckoutModal';
+import CustomPackageBuilderModal from '@/components/sections/CustomPackageBuilderModal';
 
 import { PRICING_PLANS, PricingPlan } from '@/config/pricingPlans';
 import { DURATION_OPTIONS, DurationOption } from '@/config/durationOptions';
@@ -19,11 +20,16 @@ import { DURATION_OPTIONS, DurationOption } from '@/config/durationOptions';
 export default function LandingPage() {
   // Modal State
   const [isCheckoutModalOpen, setIsCheckoutModalOpen] = useState(false);
+  const [isCustomBuilderOpen, setIsCustomBuilderOpen] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<PricingPlan>(PRICING_PLANS[2]); // Default Organizer Pro ⭐
   const [selectedDuration, setSelectedDuration] = useState<DurationOption>(DURATION_OPTIONS[2]); // Default 6m
 
   const handleOpenCheckoutModal = () => {
     setIsCheckoutModalOpen(true);
+  };
+
+  const handleOpenCustomBuilder = () => {
+    setIsCustomBuilderOpen(true);
   };
 
   const handleSelectPlan = (plan: PricingPlan, duration: DurationOption) => {
@@ -56,7 +62,10 @@ export default function LandingPage() {
       <TechTrustSection />
 
       {/* Pricing & Account Packages with 1/3/6/12 Month Discount Switcher */}
-      <PricingSection onSelectPlan={handleSelectPlan} />
+      <PricingSection
+        onSelectPlan={handleSelectPlan}
+        onOpenCustomBuilder={handleOpenCustomBuilder}
+      />
 
       {/* FAQ Accordion Section */}
       <FaqSection />
@@ -64,12 +73,19 @@ export default function LandingPage() {
       {/* Clean Modern Editorial Footer */}
       <Footer />
 
-      {/* Self-Service Subscription Checkout Modal (Direct Midtrans Snap) */}
+      {/* Self-Service Preset Subscription Checkout Modal (Direct Midtrans Snap) */}
       <SubscriptionCheckoutModal
         isOpen={isCheckoutModalOpen}
         onClose={() => setIsCheckoutModalOpen(false)}
         selectedPlan={selectedPlan}
         selectedDuration={selectedDuration}
+      />
+
+      {/* Self-Service Custom Package Builder Modal (Build Your Own Plan + Direct Midtrans Snap) */}
+      <CustomPackageBuilderModal
+        isOpen={isCustomBuilderOpen}
+        onClose={() => setIsCustomBuilderOpen(false)}
+        initialDuration={selectedDuration}
       />
     </main>
   );

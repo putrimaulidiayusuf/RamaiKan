@@ -56,6 +56,46 @@ func (h *SubscriptionHandler) CreateCheckout(c *gin.Context) {
 	})
 }
 
+// POST /api/v1/subscription/calculate-custom
+func (h *SubscriptionHandler) CalculateCustomPrice(c *gin.Context) {
+	var req struct {
+		CustomConfig   service.CustomPackageConfig `json:"custom_config"`
+		DurationMonths int                         `json:"duration"`
+	}
+
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"error": gin.H{
+				"code":    "INVALID_REQUEST",
+				"message": "Format parameter custom package tidak valid: " + err.Error(),
+			},
+		})
+		return
+	}
+
+	if req.DurationMonths <= 0 {
+		req.DurationMonths = 1
+	}
+
+	breakdown, err := h.subscriptionSvc.CalculateCustomPackagePrice(&req.CustomConfig, req.DurationMonths)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"error": gin.H{
+				"code":    "CALCULATION_FAILED",
+				"message": err.Error(),
+			},
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    breakdown,
+	})
+}
+
 // GET /api/v1/subscription/checkout/:orderId
 func (h *SubscriptionHandler) GetCheckoutStatus(c *gin.Context) {
 	orderID := c.Param("orderId")

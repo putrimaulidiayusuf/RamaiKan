@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -177,8 +178,65 @@ func (s *entitlementService) resolveSubscription(userID string, accountType stri
 		return nil, entitlement.PlanConfig{}, err
 	}
 
-	// Determine plan config based on dynamic DB lookup
-	planCfg := s.resolveDynamicPlanConfig(accountType, sub.Plan)
+	// Determine plan config based on CustomConfig or dynamic DB lookup
+	var planCfg entitlement.PlanConfig
+	if sub.CustomConfig != nil && strings.TrimSpace(*sub.CustomConfig) != "" {
+		var customCfg CustomPackageConfig
+		if err := json.Unmarshal([]byte(*sub.CustomConfig), &customCfg); err == nil {
+			hasFeature := func(feat string) bool {
+				for _, f := range customCfg.Features {
+					if strings.EqualFold(strings.TrimSpace(f), feat) {
+						return true
+					}
+				}
+				return false
+			}
+
+			planCfg = entitlement.PlanConfig{
+				PlanType:              entitlement.PlanTypeOrganizer,
+				Tier:                  "CUSTOM",
+				Name:                  "Custom Package",
+				Tagline:               "Paket kustom sesuai kapasitas yang Anda tentukan sendiri.",
+				MonthlyPrice:          0,
+				Duration:              "1 Bulan",
+				EventLimit:            customCfg.EventLimit,
+				StaffLimit:            customCfg.GateStaffLimit,
+				AttendeeLimit:         customCfg.TicketLimitPerEvent,
+				VenueLimit:            customCfg.VenueLimit,
+				GateLimit:             customCfg.GateLimit,
+				VendorLimit:           customCfg.VendorLimit,
+				BoothLimit:            0,
+				ProductLimit:          0,
+				AllowedBarcodeType:    "DYNAMIC",
+				AllowCustomCategories: true,
+				AllowedCategories:     "",
+				Features: []string{
+					fmt.Sprintf("%d Event Aktif", customCfg.EventLimit),
+					fmt.Sprintf("%d Tiket per Event", customCfg.TicketLimitPerEvent),
+					fmt.Sprintf("%d Akun Gate Staff", customCfg.GateStaffLimit),
+					fmt.Sprintf("%d Gate & %d Venue", customCfg.GateLimit, customCfg.VenueLimit),
+					fmt.Sprintf("%d Vendor Terhubung", customCfg.VendorLimit),
+					"Dynamic Barcode 30s",
+				},
+				FeatureFlags: map[string]bool{
+					"ticketing_qr":      true,
+					"gate_checkin":      true,
+					"seat_map":          hasFeature("seat_map"),
+					"waiting_room":      hasFeature("waiting_room"),
+					"cashless":          hasFeature("cashless"),
+					"analytics":         hasFeature("analytics"),
+					"ai_chatbot":        hasFeature("ai_chatbot"),
+					"vendor_management": true,
+					"custom_domain":     false,
+					"api_access":        false,
+				},
+			}
+		} else {
+			planCfg = s.resolveDynamicPlanConfig(accountType, sub.Plan)
+		}
+	} else {
+		planCfg = s.resolveDynamicPlanConfig(accountType, sub.Plan)
+	}
 
 	// Check expiration
 	now := time.Now()

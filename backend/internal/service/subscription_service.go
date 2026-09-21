@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"strings"
@@ -14,14 +15,75 @@ import (
 	"gorm.io/gorm"
 )
 
+// Custom package capacity limits
+const (
+	MinCustomEvents    = 1
+	MaxCustomEvents    = 100
+	MinCustomTickets   = 100
+	MaxCustomTickets   = 50000
+	MinCustomStaff     = 1
+	MaxCustomStaff     = 100
+	MinCustomGates     = 1
+	MaxCustomGates     = 50
+	MinCustomVendors   = 0
+	MaxCustomVendors   = 100
+	MinCustomVenues    = 1
+	MaxCustomVenues    = 50
+
+	// Unit Rates per month (IDR)
+	BaseCustomMonthlyPrice = 50000.0 // Base platform fee
+	RatePerEvent           = 25000.0 // Per event quota
+	RatePer100Tickets      = 15000.0 // Per 100 pax attendee capacity per event (Rp 150/ticket)
+	RatePerStaff           = 10000.0 // Per Gate Staff account
+	RatePerGate            = 15000.0 // Per Gate Scanner
+	RatePerVendor          = 10000.0 // Per Vendor Connection Slot
+	RatePerVenue           = 15000.0 // Per Venue Slot
+
+	// Feature add-on rates per month (IDR)
+	RateFeatureSeatMap     = 50000.0
+	RateFeatureWaitingRoom = 100000.0
+	RateFeatureCashless    = 50000.0
+	RateFeatureAnalytics   = 75000.0
+	RateFeatureAIChatbot   = 75000.0
+)
+
+type CustomPackageConfig struct {
+	EventLimit          int      `json:"event_limit"`
+	TicketLimitPerEvent int      `json:"ticket_limit_per_event"`
+	GateStaffLimit      int      `json:"gate_staff_limit"`
+	GateLimit           int      `json:"gate_limit"`
+	VendorLimit         int      `json:"vendor_limit"`
+	VenueLimit          int      `json:"venue_limit"`
+	Features            []string `json:"features"`
+}
+
+type CustomPriceBreakdown struct {
+	BasePrice         float64            `json:"basePrice"`
+	EventsCost        float64            `json:"eventsCost"`
+	TicketsCost       float64            `json:"ticketsCost"`
+	StaffsCost        float64            `json:"staffsCost"`
+	GatesCost         float64            `json:"gatesCost"`
+	VendorsCost       float64            `json:"vendorsCost"`
+	VenuesCost        float64            `json:"venuesCost"`
+	FeaturesCost      float64            `json:"featuresCost"`
+	FeaturesBreakdown map[string]float64 `json:"featuresBreakdown"`
+	MonthlyPrice      float64            `json:"monthlyPrice"`
+	DurationMonths    int                `json:"durationMonths"`
+	DiscountRate      float64            `json:"discountRate"`
+	DiscountAmount    float64            `json:"discountAmount"`
+	GrossAmount       float64            `json:"grossAmount"`
+}
+
 type SubscriptionCheckoutRequest struct {
-	UserID         string `json:"userId,omitempty"`
-	PackageID      string `json:"package_id" binding:"required"`
-	DurationMonths int    `json:"duration" binding:"required"`
-	Email          string `json:"email,omitempty"`
-	Name           string `json:"name,omitempty"`
-	Phone          string `json:"phone,omitempty"`
-	Organization   string `json:"organization,omitempty"`
+	UserID         string               `json:"userId,omitempty"`
+	Type           string               `json:"type,omitempty"` // "preset" or "custom"
+	PackageID      string               `json:"package_id,omitempty"`
+	DurationMonths int                  `json:"duration" binding:"required"`
+	CustomConfig   *CustomPackageConfig `json:"custom_config,omitempty"`
+	Email          string               `json:"email,omitempty"`
+	Name           string               `json:"name,omitempty"`
+	Phone          string               `json:"phone,omitempty"`
+	Organization   string               `json:"organization,omitempty"`
 }
 
 type SubscriptionCheckoutResponse struct {
@@ -39,6 +101,7 @@ type SubscriptionCheckoutResponse struct {
 }
 
 type SubscriptionService interface {
+	CalculateCustomPackagePrice(cfg *CustomPackageConfig, durationMonths int) (*CustomPriceBreakdown, error)
 	CreateCheckout(req *SubscriptionCheckoutRequest) (*SubscriptionCheckoutResponse, error)
 	SettleSubscription(orderID string, transactionID string, grossAmount float64) error
 	GetSubscriptionStatus(orderID string) (*model.Payment, *model.Subscription, error)
@@ -66,6 +129,133 @@ func NewSubscriptionService(
 		userRepo:         userRepo,
 		planRepo:         planRepo,
 	}
+}
+
+func (s *subscriptionService) CalculateCustomPackagePrice(cfg *CustomPackageConfig, durationMonths int) (*CustomPriceBreakdown, error) {
+	if cfg == nil {
+		return nil, fmt.Errorf("konfigurasi custom package tidak boleh kosong")
+	}
+
+	// Validate & Clamp Capacity limits
+	events := cfg.EventLimit
+	if events < MinCustomEvents {
+		events = MinCustomEvents
+	} else if events > MaxCustomEvents {
+		events = MaxCustomEvents
+	}
+
+	tickets := cfg.TicketLimitPerEvent
+	if tickets < MinCustomTickets {
+		tickets = MinCustomTickets
+	} else if tickets > MaxCustomTickets {
+		tickets = MaxCustomTickets
+	}
+
+	staff := cfg.GateStaffLimit
+	if staff < MinCustomStaff {
+		staff = MinCustomStaff
+	} else if staff > MaxCustomStaff {
+		staff = MaxCustomStaff
+	}
+
+	gates := cfg.GateLimit
+	if gates < MinCustomGates {
+		gates = MinCustomGates
+	} else if gates > MaxCustomGates {
+		gates = MaxCustomGates
+	}
+
+	vendors := cfg.VendorLimit
+	if vendors < MinCustomVendors {
+		vendors = MinCustomVendors
+	} else if vendors > MaxCustomVendors {
+		vendors = MaxCustomVendors
+	}
+
+	venues := cfg.VenueLimit
+	if venues < MinCustomVenues {
+		venues = MinCustomVenues
+	} else if venues > MaxCustomVenues {
+		venues = MaxCustomVenues
+	}
+
+	if durationMonths <= 0 {
+		durationMonths = 1
+	}
+	validDurations := map[int]bool{1: true, 3: true, 6: true, 12: true}
+	if !validDurations[durationMonths] {
+		return nil, fmt.Errorf("durasi langganan harus 1, 3, 6, atau 12 bulan")
+	}
+
+	// Calculate Resource Costs
+	eventsCost := float64(events) * RatePerEvent
+	ticketBatches := math.Ceil(float64(tickets) / 100.0)
+	ticketsCost := ticketBatches * RatePer100Tickets
+	staffsCost := float64(staff) * RatePerStaff
+	gatesCost := float64(gates) * RatePerGate
+	vendorsCost := float64(vendors) * RatePerVendor
+	venuesCost := float64(venues) * RatePerVenue
+
+	// Calculate Feature Add-ons Cost
+	featuresCost := 0.0
+	featuresBreakdown := make(map[string]float64)
+
+	for _, f := range cfg.Features {
+		cleanF := strings.ToLower(strings.TrimSpace(f))
+		switch cleanF {
+		case "seat_map":
+			featuresCost += RateFeatureSeatMap
+			featuresBreakdown["seat_map"] = RateFeatureSeatMap
+		case "waiting_room":
+			featuresCost += RateFeatureWaitingRoom
+			featuresBreakdown["waiting_room"] = RateFeatureWaitingRoom
+		case "cashless":
+			featuresCost += RateFeatureCashless
+			featuresBreakdown["cashless"] = RateFeatureCashless
+		case "analytics":
+			featuresCost += RateFeatureAnalytics
+			featuresBreakdown["analytics"] = RateFeatureAnalytics
+		case "ai_chatbot":
+			featuresCost += RateFeatureAIChatbot
+			featuresBreakdown["ai_chatbot"] = RateFeatureAIChatbot
+		case "dynamic_barcode":
+			featuresBreakdown["dynamic_barcode"] = 0 // Included for free
+		}
+	}
+
+	monthlyPrice := BaseCustomMonthlyPrice + eventsCost + ticketsCost + staffsCost + gatesCost + vendorsCost + venuesCost + featuresCost
+
+	// Calculate Duration Discount (1m: 0%, 3m: 5%, 6m: 15%, 12m: 30%)
+	discountRate := 0.0
+	switch durationMonths {
+	case 3:
+		discountRate = 0.05
+	case 6:
+		discountRate = 0.15
+	case 12:
+		discountRate = 0.30
+	}
+
+	normalTotal := monthlyPrice * float64(durationMonths)
+	discountAmount := math.Round(normalTotal * discountRate)
+	grossAmount := normalTotal - discountAmount
+
+	return &CustomPriceBreakdown{
+		BasePrice:         BaseCustomMonthlyPrice,
+		EventsCost:        eventsCost,
+		TicketsCost:       ticketsCost,
+		StaffsCost:        staffsCost,
+		GatesCost:         gatesCost,
+		VendorsCost:       vendorsCost,
+		VenuesCost:        venuesCost,
+		FeaturesCost:      featuresCost,
+		FeaturesBreakdown: featuresBreakdown,
+		MonthlyPrice:      monthlyPrice,
+		DurationMonths:    durationMonths,
+		DiscountRate:      discountRate,
+		DiscountAmount:    discountAmount,
+		GrossAmount:       grossAmount,
+	}, nil
 }
 
 func (s *subscriptionService) resolvePlan(packageID string) (*model.Plan, *entitlement.PlanConfig, error) {
@@ -106,41 +296,79 @@ func (s *subscriptionService) CreateCheckout(req *SubscriptionCheckoutRequest) (
 		return nil, fmt.Errorf("durasi langganan harus 1, 3, 6, atau 12 bulan")
 	}
 
-	dbPlan, cfgPlan, err := s.resolvePlan(req.PackageID)
-	if err != nil {
-		return nil, err
-	}
+	isCustom := strings.ToLower(req.Type) == "custom" ||
+		req.CustomConfig != nil ||
+		strings.ToUpper(strings.TrimSpace(req.PackageID)) == "CUSTOM" ||
+		strings.ToUpper(strings.TrimSpace(req.PackageID)) == "ORGANIZER_CUSTOM"
 
 	var planCode string
 	var planName string
 	var monthlyPrice float64
+	var discountRate float64
+	var discountAmount float64
+	var finalTotal float64
+	var customConfigJSON string
 
-	if dbPlan != nil {
-		planCode = dbPlan.Code
-		planName = dbPlan.Name
-		monthlyPrice = dbPlan.PriceMonthly
-	} else if cfgPlan != nil {
-		planCode = "ORGANIZER_" + cfgPlan.Tier
-		planName = cfgPlan.Name
-		monthlyPrice = float64(cfgPlan.MonthlyPrice)
+	if isCustom {
+		if req.CustomConfig == nil {
+			// Defaults if not supplied
+			req.CustomConfig = &CustomPackageConfig{
+				EventLimit:          5,
+				TicketLimitPerEvent: 1000,
+				GateStaffLimit:      5,
+				GateLimit:           2,
+				VendorLimit:         5,
+				VenueLimit:          2,
+				Features:            []string{"dynamic_barcode", "seat_map", "cashless"},
+			}
+		}
+
+		breakdown, err := s.CalculateCustomPackagePrice(req.CustomConfig, req.DurationMonths)
+		if err != nil {
+			return nil, err
+		}
+
+		planCode = "ORGANIZER_CUSTOM"
+		planName = "Custom Package (Build Your Own Plan)"
+		monthlyPrice = breakdown.MonthlyPrice
+		discountRate = breakdown.DiscountRate
+		discountAmount = breakdown.DiscountAmount
+		finalTotal = breakdown.GrossAmount
+
+		bytes, _ := json.Marshal(req.CustomConfig)
+		customConfigJSON = string(bytes)
+	} else {
+		dbPlan, cfgPlan, err := s.resolvePlan(req.PackageID)
+		if err != nil {
+			return nil, err
+		}
+
+		if dbPlan != nil {
+			planCode = dbPlan.Code
+			planName = dbPlan.Name
+			monthlyPrice = dbPlan.PriceMonthly
+		} else if cfgPlan != nil {
+			planCode = "ORGANIZER_" + cfgPlan.Tier
+			planName = cfgPlan.Name
+			monthlyPrice = float64(cfgPlan.MonthlyPrice)
+		}
+
+		// Calculate Duration Discount (1m: 0%, 3m: 5%, 6m: 15%, 12m: 30%)
+		switch req.DurationMonths {
+		case 3:
+			discountRate = 0.05
+		case 6:
+			discountRate = 0.15
+		case 12:
+			discountRate = 0.30
+		}
+
+		normalTotal := monthlyPrice * float64(req.DurationMonths)
+		discountAmount = math.Round(normalTotal * discountRate)
+		finalTotal = normalTotal - discountAmount
 	}
 
-	// Calculate Duration Discount (1m: 0%, 3m: 5%, 6m: 15%, 12m: 30%)
-	discountRate := 0.0
-	switch req.DurationMonths {
-	case 3:
-		discountRate = 0.05
-	case 6:
-		discountRate = 0.15
-	case 12:
-		discountRate = 0.30
-	}
-
-	normalTotal := monthlyPrice * float64(req.DurationMonths)
-	discountAmount := math.Round(normalTotal * discountRate)
-	finalTotal := normalTotal - discountAmount
 	grossAmountInt := int64(finalTotal)
-
 	orderID := fmt.Sprintf("SUB-%d-%s", time.Now().Unix(), uuid.New().String()[:8])
 
 	// Find user or create temporary organizer user if not authenticated
@@ -154,6 +382,13 @@ func (s *subscriptionService) CreateCheckout(req *SubscriptionCheckoutRequest) (
 		}
 	}
 
+	// Item name for Midtrans
+	itemName := fmt.Sprintf("Paket %s (%d Bulan)", planName, req.DurationMonths)
+	if isCustom && req.CustomConfig != nil {
+		itemName = fmt.Sprintf("Custom Plan: %d Event, %d Tiket/Event (%d Bulan)",
+			req.CustomConfig.EventLimit, req.CustomConfig.TicketLimitPerEvent, req.DurationMonths)
+	}
+
 	// Create Midtrans Snap Transaction
 	snapReq := &MidtransSnapRequest{
 		TransactionDetails: MidtransTransactionDetails{
@@ -165,7 +400,7 @@ func (s *subscriptionService) CreateCheckout(req *SubscriptionCheckoutRequest) (
 				ID:       planCode,
 				Price:    grossAmountInt,
 				Quantity: 1,
-				Name:     fmt.Sprintf("Paket %s (%d Bulan)", planName, req.DurationMonths),
+				Name:     itemName,
 			},
 		},
 		CustomerDetails: &MidtransCustomerDetails{
@@ -222,6 +457,9 @@ func (s *subscriptionService) CreateCheckout(req *SubscriptionCheckoutRequest) (
 		if err := s.db.Where("user_id = ?", userID).First(&sub).Error; err == nil {
 			subFound = true
 			sub.Plan = planCode
+			if isCustom && customConfigJSON != "" {
+				sub.CustomConfig = &customConfigJSON
+			}
 			sub.Status = model.SubscriptionStatusInactive
 			_ = s.db.Save(&sub).Error
 		}
@@ -235,6 +473,9 @@ func (s *subscriptionService) CreateCheckout(req *SubscriptionCheckoutRequest) (
 			AllowCustomCategories: true,
 			AllowedCategories:     "",
 			Status:                model.SubscriptionStatusInactive,
+		}
+		if isCustom && customConfigJSON != "" {
+			sub.CustomConfig = &customConfigJSON
 		}
 		if userID != "" {
 			sub.UserID = &userID

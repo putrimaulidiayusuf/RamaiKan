@@ -60,6 +60,7 @@ func setupTestDB(t *testing.T) *gorm.DB {
 		barcode_type VARCHAR(20),
 		allow_custom_categories BOOLEAN,
 		allowed_categories TEXT,
+		custom_config TEXT,
 		status VARCHAR(20),
 		next_billing_date DATE,
 		created_at DATETIME,
@@ -154,6 +155,83 @@ func TestSubscriptionService_CreateCheckout(t *testing.T) {
 	}
 	if sub != nil && sub.Status != model.SubscriptionStatusActive {
 		t.Fatalf("Expected subscription status ACTIVE, got %s", sub.Status)
+	}
+}
+
+func TestSubscriptionService_CustomPackage(t *testing.T) {
+	db := setupTestDB(t)
+	cfg := &config.Config{
+		AppEnv:            "development",
+		MidtransServerKey: "test-server-key",
+		MidtransClientKey: "test-client-key",
+	}
+
+	userRepo := NewMockUserRepository()
+	planRepo := &mockPlanRepository{}
+	svc := NewSubscriptionService(db, cfg, NewMidtransProvider(cfg), userRepo, planRepo)
+
+	// Test CalculateCustomPackagePrice
+	customCfg := &CustomPackageConfig{
+		EventLimit:          7,
+		TicketLimitPerEvent: 1500,
+		GateStaffLimit:      8,
+		GateLimit:           4,
+		VendorLimit:         10,
+		VenueLimit:          3,
+		Features:            []string{"dynamic_barcode", "seat_map", "cashless"},
+	}
+
+	// 1 Month Custom Calculation
+	breakdown1m, err := svc.CalculateCustomPackagePrice(customCfg, 1)
+	if err != nil {
+		t.Fatalf("Failed to calculate custom price: %v", err)
+	}
+
+	// Expected:
+	// Base: 50.000
+	// Events: 7 * 25.000 = 175.000
+	// Tickets: 15 * 15.000 = 225.000
+	// Staff: 8 * 10.000 = 80.000
+	// Gates: 4 * 15.000 = 60.000
+	// Vendors: 10 * 10.000 = 100.000
+	// Venues: 3 * 15.000 = 45.000
+	// Features: seat_map(50.000) + cashless(50.000) = 100.000
+	// Total Monthly = 835.000
+	expectedMonthly := 50000.0 + 175000.0 + 225000.0 + 80000.0 + 60000.0 + 100000.0 + 45000.0 + 100000.0
+	if breakdown1m.MonthlyPrice != expectedMonthly {
+		t.Fatalf("Expected monthly price %f, got %f", expectedMonthly, breakdown1m.MonthlyPrice)
+	}
+	if breakdown1m.GrossAmount != expectedMonthly {
+		t.Fatalf("Expected 1m gross amount %f, got %f", expectedMonthly, breakdown1m.GrossAmount)
+	}
+
+	// 6 Months Custom Calculation (15% discount)
+	breakdown6m, err := svc.CalculateCustomPackagePrice(customCfg, 6)
+	if err != nil {
+		t.Fatalf("Failed to calculate custom price 6m: %v", err)
+	}
+	expected6mGross := (expectedMonthly * 6.0) - math.Round(expectedMonthly*6.0*0.15)
+	if breakdown6m.GrossAmount != expected6mGross {
+		t.Fatalf("Expected 6m gross amount %f, got %f", expected6mGross, breakdown6m.GrossAmount)
+	}
+
+	// Custom Checkout Test
+	respCustom, err := svc.CreateCheckout(&SubscriptionCheckoutRequest{
+		Type:           "custom",
+		CustomConfig:   customCfg,
+		DurationMonths: 6,
+		Email:          "custom_organizer@example.com",
+		Name:           "Custom Organizer",
+		Organization:   "Festival Pro ID",
+	})
+	if err != nil {
+		t.Fatalf("Failed to create custom checkout: %v", err)
+	}
+	if respCustom.GrossAmount != expected6mGross {
+		t.Fatalf("Expected checkout gross amount %f, got %f", expected6mGross, respCustom.GrossAmount)
+	}
+	if respCustom.PlanCode != "ORGANIZER_CUSTOM" {
+		t.Fatalf("Expected PlanCode ORGANIZER_CUSTOM, got %s", respCustom.PlanCode)
 	}
 }
 

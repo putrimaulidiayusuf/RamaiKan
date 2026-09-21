@@ -3,10 +3,11 @@
 import React, { useState, useEffect } from 'react';
 import { ORGANIZER_PLANS, VENDOR_PLANS, PricingPlan, AccountType } from '@/config/pricingPlans';
 import { DURATION_OPTIONS, DurationOption, calculatePrice, formatRupiah } from '@/config/durationOptions';
-import { Check, Sparkles, ArrowRight, ShieldCheck, Zap, Store, Calendar } from 'lucide-react';
+import { Check, Sparkles, ArrowRight, ShieldCheck, Zap, Store, Calendar, Sliders } from 'lucide-react';
 
 interface PricingSectionProps {
   onSelectPlan: (plan: PricingPlan, duration: DurationOption) => void;
+  onOpenCustomBuilder?: () => void;
 }
 
 interface ApiPlan {
@@ -30,7 +31,7 @@ interface ApiPlan {
   features?: string[];
 }
 
-export default function PricingSection({ onSelectPlan }: PricingSectionProps) {
+export default function PricingSection({ onSelectPlan, onOpenCustomBuilder }: PricingSectionProps) {
   const [accountType, setAccountType] = useState<AccountType>('organizer');
   const [selectedDuration, setSelectedDuration] = useState<DurationOption>(DURATION_OPTIONS[1]); // Default 6 bulan
   const [orgPlans, setOrgPlans] = useState<PricingPlan[]>(ORGANIZER_PLANS);
@@ -308,6 +309,37 @@ export default function PricingSection({ onSelectPlan }: PricingSectionProps) {
             );
           })}
         </div>
+
+        {/* BUILD YOUR OWN PLAN / CUSTOM PACKAGE CARD (Exclusive for Organizers) */}
+        {accountType === 'organizer' && (
+          <div className="mt-12 relative rounded-[32px] overflow-hidden p-6 sm:p-8 bg-gradient-to-r from-orange-500/10 via-amber-500/10 to-transparent border-2 border-orange-400/80 dark:border-[#EC5B13]/60 backdrop-blur-xl">
+            <div className="flex flex-col lg:flex-row items-center justify-between gap-6">
+              <div className="space-y-2 text-center lg:text-left max-w-2xl">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#EC5B13]/15 text-[#EC5B13] text-[11px] font-black uppercase tracking-wider">
+                  <Sliders className="w-3.5 h-3.5" />
+                  <span>KAPASITAS KUSTOM FLEKSIBEL</span>
+                </div>
+                <h3 className="text-xl sm:text-2xl font-black text-stone-950 dark:text-white tracking-tight">
+                  Butuh Kapasitas Berbeda? Rancang Paket Anda Sendiri.
+                </h3>
+                <p className="text-xs sm:text-sm text-stone-600 dark:text-slate-300">
+                  Tentukan jumlah event, kuota tiket per event, akun gate staff, scanner gate, hingga fitur spesifik (Seat Map, Waiting Room, Cashless, AI Chatbot). Kategori event tetap <strong>100% Bebas & Tidak Dibatasi</strong>.
+                </p>
+              </div>
+
+              <div className="flex flex-col sm:flex-row items-center gap-3 shrink-0 w-full sm:w-auto">
+                <button
+                  type="button"
+                  onClick={onOpenCustomBuilder}
+                  className="w-full sm:w-auto px-7 py-4 rounded-2xl bg-gradient-to-r from-[#EC5B13] to-[#DC2626] font-bold text-sm text-white shadow-xl shadow-orange-600/35 hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Sliders className="w-4 h-4" />
+                  <span>Customize Package Sekarang →</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
       </div>
     </section>
