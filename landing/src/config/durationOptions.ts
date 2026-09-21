@@ -1,9 +1,9 @@
 export interface DurationOption {
-  id: '1m' | '6m' | '12m';
+  id: '1m' | '3m' | '6m' | '12m';
   months: number;
   label: string;
   badge: string;
-  discountRate: number; // e.g. 0.15 for 15%
+  discountRate: number; // e.g. 0.05 for 5%
   isRecommended?: boolean;
   savingsNote: string;
 }
@@ -19,6 +19,15 @@ export const DURATION_OPTIONS: DurationOption[] = [
     savingsNote: 'Cocok untuk satu kali penyelenggaraan event',
   },
   {
+    id: '3m',
+    months: 3,
+    label: '3 Bulan',
+    badge: 'Hemat 5%',
+    discountRate: 0.05,
+    isRecommended: false,
+    savingsNote: 'Hemat 5% untuk event musiman / triwulanan',
+  },
+  {
     id: '6m',
     months: 6,
     label: '6 Bulan',
@@ -30,7 +39,7 @@ export const DURATION_OPTIONS: DurationOption[] = [
   {
     id: '12m',
     months: 12,
-    label: '12 Bulan (1 Tahun)',
+    label: '12 Bulan',
     badge: 'Maksimal Penghematan • Hemat 30%',
     discountRate: 0.30,
     isRecommended: false,

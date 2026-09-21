@@ -1,6 +1,7 @@
 package service
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -177,8 +178,65 @@ func (s *entitlementService) resolveSubscription(userID string, accountType stri
 		return nil, entitlement.PlanConfig{}, err
 	}
 
-	// Determine plan config based on dynamic DB lookup
-	planCfg := s.resolveDynamicPlanConfig(accountType, sub.Plan)
+	// Determine plan config based on CustomConfig or dynamic DB lookup
+	var planCfg entitlement.PlanConfig
+	if sub.CustomConfig != nil && strings.TrimSpace(*sub.CustomConfig) != "" {
+		var customCfg CustomPackageConfig
+		if err := json.Unmarshal([]byte(*sub.CustomConfig), &customCfg); err == nil {
+			hasFeature := func(feat string) bool {
+				for _, f := range customCfg.Features {
+					if strings.EqualFold(strings.TrimSpace(f), feat) {
+						return true
+					}
+				}
+				return false
+			}
+
+			planCfg = entitlement.PlanConfig{
+				PlanType:              entitlement.PlanTypeOrganizer,
+				Tier:                  "CUSTOM",
+				Name:                  "Custom Package",
+				Tagline:               "Paket kustom sesuai kapasitas yang Anda tentukan sendiri.",
+				MonthlyPrice:          0,
+				Duration:              "1 Bulan",
+				EventLimit:            customCfg.EventLimit,
+				StaffLimit:            customCfg.GateStaffLimit,
+				AttendeeLimit:         customCfg.TicketLimitPerEvent,
+				VenueLimit:            customCfg.VenueLimit,
+				GateLimit:             customCfg.GateLimit,
+				VendorLimit:           customCfg.VendorLimit,
+				BoothLimit:            0,
+				ProductLimit:          0,
+				AllowedBarcodeType:    "DYNAMIC",
+				AllowCustomCategories: true,
+				AllowedCategories:     "",
+				Features: []string{
+					fmt.Sprintf("%d Event Aktif", customCfg.EventLimit),
+					fmt.Sprintf("%d Tiket per Event", customCfg.TicketLimitPerEvent),
+					fmt.Sprintf("%d Akun Gate Staff", customCfg.GateStaffLimit),
+					fmt.Sprintf("%d Gate & %d Venue", customCfg.GateLimit, customCfg.VenueLimit),
+					fmt.Sprintf("%d Vendor Terhubung", customCfg.VendorLimit),
+					"Dynamic Barcode 30s",
+				},
+				FeatureFlags: map[string]bool{
+					"ticketing_qr":      true,
+					"gate_checkin":      true,
+					"seat_map":          hasFeature("seat_map"),
+					"waiting_room":      hasFeature("waiting_room"),
+					"cashless":          hasFeature("cashless"),
+					"analytics":         hasFeature("analytics"),
+					"ai_chatbot":        hasFeature("ai_chatbot"),
+					"vendor_management": true,
+					"custom_domain":     false,
+					"api_access":        false,
+				},
+			}
+		} else {
+			planCfg = s.resolveDynamicPlanConfig(accountType, sub.Plan)
+		}
+	} else {
+		planCfg = s.resolveDynamicPlanConfig(accountType, sub.Plan)
+	}
 
 	// Check expiration
 	now := time.Now()
@@ -286,24 +344,9 @@ func (s *entitlementService) GetOrganizerUsage(userID string) (*OrganizerUsageRe
 		subBarcodeType = "ALL"
 	}
 
+	// Event categories are unrestricted across all plans
 	subAllowedCategories := ""
-	if planModel.AllowedCategories != "" {
-		subAllowedCategories = planModel.AllowedCategories
-	} else if strings.TrimSpace(sub.AllowedCategories) != "" {
-		subAllowedCategories = strings.TrimSpace(sub.AllowedCategories)
-	} else if planCfg.AllowedCategories != "" {
-		subAllowedCategories = planCfg.AllowedCategories
-	}
-
-	isBasicPlan := strings.Contains(strings.ToUpper(sub.Plan), "BASIC") || strings.Contains(strings.ToUpper(planModel.Code), "BASIC") || planCfg.Tier == entitlement.TierBasic
-	if isBasicPlan && (subAllowedCategories == "" || strings.Contains(subAllowedCategories, "CULINARY") || strings.Contains(subAllowedCategories, "EXHIBITION") || strings.Contains(subAllowedCategories, "SPORTS")) {
-		subAllowedCategories = "CONCERT,WORKSHOP"
-	}
-
-	allowCustomCats := planCfg.AllowCustomCategories
-	if !sub.AllowCustomCategories {
-		allowCustomCats = false
-	}
+	allowCustomCats := true
 
 	return &OrganizerUsageResponse{
 		Subscription: SubscriptionSummary{
@@ -626,66 +669,13 @@ func (s *entitlementService) CheckOrganizerBarcodeType(userID string, requestedB
 
 // CheckOrganizerCanAddCategory verifies whether the organizer is allowed to create custom ticket categories.
 func (s *entitlementService) CheckOrganizerCanAddCategory(userID string) error {
-	usage, err := s.GetOrganizerUsage(userID)
-	if err != nil {
-		return nil // do not block if usage fails to resolve
-	}
-
-	if !usage.Subscription.AllowCustomCategories || !usage.PlanConfig.AllowCustomCategories {
-		return errors.New("CATEGORY_CUSTOMIZATION_LOCKED: Penambahan kategori tiket kustom dikunci oleh Admin pada paket langganan Anda. Anda hanya dapat menggunakan kategori bawaan yang telah disediakan.")
-	}
-
+	// Categories are 100% free and unrestricted across all packages
 	return nil
 }
 
 // CheckOrganizerAllowedCategory verifies whether the organizer is allowed to create or edit an event with the requested category.
 func (s *entitlementService) CheckOrganizerAllowedCategory(userID string, requestedCategory string) error {
-	requested := strings.ToUpper(strings.TrimSpace(requestedCategory))
-	if requested == "" {
-		return nil
-	}
-
-	sub, planCfg, err := s.resolveSubscription(userID, entitlement.PlanTypeOrganizer, nil)
-	if err != nil {
-		return nil // do not block if subscription cannot be resolved
-	}
-
-	var planModel model.Plan
-	cleanPlanCode := strings.TrimPrefix(strings.TrimPrefix(sub.Plan, "ORGANIZER_"), "OR-")
-	cleanPlanCode = strings.TrimPrefix(strings.TrimPrefix(cleanPlanCode, "VENDOR_"), "VR-")
-	_ = s.db.Where("code = ? OR code = ? OR code = ?", sub.Plan, cleanPlanCode, "ORGANIZER_"+cleanPlanCode).First(&planModel).Error
-
-	allowedCatsStr := ""
-	if planModel.AllowedCategories != "" {
-		allowedCatsStr = planModel.AllowedCategories
-	} else if strings.TrimSpace(sub.AllowedCategories) != "" {
-		allowedCatsStr = strings.TrimSpace(sub.AllowedCategories)
-	} else if planCfg.AllowedCategories != "" {
-		allowedCatsStr = planCfg.AllowedCategories
-	}
-
-	isBasicPlan := strings.Contains(strings.ToUpper(sub.Plan), "BASIC") || strings.Contains(strings.ToUpper(planModel.Code), "BASIC") || planCfg.Tier == entitlement.TierBasic
-	if isBasicPlan && (allowedCatsStr == "" || strings.Contains(allowedCatsStr, "CULINARY") || strings.Contains(allowedCatsStr, "EXHIBITION") || strings.Contains(allowedCatsStr, "SPORTS")) {
-		allowedCatsStr = "CONCERT,WORKSHOP"
-	}
-
-	if allowedCatsStr == "" {
-		// Empty means all categories are permitted
-		return nil
-	}
-
-	allowedList := strings.Split(allowedCatsStr, ",")
-	for _, a := range allowedList {
-		aTrim := strings.ToUpper(strings.TrimSpace(a))
-		if aTrim == "" {
-			continue
-		}
-		// Match exact or prefix (e.g. CONCERT matches CONCERT_MUSIC or vice versa)
-		if aTrim == requested || strings.HasPrefix(requested, aTrim) || strings.HasPrefix(aTrim, requested) {
-			return nil
-		}
-	}
-
-	return fmt.Errorf("Kategori event '%s' tidak diizinkan untuk akun organizer Anda berdasarkan batasan izin oleh Admin. Kategori yang diizinkan: %s", requestedCategory, allowedCatsStr)
+	// Event categories are free and unrestricted across all packages
+	return nil
 }
 

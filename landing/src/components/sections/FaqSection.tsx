@@ -46,7 +46,7 @@ const FAQS: FaqItem[] = [
     category: 'Lisensi & Akun',
     icon: HelpCircle,
     question: 'Bagaimana cara mendaftar dan mengaktifkan akun Penyelenggara (Organizer)?',
-    answer: 'Pilih paket langganan (Basic, Pro, atau Enterprise) pada tabel harga di atas, klik "Pilih Paket", lengkapi detail organisasi Anda, lalu konfirmasi pesanan. Sistem akan mengarahkan Anda ke WhatsApp Customer Service resmi kami untuk verifikasi dokumen instan dan penerbitan kontrak.'
+    answer: 'Pilih paket langganan (Jelata, Basic, Organizer Pro, atau Enterprise) pada tabel harga di atas, pilih durasi langganan (1, 3, 6, atau 12 bulan), lalu klik "Pilih Paket" dan lakukan pembayaran langsung via Midtrans Snap (QRIS, VA, Kartu). Setelah pembayaran terverifikasi otomatis oleh sistem, akun Anda langsung aktif seketika dan dapat digunakan tanpa batasan kategori event.'
   }
 ];
 

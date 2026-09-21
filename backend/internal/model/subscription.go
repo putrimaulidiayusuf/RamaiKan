@@ -24,6 +24,7 @@ type Subscription struct {
 	BarcodeType           string     `gorm:"column:barcode_type;type:varchar(20);default:'ALL';not null" json:"barcodeType"`
 	AllowCustomCategories bool       `gorm:"column:allow_custom_categories;type:boolean;default:true;not null" json:"allowCustomCategories"`
 	AllowedCategories     string     `gorm:"column:allowed_categories;type:text;default:''" json:"allowedCategories"`
+	CustomConfig          *string    `gorm:"column:custom_config;type:text" json:"customConfig,omitempty"`
 	Status                string     `gorm:"type:varchar(20);default:'ACTIVE';not null" json:"status"`
 	NextBillingDate  *time.Time `gorm:"column:next_billing_date;type:date" json:"nextBillingDate,omitempty"`
 	CreatedAt        time.Time  `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
