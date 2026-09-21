@@ -286,24 +286,9 @@ func (s *entitlementService) GetOrganizerUsage(userID string) (*OrganizerUsageRe
 		subBarcodeType = "ALL"
 	}
 
+	// Event categories are unrestricted across all plans
 	subAllowedCategories := ""
-	if planModel.AllowedCategories != "" {
-		subAllowedCategories = planModel.AllowedCategories
-	} else if strings.TrimSpace(sub.AllowedCategories) != "" {
-		subAllowedCategories = strings.TrimSpace(sub.AllowedCategories)
-	} else if planCfg.AllowedCategories != "" {
-		subAllowedCategories = planCfg.AllowedCategories
-	}
-
-	isBasicPlan := strings.Contains(strings.ToUpper(sub.Plan), "BASIC") || strings.Contains(strings.ToUpper(planModel.Code), "BASIC") || planCfg.Tier == entitlement.TierBasic
-	if isBasicPlan && (subAllowedCategories == "" || strings.Contains(subAllowedCategories, "CULINARY") || strings.Contains(subAllowedCategories, "EXHIBITION") || strings.Contains(subAllowedCategories, "SPORTS")) {
-		subAllowedCategories = "CONCERT,WORKSHOP"
-	}
-
-	allowCustomCats := planCfg.AllowCustomCategories
-	if !sub.AllowCustomCategories {
-		allowCustomCats = false
-	}
+	allowCustomCats := true
 
 	return &OrganizerUsageResponse{
 		Subscription: SubscriptionSummary{
@@ -626,66 +611,13 @@ func (s *entitlementService) CheckOrganizerBarcodeType(userID string, requestedB
 
 // CheckOrganizerCanAddCategory verifies whether the organizer is allowed to create custom ticket categories.
 func (s *entitlementService) CheckOrganizerCanAddCategory(userID string) error {
-	usage, err := s.GetOrganizerUsage(userID)
-	if err != nil {
-		return nil // do not block if usage fails to resolve
-	}
-
-	if !usage.Subscription.AllowCustomCategories || !usage.PlanConfig.AllowCustomCategories {
-		return errors.New("CATEGORY_CUSTOMIZATION_LOCKED: Penambahan kategori tiket kustom dikunci oleh Admin pada paket langganan Anda. Anda hanya dapat menggunakan kategori bawaan yang telah disediakan.")
-	}
-
+	// Categories are 100% free and unrestricted across all packages
 	return nil
 }
 
 // CheckOrganizerAllowedCategory verifies whether the organizer is allowed to create or edit an event with the requested category.
 func (s *entitlementService) CheckOrganizerAllowedCategory(userID string, requestedCategory string) error {
-	requested := strings.ToUpper(strings.TrimSpace(requestedCategory))
-	if requested == "" {
-		return nil
-	}
-
-	sub, planCfg, err := s.resolveSubscription(userID, entitlement.PlanTypeOrganizer, nil)
-	if err != nil {
-		return nil // do not block if subscription cannot be resolved
-	}
-
-	var planModel model.Plan
-	cleanPlanCode := strings.TrimPrefix(strings.TrimPrefix(sub.Plan, "ORGANIZER_"), "OR-")
-	cleanPlanCode = strings.TrimPrefix(strings.TrimPrefix(cleanPlanCode, "VENDOR_"), "VR-")
-	_ = s.db.Where("code = ? OR code = ? OR code = ?", sub.Plan, cleanPlanCode, "ORGANIZER_"+cleanPlanCode).First(&planModel).Error
-
-	allowedCatsStr := ""
-	if planModel.AllowedCategories != "" {
-		allowedCatsStr = planModel.AllowedCategories
-	} else if strings.TrimSpace(sub.AllowedCategories) != "" {
-		allowedCatsStr = strings.TrimSpace(sub.AllowedCategories)
-	} else if planCfg.AllowedCategories != "" {
-		allowedCatsStr = planCfg.AllowedCategories
-	}
-
-	isBasicPlan := strings.Contains(strings.ToUpper(sub.Plan), "BASIC") || strings.Contains(strings.ToUpper(planModel.Code), "BASIC") || planCfg.Tier == entitlement.TierBasic
-	if isBasicPlan && (allowedCatsStr == "" || strings.Contains(allowedCatsStr, "CULINARY") || strings.Contains(allowedCatsStr, "EXHIBITION") || strings.Contains(allowedCatsStr, "SPORTS")) {
-		allowedCatsStr = "CONCERT,WORKSHOP"
-	}
-
-	if allowedCatsStr == "" {
-		// Empty means all categories are permitted
-		return nil
-	}
-
-	allowedList := strings.Split(allowedCatsStr, ",")
-	for _, a := range allowedList {
-		aTrim := strings.ToUpper(strings.TrimSpace(a))
-		if aTrim == "" {
-			continue
-		}
-		// Match exact or prefix (e.g. CONCERT matches CONCERT_MUSIC or vice versa)
-		if aTrim == requested || strings.HasPrefix(requested, aTrim) || strings.HasPrefix(aTrim, requested) {
-			return nil
-		}
-	}
-
-	return fmt.Errorf("Kategori event '%s' tidak diizinkan untuk akun organizer Anda berdasarkan batasan izin oleh Admin. Kategori yang diizinkan: %s", requestedCategory, allowedCatsStr)
+	// Event categories are free and unrestricted across all packages
+	return nil
 }
 

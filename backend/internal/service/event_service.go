@@ -241,9 +241,6 @@ func (s *eventService) CreateEvent(userID string, req *CreateEventRequest) (*mod
 	}
 
 	if s.entitlementSvc != nil {
-		if err := s.entitlementSvc.CheckOrganizerAllowedCategory(userID, category); err != nil {
-			return nil, err
-		}
 		if err := s.entitlementSvc.CheckOrganizerBarcodeType(userID, barcodeType); err != nil {
 			return nil, err
 		}
@@ -378,11 +375,6 @@ func (s *eventService) UpdateEvent(userID string, id string, req *UpdateEventReq
 		event.Scale = *req.Scale
 	}
 	if req.Category != nil && *req.Category != "" {
-		if s.entitlementSvc != nil {
-			if err := s.entitlementSvc.CheckOrganizerAllowedCategory(userID, *req.Category); err != nil {
-				return nil, err
-			}
-		}
 		event.Category = *req.Category
 	}
 	if req.ComplianceChecklist != nil {

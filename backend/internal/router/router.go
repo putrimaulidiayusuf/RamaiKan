@@ -142,6 +142,11 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		favoriteSvc := service.NewFavoriteService(favoriteRepo, eventRepo)
 		favoriteHandler := handler.NewFavoriteHandler(favoriteSvc)
 
+		// Subscription Checkout Setup
+		subscriptionSvc := service.NewSubscriptionService(db, cfg, service.NewMidtransProvider(cfg), userRepo, planRepo)
+		subscriptionHandler := handler.NewSubscriptionHandler(subscriptionSvc)
+		ticketingSvc.SetSubscriptionService(subscriptionSvc)
+
 		// Public Event Routes (unauthenticated)
 		events := v1.Group("/events")
 		{
@@ -164,8 +169,10 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		v1.POST("/payments/callback", ticketingHandler.PaymentCallback)
 		v1.POST("/payments/midtrans/notification", ticketingHandler.MidtransNotification)
 
-		// Public Plans Endpoint (for Landing Page & frontend)
+		// Public Plans Endpoint & Self-Service Subscription Checkout (for Landing Page & frontend)
 		v1.GET("/plans", entitlementHandler.ListPlans)
+		v1.POST("/subscription/checkout", subscriptionHandler.CreateCheckout)
+		v1.GET("/subscription/checkout/:orderId", subscriptionHandler.GetCheckoutStatus)
 
 		// Authenticated Visitor Routes (JWT required, any role)
 		authed := v1.Group("")

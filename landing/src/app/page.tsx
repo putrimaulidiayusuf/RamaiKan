@@ -11,44 +11,34 @@ import MobileAppsSection from '@/components/sections/MobileAppsSection';
 import TechTrustSection from '@/components/sections/TechTrustSection';
 import PricingSection from '@/components/sections/PricingSection';
 import FaqSection from '@/components/sections/FaqSection';
-import OrderModal from '@/components/sections/OrderModal';
-import OrderSuccessModal from '@/components/sections/OrderSuccessModal';
+import SubscriptionCheckoutModal from '@/components/sections/SubscriptionCheckoutModal';
 
 import { PRICING_PLANS, PricingPlan } from '@/config/pricingPlans';
 import { DURATION_OPTIONS, DurationOption } from '@/config/durationOptions';
-import { OrderRequestPayload } from '@/config/contactConfig';
 
 export default function LandingPage() {
   // Modal State
-  const [isOrderModalOpen, setIsOrderModalOpen] = useState(false);
-  const [isSuccessModalOpen, setIsSuccessModalOpen] = useState(false);
-  const [selectedPlan, setSelectedPlan] = useState<PricingPlan>(PRICING_PLANS[1]); // Default PRO
-  const [selectedDuration, setSelectedDuration] = useState<DurationOption>(DURATION_OPTIONS[1]); // Default 6m
-  const [submittedOrder, setSubmittedOrder] = useState<OrderRequestPayload | null>(null);
+  const [isCheckoutModalOpen, setIsCheckoutModalOpen] = useState(false);
+  const [selectedPlan, setSelectedPlan] = useState<PricingPlan>(PRICING_PLANS[2]); // Default Organizer Pro ⭐
+  const [selectedDuration, setSelectedDuration] = useState<DurationOption>(DURATION_OPTIONS[2]); // Default 6m
 
-  const handleOpenOrderModal = () => {
-    setIsOrderModalOpen(true);
+  const handleOpenCheckoutModal = () => {
+    setIsCheckoutModalOpen(true);
   };
 
   const handleSelectPlan = (plan: PricingPlan, duration: DurationOption) => {
     setSelectedPlan(plan);
     setSelectedDuration(duration);
-    setIsOrderModalOpen(true);
-  };
-
-  const handleOrderSuccess = (order: OrderRequestPayload) => {
-    setSubmittedOrder(order);
-    setIsOrderModalOpen(false);
-    setIsSuccessModalOpen(true);
+    setIsCheckoutModalOpen(true);
   };
 
   return (
     <main className="min-h-screen bg-[var(--bg-main)] text-[var(--text-main)] selection:bg-[#EC5B13] selection:text-white transition-colors duration-300">
       {/* Navigation Bar */}
-      <Navbar onOpenOrderModal={handleOpenOrderModal} />
+      <Navbar onOpenOrderModal={handleOpenCheckoutModal} />
 
       {/* Hero Section with 3D Holographic Ticket */}
-      <HeroSection onOpenOrderModal={handleOpenOrderModal} />
+      <HeroSection onOpenOrderModal={handleOpenCheckoutModal} />
 
       {/* Ecosystem Section with Interactive 5 Categories & Connected Canvas */}
       <EcosystemSection />
@@ -65,7 +55,7 @@ export default function LandingPage() {
       {/* Architecture, Go Backend & Trust Section */}
       <TechTrustSection />
 
-      {/* Pricing & Account Packages with 1/6/12 Month Discount Switcher */}
+      {/* Pricing & Account Packages with 1/3/6/12 Month Discount Switcher */}
       <PricingSection onSelectPlan={handleSelectPlan} />
 
       {/* FAQ Accordion Section */}
@@ -74,20 +64,12 @@ export default function LandingPage() {
       {/* Clean Modern Editorial Footer */}
       <Footer />
 
-      {/* Order Request Modal */}
-      <OrderModal
-        isOpen={isOrderModalOpen}
-        onClose={() => setIsOrderModalOpen(false)}
+      {/* Self-Service Subscription Checkout Modal (Direct Midtrans Snap) */}
+      <SubscriptionCheckoutModal
+        isOpen={isCheckoutModalOpen}
+        onClose={() => setIsCheckoutModalOpen(false)}
         selectedPlan={selectedPlan}
         selectedDuration={selectedDuration}
-        onSuccess={handleOrderSuccess}
-      />
-
-      {/* Order Success Modal with Mandatory WhatsApp Link */}
-      <OrderSuccessModal
-        isOpen={isSuccessModalOpen}
-        onClose={() => setIsSuccessModalOpen(false)}
-        order={submittedOrder}
       />
     </main>
   );

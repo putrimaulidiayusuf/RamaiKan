@@ -282,18 +282,6 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
     }
   }, [maxPaxEntitlement, scale]);
 
-  // Ensure selected category is valid within allowedCategoriesEntitlement
-  useEffect(() => {
-    if (allowedCategoriesEntitlement && allowedCategoriesEntitlement.length > 0) {
-      if (!allowedCategoriesEntitlement.includes(category)) {
-        const first = EVENT_CATEGORIES.find((c) => allowedCategoriesEntitlement.includes(c.id));
-        if (first) {
-          setCategory(first.id);
-        }
-      }
-    }
-  }, [allowedCategoriesEntitlement, category]);
-
   // Ensure a valid venue is selected once venues are loaded
   useEffect(() => {
     if (venues && venues.length > 0) {
@@ -1299,38 +1287,25 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                   <label className="block text-xs font-black text-[#5a3825] dark:text-[#decbaa] uppercase tracking-wider">
                     2. Pilih Kategori Industri Event
                   </label>
-                  {allowedCategoriesEntitlement && allowedCategoriesEntitlement.length > 0 && (
-                    <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/40 px-2 py-0.5 rounded-full border border-amber-200 dark:border-amber-900/50">
-                      Paket mengizinkan {allowedCategoriesEntitlement.length} dari {EVENT_CATEGORIES.length} kategori
-                    </span>
-                  )}
+                  <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-900/50">
+                    Bebas Pilih Kategori
+                  </span>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
                   {EVENT_CATEGORIES.map((c) => {
-                    const isAllowed = !allowedCategoriesEntitlement || allowedCategoriesEntitlement.length === 0 || allowedCategoriesEntitlement.includes(c.id);
                     const isSelected = category === c.id;
                     return (
                       <button
                         key={c.id}
                         type="button"
-                        disabled={!isAllowed}
-                        onClick={() => {
-                          if (isAllowed) setCategory(c.id);
-                        }}
-                        title={!isAllowed ? 'Kategori ini tidak dapat diakses sesuai batasan paket akun Anda oleh Admin.' : c.name}
-                        className={`relative flex flex-col items-center p-4 rounded-2xl border-2 text-center transition ${
-                          !isAllowed
-                            ? 'opacity-40 cursor-not-allowed bg-slate-100/70 dark:bg-[#150a0d] border-dashed border-slate-300 dark:border-slate-800 text-slate-400'
-                            : isSelected
-                            ? 'border-red-600 bg-red-500/10 dark:bg-red-950/40 shadow-md cursor-pointer'
-                            : 'border-[#ebdcc4] dark:border-[#381015] bg-white dark:bg-[#1c0c0f] hover:border-red-300 cursor-pointer'
+                        onClick={() => setCategory(c.id)}
+                        title={c.name}
+                        className={`relative flex flex-col items-center p-4 rounded-2xl border-2 text-center transition cursor-pointer ${
+                          isSelected
+                            ? 'border-red-600 bg-red-500/10 dark:bg-red-950/40 shadow-md ring-1 ring-red-500/30'
+                            : 'border-[#ebdcc4] dark:border-[#381015] bg-white dark:bg-[#1c0c0f] hover:border-red-300'
                         }`}
                       >
-                        {!isAllowed && (
-                          <div className="absolute top-2 right-2 flex items-center justify-center rounded-full bg-slate-200 dark:bg-zinc-800 p-1 text-slate-500 dark:text-zinc-400" title="Terkunci oleh Admin">
-                            <Lock className="h-3 w-3" />
-                          </div>
-                        )}
                         <span className="text-3xl mb-1.5">{c.icon}</span>
                         <span className="font-bold text-xs text-[#2c1710] dark:text-[#fff8eb] line-clamp-1">
                           {c.name}
@@ -1338,11 +1313,6 @@ export const EventStudioModal: React.FC<EventStudioModalProps> = ({
                         <span className="text-[10px] text-[#7a5c48] dark:text-[#decbaa] mt-1 line-clamp-2">
                           {c.description}
                         </span>
-                        {!isAllowed && (
-                          <span className="mt-2 inline-flex items-center gap-1 rounded-full bg-slate-200/80 dark:bg-zinc-800/80 px-2 py-0.5 text-[9px] font-black text-slate-600 dark:text-zinc-300 uppercase">
-                            🔒 Terkunci
-                          </span>
-                        )}
                       </button>
                     );
                   })}

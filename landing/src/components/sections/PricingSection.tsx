@@ -11,12 +11,19 @@ interface PricingSectionProps {
 
 interface ApiPlan {
   id?: string;
+  code?: string;
   tier?: string;
   name: string;
   tagline?: string;
   monthlyPrice?: number;
   priceMonthly?: number;
   attendeeLimit?: number;
+  maxEvents?: number;
+  maxPaxPerEvent?: number;
+  maxStaff?: number;
+  maxGates?: number;
+  maxVendors?: number;
+  maxVenues?: number;
   boothLimit?: number;
   staffLimit?: number;
   productLimit?: number;
@@ -39,20 +46,47 @@ export default function PricingSection({ onSelectPlan }: PricingSectionProps) {
         if (data?.data) {
           // If returned as object with ORGANIZER / VENDOR arrays
           if (data.data.ORGANIZER && Array.isArray(data.data.ORGANIZER)) {
-            const mappedOrg: PricingPlan[] = data.data.ORGANIZER.map((p: ApiPlan) => ({
-              id: p.tier?.toLowerCase() || p.id || '',
-              accountType: 'organizer',
-              name: p.name,
-              tagline: p.tagline || '',
-              monthlyBasePrice: p.monthlyPrice || p.priceMonthly || 299000,
-              badge: p.tier === 'PRO' ? 'Paling Populer • Rekomendasi' : p.tier === 'BASIC' ? 'Mulai Cepat' : 'Skala Stadion',
-              isPopular: p.tier === 'PRO',
-              highlightColor: p.tier === 'PRO' ? 'from-[#EC5B13]/30 to-[#DC2626]/30' : 'from-amber-500/20 to-orange-500/20',
-              capacityLabel: p.attendeeLimit ? `Hingga ${p.attendeeLimit.toLocaleString()} Pengunjung / Event` : 'Kapasitas Bebas',
-              suitableFor: p.tagline || '',
-              summaryFeatures: Array.isArray(p.features) ? p.features : [],
-              features: [],
-            }));
+            const mappedOrg: PricingPlan[] = data.data.ORGANIZER.map((p: ApiPlan) => {
+              const tierCode = (p.tier || p.code || p.id || '').toUpperCase();
+              let badge = '';
+              let isPopular = false;
+              let highlightColor = 'from-blue-500/20 to-cyan-500/20';
+
+              if (tierCode.includes('PRO')) {
+                badge = 'Paling Populer ⭐';
+                isPopular = true;
+                highlightColor = 'from-[#EC5B13]/30 to-[#DC2626]/30';
+              } else if (tierCode.includes('ENTERPRISE')) {
+                badge = 'Skala Stadion & Promotor';
+                highlightColor = 'from-purple-500/25 to-pink-500/25';
+              } else if (tierCode.includes('BASIC')) {
+                badge = 'Pilihan Komunitas';
+                highlightColor = 'from-amber-500/20 to-orange-500/20';
+              } else {
+                badge = 'Mulai Praktis';
+                highlightColor = 'from-blue-500/20 to-cyan-500/20';
+              }
+
+              return {
+                id: tierCode.toLowerCase().replace('organizer_', ''),
+                accountType: 'organizer',
+                name: p.name,
+                tagline: p.tagline || '',
+                monthlyBasePrice: p.monthlyPrice || p.priceMonthly || 99999,
+                badge,
+                isPopular,
+                highlightColor,
+                capacityLabel: p.attendeeLimit ? `Hingga ${p.attendeeLimit.toLocaleString()} Pengunjung / Event` : (p.tagline || 'Kapasitas Platform'),
+                suitableFor: p.tagline || '',
+                summaryFeatures: Array.isArray(p.features) && p.features.length > 0 ? p.features : [
+                  `${p.maxEvents || 1} Event Aktif`,
+                  `${p.maxPaxPerEvent || 100} Tiket / Event`,
+                  `${p.maxStaff || 2} Gate Staff App`,
+                  'Dynamic Barcode 30s',
+                ],
+                features: [],
+              };
+            });
             if (mappedOrg.length > 0) setOrgPlans(mappedOrg);
           }
           if (data.data.VENDOR && Array.isArray(data.data.VENDOR)) {
@@ -113,7 +147,7 @@ export default function PricingSection({ onSelectPlan }: PricingSectionProps) {
           <div className="inline-flex p-1.5 rounded-2xl bg-stone-200/70 dark:bg-white/5 border border-stone-300/80 dark:border-white/10 backdrop-blur-xl">
             <button
               onClick={() => setAccountType('organizer')}
-              className={`flex items-center gap-2.5 px-6 py-3 rounded-xl text-xs sm:text-sm font-bold transition-all duration-300 ${
+              className={`flex items-center gap-2.5 px-6 py-3 rounded-xl text-xs sm:text-sm font-bold transition-all duration-300 cursor-pointer ${
                 accountType === 'organizer'
                   ? 'bg-gradient-to-r from-[#EC5B13] to-[#DC2626] text-white shadow-lg shadow-orange-600/30 scale-[1.02]'
                   : 'text-stone-700 dark:text-slate-400 hover:text-stone-950 dark:hover:text-white'
@@ -124,7 +158,7 @@ export default function PricingSection({ onSelectPlan }: PricingSectionProps) {
             </button>
             <button
               onClick={() => setAccountType('vendor')}
-              className={`flex items-center gap-2.5 px-6 py-3 rounded-xl text-xs sm:text-sm font-bold transition-all duration-300 ${
+              className={`flex items-center gap-2.5 px-6 py-3 rounded-xl text-xs sm:text-sm font-bold transition-all duration-300 cursor-pointer ${
                 accountType === 'vendor'
                   ? 'bg-gradient-to-r from-[#EC5B13] to-[#DC2626] text-white shadow-lg shadow-orange-600/30 scale-[1.02]'
                   : 'text-stone-700 dark:text-slate-400 hover:text-stone-950 dark:hover:text-white'
@@ -136,7 +170,7 @@ export default function PricingSection({ onSelectPlan }: PricingSectionProps) {
           </div>
         </div>
 
-        {/* Duration Selector Switcher (1 Bulan, 6 Bulan, 12 Bulan) */}
+        {/* Duration Selector Switcher (1 Bulan, 3 Bulan, 6 Bulan, 12 Bulan) */}
         <div className="flex flex-col items-center justify-center mb-16">
           <div className="text-xs font-bold text-stone-500 dark:text-slate-400 uppercase tracking-wider mb-3">
             PILIH DURASI AKTIVASI AKUN:
@@ -150,7 +184,7 @@ export default function PricingSection({ onSelectPlan }: PricingSectionProps) {
                 <button
                   key={dur.id}
                   onClick={() => setSelectedDuration(dur)}
-                  className={`relative flex items-center gap-2 px-5 py-3 rounded-xl text-xs sm:text-sm font-bold transition-all duration-300 ${
+                  className={`relative flex items-center gap-2 px-5 py-3 rounded-xl text-xs sm:text-sm font-bold transition-all duration-300 cursor-pointer ${
                     isSelected
                       ? 'bg-gradient-to-r from-[#EC5B13] to-[#DC2626] text-white shadow-lg shadow-orange-600/35 scale-[1.03]'
                       : 'text-stone-700 dark:text-slate-300 hover:text-stone-950 dark:hover:text-white hover:bg-stone-100 dark:hover:bg-white/5'
@@ -174,15 +208,15 @@ export default function PricingSection({ onSelectPlan }: PricingSectionProps) {
           </div>
         </div>
 
-        {/* Pricing Cards Grid (3 Tiers) */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-stretch">
+        {/* Pricing Cards Grid (Responsive for 4 Organizer Tiers or 3 Vendor Tiers) */}
+        <div className={`grid grid-cols-1 ${currentPlans.length >= 4 ? 'md:grid-cols-2 lg:grid-cols-4' : 'lg:grid-cols-3'} gap-6 items-stretch`}>
           {currentPlans.map((plan) => {
             const pricing = calculatePrice(plan.monthlyBasePrice, selectedDuration);
 
             return (
               <div
                 key={plan.id}
-                className={`relative rounded-[32px] p-7 sm:p-9 flex flex-col justify-between transition-all duration-300 ${
+                className={`relative rounded-[32px] p-6 sm:p-7 flex flex-col justify-between transition-all duration-300 ${
                   plan.isPopular
                     ? 'bg-gradient-to-b from-orange-50/90 via-white to-white dark:from-[#260C12] dark:to-[#140608] border-2 border-[#EC5B13] shadow-xl shadow-orange-600/10 dark:shadow-[0_20px_60px_rgba(236,91,19,0.3)] scale-[1.02] z-20'
                     : 'glass-panel border border-stone-200/80 dark:border-white/10 hover:border-orange-300 dark:hover:border-white/20'
@@ -190,7 +224,7 @@ export default function PricingSection({ onSelectPlan }: PricingSectionProps) {
               >
                 {/* Popular Badge */}
                 {plan.isPopular && (
-                  <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-gradient-to-r from-[#EC5B13] to-[#DC2626] text-white text-[11px] font-black uppercase tracking-wider shadow-md">
+                  <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-gradient-to-r from-[#EC5B13] to-[#DC2626] text-white text-[11px] font-black uppercase tracking-wider shadow-md whitespace-nowrap">
                     {plan.badge}
                   </div>
                 )}
@@ -199,53 +233,53 @@ export default function PricingSection({ onSelectPlan }: PricingSectionProps) {
                   {/* Plan Name & Tagline */}
                   <div className="flex items-center justify-between">
                     <div>
-                      <h3 className="text-xl font-black text-stone-950 dark:text-white">{plan.name}</h3>
+                      <h3 className="text-lg font-black text-stone-950 dark:text-white">{plan.name}</h3>
                       <div className="text-xs text-stone-500 dark:text-slate-400 mt-1">{plan.suitableFor}</div>
                     </div>
                     {!plan.isPopular && plan.badge && (
-                      <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-stone-100 dark:bg-white/10 text-stone-700 dark:text-slate-300">
+                      <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-stone-100 dark:bg-white/10 text-stone-700 dark:text-slate-300 shrink-0">
                         {plan.badge}
                       </span>
                     )}
                   </div>
 
                   {/* Pricing Calculation Display */}
-                  <div className="mt-6 pt-6 border-t border-stone-200/80 dark:border-white/10">
-                    <div className="flex items-baseline gap-2">
-                      <span className="text-3xl sm:text-4xl font-black text-stone-950 dark:text-white">
+                  <div className="mt-5 pt-5 border-t border-stone-200/80 dark:border-white/10">
+                    <div className="flex items-baseline gap-1.5">
+                      <span className="text-2xl sm:text-3xl font-black text-stone-950 dark:text-white">
                         {formatRupiah(pricing.effectiveMonthlyPrice)}
                       </span>
-                      <span className="text-xs text-stone-500 dark:text-slate-400 font-semibold">/ bulan</span>
+                      <span className="text-xs text-stone-500 dark:text-slate-400 font-semibold">/ bln</span>
                     </div>
 
                     {/* Total Billing & Savings Indicator */}
-                    <div className="mt-2 text-xs text-stone-600 dark:text-slate-400 flex flex-wrap items-center gap-2">
+                    <div className="mt-2 text-xs text-stone-600 dark:text-slate-400 flex flex-wrap items-center gap-1.5">
                       <span>Total: {formatRupiah(pricing.finalTotal)}</span>
                       {pricing.discountAmount > 0 && (
-                        <span className="text-emerald-700 dark:text-emerald-400 font-bold bg-emerald-500/15 px-2 py-0.5 rounded">
+                        <span className="text-emerald-700 dark:text-emerald-400 font-bold bg-emerald-500/15 px-1.5 py-0.5 rounded text-[10px]">
                           Hemat {formatRupiah(pricing.discountAmount)}
                         </span>
                       )}
                     </div>
 
                     <div className="mt-2 inline-flex items-center gap-1.5 text-[11px] text-amber-600 dark:text-amber-300 font-semibold">
-                      <Zap className="w-3 h-3 text-amber-500" />
+                      <Zap className="w-3 h-3 text-amber-500 shrink-0" />
                       <span>{plan.capacityLabel}</span>
                     </div>
                   </div>
 
                   {/* Summary Features List */}
-                  <div className="mt-6 pt-6 border-t border-stone-200/80 dark:border-white/10 space-y-3">
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-stone-500 dark:text-slate-400">
-                      Fitur Utama yang Termasuk:
+                  <div className="mt-5 pt-5 border-t border-stone-200/80 dark:border-white/10 space-y-2.5">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-stone-500 dark:text-slate-400">
+                      Fitur & Limit Termasuk:
                     </div>
-                    <ul className="space-y-2.5 text-xs text-stone-700 dark:text-slate-300">
+                    <ul className="space-y-2 text-xs text-stone-700 dark:text-slate-300">
                       {plan.summaryFeatures.map((feat, i) => (
-                        <li key={i} className="flex items-start gap-2.5">
-                          <div className="w-4 h-4 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center flex-shrink-0 mt-0.5">
-                            <Check className="w-3 h-3" />
+                        <li key={i} className="flex items-start gap-2">
+                          <div className="w-3.5 h-3.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 flex items-center justify-center shrink-0 mt-0.5">
+                            <Check className="w-2.5 h-2.5" />
                           </div>
-                          <span className="leading-snug">{feat}</span>
+                          <span className="leading-tight text-[11px]">{feat}</span>
                         </li>
                       ))}
                     </ul>
@@ -253,10 +287,10 @@ export default function PricingSection({ onSelectPlan }: PricingSectionProps) {
                 </div>
 
                 {/* Select Plan Button */}
-                <div className="mt-8 pt-6 border-t border-stone-200/80 dark:border-white/10">
+                <div className="mt-6 pt-5 border-t border-stone-200/80 dark:border-white/10">
                   <button
                     onClick={() => onSelectPlan(plan, selectedDuration)}
-                    className={`w-full py-4 rounded-2xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all ${
+                    className={`w-full py-3.5 rounded-2xl text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-all cursor-pointer ${
                       plan.isPopular
                         ? 'bg-gradient-to-r from-[#EC5B13] to-[#DC2626] text-white shadow-lg shadow-orange-600/35 hover:brightness-110 active:scale-95'
                         : 'bg-stone-100 hover:bg-stone-200/80 text-stone-900 dark:bg-white/10 dark:hover:bg-white/20 dark:text-white border border-stone-200/80 dark:border-white/15 active:scale-95'
@@ -266,7 +300,7 @@ export default function PricingSection({ onSelectPlan }: PricingSectionProps) {
                     <ArrowRight className="w-4 h-4" />
                   </button>
                   <div className="text-center mt-2 text-[10px] text-stone-500 dark:text-slate-500">
-                    Lanjut ke formulir verifikasi & pemesanan via WhatsApp
+                    Aktivasi instan via Midtrans Snap (QRIS, VA, Kartu)
                   </div>
                 </div>
 

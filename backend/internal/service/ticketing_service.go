@@ -102,6 +102,7 @@ type TicketingService interface {
 	ProcessPaymentCallback(req *PaymentCallbackRequest, signatureHeader string) error
 	ProcessMidtransNotification(payload *MidtransNotificationPayload, rawBody []byte) error
 	SetPaymentProvider(p PaymentProvider)
+	SetSubscriptionService(svc SubscriptionService)
 }
 
 type ticketingService struct {
@@ -115,6 +116,7 @@ type ticketingService struct {
 	userRepo           repository.UserRepository
 	cfg                *config.Config
 	walletSvc          WalletService
+	subscriptionSvc    SubscriptionService
 	midtransProvider   PaymentProvider
 	emailSvc           EmailService
 }
@@ -149,6 +151,10 @@ func NewTicketingService(
 
 func (s *ticketingService) SetPaymentProvider(p PaymentProvider) {
 	s.midtransProvider = p
+}
+
+func (s *ticketingService) SetSubscriptionService(svc SubscriptionService) {
+	s.subscriptionSvc = svc
 }
 
 func (s *ticketingService) CreateHold(userID string, req *CreateHoldRequest) (*model.TicketHold, error) {
@@ -1327,6 +1333,26 @@ func (s *ticketingService) applyMidtransNotification(payload *MidtransNotificati
 
 	// 5. Status mapping
 	internalStatus := s.midtransProvider.MapStatus(payload.TransactionStatus, payload.FraudStatus)
+
+	// Check if this is a Subscription order (SUB-...)
+	if strings.HasPrefix(payload.OrderID, "SUB-") {
+		payment.Status = internalStatus
+		now := time.Now()
+		payment.PaidAt = &now
+		if payload.TransactionID != "" {
+			payment.TransactionID = &payload.TransactionID
+		}
+		if payload.PaymentType != "" {
+			payment.PaymentMethod = s.midtransProvider.MapPaymentMethod(payload.PaymentType)
+		}
+		_ = s.paymentRepo.Update(payment)
+
+		if internalStatus == model.PaymentStatusSettled && s.subscriptionSvc != nil {
+			grossAmt, _ := strconv.ParseFloat(payload.GrossAmount, 64)
+			_ = s.subscriptionSvc.SettleSubscription(payload.OrderID, payload.TransactionID, grossAmt)
+		}
+		return nil
+	}
 
 	// 6. Find order
 	order, err := s.orderRepo.FindByIDWithoutUser(payload.OrderID)
