@@ -308,6 +308,95 @@ export default function PricingSection({ onSelectPlan, onOpenCustomBuilder }: Pr
               </div>
             );
           })}
+
+          {/* 5th Card: BUILD YOUR OWN PLAN (Custom Package) */}
+          {accountType === 'organizer' && (
+            <div className="relative rounded-[32px] p-6 sm:p-7 flex flex-col justify-between transition-all duration-300 bg-gradient-to-b from-stone-900 to-[#18080C] text-white border-2 border-dashed border-[#EC5B13]/70 shadow-xl hover:border-[#EC5B13] hover:shadow-orange-600/10">
+              <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-gradient-to-r from-[#EC5B13] to-amber-500 text-white text-[11px] font-black uppercase tracking-wider shadow-md whitespace-nowrap">
+                Kustom Mandiri 🛠️
+              </div>
+
+              <div>
+                {/* Plan Header */}
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-lg font-black text-white">Build Your Own</h3>
+                    <div className="text-xs text-orange-200/80 mt-1">Rancang kapasitas sesuai kebutuhan</div>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full text-[9px] font-bold bg-[#EC5B13]/20 text-orange-300 border border-[#EC5B13]/40 shrink-0">
+                    Self-Service
+                  </span>
+                </div>
+
+                {/* Price Display */}
+                <div className="mt-5 pt-5 border-t border-white/10">
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-2xl sm:text-3xl font-black text-gradient-coral">
+                      Custom
+                    </span>
+                    <span className="text-xs text-stone-400 font-semibold">/ kapasitas</span>
+                  </div>
+                  <div className="mt-2 text-xs text-stone-400">
+                    Harga dihitung live sesuai resource & fitur pilihan Anda.
+                  </div>
+                  <div className="mt-2 inline-flex items-center gap-1.5 text-[11px] text-emerald-400 font-semibold">
+                    <Zap className="w-3 h-3 text-emerald-400 shrink-0" />
+                    <span>Kategori Event Bebas 100%</span>
+                  </div>
+                </div>
+
+                {/* Summary Features List */}
+                <div className="mt-5 pt-5 border-t border-white/10 space-y-2.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-stone-400">
+                    Resource yang dapat diatur:
+                  </div>
+                  <ul className="space-y-2 text-xs text-stone-300">
+                    <li className="flex items-start gap-2">
+                      <div className="w-3.5 h-3.5 rounded-full bg-orange-500/20 text-orange-400 flex items-center justify-center shrink-0 mt-0.5">
+                        <Check className="w-2.5 h-2.5" />
+                      </div>
+                      <span className="leading-tight text-[11px]">Jumlah Event (1 - 100)</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <div className="w-3.5 h-3.5 rounded-full bg-orange-500/20 text-orange-400 flex items-center justify-center shrink-0 mt-0.5">
+                        <Check className="w-2.5 h-2.5" />
+                      </div>
+                      <span className="leading-tight text-[11px]">Tiket / Event (100 - 50.000)</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <div className="w-3.5 h-3.5 rounded-full bg-orange-500/20 text-orange-400 flex items-center justify-center shrink-0 mt-0.5">
+                        <Check className="w-2.5 h-2.5" />
+                      </div>
+                      <span className="leading-tight text-[11px]">Gate Staff, Scanner, & Venue</span>
+                    </li>
+                    <li className="flex items-start gap-2">
+                      <div className="w-3.5 h-3.5 rounded-full bg-orange-500/20 text-orange-400 flex items-center justify-center shrink-0 mt-0.5">
+                        <Check className="w-2.5 h-2.5" />
+                      </div>
+                      <span className="leading-tight text-[11px]">Fitur Tambahan (Seat Map, Cashless, dll.)</span>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+
+              {/* Action Button */}
+              <div className="mt-6 pt-5 border-t border-white/10">
+                <button
+                  type="button"
+                  onClick={onOpenCustomBuilder}
+                  className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#EC5B13] to-[#DC2626] font-bold text-xs sm:text-sm text-white shadow-lg shadow-orange-600/35 hover:brightness-110 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Sliders className="w-4 h-4" />
+                  <span>Customize Package</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+                <div className="text-center mt-2 text-[10px] text-stone-400">
+                  Aktivasi instan via Midtrans Snap
+                </div>
+              </div>
+            </div>
+          )}
+
         </div>
 
         {/* BUILD YOUR OWN PLAN / CUSTOM PACKAGE CARD (Exclusive for Organizers) */}
