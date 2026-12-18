@@ -16,7 +16,6 @@ import {
   CheckCircle2,
   ArrowRight,
   CreditCard,
-  Zap,
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
@@ -103,7 +102,7 @@ export default function SubscriptionCheckoutModal({
     setErrors({});
 
     const planCode = getBackendPlanCode(selectedPlan.id, selectedPlan.accountType);
-    const apiUrl = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8080/api/v1';
+    const apiUrl = process.env.NEXT_PUBLIC_API_BASE_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api/v1';
 
     try {
       const res = await fetch(`${apiUrl}/subscription/checkout`, {
@@ -122,21 +121,34 @@ export default function SubscriptionCheckoutModal({
       });
 
       const data = await res.json();
-      if (!res.ok || !data?.data?.snap_token) {
+      const checkoutData = data?.data;
+      const snapToken = checkoutData?.snapToken || checkoutData?.snap_token;
+      const orderId = checkoutData?.orderId || checkoutData?.order_id;
+      const redirectUrl = checkoutData?.redirectUrl || checkoutData?.redirect_url;
+
+      if (!res.ok || !snapToken || !orderId) {
         throw new Error(data?.error?.message || data?.message || 'Gagal membuat sesi pembayaran Midtrans.');
       }
 
-      const checkoutData = data.data;
       setOrderInfo({
-        orderId: checkoutData.order_id,
-        grossAmount: checkoutData.gross_amount,
-        planName: checkoutData.plan_name || selectedPlan.name,
-        durationMonths: checkoutData.duration_months || selectedDuration.months,
+        orderId,
+        grossAmount: checkoutData.grossAmount ?? checkoutData.gross_amount ?? pricing.finalTotal,
+        planName: checkoutData.planName || checkoutData.plan_name || selectedPlan.name,
+        durationMonths: checkoutData.durationMonths ?? checkoutData.duration_months ?? selectedDuration.months,
       });
 
+      const syncOrder = async () => {
+        try {
+          await fetch(`${apiUrl}/subscription/checkout/${encodeURIComponent(orderId)}/sync`, {
+            method: 'POST',
+          });
+        } catch {}
+      };
+
       // Launch Midtrans Snap Popup
-      await openMidtransSnap(checkoutData.snap_token, {
-        onSuccess: (result: any) => {
+      const snapOpened = await openMidtransSnap(snapToken, {
+        onSuccess: async () => {
+          await syncOrder();
           try {
             confetti({
               particleCount: 90,
@@ -146,7 +158,8 @@ export default function SubscriptionCheckoutModal({
           } catch {}
           setIsSuccess(true);
         },
-        onPending: (result: any) => {
+        onPending: async () => {
+          await syncOrder();
           try {
             confetti({
               particleCount: 50,
@@ -156,13 +169,17 @@ export default function SubscriptionCheckoutModal({
           } catch {}
           setIsSuccess(true);
         },
-        onError: (result: any) => {
+        onError: () => {
           setErrors({ global: 'Pembayaran gagal diproses oleh gateway Midtrans. Silakan coba metode pembayaran lain.' });
         },
         onClose: () => {
           // Snap closed by user
         },
       });
+
+      if (!snapOpened && redirectUrl) {
+        window.location.assign(redirectUrl);
+      }
     } catch (err: unknown) {
       const errorMsg = err instanceof Error ? err.message : 'Terjadi kendala koneksi ke server pembayaran.';
       setErrors({ global: errorMsg });
@@ -171,7 +188,9 @@ export default function SubscriptionCheckoutModal({
     }
   };
 
-  const portalUrl = process.env.NEXT_PUBLIC_PORTAL_URL || 'http://localhost:5173/login';
+  const portalUrl =
+    process.env.NEXT_PUBLIC_PORTAL_URL ||
+    (process.env.NEXT_PUBLIC_APP_URL ? `${process.env.NEXT_PUBLIC_APP_URL}/login` : 'http://localhost:5173/login');
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto">

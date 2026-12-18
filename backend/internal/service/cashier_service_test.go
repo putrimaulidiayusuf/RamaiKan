@@ -162,6 +162,11 @@ func (m *mockCashierRepo) FindPosOrderByIdempotencyKey(key string) (*model.PosOr
 	return nil, nil
 }
 
+func (m *mockCashierRepo) UpdatePosOrder(order *model.PosOrder) error {
+	m.orders[order.ID] = order
+	return nil
+}
+
 func (m *mockCashierRepo) UpdatePosOrderStatus(orderID string, status string, confirmedAt *time.Time) error {
 	if o, ok := m.orders[orderID]; ok {
 		o.Status = status
@@ -348,5 +353,120 @@ func TestCashierService_POSFlowAndAssignment(t *testing.T) {
 	}
 	if stats.TodaySalesAmount != 70000 || stats.TodayTxCount != 1 {
 		t.Errorf("Expected today sales 70000 and 1 tx, got %f and %d", stats.TodaySalesAmount, stats.TodayTxCount)
+	}
+}
+
+type mockPosMidtransProvider struct {
+	snapResp   *MidtransSnapResponse
+	statusResp *MidtransNotificationPayload
+}
+
+func (m *mockPosMidtransProvider) CreateSnapTransaction(req *MidtransSnapRequest) (*MidtransSnapResponse, error) {
+	if m.snapResp != nil {
+		return m.snapResp, nil
+	}
+	return &MidtransSnapResponse{
+		Token:       "snap-tok-" + req.TransactionDetails.OrderID,
+		RedirectURL: "https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-tok-" + req.TransactionDetails.OrderID,
+	}, nil
+}
+
+func (m *mockPosMidtransProvider) GetTransactionStatus(orderID string) (*MidtransNotificationPayload, error) {
+	if m.statusResp != nil {
+		return m.statusResp, nil
+	}
+	return &MidtransNotificationPayload{
+		OrderID:           orderID,
+		TransactionStatus: "settlement",
+		PaymentType:       "qris",
+		StatusCode:        "200",
+	}, nil
+}
+
+func (m *mockPosMidtransProvider) VerifySignature(orderID, statusCode, grossAmount, signatureKey string) bool {
+	return true
+}
+
+func (m *mockPosMidtransProvider) MapStatus(transactionStatus, fraudStatus string) string {
+	return NewMidtransProvider(&config.Config{}).MapStatus(transactionStatus, fraudStatus)
+}
+
+func (m *mockPosMidtransProvider) MapPaymentMethod(paymentType string) string {
+	return NewMidtransProvider(&config.Config{}).MapPaymentMethod(paymentType)
+}
+
+func TestCashierService_MidtransSnapAndSync(t *testing.T) {
+	cfg := &config.Config{JWTSecret: "test-jwt-secret"}
+	cashierRepo := newMockCashierRepo()
+	userRepo := NewMockUserRepository()
+	vendorRepo := &MockVendorRepository{
+		vendors: make(map[string]*model.Vendor),
+		booths:  make(map[string]*model.Booth),
+	}
+	authSvc := NewAuthService(userRepo, cfg)
+	svc := NewCashierService(cashierRepo, userRepo, vendorRepo, authSvc, cfg)
+	mockMt := &mockPosMidtransProvider{}
+	svc.SetMidtransProvider(mockMt)
+
+	vendorOwnerID := "user-vendor-mt"
+	vendorID := "vendor-mt"
+	vendorRepo.vendors[vendorID] = &model.Vendor{
+		ID:       vendorID,
+		OwnerID:  &vendorOwnerID,
+		Name:     "Kopi Midtrans",
+		TenantID: "tenant-mt",
+	}
+	boothID := "booth-mt"
+	vendorRepo.booths[boothID] = &model.Booth{
+		ID:        boothID,
+		VendorID:  vendorID,
+		BoothName: "Booth Kopi",
+		Status:    "ACTIVE",
+	}
+
+	cResp, err := svc.CreateCashier(vendorOwnerID, &CreateCashierRequest{Name: "Budi Kasir"})
+	if err != nil {
+		t.Fatalf("CreateCashier failed: %v", err)
+	}
+	if _, err := svc.AssignCashierToBooth(vendorOwnerID, cResp.ID, boothID); err != nil {
+		t.Fatalf("AssignCashierToBooth failed: %v", err)
+	}
+	cashierObj, _ := cashierRepo.FindCashierByID(cResp.ID)
+
+	prodID := uuid.New().String()
+	cashierRepo.products[prodID] = &model.Product{
+		ID:       prodID,
+		BoothID:  &boothID,
+		VendorID: vendorID,
+		Name:     "Es Kopi Susu",
+		Price:    25000,
+		Status:   model.ProductStatusActive,
+	}
+
+	method := "MIDTRANS"
+	orderResp, err := svc.CreatePosOrder(cashierObj.UserID, &CreatePosOrderRequest{
+		Items:         []CreatePosOrderItemRequest{{ProductID: prodID, Quantity: 2}},
+		PaymentMethod: &method,
+	})
+	if err != nil {
+		t.Fatalf("CreatePosOrder Midtrans failed: %v", err)
+	}
+	if orderResp.SnapToken == "" || orderResp.PaymentURL == "" {
+		t.Fatalf("Expected SnapToken and PaymentURL to be populated, got token=%q url=%q", orderResp.SnapToken, orderResp.PaymentURL)
+	}
+	if orderResp.QRPayload != orderResp.PaymentURL {
+		t.Errorf("Expected QRPayload to match Midtrans PaymentURL")
+	}
+
+	// Verify sync settles PENDING_CONFIRMATION -> COMPLETED
+	synced, err := svc.SyncPosPaymentStatus(orderResp.Order.ID)
+	if err != nil {
+		t.Fatalf("SyncPosPaymentStatus failed: %v", err)
+	}
+	if synced.Status != model.PosOrderStatusCompleted {
+		t.Errorf("Expected synced status COMPLETED, got %s", synced.Status)
+	}
+	if synced.PaymentMethod == nil || *synced.PaymentMethod != model.PaymentMethodQris {
+		t.Errorf("Expected paymentMethod QRIS after settlement, got %v", synced.PaymentMethod)
 	}
 }

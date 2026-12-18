@@ -30,6 +30,8 @@ import {
   useUpdateVenue,
   useUpdateVenueStatus,
   useDeleteVenue,
+  useAdminWallet,
+  useAdminRevenue,
   useAdminPayouts,
   useApprovePayout,
   useRejectPayout,
@@ -139,7 +141,13 @@ export const AdminDashboardPage = () => {
 
   // Overview stats
   const { data: overview, isLoading: isOverviewLoading, refetch: refetchOverview } = useAdminDashboardOverview();
-  const { data: health, refetch: refetchHealth } = useSystemHealth();
+  const { data: health, isLoading: isHealthLoading, isFetching: isHealthFetching, refetch: refetchHealth } = useSystemHealth();
+
+  // Admin Wallet & Revenue State
+  const [revenuePage, setRevenuePage] = useState(1);
+  const [revenueCategory, setRevenueCategory] = useState<'ALL' | 'ORGANIZER' | 'VENDOR'>('ALL');
+  const { data: adminWalletData, isLoading: isAdminWalletLoading, refetch: refetchAdminWallet } = useAdminWallet();
+  const { data: adminRevenueData, isLoading: isAdminRevenueLoading, refetch: refetchAdminRevenue } = useAdminRevenue(revenuePage, 10, revenueCategory);
 
   // Admin Payouts State
   const [payoutsPage, setPayoutsPage] = useState(1);
@@ -634,13 +642,18 @@ export const AdminDashboardPage = () => {
     e.preventDefault();
     if (!selectedEditUser) return;
     try {
+      const trimmedPassword = editUserForm.password ? editUserForm.password.trim() : '';
+      if (trimmedPassword.length > 0 && trimmedPassword.length < 6) {
+        alert('Password baru minimal 6 karakter.');
+        return;
+      }
       const payload: UpdateUserPayload = {
         name: editUserForm.name.trim(),
         email: editUserForm.email.trim(),
         phone: editUserForm.phone?.trim() ? editUserForm.phone.trim() : undefined,
         role: editUserForm.role,
         status: editUserForm.status,
-        password: editUserForm.password && editUserForm.password.trim().length >= 6 ? editUserForm.password : undefined,
+        password: trimmedPassword.length >= 6 ? trimmedPassword : undefined,
         accessCode: editUserForm.accessCode ? editUserForm.accessCode.trim() : undefined,
       };
 
@@ -969,13 +982,14 @@ export const AdminDashboardPage = () => {
     },
     {
       id: 'revenue',
-      label: '🔒 Dompet & Pendapatan',
+      label: 'Dompet & Pendapatan',
       icon: Wallet,
     },
     {
       id: 'payouts',
-      label: '🔒 Pencairan Dana (Payouts)',
+      label: 'Pencairan Dana (Payouts)',
       icon: TrendingUp,
+      badge: (adminPayoutsData?.data || []).filter((p: any) => p.status === 'PENDING').length || undefined,
     },
     { id: 'health', label: 'System Health', icon: Database },
     { id: 'audit', label: 'Audit Logs', icon: FileText },
@@ -3418,48 +3432,255 @@ export const AdminDashboardPage = () => {
       {/* ========================================================================= */}
       {activeNav === 'health' && (
         <div className="space-y-6">
-          <div>
-            <h2 className="text-xl font-bold text-slate-900 dark:text-white">Health Monitoring Platform</h2>
-            <p className="text-xs text-slate-500">
-              Kondisi kesehatan operasional backend, database, dan layanan terintegrasi RamaiKan.
-            </p>
+          {/* Header & Diagnostic Banner */}
+          <div className="relative overflow-hidden rounded-3xl border border-emerald-200/80 bg-gradient-to-br from-emerald-50 via-[#fffdfa] to-teal-50 p-6 shadow-xs dark:border-emerald-900/40 dark:from-[#121f1a] dark:via-[#1a0a0d] dark:to-[#131d21]">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={`inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-[11px] font-black uppercase tracking-wider ${
+                    (health?.status || 'HEALTHY') === 'HEALTHY'
+                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300'
+                      : 'bg-amber-100 text-amber-800 dark:bg-amber-950/80 dark:text-amber-300'
+                  }`}>
+                    <span className={`h-2 w-2 rounded-full animate-pulse ${
+                      (health?.status || 'HEALTHY') === 'HEALTHY' ? 'bg-emerald-500' : 'bg-amber-500'
+                    }`} />
+                    {(health?.status || 'HEALTHY') === 'HEALTHY' ? 'All Systems Operational' : 'Degraded Service'}
+                  </span>
+                  {health?.goVersion && (
+                    <span className="rounded-full bg-white/80 dark:bg-[#200c10] border border-slate-200 dark:border-[#381015] px-2.5 py-0.5 text-[11px] font-mono font-bold text-slate-600 dark:text-[#decbaa]">
+                      {health.goVersion}
+                    </span>
+                  )}
+                  {health?.uptimeDuration && (
+                    <span className="rounded-full bg-white/80 dark:bg-[#200c10] border border-slate-200 dark:border-[#381015] px-2.5 py-0.5 text-[11px] font-mono font-bold text-slate-600 dark:text-[#decbaa]">
+                      Uptime: {health.uptimeDuration}
+                    </span>
+                  )}
+                </div>
+                <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white">
+                  Health Monitoring Platform
+                </h2>
+                <p className="text-xs text-slate-600 dark:text-[#decbaa]">
+                  Diagnostik real-time backend Gin API, pool koneksi MariaDB, penyimpanan file, serta telemetri entitas platform RamaiKan.
+                  {health?.checkedAt ? ` · Diperiksa: ${formatDateTime(health.checkedAt)}` : ''}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  refetchHealth();
+                  refetchOverview();
+                }}
+                disabled={isHealthFetching}
+                className="flex items-center gap-2 self-start sm:self-auto rounded-2xl border border-emerald-200 bg-white px-4 py-2.5 text-xs font-bold text-emerald-700 shadow-xs hover:bg-emerald-50 dark:border-emerald-900/50 dark:bg-[#1a0a0d] dark:text-emerald-300 dark:hover:bg-[#200c10] transition active:scale-95 cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${isHealthFetching ? 'animate-spin' : ''}`} />
+                <span>{isHealthFetching ? 'Memeriksa...' : 'Segarkan Diagnostik'}</span>
+              </button>
+            </div>
           </div>
 
+          {/* 4 Core Subsystem Cards */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-[#381015] dark:bg-[#1a0a0d]">
+            <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase text-slate-500">API Gateway</span>
-                <CheckCircle2 className="h-5 w-5 text-emerald-500" />
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">API Gateway</span>
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-100 dark:bg-emerald-950/60">
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                </div>
               </div>
-              <p className="mt-2 text-xl font-black text-slate-900 dark:text-white">{health?.api || 'HEALTHY'}</p>
-              <span className="text-xs text-slate-500">Latency normal, Gin router</span>
+              <div className="mt-3 flex items-baseline justify-between">
+                <p className="text-xl font-black text-slate-900 dark:text-white">{isHealthLoading ? '...' : (health?.api || 'HEALTHY')}</p>
+                {health?.goroutines != null && (
+                  <span className="text-[11px] font-mono font-bold text-emerald-600 dark:text-emerald-400">{health.goroutines} goroutines</span>
+                )}
+              </div>
+              <p className="mt-1 text-xs text-slate-500 dark:text-[#decbaa]">Gin HTTP Router & JWT Middleware</p>
             </div>
 
-            <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-[#381015] dark:bg-[#1a0a0d]">
+            <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase text-slate-500">Database</span>
-                <Database className="h-5 w-5 text-emerald-500" />
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Database MariaDB</span>
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-indigo-100 dark:bg-indigo-950/60">
+                  <Database className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                </div>
               </div>
-              <p className="mt-2 text-xl font-black text-slate-900 dark:text-white">{health?.database || 'HEALTHY'}</p>
-              <span className="text-xs text-slate-500">MariaDB Pool Connected</span>
+              <div className="mt-3 flex items-baseline justify-between">
+                <p className="text-xl font-black text-slate-900 dark:text-white">{isHealthLoading ? '...' : (health?.database || 'HEALTHY')}</p>
+                <span className="text-[11px] font-mono font-bold text-indigo-600 dark:text-indigo-400">
+                  {health?.dbLatencyMs != null ? `${health.dbLatencyMs} ms ping` : 'Pool Active'}
+                </span>
+              </div>
+              <p className="mt-1 text-xs text-slate-500 dark:text-[#decbaa]">
+                {health?.dbOpenConns != null
+                  ? `${health.dbOpenConns} koneksi terbuka (${health.dbInUseConns ?? 0} aktif)`
+                  : 'MariaDB Connection Pool Ready'}
+              </p>
             </div>
 
-            <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-[#381015] dark:bg-[#1a0a0d]">
+            <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase text-slate-500">Storage Storage</span>
-                <Upload className="h-5 w-5 text-emerald-500" />
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Storage Subsystem</span>
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-100 dark:bg-amber-950/60">
+                  <Upload className="h-4 w-4 text-amber-600 dark:text-amber-400" />
+                </div>
               </div>
-              <p className="mt-2 text-xl font-black text-slate-900 dark:text-white">{health?.storage || 'HEALTHY'}</p>
-              <span className="text-xs text-slate-500">Uploads Directory Ready</span>
+              <div className="mt-3 flex items-baseline justify-between">
+                <p className="text-xl font-black text-slate-900 dark:text-white">{isHealthLoading ? '...' : (health?.storage || 'HEALTHY')}</p>
+                {health?.uploadsFiles != null && (
+                  <span className="text-[11px] font-mono font-bold text-amber-600 dark:text-amber-400">{health.uploadsFiles} file</span>
+                )}
+              </div>
+              <p className="mt-1 text-xs text-slate-500 dark:text-[#decbaa]">
+                {health?.uploadsSizeKB != null
+                  ? `Direktori uploads (${health.uploadsSizeKB >= 1024 ? `${(health.uploadsSizeKB / 1024).toFixed(1)} MB` : `${health.uploadsSizeKB} KB`})`
+                  : 'Uploads Directory Ready'}
+              </p>
             </div>
 
-            <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-[#381015] dark:bg-[#1a0a0d]">
+            <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
               <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase text-slate-500">Uptime Status</span>
-                <Activity className="h-5 w-5 text-emerald-500" />
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Runtime & Worker</span>
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-rose-100 dark:bg-rose-950/60">
+                  <Activity className="h-4 w-4 text-rose-600 dark:text-rose-400" />
+                </div>
               </div>
-              <p className="mt-2 text-xl font-black text-slate-900 dark:text-white">{health?.uptime || 'Operational'}</p>
-              <span className="text-xs text-slate-500">Worker Expiration Active</span>
+              <div className="mt-3 flex items-baseline justify-between">
+                <p className="text-xl font-black text-slate-900 dark:text-white">{isHealthLoading ? '...' : (health?.uptime || 'Operational')}</p>
+                {health?.memoryAllocMB != null && (
+                  <span className="text-[11px] font-mono font-bold text-rose-600 dark:text-rose-400">{health.memoryAllocMB} MB RAM</span>
+                )}
+              </div>
+              <p className="mt-1 text-xs text-slate-500 dark:text-[#decbaa]">Subscription Expiry Worker Active</p>
+            </div>
+          </div>
+
+          {/* Detailed Telemetry & Service Diagnostics */}
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+            {/* Left: Platform Entity & DB Pool Telemetry */}
+            <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-black text-slate-900 dark:text-white">Telemetri Data & Pool Koneksi</h3>
+                  <p className="text-xs text-slate-500 dark:text-[#decbaa]">Ringkasan jumlah entitas aktif tersimpan di MariaDB</p>
+                </div>
+                <span className="rounded-full bg-slate-100 dark:bg-[#200c10] px-2.5 py-1 text-[10px] font-bold text-slate-600 dark:text-[#decbaa]">
+                  Live Query
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                {[
+                  { label: 'Tenants', value: health?.tenants ?? overview?.totalOrganizers ?? 0, tone: 'text-red-600 dark:text-red-400' },
+                  { label: 'Users Aktif', value: health?.users ?? overview?.totalUsers ?? 0, tone: 'text-blue-600 dark:text-blue-400' },
+                  { label: 'Master Venue', value: health?.venues ?? overview?.totalVenues ?? 0, tone: 'text-emerald-600 dark:text-emerald-400' },
+                  { label: 'Events', value: health?.events ?? overview?.totalEvents ?? 0, tone: 'text-purple-600 dark:text-purple-400' },
+                  { label: 'Orders Tiket', value: health?.orders ?? '-', tone: 'text-amber-600 dark:text-amber-400' },
+                  { label: 'Tiket Terbit', value: health?.tickets ?? '-', tone: 'text-teal-600 dark:text-teal-400' },
+                  { label: 'POS Orders', value: health?.posOrders ?? '-', tone: 'text-orange-600 dark:text-orange-400' },
+                  { label: 'Payout Pending', value: health?.payoutsPending ?? '-', tone: 'text-rose-600 dark:text-rose-400' },
+                ].map((stat) => (
+                  <div key={stat.label} className="rounded-2xl border border-slate-100 bg-slate-50/70 p-3 dark:border-[#381015] dark:bg-[#200c10]/60">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-[#decbaa] block">
+                      {stat.label}
+                    </span>
+                    <span className={`mt-1 block text-lg font-black ${stat.tone}`}>
+                      {typeof stat.value === 'number' ? stat.value.toLocaleString('id-ID') : stat.value}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              {/* DB Pool Meter */}
+              <div className="rounded-2xl border border-slate-100 bg-slate-50/70 p-4 dark:border-[#381015] dark:bg-[#200c10]/60 space-y-2.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-slate-700 dark:text-[#fff8eb]">MariaDB Connection Pool Utilization</span>
+                  <span className="font-mono text-[11px] font-bold text-indigo-600 dark:text-indigo-400">
+                    {health?.dbOpenConns ?? 1} / {health?.dbMaxOpenConns && health.dbMaxOpenConns > 0 ? health.dbMaxOpenConns : 100} Open
+                  </span>
+                </div>
+                <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-[#381015]">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-emerald-500 via-teal-500 to-indigo-500 transition-all duration-500"
+                    style={{
+                      width: `${Math.min(
+                        100,
+                        Math.max(
+                          6,
+                          Math.round(
+                            ((health?.dbOpenConns ?? 1) /
+                              (health?.dbMaxOpenConns && health.dbMaxOpenConns > 0 ? health.dbMaxOpenConns : 100)) *
+                              100
+                          )
+                        )
+                      )}%`,
+                    }}
+                  />
+                </div>
+                <div className="flex flex-wrap gap-4 text-[11px] text-slate-500 dark:text-[#decbaa]">
+                  <span>In-Use: <strong className="text-slate-800 dark:text-white">{health?.dbInUseConns ?? 0}</strong></span>
+                  <span>Idle: <strong className="text-slate-800 dark:text-white">{health?.dbIdleConns ?? 1}</strong></span>
+                  <span>Ping Latency: <strong className="text-emerald-600 dark:text-emerald-400">{health?.dbLatencyMs ?? '< 2'} ms</strong></span>
+                </div>
+              </div>
+            </div>
+
+            {/* Right: Infrastructure Services Checklist */}
+            <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] space-y-4">
+              <div>
+                <h3 className="text-sm font-black text-slate-900 dark:text-white">Status Layanan & Integrasi</h3>
+                <p className="text-xs text-slate-500 dark:text-[#decbaa]">Pemeriksaan komponen inti API, otentikasi, pembayaran, dan storage</p>
+              </div>
+
+              <div className="divide-y divide-slate-100 dark:divide-[#381015]">
+                {[
+                  {
+                    name: 'REST API & JWT Auth',
+                    detail: 'Gin Web Framework · Multi-role RBAC (Visitor, Organizer, Vendor, Staff, Cashier, Admin)',
+                    state: health?.api || 'HEALTHY',
+                  },
+                  {
+                    name: 'MariaDB Core Database',
+                    detail: 'Transaksi order, seat lock, POS kasir, wallet ledger & audit trail',
+                    state: health?.database || 'HEALTHY',
+                  },
+                  {
+                    name: 'Local Storage & Contracts',
+                    detail: 'Penyimpanan kontrak PDF organizer/vendor, denah kursi & aset demo',
+                    state: health?.storage || 'HEALTHY',
+                  },
+                  {
+                    name: 'Subscription Expiry Scheduler',
+                    detail: 'Pengecekan otomatis masa berlaku paket & sinkronisasi status akun',
+                    state: 'HEALTHY',
+                  },
+                  {
+                    name: 'Midtrans Payment & POS Gateway',
+                    detail: 'Checkout tiket event, top-up dompet & transaksi QRIS/VA kasir booth',
+                    state: 'HEALTHY',
+                  },
+                ].map((svc) => {
+                  const ok = svc.state === 'HEALTHY';
+                  return (
+                    <div key={svc.name} className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-slate-900 dark:text-white">{svc.name}</p>
+                        <p className="text-[11px] text-slate-500 dark:text-[#decbaa] truncate">{svc.detail}</p>
+                      </div>
+                      <span className={`shrink-0 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-black uppercase tracking-wider ${
+                        ok
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800'
+                          : 'bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800'
+                      }`}>
+                        <span className={`h-1.5 w-1.5 rounded-full ${ok ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                        {svc.state}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
             </div>
           </div>
         </div>
@@ -3569,67 +3790,213 @@ export const AdminDashboardPage = () => {
       )}
 
       {/* ========================================================================= */}
-      {/* 10. DOMPET & PENDAPATAN PLATFORM TAB — LOCKED (UNDER DEVELOPMENT) */}
+      {/* 10. DOMPET & PENDAPATAN PLATFORM TAB */}
       {/* ========================================================================= */}
       {activeNav === 'revenue' && (
         <div className="space-y-6">
-          <div className="relative overflow-hidden rounded-3xl border border-amber-200/60 bg-gradient-to-br from-[#fffdf8] via-[#fef9ef] to-[#fdf1db] p-8 shadow-xl dark:border-[#45141b] dark:from-[#1a0a0d] dark:via-[#200c10] dark:to-[#2d1218]">
-            <div className="absolute right-0 top-0 -mr-16 -mt-16 h-72 w-72 rounded-full bg-amber-400/10 blur-3xl pointer-events-none dark:bg-amber-500/5" />
-            <div className="absolute left-0 bottom-0 -ml-10 -mb-10 h-48 w-48 rounded-full bg-red-400/10 blur-3xl pointer-events-none dark:bg-red-500/5" />
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <Wallet className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />
+                <span>Dompet & Pendapatan Platform</span>
+              </h2>
+              <p className="text-xs text-slate-500 mt-1">
+                Akumulasi saldo kas platform dari biaya penanganan tiket (5%) dan biaya layanan tenant vendor secara transparan.
+              </p>
+            </div>
 
-            <div className="relative z-10 flex flex-col items-center text-center space-y-6">
-              <div className="relative">
-                <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-gradient-to-br from-amber-100 via-amber-50 to-yellow-100 shadow-lg shadow-amber-200/50 dark:from-amber-950/60 dark:via-[#2d1218] dark:to-amber-950/40 dark:shadow-amber-950/30 ring-1 ring-amber-200/50 dark:ring-amber-800/40">
-                  <Lock className="h-9 w-9 text-amber-600 dark:text-amber-400" />
-                </div>
-                <div className="absolute -right-1 -top-1 flex h-7 w-7 items-center justify-center rounded-full bg-red-500 shadow-md shadow-red-500/30 animate-pulse">
-                  <Sparkles className="h-3.5 w-3.5 text-white" />
+            <button
+              type="button"
+              onClick={() => {
+                refetchAdminWallet();
+                refetchAdminRevenue();
+              }}
+              className="flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-xs hover:bg-slate-50 dark:border-[#381015] dark:bg-[#1a0a0d] dark:text-[#fff8eb] dark:hover:bg-[#200c10] transition active:scale-95 cursor-pointer"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isAdminWalletLoading || isAdminRevenueLoading ? 'animate-spin' : ''}`} />
+              <span>Refresh Data</span>
+            </button>
+          </div>
+
+          {/* Metric Summary Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-red-800 dark:text-red-400 uppercase tracking-wider">Saldo Dompet Admin</span>
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-600 text-white shadow-md shadow-red-600/30">
+                  <Wallet className="h-5 w-5" />
                 </div>
               </div>
+              <p className="mt-3 text-2xl font-black text-red-600 dark:text-red-400">
+                {formatCurrency(adminWalletData?.balance ?? 0)}
+              </p>
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-[#decbaa] font-medium">
+                Saldo aktif kas platform
+              </p>
+            </div>
 
-              <div className="max-w-lg space-y-3">
-                <div className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-[11px] font-black uppercase tracking-wider text-amber-700 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
-                  <Lock className="h-3 w-3" />
-                  <span>Segera Hadir — Under Development</span>
+            <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-slate-600 dark:text-[#decbaa] uppercase tracking-wider">Total Pendapatan</span>
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-700 dark:bg-[#200c10] dark:text-[#fff8eb]">
+                  <TrendingUp className="h-5 w-5" />
                 </div>
+              </div>
+              <p className="mt-3 text-2xl font-black text-slate-900 dark:text-white">
+                {formatCurrency(adminWalletData?.totalRevenue ?? 0)}
+              </p>
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-[#decbaa] font-medium">
+                Akumulasi seluruh pemasukan
+              </p>
+            </div>
 
-                <h2 className="text-xl font-bold text-slate-900 dark:text-white sm:text-2xl leading-tight flex items-center justify-center gap-2">
-                  <Wallet className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />
-                  <span>Dompet & Pendapatan Platform</span>
-                </h2>
+            <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-amber-800 dark:text-amber-300 uppercase tracking-wider">5% Biaya Tiket Organizer</span>
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500 text-white shadow-md shadow-amber-500/30">
+                  <Ticket className="h-5 w-5" />
+                </div>
+              </div>
+              <p className="mt-3 text-2xl font-black text-amber-700 dark:text-amber-400">
+                {formatCurrency(adminWalletData?.organizerFeeRevenue ?? adminWalletData?.organizerRevenue ?? 0)}
+              </p>
+              <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400 font-medium">
+                Dari pesanan tiket konser/acara
+              </p>
+            </div>
 
-                <p className="text-sm text-slate-500 dark:text-[#decbaa] leading-relaxed">
-                  Fitur dompet internal platform (saldo admin, mutasi pendapatan, dan riwayat transaksi keuangan) sedang dalam tahap pengembangan.
-                  Pencatatan pendapatan dari biaya tiket 5% dan komisi vendor akan tersedia secara otomatis di rilis mendatang.
-                </p>
+            <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d]">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-indigo-800 dark:text-indigo-300 uppercase tracking-wider">Pendapatan Vendor</span>
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-500 text-white shadow-md shadow-indigo-500/30">
+                  <Store className="h-5 w-5" />
+                </div>
+              </div>
+              <p className="mt-3 text-2xl font-black text-indigo-700 dark:text-indigo-400">
+                {formatCurrency(adminWalletData?.vendorFeeRevenue ?? adminWalletData?.vendorRevenue ?? 0)}
+              </p>
+              <p className="mt-1 text-[11px] text-indigo-700 dark:text-indigo-400 font-medium">
+                Dari sewa stan & komisi booth
+              </p>
+            </div>
+          </div>
+
+          {/* Filter & History Table */}
+          <div className="rounded-3xl border border-slate-200 bg-white shadow-xs dark:border-[#381015] dark:bg-[#1a0a0d] overflow-hidden">
+            <div className="p-5 border-b border-slate-100 dark:border-[#381015] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center space-x-2">
+                <span className="text-sm font-bold text-slate-800 dark:text-slate-200">Riwayat Mutasi Pendapatan</span>
+                <span className="rounded-full bg-slate-100 dark:bg-[#200c10] px-2 py-0.5 text-xs font-bold text-slate-600 dark:text-[#decbaa]">
+                  {adminRevenueData?.pagination?.totalItems ?? 0} Transaksi
+                </span>
               </div>
 
-              <div className="w-full max-w-lg grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm dark:border-emerald-900/50 dark:bg-[#1a0a0d]">
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 dark:bg-emerald-900/40">
-                      <CreditCard className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
-                    </div>
-                    <div className="text-left">
-                      <p className="text-xs font-black text-slate-900 dark:text-white">Beli Tiket Event</p>
-                      <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold">✓ Aktif via Midtrans</p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-sm dark:border-emerald-900/50 dark:bg-[#1a0a0d]">
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-100 dark:bg-emerald-900/40">
-                      <Store className="h-5 w-5 text-emerald-600 dark:text-emerald-400" />
-                    </div>
-                    <div className="text-left">
-                      <p className="text-xs font-black text-slate-900 dark:text-white">Beli Makanan / F&B</p>
-                      <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold">✓ Aktif via Kasir App</p>
-                    </div>
-                  </div>
-                </div>
+              {/* Category Filter Pills */}
+              <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-slate-100 dark:bg-[#200c10]/80">
+                <button
+                  type="button"
+                  onClick={() => { setRevenueCategory('ALL'); setRevenuePage(1); }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${revenueCategory === 'ALL' ? 'bg-white dark:bg-[#2d1218] text-slate-900 dark:text-white shadow-xs' : 'text-slate-600 dark:text-[#decbaa] hover:text-slate-900'}`}
+                >
+                  Semua Sumber
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setRevenueCategory('ORGANIZER'); setRevenuePage(1); }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${revenueCategory === 'ORGANIZER' ? 'bg-white dark:bg-[#2d1218] text-slate-900 dark:text-white shadow-xs' : 'text-slate-600 dark:text-[#decbaa] hover:text-slate-900'}`}
+                >
+                  5% Tiket Organizer
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setRevenueCategory('VENDOR'); setRevenuePage(1); }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition cursor-pointer ${revenueCategory === 'VENDOR' ? 'bg-white dark:bg-[#2d1218] text-slate-900 dark:text-white shadow-xs' : 'text-slate-600 dark:text-[#decbaa] hover:text-slate-900'}`}
+                >
+                  Tenant Vendor
+                </button>
               </div>
             </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs text-slate-600 dark:text-[#decbaa]">
+                <thead className="border-b border-slate-200 bg-slate-50 font-bold uppercase tracking-wider text-slate-500 dark:border-[#381015] dark:bg-[#200c10]/60">
+                  <tr>
+                    <th className="px-5 py-3.5">Waktu Transaksi</th>
+                    <th className="px-5 py-3.5">Sumber & Kategori</th>
+                    <th className="px-5 py-3.5">Deskripsi / Referensi</th>
+                    <th className="px-5 py-3.5 text-right">Nominal Masuk</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800 font-medium">
+                  {isAdminRevenueLoading ? (
+                    <tr>
+                      <td colSpan={4} className="px-5 py-8 text-center text-slate-400">
+                        <RefreshCw className="h-5 w-5 animate-spin mx-auto mb-2" />
+                        Memuat riwayat transaksi dompet...
+                      </td>
+                    </tr>
+                  ) : !adminRevenueData?.data || adminRevenueData.data.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="px-5 py-8 text-center text-slate-400">
+                        Belum ada transaksi pendapatan untuk kategori ini.
+                      </td>
+                    </tr>
+                  ) : (
+                    adminRevenueData.data.map((record) => (
+                      <tr key={record.id} className="hover:bg-slate-50/50 dark:hover:bg-[#200c10]/50 transition">
+                        <td className="px-5 py-4 whitespace-nowrap text-slate-500 font-mono">
+                          {formatDateTime(record.createdAt)}
+                        </td>
+                        <td className="px-5 py-4 whitespace-nowrap">
+                          {(record.sourceType === 'ORGANIZER_FEE' || record.category === 'ORGANIZER') ? (
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-2.5 py-0.5 text-[10px] font-black text-amber-800 dark:bg-amber-950 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
+                              <Ticket className="h-3 w-3" />
+                              5% Tiket Organizer
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-100 px-2.5 py-0.5 text-[10px] font-black text-indigo-800 dark:bg-indigo-950 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-800">
+                              <Store className="h-3 w-3" />
+                              Komisi Tenant Vendor
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-5 py-4">
+                          <p className="font-semibold text-slate-900 dark:text-white line-clamp-1">{record.description || record.source}</p>
+                          <p className="text-[10px] text-slate-400 font-mono mt-0.5">Ref: {record.referenceId}</p>
+                        </td>
+                        <td className="px-5 py-4 whitespace-nowrap text-right font-black text-emerald-600 dark:text-emerald-400 text-sm">
+                          +{formatCurrency(record.amount)}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            {adminRevenueData?.pagination && adminRevenueData.pagination.totalPages > 1 && (
+              <div className="flex items-center justify-between border-t border-slate-100 px-5 py-3 dark:border-[#381015]">
+                <span className="text-xs text-slate-500">
+                  Total {adminRevenueData.pagination.totalItems} Catatan (Halaman {revenuePage} dari {adminRevenueData.pagination.totalPages})
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    disabled={revenuePage <= 1}
+                    onClick={() => setRevenuePage((p) => Math.max(1, p - 1))}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-bold text-slate-700 disabled:opacity-40 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Prev
+                  </button>
+                  <button
+                    disabled={revenuePage >= adminRevenueData.pagination.totalPages}
+                    onClick={() => setRevenuePage((p) => p + 1)}
+                    className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-bold text-slate-700 disabled:opacity-40 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

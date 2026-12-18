@@ -2,8 +2,8 @@
 
 import React from 'react';
 import { 
-  Cpu, ShieldCheck, Database, Zap, 
-  Lock, RefreshCw, Server, CheckCircle2 
+  Cpu, ShieldCheck, Database, 
+  Lock, Server, CheckCircle2 
 } from 'lucide-react';
 
 export default function TechTrustSection() {

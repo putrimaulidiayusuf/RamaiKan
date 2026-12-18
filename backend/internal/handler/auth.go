@@ -113,10 +113,14 @@ func (h *AuthHandler) Login(c *gin.Context) {
 	resp, err := srvLogin(h, req)
 	if err != nil {
 		if errors.Is(err, service.ErrInvalidCredentials) {
-			h.respondError(c, http.StatusUnauthorized, "UNAUTHORIZED", "Invalid email or password.")
+			h.respondError(c, http.StatusUnauthorized, "UNAUTHORIZED", "Email atau password salah.")
 			return
 		}
-		h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
+		if errors.Is(err, service.ErrSubscriptionExpired) {
+			h.respondError(c, http.StatusForbidden, "SUBSCRIPTION_EXPIRED", "Masa aktif paket langganan Anda telah berakhir atau akun nonaktif. Hubungi Admin RamaiKan.")
+			return
+		}
+		h.respondError(c, http.StatusUnauthorized, "LOGIN_FAILED", err.Error())
 		return
 	}
 

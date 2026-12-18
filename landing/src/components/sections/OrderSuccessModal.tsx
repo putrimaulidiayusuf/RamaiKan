@@ -2,7 +2,7 @@
 
 import React from 'react';
 import { OrderRequestPayload, generateWhatsAppOrderUrl } from '@/config/contactConfig';
-import { CheckCircle2, MessageCircle, ArrowRight, ShieldCheck, Sparkles, X } from 'lucide-react';
+import { CheckCircle2, MessageCircle, Sparkles, X } from 'lucide-react';
 
 interface OrderSuccessModalProps {
   isOpen: boolean;

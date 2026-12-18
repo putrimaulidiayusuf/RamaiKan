@@ -301,8 +301,28 @@ func (h *CashierHandler) GetPosOrder(c *gin.Context) {
 	})
 }
 
+// POST /api/v1/cashier/pos/orders/:id/sync
+// POST /api/v1/pos/pay/:orderId/sync
+func (h *CashierHandler) SyncPosPayment(c *gin.Context) {
+	orderID := c.Param("id")
+	if orderID == "" {
+		orderID = c.Param("orderId")
+	}
+
+	order, err := h.cashierSvc.SyncPosPaymentStatus(orderID)
+	if err != nil {
+		h.respondError(c, http.StatusBadRequest, "SYNC_FAILED", err.Error())
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    order,
+	})
+}
+
 // POST /api/v1/pos/pay/:orderId/confirm
-// Visitor payment confirmation placeholder (Non-Midtrans)
+// Visitor payment confirmation (Cash / EDC / Transfer / Demo fallback)
 func (h *CashierHandler) ConfirmVisitorPayment(c *gin.Context) {
 	orderID := c.Param("orderId")
 

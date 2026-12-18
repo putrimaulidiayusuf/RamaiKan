@@ -6,10 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +23,8 @@ import (
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
+
+var serverStartedAt = time.Now()
 
 // AdminHandler handles SUPER_ADMIN platform management endpoints.
 type AdminHandler struct {
@@ -1380,37 +1384,101 @@ func (h *AdminHandler) SystemHealth(c *gin.Context) {
 	var tenantCount int64
 	var userCount int64
 	var eventCount int64
+	var venueCount int64
+	var ticketCount int64
+	var orderCount int64
+	var posOrderCount int64
+	var pendingPayoutCount int64
 
 	h.db.Model(&model.Tenant{}).Count(&tenantCount)
 	h.db.Model(&model.User{}).Where("deleted_at IS NULL").Count(&userCount)
 	h.db.Model(&model.Event{}).Where("deleted_at IS NULL").Count(&eventCount)
+	h.db.Model(&model.Venue{}).Count(&venueCount)
+	h.db.Model(&model.Ticket{}).Count(&ticketCount)
+	h.db.Model(&model.Order{}).Count(&orderCount)
+	h.db.Model(&model.PosOrder{}).Count(&posOrderCount)
+	h.db.Model(&model.EventPayout{}).Where("status = ?", model.PayoutStatusPending).Count(&pendingPayoutCount)
 
-	// Probe DB connectivity
+	// Probe DB connectivity & latency
 	sqlDB, err := h.db.DB()
 	dbStatus := "HEALTHY"
-	if err != nil || sqlDB.Ping() != nil {
+	var dbLatencyMs int64
+	var dbOpenConns, dbInUseConns, dbIdleConns, dbMaxOpenConns int
+	if err != nil {
 		dbStatus = "DEGRADED"
+	} else {
+		pingStart := time.Now()
+		if pingErr := sqlDB.Ping(); pingErr != nil {
+			dbStatus = "DEGRADED"
+		}
+		dbLatencyMs = time.Since(pingStart).Milliseconds()
+		stats := sqlDB.Stats()
+		dbOpenConns = stats.OpenConnections
+		dbInUseConns = stats.InUse
+		dbIdleConns = stats.Idle
+		dbMaxOpenConns = stats.MaxOpenConnections
 	}
 
-	// Check uploads storage
+	// Check uploads storage & measure disk usage
 	storageStatus := "HEALTHY"
 	if _, err := os.Stat("./uploads"); err != nil {
 		if err := os.MkdirAll("./uploads/contracts", 0755); err != nil {
 			storageStatus = "DEGRADED"
 		}
 	}
+	var uploadsFiles int64
+	var uploadsBytes int64
+	if storageStatus == "HEALTHY" {
+		_ = filepath.WalkDir("./uploads", func(path string, d fs.DirEntry, walkErr error) error {
+			if walkErr != nil || d == nil || d.IsDir() {
+				return nil
+			}
+			uploadsFiles++
+			if info, infoErr := d.Info(); infoErr == nil {
+				uploadsBytes += info.Size()
+			}
+			return nil
+		})
+	}
+
+	overallStatus := "HEALTHY"
+	if dbStatus != "HEALTHY" || storageStatus != "HEALTHY" {
+		overallStatus = "DEGRADED"
+	}
+
+	var memStats runtime.MemStats
+	runtime.ReadMemStats(&memStats)
+	memoryAllocMB := math.Round((float64(memStats.Alloc)/1024/1024)*10) / 10
+	uptimeDuration := time.Since(serverStartedAt).Round(time.Second).String()
 
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data": gin.H{
-			"status":   "HEALTHY",
-			"api":      "HEALTHY",
-			"database": dbStatus,
-			"storage":  storageStatus,
-			"tenants":  tenantCount,
-			"users":    userCount,
-			"events":   eventCount,
-			"uptime":   "Operational",
+			"status":         overallStatus,
+			"api":            "HEALTHY",
+			"database":       dbStatus,
+			"storage":        storageStatus,
+			"tenants":        tenantCount,
+			"users":          userCount,
+			"events":         eventCount,
+			"venues":         venueCount,
+			"tickets":        ticketCount,
+			"orders":         orderCount,
+			"posOrders":      posOrderCount,
+			"payoutsPending": pendingPayoutCount,
+			"dbLatencyMs":    dbLatencyMs,
+			"dbOpenConns":    dbOpenConns,
+			"dbInUseConns":   dbInUseConns,
+			"dbIdleConns":    dbIdleConns,
+			"dbMaxOpenConns": dbMaxOpenConns,
+			"uploadsFiles":   uploadsFiles,
+			"uploadsSizeKB":  uploadsBytes / 1024,
+			"goVersion":      runtime.Version(),
+			"goroutines":     runtime.NumGoroutine(),
+			"memoryAllocMB":  memoryAllocMB,
+			"uptime":         "Operational",
+			"uptimeDuration": uptimeDuration,
+			"checkedAt":      time.Now().Format(time.RFC3339),
 		},
 	})
 }
@@ -2250,13 +2318,20 @@ func (h *AdminHandler) UpdateUser(c *gin.Context) {
 		_ = h.db.Model(&model.Subscription{}).Where("user_id = ?", user.ID).Update("status", subStatus).Error
 	}
 
-	if req.Password != nil && len(*req.Password) >= 6 {
-		hashed, err := bcrypt.GenerateFromPassword([]byte(*req.Password), bcrypt.DefaultCost)
-		if err != nil {
-			h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal memproses kata sandi.")
-			return
+	if req.Password != nil {
+		trimmedPw := strings.TrimSpace(*req.Password)
+		if trimmedPw != "" {
+			if len(trimmedPw) < 6 {
+				h.respondError(c, http.StatusBadRequest, "INVALID_PASSWORD", "Kata sandi baru minimal 6 karakter.")
+				return
+			}
+			hashed, err := bcrypt.GenerateFromPassword([]byte(trimmedPw), bcrypt.DefaultCost)
+			if err != nil {
+				h.respondError(c, http.StatusInternalServerError, "INTERNAL_ERROR", "Gagal memproses kata sandi.")
+				return
+			}
+			user.Password = string(hashed)
 		}
-		user.Password = string(hashed)
 	}
 
 	user.UpdatedAt = time.Now()
@@ -2895,8 +2970,10 @@ type AdminRevenueItem struct {
 	AccountID     string    `json:"accountId"`
 	AccountName   string    `json:"accountName"`
 	AccountEmail  string    `json:"accountEmail"`
-	Category      string    `json:"category"` // "ORGANIZER" or "VENDOR"
-	Source        string    `json:"source"`   // e.g. "Fee 5% Tiket: Konser Coldplay" or "Fee Vendor: Booth Kopi Kenangan"
+	Category      string    `json:"category"`   // "ORGANIZER" or "VENDOR"
+	SourceType    string    `json:"sourceType"` // "ORGANIZER_FEE" or "VENDOR_FEE"
+	Source        string    `json:"source"`     // e.g. "Fee 5% Tiket: Konser Coldplay" or "Fee Vendor: Booth Kopi Kenangan"
+	Description   string    `json:"description"`
 	Amount        float64   `json:"amount"`
 	FeePercent    float64   `json:"feePercent"`
 	GrossAmount   float64   `json:"grossAmount"`
@@ -2957,12 +3034,15 @@ func (h *AdminHandler) GetAdminWallet(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"success": true,
 		"data": gin.H{
-			"walletId":         wallet.ID,
-			"balance":          wallet.Balance,
-			"totalRevenue":     totalRevenue,
-			"organizerRevenue": organizerRevenue,
-			"vendorRevenue":    vendorRevenue,
-			"updatedAt":        wallet.UpdatedAt,
+			"walletId":            wallet.ID,
+			"adminUserId":         adminUser.ID,
+			"balance":             wallet.Balance,
+			"totalRevenue":        totalRevenue,
+			"organizerRevenue":    organizerRevenue,
+			"organizerFeeRevenue": organizerRevenue,
+			"vendorRevenue":       vendorRevenue,
+			"vendorFeeRevenue":    vendorRevenue,
+			"updatedAt":           wallet.UpdatedAt,
 		},
 	})
 }
@@ -3079,6 +3159,11 @@ func (h *AdminHandler) ListAdminRevenue(c *gin.Context) {
 			}
 		}
 
+		sourceTypeVal := "ORGANIZER_FEE"
+		if cat == "VENDOR" {
+			sourceTypeVal = "VENDOR_FEE"
+		}
+
 		items = append(items, AdminRevenueItem{
 			ID:            tx.ID,
 			TransactionID: tx.ID,
@@ -3086,7 +3171,9 @@ func (h *AdminHandler) ListAdminRevenue(c *gin.Context) {
 			AccountName:   accName,
 			AccountEmail:  accEmail,
 			Category:      cat,
+			SourceType:    sourceTypeVal,
 			Source:        sourceText,
+			Description:   sourceText,
 			Amount:        tx.Amount,
 			FeePercent:    5.0,
 			GrossAmount:   gross,

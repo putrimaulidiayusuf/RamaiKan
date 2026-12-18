@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Bot, X, Send, Sparkles, HelpCircle,
-  RefreshCw, ChevronDown, Check, ExternalLink,
+  ChevronDown, ExternalLink, RotateCcw,
 } from 'lucide-react';
 
 interface MessageItem {
@@ -14,16 +14,276 @@ interface MessageItem {
   isAiPowered?: boolean;
 }
 
+const DEFAULT_GREETING =
+  'Halo! Selamat datang di RamaiKan. Saya Asisten AI RamaiKan. Ada yang bisa saya bantu seputar fitur platform, tiket, kemitraan event, atau layanan kami?';
+
+function createChatMessage(
+  prefix: 'user' | 'bot',
+  role: 'user' | 'model',
+  content: string,
+  isAiPowered?: boolean
+): MessageItem {
+  const now = new Date();
+  return {
+    id: `${prefix}-${now.getTime()}`,
+    role,
+    content,
+    timestamp: now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+    ...(isAiPowered !== undefined ? { isAiPowered } : {}),
+  };
+}
+
 export const LandingChatbot: React.FC = () => {
   const [isOpen, setIsOpen] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
-  const [messages, setMessages] = useState<MessageItem[]>([]);
+  const [messages, setMessages] = useState<MessageItem[]>([
+    {
+      id: 'welcome-1',
+      role: 'model',
+      content: DEFAULT_GREETING,
+      timestamp: 'Sekarang',
+    },
+  ]);
   const [inputValue, setInputValue] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [whatsAppNumber, setWhatsAppNumber] = useState<string>('');
+  const [whatsAppNumber, setWhatsAppNumber] = useState<string>(
+    () => process.env.NEXT_PUBLIC_WHATSAPP_CS_NUMBER || ''
+  );
+
+  // Draggable FAB state
+  const [position, setPosition] = useState<{ x: number; y: number } | null>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('ramaikan_chatbot_fab_pos');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (typeof parsed.x === 'number' && typeof parsed.y === 'number') {
+            return parsed;
+          }
+        }
+      } catch {}
+    }
+    return null;
+  });
+  const [isDragging, setIsDragging] = useState(false);
+  const fabRef = useRef<HTMLDivElement>(null);
+  const dragStartRef = useRef<{ startX: number; startY: number; initialLeft: number; initialTop: number } | null>(null);
+  const hasDraggedRef = useRef(false);
+  const currentPosRef = useRef<{ x: number; y: number } | null>(position);
+
+  // Chat window dragging state
+  const chatWindowRef = useRef<HTMLDivElement>(null);
+  const headerDragStartRef = useRef<{ startX: number; startY: number; initialLeft: number; initialTop: number } | null>(null);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  // Keep currentPosRef in sync
+  useEffect(() => {
+    currentPosRef.current = position;
+  }, [position]);
+
+  // Keep FAB inside viewport when window is resized
+  useEffect(() => {
+    const handleResize = () => {
+      setPosition((prev) => {
+        if (!prev) return null;
+        const width = fabRef.current?.offsetWidth || 60;
+        const height = fabRef.current?.offsetHeight || 60;
+        const padding = 12;
+        const maxX = window.innerWidth - width - padding;
+        const maxY = window.innerHeight - height - padding;
+        const clampedX = Math.max(padding, Math.min(prev.x, maxX));
+        const clampedY = Math.max(padding, Math.min(prev.y, maxY));
+        if (clampedX !== prev.x || clampedY !== prev.y) {
+          const updated = { x: clampedX, y: clampedY };
+          try {
+            localStorage.setItem('ramaikan_chatbot_fab_pos', JSON.stringify(updated));
+          } catch {}
+          return updated;
+        }
+        return prev;
+      });
+    };
+
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if (!fabRef.current) return;
+
+    const rect = fabRef.current.getBoundingClientRect();
+    dragStartRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      initialLeft: rect.left,
+      initialTop: rect.top,
+    };
+    hasDraggedRef.current = false;
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!dragStartRef.current || !fabRef.current) return;
+    const dx = e.clientX - dragStartRef.current.startX;
+    const dy = e.clientY - dragStartRef.current.startY;
+
+    if (!hasDraggedRef.current && Math.hypot(dx, dy) > 5) {
+      hasDraggedRef.current = true;
+      setIsDragging(true);
+      try {
+        e.currentTarget.setPointerCapture(e.pointerId);
+      } catch {}
+    }
+
+    if (hasDraggedRef.current) {
+      const width = fabRef.current.offsetWidth || 56;
+      const height = fabRef.current.offsetHeight || 56;
+      const padding = 8;
+      const rawX = dragStartRef.current.initialLeft + dx;
+      const rawY = dragStartRef.current.initialTop + dy;
+      const maxX = window.innerWidth - width - padding;
+      const maxY = window.innerHeight - height - padding;
+      const clampedX = Math.max(padding, Math.min(rawX, maxX));
+      const clampedY = Math.max(padding, Math.min(rawY, maxY));
+
+      const newPos = { x: clampedX, y: clampedY };
+      currentPosRef.current = newPos;
+      setPosition(newPos);
+    }
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (hasDraggedRef.current) {
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {}
+
+      if (currentPosRef.current) {
+        try {
+          localStorage.setItem('ramaikan_chatbot_fab_pos', JSON.stringify(currentPosRef.current));
+        } catch {}
+      }
+    }
+
+    setTimeout(() => {
+      hasDraggedRef.current = false;
+      setIsDragging(false);
+    }, 60);
+
+    dragStartRef.current = null;
+  };
+
+  // Header drag handlers for Chat Window
+  const handleHeaderPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    if ((e.target as HTMLElement).closest('button')) return;
+    if (!chatWindowRef.current) return;
+
+    const rect = chatWindowRef.current.getBoundingClientRect();
+    headerDragStartRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      initialLeft: rect.left,
+      initialTop: rect.top,
+    };
+  };
+
+  const handleHeaderPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!headerDragStartRef.current || !chatWindowRef.current) return;
+    const dx = e.clientX - headerDragStartRef.current.startX;
+    const dy = e.clientY - headerDragStartRef.current.startY;
+
+    if (Math.hypot(dx, dy) > 5) {
+      try {
+        if (!e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }
+      } catch {}
+
+      const width = chatWindowRef.current.offsetWidth || 380;
+      const height = chatWindowRef.current.offsetHeight || 500;
+      const padding = 8;
+      const rawX = headerDragStartRef.current.initialLeft + dx;
+      const rawY = headerDragStartRef.current.initialTop + dy;
+      const maxX = window.innerWidth - width - padding;
+      const maxY = window.innerHeight - height - padding;
+      const clampedX = Math.max(padding, Math.min(rawX, maxX));
+      const clampedY = Math.max(padding, Math.min(rawY, maxY));
+
+      const newPos = { x: clampedX, y: clampedY };
+      currentPosRef.current = newPos;
+      setPosition(newPos);
+    }
+  };
+
+  const handleHeaderPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (headerDragStartRef.current) {
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {}
+    }
+
+    if (currentPosRef.current) {
+      try {
+        localStorage.setItem('ramaikan_chatbot_fab_pos', JSON.stringify(currentPosRef.current));
+      } catch {}
+    }
+
+    headerDragStartRef.current = null;
+  };
+
+  const handleResetPosition = () => {
+    setPosition(null);
+    currentPosRef.current = null;
+    try {
+      localStorage.removeItem('ramaikan_chatbot_fab_pos');
+    } catch {}
+  };
+
+  // Calculate dynamic style for chat window to follow bubble position
+  const getChatWindowStyle = (): React.CSSProperties | undefined => {
+    if (!position) return undefined;
+
+    const isMobile = typeof window !== 'undefined' && window.innerWidth < 640;
+    const chatWidth = isMinimized ? (isMobile ? 280 : 320) : (isMobile ? Math.min(window.innerWidth - 16, 400) : 400);
+    const chatHeight = isMinimized ? 56 : (isMobile ? Math.min(window.innerHeight - 80, 520) : Math.min(window.innerHeight - 40, 580));
+
+    const screenW = typeof window !== 'undefined' ? window.innerWidth : 1024;
+    const screenH = typeof window !== 'undefined' ? window.innerHeight : 768;
+
+    let left: number;
+    let top: number;
+
+    if (position.x + chatWidth <= screenW - 12) {
+      left = position.x;
+    } else {
+      left = Math.max(12, position.x + 56 - chatWidth);
+    }
+    left = Math.max(12, Math.min(left, screenW - chatWidth - 12));
+
+    if (position.y + chatHeight <= screenH - 12) {
+      top = position.y;
+    } else {
+      top = Math.max(12, position.y + 56 - chatHeight);
+    }
+    top = Math.max(12, Math.min(top, screenH - chatHeight - 12));
+
+    return {
+      left: `${left}px`,
+      top: `${top}px`,
+      bottom: 'auto',
+      right: 'auto',
+      width: `${chatWidth}px`,
+      height: isMinimized ? 'auto' : `${chatHeight}px`,
+      maxHeight: '85vh',
+    };
+  };
 
   const suggestedQuestions = [
     'Apa itu platform RamaiKan?',
@@ -33,15 +293,8 @@ export const LandingChatbot: React.FC = () => {
     'Bagaimana cara menghubungi CS WhatsApp?',
   ];
 
-  const defaultGreeting =
-    'Halo! Selamat datang di RamaiKan. Saya Asisten AI RamaiKan. Ada yang bisa saya bantu seputar fitur platform, tiket, kemitraan event, atau layanan kami?';
-
-  // Load initial greeting and config
+  // Fetch WhatsApp CS config from backend API
   useEffect(() => {
-    const envWA = process.env.NEXT_PUBLIC_WHATSAPP_CS_NUMBER || '';
-    setWhatsAppNumber(envWA);
-
-    // Try fetching config from backend API
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api/v1';
     fetch(`${apiUrl}/chatbot/config`)
       .then((r) => r.json())
@@ -51,15 +304,6 @@ export const LandingChatbot: React.FC = () => {
         }
       })
       .catch(() => {});
-
-    setMessages([
-      {
-        id: 'welcome-1',
-        role: 'model',
-        content: defaultGreeting,
-        timestamp: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
-      },
-    ]);
   }, []);
 
   // Auto scroll
@@ -73,13 +317,7 @@ export const LandingChatbot: React.FC = () => {
     const text = (textToSend || inputValue).trim();
     if (!text || isLoading) return;
 
-    const userTimestamp = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-    const userMsg: MessageItem = {
-      id: `user-${Date.now()}`,
-      role: 'user',
-      content: text,
-      timestamp: userTimestamp,
-    };
+    const userMsg = createChatMessage('user', 'user', text);
 
     setMessages((prev) => [...prev, userMsg]);
     setInputValue('');
@@ -106,24 +344,17 @@ export const LandingChatbot: React.FC = () => {
         setWhatsAppNumber(data.data.whatsAppNumber);
       }
 
-      const botMsg: MessageItem = {
-        id: `bot-${Date.now()}`,
-        role: 'model',
-        content: botReply,
-        timestamp: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
-        isAiPowered: isAi,
-      };
+      const botMsg = createChatMessage('bot', 'model', botReply, isAi);
 
       setMessages((prev) => [...prev, botMsg]);
     } catch {
       // Local fallback for offline/network error
-      const botMsg: MessageItem = {
-        id: `bot-${Date.now()}`,
-        role: 'model',
-        content: `Terima kasih atas pertanyaannya! RamaiKan adalah ekosistem all-in-one pengelolaan event: Tiket Digital Resmi Midtrans, Denah Kursi Interaktif, Scanner Pintu Masuk, dan Kasir POS Tenant F&B.\n\nUntuk respon langsung dari tim bantuan kami, silakan klik tombol **'Chat CS WhatsApp'** di atas.`,
-        timestamp: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
-        isAiPowered: false,
-      };
+      const botMsg = createChatMessage(
+        'bot',
+        'model',
+        `Terima kasih atas pertanyaannya! RamaiKan adalah ekosistem all-in-one pengelolaan event: Tiket Digital Resmi Midtrans, Denah Kursi Interaktif, Scanner Pintu Masuk, dan Kasir POS Tenant F&B.\n\nUntuk respon langsung dari tim bantuan kami, silakan klik tombol **'Chat CS WhatsApp'** di atas.`,
+        false
+      );
       setMessages((prev) => [...prev, botMsg]);
     } finally {
       setIsLoading(false);
@@ -180,25 +411,61 @@ export const LandingChatbot: React.FC = () => {
 
   return (
     <>
-      {/* Floating Action Button */}
+      {/* Floating Action Button - Draggable */}
       {!isOpen && (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2 group">
-          <div className="hidden sm:flex items-center gap-1.5 rounded-full bg-stone-900 dark:bg-[#200c10] px-3.5 py-1.5 text-xs font-bold text-white shadow-xl border border-amber-500/30">
+        <div
+          ref={fabRef}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onPointerCancel={handlePointerUp}
+          style={
+            position
+              ? {
+                  left: `${position.x}px`,
+                  top: `${position.y}px`,
+                  bottom: 'auto',
+                  right: 'auto',
+                }
+              : undefined
+          }
+          className={`fixed z-50 flex items-center gap-2 group select-none touch-none ${
+            !position ? 'bottom-6 right-6' : ''
+          } ${isDragging ? 'cursor-grabbing scale-105 opacity-95' : 'cursor-pointer'} transition-transform duration-75`}
+        >
+          <button
+            type="button"
+            onClick={(e) => {
+              if (hasDraggedRef.current) {
+                e.preventDefault();
+                e.stopPropagation();
+                return;
+              }
+              setIsOpen(true);
+              setIsMinimized(false);
+            }}
+            className="hidden sm:flex items-center gap-1.5 rounded-full bg-stone-900 dark:bg-[#200c10] px-3.5 py-1.5 text-xs font-bold text-white shadow-xl border border-amber-500/30 cursor-pointer hover:scale-105 transition"
+          >
             <Sparkles className="h-3 w-3 text-amber-400 animate-spin" style={{ animationDuration: '4s' }} />
             <span>Tanya AI & CS</span>
-          </div>
+          </button>
 
           <button
             type="button"
-            onClick={() => {
+            onClick={(e) => {
+              if (hasDraggedRef.current) {
+                e.preventDefault();
+                e.stopPropagation();
+                return;
+              }
               setIsOpen(true);
               setIsMinimized(false);
             }}
             aria-label="Buka Chatbot RamaiKan"
             className="relative flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-tr from-red-600 via-rose-600 to-amber-500 text-white shadow-2xl shadow-red-500/40 ring-4 ring-white/90 dark:ring-[#140709] transition-all duration-300 hover:scale-110 active:scale-95 cursor-pointer"
           >
-            <Bot className="h-7 w-7 transition-transform group-hover:rotate-12" />
-            <span className="absolute top-1 right-1 flex h-3.5 w-3.5">
+            <Bot className="h-7 w-7 transition-transform group-hover:rotate-12 pointer-events-none" />
+            <span className="absolute top-1 right-1 flex h-3.5 w-3.5 pointer-events-none">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
               <span className="relative inline-flex h-3.5 w-3.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#140709]" />
             </span>
@@ -209,14 +476,24 @@ export const LandingChatbot: React.FC = () => {
       {/* Chat Window */}
       {isOpen && (
         <div
-          className={`fixed z-50 transition-all duration-300 ${
-            isMinimized
-              ? 'bottom-6 right-6 w-80'
-              : 'bottom-4 right-2 left-2 sm:left-auto sm:right-6 sm:bottom-6 w-auto sm:w-[400px] h-[520px] sm:h-[580px] max-h-[85vh]'
+          ref={chatWindowRef}
+          style={getChatWindowStyle()}
+          className={`fixed z-50 transition-all duration-200 ${
+            !position
+              ? isMinimized
+                ? 'bottom-6 right-6 w-80'
+                : 'bottom-4 right-2 left-2 sm:left-auto sm:right-6 sm:bottom-6 w-auto sm:w-[400px] h-[520px] sm:h-[580px] max-h-[85vh]'
+              : ''
           } flex flex-col rounded-3xl border border-amber-200/80 bg-[#fffdfa] shadow-2xl dark:border-amber-900/40 dark:bg-[#18090c] overflow-hidden backdrop-blur-xl`}
         >
-          {/* Header */}
-          <div className="flex items-center justify-between bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 px-4 py-3.5 text-white shrink-0 shadow-md">
+          {/* Header - Draggable */}
+          <div
+            onPointerDown={handleHeaderPointerDown}
+            onPointerMove={handleHeaderPointerMove}
+            onPointerUp={handleHeaderPointerUp}
+            onPointerCancel={handleHeaderPointerUp}
+            className="flex items-center justify-between bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 px-4 py-3.5 text-white shrink-0 shadow-md cursor-grab active:cursor-grabbing select-none touch-none"
+          >
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="flex h-9 w-9 items-center justify-center rounded-2xl bg-white/20 backdrop-blur-md shrink-0">
                 <Bot className="h-5 w-5 text-white" />
@@ -240,6 +517,18 @@ export const LandingChatbot: React.FC = () => {
               >
                 <span>💬 CS WA</span>
               </button>
+
+              {/* Reset Bubble Position (if moved) */}
+              {position && (
+                <button
+                  type="button"
+                  onClick={handleResetPosition}
+                  title="Kembalikan posisi bubble ke sudut kanan bawah"
+                  className="flex h-8 w-8 items-center justify-center rounded-xl bg-white/15 text-white/90 hover:bg-white/25 active:scale-95 transition cursor-pointer"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setIsMinimized(!isMinimized)}

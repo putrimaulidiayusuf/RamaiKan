@@ -1544,7 +1544,7 @@ export const OrganizerDashboardPage = () => {
       count: totalVendorsCount,
       isPendingAlert: pendingVendorApplicationsCount > 0,
     },
-    { id: 'payouts', label: '🔒 Pencairan Dana', icon: DollarSign },
+    { id: 'payouts', label: 'Pencairan Dana', icon: DollarSign, count: payoutsData?.pagination?.totalItems ?? (payoutsData?.data || []).length },
   ];
 
   return (
@@ -1691,18 +1691,18 @@ export const OrganizerDashboardPage = () => {
           <div className="relative group">
             <button
               type="button"
-              onClick={() => setActiveTab('payouts')}
-              title="🔒 Pencairan Dana (Segera Hadir)"
+              onClick={() => setShowPayoutModal(true)}
+              title="Tarik Saldo (Payout)"
               className={`flex w-full items-center ${
                 isSidebarExpanded ? 'justify-center space-x-2 px-3.5 py-2' : 'justify-center p-2'
-              } rounded-xl border border-amber-300 bg-amber-50 text-xs font-black text-amber-800 transition hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300 active:scale-95 cursor-pointer`}
+              } rounded-xl border border-emerald-300 bg-emerald-50 text-xs font-black text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 active:scale-95 cursor-pointer`}
             >
               <DollarSign className="h-4 w-4 shrink-0" />
-              {isSidebarExpanded && <span>🔒 Pencairan Dana</span>}
+              {isSidebarExpanded && <span>Tarik Saldo</span>}
             </button>
             {!isSidebarExpanded && (
-              <div className="pointer-events-none absolute left-full ml-3.5 top-1/2 -translate-y-1/2 z-50 whitespace-nowrap rounded-xl bg-[#2c1710] px-3 py-1.5 text-xs font-black text-white shadow-2xl opacity-0 invisible transition-all duration-200 group-hover:opacity-100 group-hover:visible dark:bg-[#fff8eb] dark:text-[#2c1710] border border-amber-500/30">
-                🔒 Pencairan Dana (Segera Hadir)
+              <div className="pointer-events-none absolute left-full ml-3.5 top-1/2 -translate-y-1/2 z-50 whitespace-nowrap rounded-xl bg-[#2c1710] px-3 py-1.5 text-xs font-black text-white shadow-2xl opacity-0 invisible transition-all duration-200 group-hover:opacity-100 group-hover:visible dark:bg-[#fff8eb] dark:text-[#2c1710] border border-emerald-500/30">
+                Tarik Saldo (Payout)
               </div>
             )}
           </div>
@@ -1821,13 +1821,13 @@ export const OrganizerDashboardPage = () => {
           <button
             type="button"
             onClick={() => {
-              setActiveTab('payouts');
+              setShowPayoutModal(true);
               setIsSidebarExpanded(false);
             }}
-            className="flex w-full items-center justify-center space-x-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2 text-xs font-black text-amber-800 transition hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300 active:scale-95 cursor-pointer"
+            className="flex w-full items-center justify-center space-x-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-black text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300 active:scale-95 cursor-pointer"
           >
             <DollarSign className="h-4 w-4" />
-            <span>🔒 Pencairan Dana (Segera)</span>
+            <span>Tarik Saldo (Payout)</span>
           </button>
           <Link
             to="/settings"
@@ -1954,11 +1954,11 @@ export const OrganizerDashboardPage = () => {
                   <span>Buat Event Baru</span>
                 </button>
                 <button
-                  onClick={() => setActiveTab('payouts')}
+                  onClick={() => setShowPayoutModal(true)}
                   className="flex items-center space-x-1.5 rounded-2xl bg-red-950/40 px-4 py-2.5 text-xs font-black text-amber-200 backdrop-blur-md transition hover:bg-red-950/60 cursor-pointer"
                 >
                   <DollarSign className="h-4 w-4" />
-                  <span>🔒 Pencairan Dana</span>
+                  <span>Ajukan Payout</span>
                 </button>
               </div>
             </div>

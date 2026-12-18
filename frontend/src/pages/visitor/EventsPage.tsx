@@ -63,7 +63,10 @@ export const EventsPage = () => {
 
   // Calendar Modal State
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
-  const [calendarViewDate, setCalendarViewDate] = useState(new Date(2026, 8, 1)); // Default to Sept 2026 for event context
+  const [calendarViewDate, setCalendarViewDate] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
 
   const pagination = data?.pagination;
   const rawEvents = data?.data;
@@ -111,7 +114,7 @@ export const EventsPage = () => {
         if (day !== 0 && day !== 6) return false;
       } else if (selectedDateFilter === 'MONTH') {
         const evDate = new Date(ev.startAt);
-        const now = new Date(2026, 8, 1);
+        const now = new Date();
         if (evDate.getMonth() !== now.getMonth() || evDate.getFullYear() !== now.getFullYear()) {
           return false;
         }

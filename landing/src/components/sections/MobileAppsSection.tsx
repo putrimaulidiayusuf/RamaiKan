@@ -3,9 +3,9 @@
 import React, { useState } from 'react';
 import DeviceMockup3D from '@/components/3d/DeviceMockup3D';
 import { 
-  ScanLine, Smartphone, Database, WifiOff, 
+  ScanLine, Smartphone, Database, 
   Zap, ShoppingBag, QrCode, CheckCircle2, 
-  Layers, ArrowRight, ShieldAlert 
+  ShieldAlert 
 } from 'lucide-react';
 
 export default function MobileAppsSection() {

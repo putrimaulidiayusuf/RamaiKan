@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import { DURATION_OPTIONS, DurationOption, formatRupiah } from '@/config/durationOptions';
 import { openMidtransSnap } from '@/utils/midtrans';
 import {
@@ -109,8 +109,14 @@ export default function CustomPackageBuilderModal({
     'cashless',
   ]);
 
-  // Duration State
+  // Duration State (resets when modal opens or initialDuration changes)
   const [selectedDuration, setSelectedDuration] = useState<DurationOption>(initialDuration);
+  const [prevSyncKey, setPrevSyncKey] = useState(`${isOpen}-${initialDuration.id}`);
+  const currentSyncKey = `${isOpen}-${initialDuration.id}`;
+  if (currentSyncKey !== prevSyncKey) {
+    setPrevSyncKey(currentSyncKey);
+    setSelectedDuration(initialDuration);
+  }
 
   // Form States
   const [formData, setFormData] = useState({
@@ -129,12 +135,6 @@ export default function CustomPackageBuilderModal({
     planName: string;
     durationMonths: number;
   } | null>(null);
-
-  useEffect(() => {
-    if (initialDuration) {
-      setSelectedDuration(initialDuration);
-    }
-  }, [initialDuration, isOpen]);
 
   // Live Pricing Calculation
   const priceBreakdown = useMemo(() => {
@@ -227,7 +227,7 @@ export default function CustomPackageBuilderModal({
     setIsProcessing(true);
     setErrors({});
 
-    const apiUrl = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8080/api/v1';
+    const apiUrl = process.env.NEXT_PUBLIC_API_BASE_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api/v1';
 
     try {
       const res = await fetch(`${apiUrl}/subscription/checkout`, {
@@ -256,21 +256,34 @@ export default function CustomPackageBuilderModal({
       });
 
       const data = await res.json();
-      if (!res.ok || !data?.data?.snap_token) {
+      const checkoutData = data?.data;
+      const snapToken = checkoutData?.snapToken || checkoutData?.snap_token;
+      const orderId = checkoutData?.orderId || checkoutData?.order_id;
+      const redirectUrl = checkoutData?.redirectUrl || checkoutData?.redirect_url;
+
+      if (!res.ok || !snapToken || !orderId) {
         throw new Error(data?.error?.message || data?.message || 'Gagal membuat sesi pembayaran Midtrans.');
       }
 
-      const checkoutData = data.data;
       setOrderInfo({
-        orderId: checkoutData.order_id,
-        grossAmount: checkoutData.gross_amount,
+        orderId,
+        grossAmount: checkoutData.grossAmount ?? checkoutData.gross_amount ?? priceBreakdown.finalTotal,
         planName: 'Custom Package (Build Your Own Plan)',
-        durationMonths: checkoutData.duration_months || selectedDuration.months,
+        durationMonths: checkoutData.durationMonths ?? checkoutData.duration_months ?? selectedDuration.months,
       });
 
+      const syncOrder = async () => {
+        try {
+          await fetch(`${apiUrl}/subscription/checkout/${encodeURIComponent(orderId)}/sync`, {
+            method: 'POST',
+          });
+        } catch {}
+      };
+
       // Launch Midtrans Snap Popup
-      await openMidtransSnap(checkoutData.snap_token, {
-        onSuccess: () => {
+      const snapOpened = await openMidtransSnap(snapToken, {
+        onSuccess: async () => {
+          await syncOrder();
           try {
             confetti({
               particleCount: 100,
@@ -280,7 +293,8 @@ export default function CustomPackageBuilderModal({
           } catch {}
           setIsSuccess(true);
         },
-        onPending: () => {
+        onPending: async () => {
+          await syncOrder();
           try {
             confetti({
               particleCount: 50,
@@ -295,6 +309,10 @@ export default function CustomPackageBuilderModal({
         },
         onClose: () => {},
       });
+
+      if (!snapOpened && redirectUrl) {
+        window.location.assign(redirectUrl);
+      }
     } catch (err: unknown) {
       const errorMsg = err instanceof Error ? err.message : 'Terjadi kendala koneksi ke server pembayaran.';
       setErrors({ global: errorMsg });
@@ -303,7 +321,9 @@ export default function CustomPackageBuilderModal({
     }
   };
 
-  const portalUrl = process.env.NEXT_PUBLIC_PORTAL_URL || 'http://localhost:5173/login';
+  const portalUrl =
+    process.env.NEXT_PUBLIC_PORTAL_URL ||
+    (process.env.NEXT_PUBLIC_APP_URL ? `${process.env.NEXT_PUBLIC_APP_URL}/login` : 'http://localhost:5173/login');
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 overflow-y-auto">

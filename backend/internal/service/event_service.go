@@ -437,6 +437,7 @@ func (s *eventService) GetPublicEvent(id string) (*model.Event, error) {
 }
 
 // GetEventSchedules retrieves schedules for a specific event.
+// If a published event has no schedule rows yet, a default "Sesi Utama" schedule is created so ticket holds work immediately.
 func (s *eventService) GetEventSchedules(eventID string) ([]model.EventSchedule, error) {
 	event, err := s.eventRepo.FindPublicByID(eventID)
 	if err != nil {
@@ -445,7 +446,33 @@ func (s *eventService) GetEventSchedules(eventID string) ([]model.EventSchedule,
 	if event == nil {
 		return nil, ErrEventNotFound
 	}
-	return s.eventScheduleRepo.FindAllByEventID(eventID)
+
+	schedules, err := s.eventScheduleRepo.FindAllByEventID(eventID)
+	if err != nil {
+		return nil, err
+	}
+	if len(schedules) == 0 && event.Status == model.EventStatusPublished {
+		start := event.StartAt
+		end := event.EndAt
+		if start.IsZero() {
+			start = time.Now().Add(24 * time.Hour)
+		}
+		if end.IsZero() || !end.After(start) {
+			end = start.Add(6 * time.Hour)
+		}
+		defaultSched := &model.EventSchedule{
+			ID:        uuid.New().String(),
+			EventID:   event.ID,
+			Name:      "Sesi Utama",
+			StartTime: start,
+			EndTime:   end,
+			Status:    "ACTIVE",
+		}
+		if createErr := s.eventScheduleRepo.Create(defaultSched); createErr == nil {
+			return []model.EventSchedule{*defaultSched}, nil
+		}
+	}
+	return schedules, nil
 }
 
 // GetEventCategories retrieves ticket pricing categories for an event.

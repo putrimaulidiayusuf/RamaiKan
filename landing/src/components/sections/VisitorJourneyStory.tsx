@@ -3,8 +3,8 @@
 import React, { useState } from 'react';
 import { 
   Compass, Armchair, CreditCard, QrCode, 
-  ScanLine, MapPin, Wallet, ArrowRight, 
-  CheckCircle2, Sparkles, Clock, ShieldCheck 
+  ScanLine, Wallet, ArrowRight, 
+  Sparkles, ShieldCheck 
 } from 'lucide-react';
 
 export default function VisitorJourneyStory() {

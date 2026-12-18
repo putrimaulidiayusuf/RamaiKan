@@ -8,7 +8,24 @@ export interface SystemHealth {
   tenants: number;
   users: number;
   events: number;
+  venues?: number;
+  tickets?: number;
+  orders?: number;
+  posOrders?: number;
+  payoutsPending?: number;
+  dbLatencyMs?: number;
+  dbOpenConns?: number;
+  dbInUseConns?: number;
+  dbIdleConns?: number;
+  dbMaxOpenConns?: number;
+  uploadsFiles?: number;
+  uploadsSizeKB?: number;
+  goVersion?: string;
+  goroutines?: number;
+  memoryAllocMB?: number;
   uptime: string;
+  uptimeDuration?: string;
+  checkedAt?: string;
 }
 
 export interface PlatformOverviewStats {
@@ -299,19 +316,30 @@ export interface AccessCodeUser {
 }
 
 export interface AdminWallet {
-  adminUserId: string;
+  walletId?: string;
+  adminUserId?: string;
   balance: number;
   totalRevenue: number;
+  organizerRevenue?: number;
   organizerFeeRevenue: number;
+  vendorRevenue?: number;
   vendorFeeRevenue: number;
+  updatedAt?: string;
 }
 
 export interface AdminRevenueRecord {
   id: string;
+  transactionId?: string;
+  accountName?: string;
+  accountEmail?: string;
+  category?: string;
   sourceType: string;
+  source?: string;
   amount: number;
+  grossAmount?: number;
   description: string;
   referenceId: string;
+  status?: string;
   createdAt: string;
 }
 

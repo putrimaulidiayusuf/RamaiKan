@@ -1,6 +1,5 @@
 import React from 'react';
-import Link from 'next/link';
-import { Ticket, ArrowUpRight, ShieldCheck, Heart } from 'lucide-react';
+import { Ticket, ArrowUpRight, ShieldCheck } from 'lucide-react';
 import { CONTACT_CONFIG, getWhatsAppContactUrl } from '@/config/contactConfig';
 
 export default function Footer() {

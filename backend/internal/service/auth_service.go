@@ -90,8 +90,9 @@ func NewAuthService(repo repository.UserRepository, cfg *config.Config) AuthServ
 
 // Register creates a new visitor user with hashed password and UUID ID.
 func (s *authService) Register(req *RegisterRequest) (*model.User, error) {
+	cleanEmail := strings.TrimSpace(strings.ToLower(req.Email))
 	// Check if email already exists
-	existing, err := s.repo.FindByEmail(req.Email)
+	existing, err := s.repo.FindByEmail(cleanEmail)
 	if err != nil {
 		return nil, fmt.Errorf("failed to check existing email: %w", err)
 	}
@@ -109,8 +110,8 @@ func (s *authService) Register(req *RegisterRequest) (*model.User, error) {
 	user := &model.User{
 		ID:       uuid.New().String(),
 		TenantID: req.TenantID,
-		Name:     req.Name,
-		Email:    req.Email,
+		Name:     strings.TrimSpace(req.Name),
+		Email:    cleanEmail,
 		Password: string(hashedPassword),
 		Phone:    req.Phone,
 		Role:     model.RoleVisitor,
@@ -126,7 +127,8 @@ func (s *authService) Register(req *RegisterRequest) (*model.User, error) {
 
 // Login verifies credentials and issues tokens.
 func (s *authService) Login(req *LoginRequest) (*LoginResponse, error) {
-	user, err := s.repo.FindByEmail(req.Email)
+	cleanEmail := strings.TrimSpace(strings.ToLower(req.Email))
+	user, err := s.repo.FindByEmail(cleanEmail)
 	if err != nil {
 		return nil, fmt.Errorf("failed to find user: %w", err)
 	}
@@ -174,11 +176,11 @@ func (s *authService) Login(req *LoginRequest) (*LoginResponse, error) {
 		if sRecord == nil {
 			return nil, errors.New("data akun petugas gate tidak ditemukan di organizer")
 		}
-		if req.StaffCode == nil || *req.StaffCode == "" {
-			return nil, errors.New("kode staff wajib diisi untuk login petugas gate")
-		}
-		if sRecord.StaffCode == nil || *sRecord.StaffCode != *req.StaffCode {
-			return nil, errors.New("kode staff tidak cocok dengan akun petugas yang terdaftar")
+		if req.StaffCode != nil && strings.TrimSpace(*req.StaffCode) != "" {
+			cleanCode := strings.ToUpper(strings.TrimSpace(*req.StaffCode))
+			if sRecord.StaffCode == nil || strings.ToUpper(strings.TrimSpace(*sRecord.StaffCode)) != cleanCode {
+				return nil, errors.New("kode staff tidak cocok dengan akun petugas yang terdaftar")
+			}
 		}
 		if sRecord.Status != "ACTIVE" {
 			return nil, errors.New("akun petugas gate sedang dinonaktifkan oleh organizer")

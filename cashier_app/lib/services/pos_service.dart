@@ -15,10 +15,11 @@ class PosService {
   }
 
   /// Create a POS order from the current cart.
-  /// Backend recalculates the total server-side for security.
+  /// Backend recalculates the total server-side and creates Midtrans Snap when paymentMethod == 'MIDTRANS'.
   Future<PosOrder> createOrder(
     List<CartItem> items, {
     String? idempotencyKey,
+    String? paymentMethod,
   }) async {
     final body = {
       'items': items
@@ -27,6 +28,7 @@ class PosService {
                 'quantity': i.quantity,
               })
           .toList(),
+      if (paymentMethod != null) 'paymentMethod': paymentMethod,
       if (idempotencyKey != null) 'idempotencyKey': idempotencyKey,
     };
 
@@ -42,6 +44,13 @@ class PosService {
   /// Poll a single order's status.
   Future<PosOrder> getOrder(String orderId) async {
     final response = await ApiClient.get('/cashier/pos/orders/$orderId');
+    final data = response['data'] as Map<String, dynamic>;
+    return PosOrder.fromJson(data);
+  }
+
+  /// Sync POS order payment status directly with Midtrans API.
+  Future<PosOrder> syncPayment(String orderId) async {
+    final response = await ApiClient.post('/cashier/pos/orders/$orderId/sync');
     final data = response['data'] as Map<String, dynamic>;
     return PosOrder.fromJson(data);
   }
@@ -64,7 +73,7 @@ class PosService {
     return response['data'] as Map<String, dynamic>? ?? {};
   }
 
-  /// Visitor payment confirmation (placeholder — no Midtrans).
+  /// Manual/cashier confirmation for non-Midtrans or demo fallback.
   Future<PosOrder> confirmPayment(String orderId) async {
     final response = await ApiClient.post('/pos/pay/$orderId/confirm');
     final data = response['data'] as Map<String, dynamic>;

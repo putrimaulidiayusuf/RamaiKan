@@ -15,11 +15,11 @@ export interface OrderRequestPayload {
  * Normalizes a WhatsApp phone number into international format (digits only, e.g. 0821... -> 62821...)
  */
 export function formatWhatsAppNumber(raw?: string): string {
-  const number = (raw || process.env.NEXT_PUBLIC_WHATSAPP_CS_NUMBER || '082119950272').replace(/[^0-9]/g, '');
+  const number = (raw || process.env.NEXT_PUBLIC_WHATSAPP_CS_NUMBER || '').replace(/[^0-9]/g, '');
   if (number.startsWith('0')) {
     return '62' + number.slice(1);
   }
-  return number || '6282119950272';
+  return number || '6281234567890';
 }
 
 // Configurable Admin Email & WhatsApp Number

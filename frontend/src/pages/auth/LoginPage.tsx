@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -8,23 +8,46 @@ import useAuthStore from '../../stores/useAuthStore';
 import { loginSchema, type LoginFormData } from '../../types';
 import SocialLoginButtons from '../../components/SocialLoginButtons';
 
+const getRoleDestination = (role?: string, fromPath?: string) => {
+  if (role === 'ORGANIZER') return '/organizer';
+  if (role === 'SUPER_ADMIN') return '/admin';
+  if (role === 'VENDOR') return '/vendor';
+  if (role === 'GATE_STAFF') return '/gate';
+  if (
+    fromPath &&
+    fromPath !== '/login' &&
+    fromPath !== '/register' &&
+    !fromPath.startsWith('/admin') &&
+    !fromPath.startsWith('/organizer') &&
+    !fromPath.startsWith('/vendor') &&
+    !fromPath.startsWith('/gate')
+  ) {
+    return fromPath;
+  }
+  return '/';
+};
+
 export const LoginPage = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { login, isAuthenticated, isLoading, error, clearError } = useAuthStore();
+  const { login, isAuthenticated, user, isLoading, error, clearError } = useAuthStore();
   const [showPassword, setShowPassword] = useState(false);
+  const isSubmittingRef = useRef(false);
 
   // Target route after login redirect (default to homepage or protected page)
   const from = (location.state as { from?: { pathname: string } })?.from?.pathname || '/';
 
   useEffect(() => {
-    if (isAuthenticated) {
-      navigate(from, { replace: true });
+    if (isAuthenticated && user && !isSubmittingRef.current) {
+      navigate(getRoleDestination(user.role, from), { replace: true });
     }
+  }, [isAuthenticated, user, navigate, from]);
+
+  useEffect(() => {
     return () => {
       clearError();
     };
-  }, [isAuthenticated, navigate, from, clearError]);
+  }, [clearError]);
 
   const {
     register,
@@ -39,28 +62,18 @@ export const LoginPage = () => {
   });
 
   const onSubmit = async (data: LoginFormData) => {
+    isSubmittingRef.current = true;
     try {
-      await login(data);
+      await login({
+        email: data.email.trim(),
+        password: data.password,
+      });
       const currentUser = useAuthStore.getState().user;
-      if (currentUser?.role === 'ORGANIZER') {
-        navigate('/organizer', { replace: true });
-        return;
-      }
-      if (currentUser?.role === 'SUPER_ADMIN') {
-        navigate('/admin', { replace: true });
-        return;
-      }
-      if (currentUser?.role === 'VENDOR') {
-        navigate('/vendor', { replace: true });
-        return;
-      }
-      if (currentUser?.role === 'GATE_STAFF') {
-        navigate('/gate', { replace: true });
-        return;
-      }
-      navigate(from, { replace: true });
+      navigate(getRoleDestination(currentUser?.role, from), { replace: true });
     } catch {
       // Error message is managed inside Zustand store
+    } finally {
+      isSubmittingRef.current = false;
     }
   };
 

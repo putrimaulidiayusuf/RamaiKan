@@ -77,7 +77,12 @@ export const organizerService = {
   },
 
   createEventPayout: async (payload: CreatePayoutFormValues) => {
-    const response = await apiClient.post<ApiResponse<Payout>>('/organizer/payouts', payload);
+    const response = await apiClient.post<ApiResponse<Payout>>('/organizer/payouts', {
+      eventId: payload.eventId,
+      amount: Number(payload.amount),
+      destinationBank: payload.bankCode,
+      destinationAccount: payload.bankAccountNumber,
+    });
     return response.data.data;
   },
 

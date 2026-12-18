@@ -49,6 +49,7 @@ type CashierRepository interface {
 	FindPosOrderByID(id string) (*model.PosOrder, error)
 	FindPosOrderByPaymentReference(ref string) (*model.PosOrder, error)
 	FindPosOrderByIdempotencyKey(key string) (*model.PosOrder, error)
+	UpdatePosOrder(order *model.PosOrder) error
 	UpdatePosOrderStatus(orderID string, status string, confirmedAt *time.Time) error
 	ListPosOrdersByCashier(cashierID string, filterDate string) ([]model.PosOrder, error)
 	ListPosOrdersByVendor(vendorID string) ([]model.PosOrder, error)
@@ -218,6 +219,10 @@ func (r *cashierRepository) FindPosOrderByIdempotencyKey(key string) (*model.Pos
 		return nil, nil
 	}
 	return &o, err
+}
+
+func (r *cashierRepository) UpdatePosOrder(order *model.PosOrder) error {
+	return r.db.Save(order).Error
 }
 
 func (r *cashierRepository) UpdatePosOrderStatus(orderID string, status string, confirmedAt *time.Time) error {

@@ -674,36 +674,36 @@ export const HomePage = () => {
           </section>
 
           {/* ━━━━━━━━━━━━━━━ SOCIAL PROOF / STATS ━━━━━━━━━━━━━━━ */}
-          <section className="relative overflow-hidden rounded-[2rem] sm:rounded-[2.5rem] bg-gradient-to-br from-[#1a0a0d] via-[#200c10] to-[#2d1218] p-8 sm:p-12 lg:p-16">
-            {/* Decorative Blobs */}
-            <div className="absolute -right-20 -top-20 h-[300px] w-[300px] rounded-full bg-red-600/20 blur-3xl pointer-events-none" />
-            <div className="absolute -left-16 -bottom-16 h-[250px] w-[250px] rounded-full bg-amber-500/15 blur-3xl pointer-events-none" />
+          <section className="relative overflow-hidden rounded-[2rem] sm:rounded-[2.5rem] bg-white/95 dark:bg-[#12141d]/95 border border-stone-200/90 dark:border-white/10 shadow-[0_20px_50px_rgba(0,0,0,0.06)] dark:shadow-[0_25px_60px_rgba(0,0,0,0.7)] p-8 sm:p-12 lg:p-16 transition-colors duration-300">
+            {/* Ambient Soft Glows */}
+            <div className="absolute -right-20 -top-20 h-[280px] w-[280px] rounded-full bg-red-500/10 dark:bg-red-600/15 blur-3xl pointer-events-none" />
+            <div className="absolute -left-16 -bottom-16 h-[240px] w-[240px] rounded-full bg-amber-400/10 dark:bg-amber-500/10 blur-3xl pointer-events-none" />
 
             <div className="relative z-10 grid gap-8 sm:gap-12 md:grid-cols-2 items-center">
               {/* Left: Copy */}
               <div className="space-y-5">
-                <span className="inline-flex items-center space-x-2 rounded-full bg-white/10 px-4 py-1.5 text-xs font-bold uppercase tracking-wider text-amber-300 border border-amber-500/30 backdrop-blur-md">
+                <span className="inline-flex items-center space-x-2 rounded-full bg-amber-500/10 text-amber-700 border border-amber-500/20 dark:bg-amber-500/15 dark:text-amber-300 dark:border-amber-500/30 px-3.5 py-1 text-xs font-bold uppercase tracking-wider">
                   <TrendingUp className="h-3.5 w-3.5" />
                   <span>Terpercaya & Terbukti</span>
                 </span>
-                <h2 className="text-3xl sm:text-4xl font-black text-white tracking-tight leading-tight">
+                <h2 className="text-3xl sm:text-4xl font-black text-stone-950 dark:text-white tracking-tight leading-tight">
                   Ribuan Penggemar Sudah{' '}
                   <span className="hero-gradient-text">Memilih RamaiKan</span>
                 </h2>
-                <p className="text-sm sm:text-base text-white/60 leading-relaxed max-w-md">
-                  Platform SaaS event ticketing & cashless terdepan di Indonesia dengan reputasi terpercaya dari organizer dan pengunjung.
+                <p className="text-sm sm:text-base text-stone-600 dark:text-slate-300 leading-relaxed max-w-md font-normal">
+                  Platform SaaS event ticketing & cashless terdepan di Indonesia dengan reputasi terpercaya dari ribuan organizer dan jutaan penonton.
                 </p>
-                <div className="flex flex-wrap gap-3 pt-2">
-                  <div className="flex items-center space-x-2 rounded-xl bg-white/5 border border-white/10 px-4 py-2 text-xs font-bold text-white/80 backdrop-blur-md">
-                    <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                <div className="flex flex-wrap gap-2.5 pt-2">
+                  <div className="flex items-center space-x-2 rounded-xl bg-stone-100/90 border border-stone-200/80 text-stone-700 dark:bg-white/5 dark:border-white/10 dark:text-slate-300 px-3.5 py-1.5 text-xs font-semibold shadow-2xs">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                     <span>Tiket Terverifikasi</span>
                   </div>
-                  <div className="flex items-center space-x-2 rounded-xl bg-white/5 border border-white/10 px-4 py-2 text-xs font-bold text-white/80 backdrop-blur-md">
-                    <Globe className="h-4 w-4 text-blue-400" />
+                  <div className="flex items-center space-x-2 rounded-xl bg-stone-100/90 border border-stone-200/80 text-stone-700 dark:bg-white/5 dark:border-white/10 dark:text-slate-300 px-3.5 py-1.5 text-xs font-semibold shadow-2xs">
+                    <Globe className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
                     <span>34 Kota di Indonesia</span>
                   </div>
-                  <div className="flex items-center space-x-2 rounded-xl bg-white/5 border border-white/10 px-4 py-2 text-xs font-bold text-white/80 backdrop-blur-md">
-                    <Headphones className="h-4 w-4 text-purple-400" />
+                  <div className="flex items-center space-x-2 rounded-xl bg-stone-100/90 border border-stone-200/80 text-stone-700 dark:bg-white/5 dark:border-white/10 dark:text-slate-300 px-3.5 py-1.5 text-xs font-semibold shadow-2xs">
+                    <Headphones className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400" />
                     <span>Support 24/7</span>
                   </div>
                 </div>
@@ -711,34 +711,34 @@ export const HomePage = () => {
 
               {/* Right: Stats Grid */}
               <div className="grid grid-cols-2 gap-4 sm:gap-5">
-                <div ref={eventsCounter.ref} className="rounded-2xl bg-white/5 border border-white/10 p-5 sm:p-6 text-center backdrop-blur-md hover:bg-white/10 transition-colors">
-                  <p className="text-3xl sm:text-4xl font-black text-white stat-number">
+                <div ref={eventsCounter.ref} className="rounded-2xl bg-stone-50/80 border border-stone-200/80 hover:bg-stone-100/80 hover:border-stone-300 dark:bg-white/5 dark:border-white/10 dark:hover:bg-white/10 p-5 sm:p-6 text-center transition-all shadow-2xs">
+                  <p className="text-3xl sm:text-4xl font-black text-stone-900 dark:text-white stat-number">
                     {eventsCounter.count}+
                   </p>
-                  <p className="text-xs font-bold text-white/50 mt-1 uppercase tracking-wider">Event Sukses</p>
+                  <p className="text-xs font-semibold text-stone-500 dark:text-slate-400 mt-1 uppercase tracking-wider">Event Sukses</p>
                 </div>
-                <div ref={visitorsCounter.ref} className="rounded-2xl bg-white/5 border border-white/10 p-5 sm:p-6 text-center backdrop-blur-md hover:bg-white/10 transition-colors">
-                  <p className="text-3xl sm:text-4xl font-black text-white stat-number">
+                <div ref={visitorsCounter.ref} className="rounded-2xl bg-stone-50/80 border border-stone-200/80 hover:bg-stone-100/80 hover:border-stone-300 dark:bg-white/5 dark:border-white/10 dark:hover:bg-white/10 p-5 sm:p-6 text-center transition-all shadow-2xs">
+                  <p className="text-3xl sm:text-4xl font-black text-stone-900 dark:text-white stat-number">
                     {visitorsCounter.count.toLocaleString('id-ID')}+
                   </p>
-                  <p className="text-xs font-bold text-white/50 mt-1 uppercase tracking-wider">Pengunjung</p>
+                  <p className="text-xs font-semibold text-stone-500 dark:text-slate-400 mt-1 uppercase tracking-wider">Pengunjung</p>
                 </div>
-                <div ref={organizersCounter.ref} className="rounded-2xl bg-white/5 border border-white/10 p-5 sm:p-6 text-center backdrop-blur-md hover:bg-white/10 transition-colors">
-                  <p className="text-3xl sm:text-4xl font-black text-white stat-number">
+                <div ref={organizersCounter.ref} className="rounded-2xl bg-stone-50/80 border border-stone-200/80 hover:bg-stone-100/80 hover:border-stone-300 dark:bg-white/5 dark:border-white/10 dark:hover:bg-white/10 p-5 sm:p-6 text-center transition-all shadow-2xs">
+                  <p className="text-3xl sm:text-4xl font-black text-stone-900 dark:text-white stat-number">
                     {organizersCounter.count}+
                   </p>
-                  <p className="text-xs font-bold text-white/50 mt-1 uppercase tracking-wider">Organizer</p>
+                  <p className="text-xs font-semibold text-stone-500 dark:text-slate-400 mt-1 uppercase tracking-wider">Organizer</p>
                 </div>
-                <div className="rounded-2xl bg-gradient-to-br from-red-600/30 to-amber-500/20 border border-amber-500/30 p-5 sm:p-6 text-center backdrop-blur-md hover:from-red-600/40 hover:to-amber-500/30 transition-colors">
-                  <p className="text-3xl sm:text-4xl font-black text-amber-300 stat-number">
+                <div className="rounded-2xl bg-stone-50/80 border border-stone-200/80 hover:bg-stone-100/80 hover:border-stone-300 dark:bg-white/5 dark:border-white/10 dark:hover:bg-white/10 p-5 sm:p-6 text-center transition-all shadow-2xs">
+                  <p className="text-3xl sm:text-4xl font-black text-amber-600 dark:text-amber-400 stat-number">
                     4.9
                   </p>
                   <div className="flex items-center justify-center space-x-0.5 mt-1">
                     {[1,2,3,4,5].map(s => (
-                      <Star key={s} className="h-3 w-3 fill-amber-400 text-amber-400" />
+                      <Star key={s} className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
                     ))}
                   </div>
-                  <p className="text-xs font-bold text-white/50 mt-1 uppercase tracking-wider">Rating</p>
+                  <p className="text-xs font-semibold text-stone-500 dark:text-slate-400 mt-1 uppercase tracking-wider">Rating Kepuasan</p>
                 </div>
               </div>
             </div>

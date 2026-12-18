@@ -3,8 +3,8 @@
 import React, { useState } from 'react';
 import { 
   LayoutDashboard, Armchair, ShieldCheck, 
-  Users, CheckCircle2, TrendingUp, Calendar, 
-  MapPin, Clock, FileText, ArrowUpRight, BarChart3 
+  Users, CheckCircle2, TrendingUp, 
+  Clock, BarChart3 
 } from 'lucide-react';
 import { CONTACT_CONFIG } from '@/config/contactConfig';
 
