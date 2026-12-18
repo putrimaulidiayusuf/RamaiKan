@@ -79,6 +79,8 @@ func setupTestDB(t *testing.T) *gorm.DB {
 		updated_at DATETIME
 	);`)
 
+	_ = db.AutoMigrate(&model.SubscriptionPayment{})
+
 	_ = db.Exec(`CREATE TABLE IF NOT EXISTS custom_pricing_configs (
 		id VARCHAR(36) PRIMARY KEY,
 		base_monthly_price DECIMAL(15,2),
@@ -273,6 +275,24 @@ func TestSubscriptionService_CustomPackage(t *testing.T) {
 	}
 	if respCustom.PlanCode != "ORGANIZER_CUSTOM" {
 		t.Fatalf("Expected PlanCode ORGANIZER_CUSTOM, got %s", respCustom.PlanCode)
+	}
+
+	// Settle custom checkout and verify 6-month subscription activation
+	if err := svc.SettleSubscription(respCustom.OrderID, "midtrans-custom-trx-1", respCustom.GrossAmount); err != nil {
+		t.Fatalf("Failed to settle custom checkout: %v", err)
+	}
+	customPayment, customSub, err := svc.GetSubscriptionStatus(respCustom.OrderID)
+	if err != nil {
+		t.Fatalf("Failed to get custom checkout status: %v", err)
+	}
+	if customPayment.Status != model.PaymentStatusSettled {
+		t.Fatalf("Expected custom payment status SETTLED, got %s", customPayment.Status)
+	}
+	if customSub == nil || customSub.Status != model.SubscriptionStatusActive {
+		t.Fatalf("Expected custom subscription status ACTIVE, got %+v", customSub)
+	}
+	if customSub.ContractDuration == nil || *customSub.ContractDuration != "6 Bulan" {
+		t.Fatalf("Expected custom subscription duration 6 Bulan, got %v", customSub.ContractDuration)
 	}
 }
 

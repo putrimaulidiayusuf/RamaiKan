@@ -246,7 +246,8 @@ def run_full_pipeline():
     log("VISITOR", f"Created Payment ID: {payment_id}, Order ID: {order_id}, Midtrans SnapToken: {snap_token[:15]}...")
 
     # Process Authentic Midtrans Notification with Valid SHA512 Signature Key
-    server_key = "Mid-server-93izswzSBj55mJc4mNGQcakC"
+    server_key = os.getenv("MIDTRANS_SERVER_KEY", "SB-Mid-server-your-server-key")
+    merchant_id = os.getenv("MIDTRANS_MERCHANT_ID", "M000000")
     sig_raw = f"{order_id}200{gross_amount}.00{server_key}"
     sig_hash = hashlib.sha512(sig_raw.encode("utf-8")).hexdigest()
     notify_payload = {
@@ -258,7 +259,7 @@ def run_full_pipeline():
         "signature_key": sig_hash,
         "payment_type": "bank_transfer",
         "order_id": order_id,
-        "merchant_id": "M723623753",
+        "merchant_id": merchant_id,
         "gross_amount": f"{gross_amount}.00",
         "fraud_status": "accept",
         "currency": "IDR"
@@ -283,7 +284,8 @@ def run_full_pipeline():
     log("VISITOR", f"E-Ticket successfully generated! Code: {ticket_code} (Status: {latest_ticket['status']})")
 
     # Verify E-ticket Email File saved to disk
-    email_files = os.listdir("/Users/putrimaulidiayusuf/Documents/CLASS_12/RamaiKan/backend/uploads/emails")
+    emails_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "uploads", "emails")
+    email_files = os.listdir(emails_dir) if os.path.isdir(emails_dir) else []
     matching_emails = [f for f in email_files if payment_id in f or "ticket-" in f]
     assert len(matching_emails) > 0, "E-ticket email file was not generated in uploads/emails!"
     log("EMAIL_DELIVERY", f"Verified E-Ticket email delivery! HTML backup file generated: {matching_emails[-1]}")

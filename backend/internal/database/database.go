@@ -160,6 +160,7 @@ func Connect(cfg *config.Config) (*gorm.DB, error) {
 		&model.GateLog{},
 		&model.OfflineSyncLog{},
 		&model.Subscription{},
+		&model.SubscriptionPayment{},
 		&model.Vendor{},
 		&model.Booth{},
 		&model.BoothTransaction{},

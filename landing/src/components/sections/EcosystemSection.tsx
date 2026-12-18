@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { 
   Music2, UtensilsCrossed, GraduationCap, 
   Palette, Trophy, Sparkles, ArrowRight,
-  ShieldCheck, Users, Calendar, MapPin, Check
+  Users, Calendar, MapPin, Check
 } from 'lucide-react';
 import { CONTACT_CONFIG } from '@/config/contactConfig';
 

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react';
 
 type Theme = 'light' | 'dark';
 
@@ -18,49 +18,57 @@ const ThemeContext = createContext<ThemeContextType>({
   setTheme: () => {},
 });
 
-export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [mounted, setMounted] = useState(false);
-  const [theme, setThemeState] = useState<Theme>('dark');
+const emptySubscribe = () => () => {};
 
-  const applyTheme = (targetTheme: Theme) => {
-    if (typeof document === 'undefined') return;
-    const root = document.documentElement;
-    const body = document.body;
-    
-    if (targetTheme === 'dark') {
-      root.classList.add('dark');
-      root.classList.remove('light');
-      if (body) {
-        body.classList.add('dark');
-        body.classList.remove('light');
-      }
-    } else {
-      root.classList.remove('dark');
-      root.classList.add('light');
-      if (body) {
-        body.classList.remove('dark');
-        body.classList.add('light');
-      }
+function getInitialTheme(): Theme {
+  if (typeof window === 'undefined') return 'dark';
+  try {
+    const saved = localStorage.getItem('theme') as Theme | null;
+    if (saved === 'light' || saved === 'dark') {
+      return saved;
     }
-  };
+    if (window.matchMedia('(prefers-color-scheme: light)').matches) {
+      return 'light';
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'dark';
+}
+
+function applyThemeToDom(targetTheme: Theme) {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  const body = document.body;
+
+  if (targetTheme === 'dark') {
+    root.classList.add('dark');
+    root.classList.remove('light');
+    if (body) {
+      body.classList.add('dark');
+      body.classList.remove('light');
+    }
+  } else {
+    root.classList.remove('dark');
+    root.classList.add('light');
+    if (body) {
+      body.classList.remove('dark');
+      body.classList.add('light');
+    }
+  }
+}
+
+export function ThemeProvider({ children }: { children: React.ReactNode }) {
+  const mounted = useSyncExternalStore(
+    emptySubscribe,
+    () => true,
+    () => false
+  );
+  const [theme, setThemeState] = useState<Theme>(getInitialTheme);
 
   useEffect(() => {
-    setMounted(true);
-    try {
-      const saved = localStorage.getItem('theme') as Theme | null;
-      if (saved === 'light' || saved === 'dark') {
-        setThemeState(saved);
-        applyTheme(saved);
-      } else if (window.matchMedia('(prefers-color-scheme: light)').matches) {
-        setThemeState('light');
-        applyTheme('light');
-      } else {
-        applyTheme('dark');
-      }
-    } catch {
-      applyTheme('dark');
-    }
-  }, []);
+    applyThemeToDom(theme);
+  }, [theme]);
 
   const setTheme = (newTheme: Theme) => {
     setThemeState(newTheme);
@@ -69,7 +77,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore storage error
     }
-    applyTheme(newTheme);
+    applyThemeToDom(newTheme);
   };
 
   const toggleTheme = () => {
@@ -78,7 +86,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <ThemeContext.Provider value={{ theme, mounted, toggleTheme, setTheme }}>
+    <ThemeContext.Provider value={{ theme: mounted ? theme : 'dark', mounted, toggleTheme, setTheme }}>
       {children}
     </ThemeContext.Provider>
   );

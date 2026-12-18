@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -108,7 +109,9 @@ type SubscriptionService interface {
 	CalculateCustomPackagePrice(cfg *CustomPackageConfig, durationMonths int) (*CustomPriceBreakdown, error)
 	CreateCheckout(req *SubscriptionCheckoutRequest) (*SubscriptionCheckoutResponse, error)
 	SettleSubscription(orderID string, transactionID string, grossAmount float64) error
-	GetSubscriptionStatus(orderID string) (*model.Payment, *model.Subscription, error)
+	SyncCheckoutStatus(orderID string) (*model.SubscriptionPayment, *model.Subscription, error)
+	HandleMidtransNotification(payload *MidtransNotificationPayload) error
+	GetSubscriptionStatus(orderID string) (*model.SubscriptionPayment, *model.Subscription, error)
 }
 
 type subscriptionService struct {
@@ -599,11 +602,14 @@ func (s *subscriptionService) CreateCheckout(req *SubscriptionCheckoutRequest) (
 		}
 	}
 
-	// Item name for Midtrans
+	// Item name for Midtrans (Snap enforces max 50 characters per item name)
 	itemName := fmt.Sprintf("Paket %s (%d Bulan)", planName, req.DurationMonths)
 	if isCustom && req.CustomConfig != nil {
-		itemName = fmt.Sprintf("Custom Plan: %d Event, %d Tiket/Event (%d Bulan)",
+		itemName = fmt.Sprintf("Custom Plan %d Ev, %d Tiket (%d Bln)",
 			req.CustomConfig.EventLimit, req.CustomConfig.TicketLimitPerEvent, req.DurationMonths)
+	}
+	if len(itemName) > 50 {
+		itemName = itemName[:50]
 	}
 
 	// Create Midtrans Snap Transaction
@@ -640,48 +646,28 @@ func (s *subscriptionService) CreateCheckout(req *SubscriptionCheckoutRequest) (
 
 	if s.midtransProvider != nil {
 		snapResp, err := s.midtransProvider.CreateSnapTransaction(snapReq)
-		if err == nil && snapResp != nil {
+		if err != nil {
+			return nil, fmt.Errorf("gagal membuat transaksi Midtrans Snap: %w", err)
+		}
+		if snapResp != nil {
 			snapToken = snapResp.Token
 			redirectURL = snapResp.RedirectURL
 		}
 	}
 
 	if snapToken == "" {
-		// Development fallback token if Midtrans provider is in mock mode
-		snapToken = fmt.Sprintf("SNAP-SUB-%s", uuid.New().String())
-		redirectURL = fmt.Sprintf("https://app.sandbox.midtrans.com/snap/v2/vtweb/%s", snapToken)
+		return nil, fmt.Errorf("token pembayaran Midtrans Snap tidak tersedia")
 	}
 
-	// Create pending Payment record in DB
-	payment := &model.Payment{
-		ID:            uuid.New().String(),
-		OrderID:       orderID,
-		PaymentMethod: model.PaymentMethodVirtualAccount,
-		Amount:        finalTotal,
-		Status:        model.PaymentStatusPending,
-		SnapToken:     &snapToken,
-		RedirectURL:   &redirectURL,
-	}
-
-	if err := s.db.Create(payment).Error; err != nil {
-		return nil, fmt.Errorf("gagal menyimpan data pembayaran: %w", err)
-	}
-
-	// Create or prepare subscription draft with inactive status
+	// Find or prepare subscription draft without overwriting an already active subscription
 	var sub model.Subscription
-	var subFound bool
+	var subID *string
 	if userID != "" {
-		if err := s.db.Where("user_id = ?", userID).First(&sub).Error; err == nil {
-			subFound = true
-			sub.Plan = planCode
-			if isCustom && customConfigJSON != "" {
-				sub.CustomConfig = &customConfigJSON
-			}
-			sub.Status = model.SubscriptionStatusInactive
-			_ = s.db.Save(&sub).Error
+		if err := s.db.Where("user_id = ?", userID).Order("updated_at DESC").First(&sub).Error; err == nil {
+			subID = &sub.ID
 		}
 	}
-	if !subFound {
+	if subID == nil {
 		sub = model.Subscription{
 			ID:                    uuid.New().String(),
 			AccountType:           string(model.PlanAccountTypeOrganizer),
@@ -697,7 +683,43 @@ func (s *subscriptionService) CreateCheckout(req *SubscriptionCheckoutRequest) (
 		if userID != "" {
 			sub.UserID = &userID
 		}
-		_ = s.db.Create(&sub).Error
+		if err := s.db.Create(&sub).Error; err == nil {
+			subID = &sub.ID
+		}
+	}
+
+	var userIDPtr *string
+	if userID != "" {
+		userIDPtr = &userID
+	}
+	var customCfgPtr *string
+	if isCustom && customConfigJSON != "" {
+		customCfgPtr = &customConfigJSON
+	}
+
+	// Persist subscription payment in dedicated subscription_payments table (no FK to ticket orders)
+	subPayment := &model.SubscriptionPayment{
+		ID:             uuid.New().String(),
+		OrderID:        orderID,
+		SubscriptionID: subID,
+		UserID:         userIDPtr,
+		PlanCode:       planCode,
+		PlanName:       planName,
+		DurationMonths: req.DurationMonths,
+		CustomConfig:   customCfgPtr,
+		CustomerName:   strings.TrimSpace(req.Name),
+		CustomerEmail:  strings.TrimSpace(req.Email),
+		CustomerPhone:  strings.TrimSpace(req.Phone),
+		Organization:   strings.TrimSpace(req.Organization),
+		PaymentMethod:  model.PaymentMethodVirtualAccount,
+		Amount:         finalTotal,
+		Status:         model.PaymentStatusPending,
+		SnapToken:      &snapToken,
+		RedirectURL:    &redirectURL,
+	}
+
+	if err := s.db.Create(subPayment).Error; err != nil {
+		return nil, fmt.Errorf("gagal menyimpan data pembayaran subscription: %w", err)
 	}
 
 	return &SubscriptionCheckoutResponse{
@@ -716,63 +738,148 @@ func (s *subscriptionService) CreateCheckout(req *SubscriptionCheckoutRequest) (
 }
 
 func (s *subscriptionService) SettleSubscription(orderID string, transactionID string, grossAmount float64) error {
-	var payment model.Payment
+	var payment model.SubscriptionPayment
 	if err := s.db.Where("order_id = ?", orderID).First(&payment).Error; err != nil {
 		return fmt.Errorf("pembayaran subscription tidak ditemukan untuk order ID %s", orderID)
 	}
 
+	if payment.Status != model.PaymentStatusSettled {
+		now := time.Now()
+		payment.Status = model.PaymentStatusSettled
+		payment.PaidAt = &now
+		if transactionID != "" {
+			payment.TransactionID = &transactionID
+		}
+		if err := s.db.Save(&payment).Error; err != nil {
+			return err
+		}
+	}
+
+	durationMonths := payment.DurationMonths
+	if durationMonths <= 0 {
+		durationMonths = 1
+	}
+
 	now := time.Now()
-	payment.Status = model.PaymentStatusSettled
-	payment.PaidAt = &now
-	if transactionID != "" {
-		payment.TransactionID = &transactionID
-	}
-	if err := s.db.Save(&payment).Error; err != nil {
-		return err
-	}
+	endDate := now.AddDate(0, durationMonths, 0)
+	contractDuration := fmt.Sprintf("%d Bulan", durationMonths)
 
-	// Determine duration from Order or default 1 month
-	durationMonths := 1
 	var sub model.Subscription
-	err := s.db.Where("status = ? OR status = ?", model.SubscriptionStatusActive, model.SubscriptionStatusInactive).
-		Order("updated_at DESC").First(&sub).Error
+	var found bool
+	if payment.SubscriptionID != nil && *payment.SubscriptionID != "" {
+		if err := s.db.Where("id = ?", *payment.SubscriptionID).First(&sub).Error; err == nil {
+			found = true
+		}
+	}
+	if !found && payment.UserID != nil && *payment.UserID != "" {
+		if err := s.db.Where("user_id = ?", *payment.UserID).Order("updated_at DESC").First(&sub).Error; err == nil {
+			found = true
+		}
+	}
 
-	if err == nil {
-		endDate := now.AddDate(0, durationMonths, 0)
+	if found {
+		sub.Plan = payment.PlanCode
+		if payment.CustomConfig != nil && *payment.CustomConfig != "" {
+			sub.CustomConfig = payment.CustomConfig
+		} else {
+			sub.CustomConfig = nil
+		}
 		sub.Status = model.SubscriptionStatusActive
 		sub.StartDate = &now
 		sub.EndDate = &endDate
+		sub.ContractDuration = &contractDuration
 		sub.AllowCustomCategories = true
 		sub.AllowedCategories = ""
 		sub.BarcodeType = "DYNAMIC"
-		_ = s.db.Save(&sub).Error
+		if err := s.db.Save(&sub).Error; err != nil {
+			return err
+		}
 	} else {
-		endDate := now.AddDate(0, durationMonths, 0)
 		sub = model.Subscription{
 			ID:                    uuid.New().String(),
+			UserID:                payment.UserID,
 			AccountType:           string(model.PlanAccountTypeOrganizer),
-			Plan:                  "ORGANIZER_BASIC",
+			Plan:                  payment.PlanCode,
+			CustomConfig:          payment.CustomConfig,
 			BarcodeType:           "DYNAMIC",
 			AllowCustomCategories: true,
 			AllowedCategories:     "",
 			Status:                model.SubscriptionStatusActive,
 			StartDate:             &now,
 			EndDate:               &endDate,
+			ContractDuration:      &contractDuration,
 		}
-		_ = s.db.Create(&sub).Error
+		if err := s.db.Create(&sub).Error; err != nil {
+			return err
+		}
+		payment.SubscriptionID = &sub.ID
+		_ = s.db.Save(&payment).Error
 	}
 
 	return nil
 }
 
-func (s *subscriptionService) GetSubscriptionStatus(orderID string) (*model.Payment, *model.Subscription, error) {
-	var payment model.Payment
+func (s *subscriptionService) HandleMidtransNotification(payload *MidtransNotificationPayload) error {
+	if payload == nil || payload.OrderID == "" {
+		return fmt.Errorf("payload notifikasi Midtrans tidak valid")
+	}
+
+	var payment model.SubscriptionPayment
+	if err := s.db.Where("order_id = ?", payload.OrderID).First(&payment).Error; err != nil {
+		return fmt.Errorf("pembayaran subscription tidak ditemukan untuk order ID %s", payload.OrderID)
+	}
+
+	internalStatus := s.midtransProvider.MapStatus(payload.TransactionStatus, payload.FraudStatus)
+	if payload.PaymentType != "" {
+		payment.PaymentMethod = s.midtransProvider.MapPaymentMethod(payload.PaymentType)
+	}
+	if payload.TransactionID != "" {
+		payment.TransactionID = &payload.TransactionID
+	}
+
+	if internalStatus == model.PaymentStatusSettled {
+		_ = s.db.Save(&payment).Error
+		grossAmt, _ := strconv.ParseFloat(payload.GrossAmount, 64)
+		return s.SettleSubscription(payload.OrderID, payload.TransactionID, grossAmt)
+	}
+
+	payment.Status = internalStatus
+	return s.db.Save(&payment).Error
+}
+
+func (s *subscriptionService) SyncCheckoutStatus(orderID string) (*model.SubscriptionPayment, *model.Subscription, error) {
+	var payment model.SubscriptionPayment
+	if err := s.db.Where("order_id = ?", orderID).First(&payment).Error; err != nil {
+		return nil, nil, err
+	}
+
+	if payment.Status != model.PaymentStatusSettled && s.midtransProvider != nil {
+		if payload, err := s.midtransProvider.GetTransactionStatus(orderID); err == nil && payload != nil {
+			_ = s.HandleMidtransNotification(payload)
+		}
+	}
+
+	return s.GetSubscriptionStatus(orderID)
+}
+
+func (s *subscriptionService) GetSubscriptionStatus(orderID string) (*model.SubscriptionPayment, *model.Subscription, error) {
+	var payment model.SubscriptionPayment
 	if err := s.db.Where("order_id = ?", orderID).First(&payment).Error; err != nil {
 		return nil, nil, err
 	}
 
 	var sub model.Subscription
-	_ = s.db.Where("status = ?", model.SubscriptionStatusActive).Order("updated_at DESC").First(&sub).Error
+	var subPtr *model.Subscription
+	if payment.SubscriptionID != nil && *payment.SubscriptionID != "" {
+		if err := s.db.Where("id = ?", *payment.SubscriptionID).First(&sub).Error; err == nil {
+			subPtr = &sub
+		}
+	}
+	if subPtr == nil && payment.UserID != nil && *payment.UserID != "" {
+		if err := s.db.Where("user_id = ?", *payment.UserID).Order("updated_at DESC").First(&sub).Error; err == nil {
+			subPtr = &sub
+		}
+	}
 
-	return &payment, &sub, nil
+	return &payment, subPtr, nil
 }

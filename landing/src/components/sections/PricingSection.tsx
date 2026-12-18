@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { openMidtransSnap } from '@/utils/midtrans';
 import { formatRupiah } from '@/config/durationOptions';
 import {
@@ -10,7 +10,6 @@ import {
   User,
   Mail,
   Phone,
-  AlertCircle,
   CheckCircle2,
   ArrowRight,
   CreditCard,
@@ -154,18 +153,75 @@ export default function PricingSection() {
   const [errors, setErrors] = useState<{ [key: string]: string }>({});
   const [isProcessing, setIsProcessing] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
+  const [paymentStatus, setPaymentStatus] = useState<'SETTLED' | 'PENDING' | null>(null);
   const [orderInfo, setOrderInfo] = useState<{
     orderId: string;
     grossAmount: number;
     planName: string;
     durationMonths: number;
+    redirectUrl?: string;
   } | null>(null);
+
+  const getApiUrl = useCallback(
+    () =>
+      process.env.NEXT_PUBLIC_API_BASE_URL ||
+      process.env.NEXT_PUBLIC_API_URL ||
+      'http://localhost:8080/api/v1',
+    []
+  );
+
+  const syncSubscriptionOrder = useCallback(
+    async (orderId: string) => {
+      try {
+        const apiUrl = getApiUrl();
+        const res = await fetch(`${apiUrl}/subscription/checkout/${encodeURIComponent(orderId)}/sync`, {
+          method: 'POST',
+        });
+        if (!res.ok) return null;
+        const json = await res.json();
+        return json?.data || null;
+      } catch {
+        return null;
+      }
+    },
+    [getApiUrl]
+  );
+
+  // Auto-sync if redirected back from Midtrans Snap redirect flow
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const orderIdParam = params.get('subscription_order_id') || params.get('order_id');
+    if (orderIdParam && orderIdParam.startsWith('SUB-')) {
+      syncSubscriptionOrder(orderIdParam).then((data) => {
+        const payment = data?.payment;
+        if (!payment) return;
+        setOrderInfo({
+          orderId: payment.orderId || orderIdParam,
+          grossAmount: payment.amount || 0,
+          planName: payment.planName || 'Custom Package',
+          durationMonths: payment.durationMonths || 1,
+          redirectUrl: payment.redirectUrl,
+        });
+        if (payment.status === 'SETTLED') {
+          setPaymentStatus('SETTLED');
+          setIsSuccess(true);
+          try {
+            confetti({ particleCount: 120, spread: 80, origin: { y: 0.6 } });
+          } catch {}
+        } else if (payment.status === 'PENDING') {
+          setPaymentStatus('PENDING');
+          setIsSuccess(true);
+        }
+      });
+    }
+  }, [syncSubscriptionOrder]);
 
   // Fetch dynamic rates & categories from backend
   useEffect(() => {
     const fetchPricingConfig = async () => {
       try {
-        const apiUrl = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8080/api/v1';
+        const apiUrl = process.env.NEXT_PUBLIC_API_BASE_URL || process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080/api/v1';
         const res = await fetch(`${apiUrl}/subscription/pricing-config`);
         if (!res.ok) return;
         const data = await res.json();
@@ -303,11 +359,13 @@ export default function PricingSection() {
     if (!validateForm()) return;
 
     setIsProcessing(true);
+    setErrors({});
     try {
-      const apiUrl = process.env.NEXT_PUBLIC_API_BASE_URL || 'http://localhost:8080/api/v1';
+      const apiUrl = getApiUrl();
 
       const payload = {
         type: 'custom',
+        package_id: 'ORGANIZER_CUSTOM',
         duration: durationMonths,
         custom_config: {
           event_limit: events,
@@ -335,40 +393,66 @@ export default function PricingSection() {
         throw new Error(json.error?.message || 'Gagal memproses transaksi paket custom');
       }
 
-      const { snapToken, orderId, grossAmount } = json.data;
+      const checkoutData = json.data || {};
+      const snapToken = checkoutData.snapToken || checkoutData.snap_token;
+      const orderId = checkoutData.orderId || checkoutData.order_id;
+      const grossAmount = checkoutData.grossAmount ?? checkoutData.gross_amount ?? breakdown.finalTotal;
+      const redirectUrl = checkoutData.redirectUrl || checkoutData.redirect_url;
+
+      if (!snapToken || !orderId) {
+        throw new Error('Token pembayaran Midtrans Snap tidak ditemukan.');
+      }
 
       setOrderInfo({
         orderId,
-        grossAmount: grossAmount || breakdown.finalTotal,
+        grossAmount,
         planName: `Custom Plan (${events} Event, ${ticketsPerEvent.toLocaleString()} Tiket)`,
         durationMonths,
+        redirectUrl,
       });
 
-      if (snapToken) {
-        const snapOpened = await openMidtransSnap(snapToken, {
-          onSuccess: () => {
-            setIsSuccess(true);
+      const snapOpened = await openMidtransSnap(snapToken, {
+        onSuccess: async () => {
+          await syncSubscriptionOrder(orderId);
+          setPaymentStatus('SETTLED');
+          setIsSuccess(true);
+          try {
             confetti({ particleCount: 120, spread: 80, origin: { y: 0.6 } });
-          },
-          onPending: () => {
-            setIsSuccess(true);
-          },
-          onError: (err) => {
-            alert('Pembayaran gagal atau dibatalkan. Silakan coba kembali.');
-            console.error('Snap error:', err);
-          },
-          onClose: () => {
-            console.log('Customer closed Snap popup');
-          },
-        });
+          } catch {}
+        },
+        onPending: async () => {
+          const synced = await syncSubscriptionOrder(orderId);
+          const status = synced?.payment?.status === 'SETTLED' ? 'SETTLED' : 'PENDING';
+          setPaymentStatus(status);
+          setIsSuccess(true);
+          if (status === 'SETTLED') {
+            try {
+              confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
+            } catch {}
+          }
+        },
+        onError: () => {
+          setErrors({
+            global: 'Pembayaran gagal atau dibatalkan di Midtrans. Silakan coba kembali.',
+          });
+        },
+        onClose: () => {
+          // Check if payment actually went through before user closed popup
+          syncSubscriptionOrder(orderId).then((synced) => {
+            if (synced?.payment?.status === 'SETTLED') {
+              setPaymentStatus('SETTLED');
+              setIsSuccess(true);
+            }
+          });
+        },
+      });
 
-        if (!snapOpened && json.data.redirectUrl) {
-          window.location.href = json.data.redirectUrl;
-        }
+      if (!snapOpened && redirectUrl) {
+        window.location.assign(redirectUrl);
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Terjadi kesalahan sistem';
-      alert(`Gagal Checkout: ${msg}`);
+      setErrors({ global: `Gagal Checkout Midtrans: ${msg}` });
     } finally {
       setIsProcessing(false);
     }
@@ -433,15 +517,48 @@ export default function PricingSection() {
           </div>
         </div>
 
-        {/* Success State Notification */}
+        {/* Success / Pending State Notification */}
         {isSuccess && (
-          <div className="mb-10 p-6 rounded-3xl bg-emerald-500/10 border-2 border-emerald-500/40 text-emerald-800 dark:text-emerald-300 space-y-2">
-            <div className="flex items-center gap-2 font-black text-base">
-              <CheckCircle2 className="w-5 h-5 text-emerald-500" />
-              <span>Pembayaran Berhasil! Paket Custom Anda Sedang Diaktifkan.</span>
+          <div
+            className={`mb-10 p-6 rounded-3xl border-2 space-y-3 ${
+              paymentStatus === 'PENDING'
+                ? 'bg-amber-500/10 border-amber-500/40 text-amber-900 dark:text-amber-200'
+                : 'bg-emerald-500/10 border-emerald-500/40 text-emerald-800 dark:text-emerald-300'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-2 font-black text-base">
+                <CheckCircle2 className={`w-5 h-5 ${paymentStatus === 'PENDING' ? 'text-amber-500' : 'text-emerald-500'}`} />
+                <span>
+                  {paymentStatus === 'PENDING'
+                    ? 'Menunggu Pembayaran Midtrans Diselesaikan'
+                    : 'Pembayaran Berhasil! Paket Custom Anda Telah Aktif.'}
+                </span>
+              </div>
+              {paymentStatus === 'PENDING' && orderInfo?.orderId && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const synced = await syncSubscriptionOrder(orderInfo.orderId);
+                    if (synced?.payment?.status === 'SETTLED') {
+                      setPaymentStatus('SETTLED');
+                      try {
+                        confetti({ particleCount: 120, spread: 80, origin: { y: 0.6 } });
+                      } catch {}
+                    }
+                  }}
+                  className="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold cursor-pointer transition-colors"
+                >
+                  Cek Status Midtrans
+                </button>
+              )}
             </div>
             <p className="text-xs">
-              Order ID: <span className="font-mono font-bold">{orderInfo?.orderId}</span> • Total: <strong>{formatRupiah(orderInfo?.grossAmount || 0)}</strong>. Invoice dan akses dashboard telah dikirimkan ke email Anda.
+              Order ID: <span className="font-mono font-bold">{orderInfo?.orderId}</span> • Total:{' '}
+              <strong>{formatRupiah(orderInfo?.grossAmount || 0)}</strong>.{' '}
+              {paymentStatus === 'PENDING'
+                ? 'Selesaikan pembayaran di Midtrans Snap lalu klik "Cek Status Midtrans" untuk aktivasi instan.'
+                : 'Subscription custom Anda sudah aktif dan siap digunakan di dashboard Organizer.'}
             </p>
           </div>
         )}
@@ -769,56 +886,56 @@ export default function PricingSection() {
           <div className="lg:col-span-5 space-y-6 sticky top-24">
             
             {/* Price Breakdown Card */}
-            <div className="p-6 sm:p-7 rounded-3xl bg-gradient-to-b from-stone-900 via-stone-900 to-black text-white border border-stone-800 shadow-2xl space-y-5">
-              <div className="flex items-center justify-between pb-3 border-b border-white/10">
+            <div className="p-6 sm:p-7 rounded-3xl bg-white/95 dark:bg-gradient-to-b dark:from-[#200B10] dark:via-[#160609] dark:to-[#0E0305] text-stone-900 dark:text-white border border-stone-200/90 dark:border-white/15 shadow-2xl space-y-5 transition-colors duration-300">
+              <div className="flex items-center justify-between pb-3 border-b border-stone-200/80 dark:border-white/10">
                 <div className="flex items-center gap-2">
                   <div className="p-2 rounded-xl bg-[#EC5B13] text-white shadow-md">
                     <CreditCard className="w-4 h-4" />
                   </div>
                   <div>
-                    <h3 className="text-sm font-black tracking-tight">Kalkulasi Harga Transparan</h3>
-                    <p className="text-[10px] text-stone-400">Rincian otomatis per resource</p>
+                    <h3 className="text-sm font-black tracking-tight text-stone-900 dark:text-white">Kalkulasi Harga Transparan</h3>
+                    <p className="text-[10px] text-stone-500 dark:text-stone-400">Rincian otomatis per resource</p>
                   </div>
                 </div>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-bold">
+                <span className="text-[10px] font-mono px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 font-bold">
                   SELF-SERVICE
                 </span>
               </div>
 
               {/* Items Breakdown */}
-              <div className="space-y-2 text-xs text-stone-300">
+              <div className="space-y-2 text-xs text-stone-600 dark:text-stone-300">
                 <div className="flex justify-between">
                   <span>Biaya Dasar Platform:</span>
-                  <span className="font-bold text-white">{formatRupiah(breakdown.basePrice)}</span>
+                  <span className="font-bold text-stone-900 dark:text-white">{formatRupiah(breakdown.basePrice)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span>{events} Kuota Event:</span>
-                  <span className="font-bold text-white">{formatRupiah(breakdown.eventsCost)}</span>
+                  <span className="font-bold text-stone-900 dark:text-white">{formatRupiah(breakdown.eventsCost)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span>{ticketsPerEvent.toLocaleString()} Tiket / Event:</span>
-                  <span className="font-bold text-white">{formatRupiah(breakdown.ticketsCost)}</span>
+                  <span className="font-bold text-stone-900 dark:text-white">{formatRupiah(breakdown.ticketsCost)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span>{gateStaff} Staff &amp; {gates} Gate:</span>
-                  <span className="font-bold text-white">{formatRupiah(breakdown.staffsCost + breakdown.gatesCost)}</span>
+                  <span className="font-bold text-stone-900 dark:text-white">{formatRupiah(breakdown.staffsCost + breakdown.gatesCost)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span>{vendors} Vendor &amp; {venues} Venue:</span>
-                  <span className="font-bold text-white">{formatRupiah(breakdown.vendorsCost + breakdown.venuesCost)}</span>
+                  <span className="font-bold text-stone-900 dark:text-white">{formatRupiah(breakdown.vendorsCost + breakdown.venuesCost)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span>{selectedFeatures.length} Add-on Fitur:</span>
-                  <span className="font-bold text-white">{formatRupiah(breakdown.featuresCost)}</span>
+                  <span className="font-bold text-stone-900 dark:text-white">{formatRupiah(breakdown.featuresCost)}</span>
                 </div>
 
-                <div className="pt-2 border-t border-white/10 flex justify-between font-bold text-stone-200">
+                <div className="pt-2 border-t border-stone-200 dark:border-white/10 flex justify-between font-bold text-stone-800 dark:text-stone-200">
                   <span>Total / Bulan:</span>
                   <span>{formatRupiah(breakdown.monthlyTotal)}</span>
                 </div>
 
                 {breakdown.discountAmount > 0 && (
-                  <div className="flex justify-between text-emerald-400 font-bold">
+                  <div className="flex justify-between text-emerald-600 dark:text-emerald-400 font-bold">
                     <span>Diskon Durasi ({Math.round(breakdown.discountRate * 100)}%):</span>
                     <span>- {formatRupiah(breakdown.discountAmount)}</span>
                   </div>
@@ -826,84 +943,90 @@ export default function PricingSection() {
               </div>
 
               {/* Final Amount Total Box */}
-              <div className="p-4 rounded-2xl bg-white/10 border border-white/15 flex justify-between items-center">
+              <div className="p-4 rounded-2xl bg-orange-500/10 dark:bg-white/10 border border-orange-500/20 dark:border-white/15 flex justify-between items-center transition-colors duration-300">
                 <div>
-                  <div className="text-[10px] text-stone-400 uppercase font-black">Total Pembayaran ({durationMonths} Bulan):</div>
-                  <div className="text-2xl font-black text-white tracking-tight">{formatRupiah(breakdown.finalTotal)}</div>
+                  <div className="text-[10px] text-stone-600 dark:text-stone-400 uppercase font-black">Total Pembayaran ({durationMonths} Bulan):</div>
+                  <div className="text-2xl font-black text-stone-900 dark:text-white tracking-tight">{formatRupiah(breakdown.finalTotal)}</div>
                 </div>
                 <div className="text-right">
-                  <span className="px-2.5 py-1 rounded-full text-[10px] font-black bg-orange-500/20 text-orange-300 border border-orange-500/30">
+                  <span className="px-2.5 py-1 rounded-full text-[10px] font-black bg-orange-500/20 text-orange-700 dark:text-orange-300 border border-orange-500/30">
                     {durationMonths} Bulan
                   </span>
                 </div>
               </div>
 
               {/* In-Card Self-Service Checkout Form */}
-              <form onSubmit={handleCheckout} className="pt-3 border-t border-white/10 space-y-3">
-                <div className="text-xs font-black text-stone-300">
+              <form onSubmit={handleCheckout} className="pt-3 border-t border-stone-200 dark:border-white/10 space-y-3">
+                <div className="text-xs font-black text-stone-800 dark:text-stone-200">
                   Data Penyelenggara (Organizer):
                 </div>
 
                 <div>
                   <div className="relative">
-                    <User className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-stone-400" />
+                    <User className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-stone-400 dark:text-stone-500" />
                     <input
                       type="text"
                       placeholder="Nama Lengkap Penanggung Jawab *"
                       value={formData.name}
                       onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                      className={`w-full pl-9 pr-3 py-2 rounded-xl bg-white/5 border text-xs text-white placeholder-stone-400 ${
-                        errors.name ? 'border-red-500' : 'border-white/15'
+                      className={`w-full pl-9 pr-3 py-2 rounded-xl bg-stone-50 dark:bg-white/5 border text-xs text-stone-900 dark:text-white placeholder-stone-400 dark:placeholder-stone-500 focus:outline-none focus:ring-2 focus:ring-[#EC5B13] transition-colors duration-200 ${
+                        errors.name ? 'border-red-500' : 'border-stone-300 dark:border-white/15'
                       }`}
                     />
                   </div>
-                  {errors.name && <p className="text-[10px] text-red-400 mt-0.5">{errors.name}</p>}
+                  {errors.name && <p className="text-[10px] text-red-500 dark:text-red-400 mt-0.5">{errors.name}</p>}
                 </div>
 
                 <div>
                   <div className="relative">
-                    <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-stone-400" />
+                    <Mail className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-stone-400 dark:text-stone-500" />
                     <input
                       type="email"
                       placeholder="Alamat Email (Akses Dashboard & Invoice) *"
                       value={formData.email}
                       onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                      className={`w-full pl-9 pr-3 py-2 rounded-xl bg-white/5 border text-xs text-white placeholder-stone-400 ${
-                        errors.email ? 'border-red-500' : 'border-white/15'
+                      className={`w-full pl-9 pr-3 py-2 rounded-xl bg-stone-50 dark:bg-white/5 border text-xs text-stone-900 dark:text-white placeholder-stone-400 dark:placeholder-stone-500 focus:outline-none focus:ring-2 focus:ring-[#EC5B13] transition-colors duration-200 ${
+                        errors.email ? 'border-red-500' : 'border-stone-300 dark:border-white/15'
                       }`}
                     />
                   </div>
-                  {errors.email && <p className="text-[10px] text-red-400 mt-0.5">{errors.email}</p>}
+                  {errors.email && <p className="text-[10px] text-red-500 dark:text-red-400 mt-0.5">{errors.email}</p>}
                 </div>
 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <div className="relative">
-                      <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-stone-400" />
+                      <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-stone-400 dark:text-stone-500" />
                       <input
                         type="tel"
                         placeholder="No. WhatsApp *"
                         value={formData.phone}
                         onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                        className={`w-full pl-9 pr-3 py-2 rounded-xl bg-white/5 border text-xs text-white placeholder-stone-400 ${
-                          errors.phone ? 'border-red-500' : 'border-white/15'
+                        className={`w-full pl-9 pr-3 py-2 rounded-xl bg-stone-50 dark:bg-white/5 border text-xs text-stone-900 dark:text-white placeholder-stone-400 dark:placeholder-stone-500 focus:outline-none focus:ring-2 focus:ring-[#EC5B13] transition-colors duration-200 ${
+                          errors.phone ? 'border-red-500' : 'border-stone-300 dark:border-white/15'
                         }`}
                       />
                     </div>
-                    {errors.phone && <p className="text-[10px] text-red-400 mt-0.5">{errors.phone}</p>}
+                    {errors.phone && <p className="text-[10px] text-red-500 dark:text-red-400 mt-0.5">{errors.phone}</p>}
                   </div>
 
                   <div className="relative">
-                    <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-stone-400" />
+                    <Building2 className="absolute left-3 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-stone-400 dark:text-stone-500" />
                     <input
                       type="text"
                       placeholder="Organisasi / EO"
                       value={formData.organization}
                       onChange={(e) => setFormData({ ...formData, organization: e.target.value })}
-                      className="w-full pl-9 pr-3 py-2 rounded-xl bg-white/5 border border-white/15 text-xs text-white placeholder-stone-400"
+                      className="w-full pl-9 pr-3 py-2 rounded-xl bg-stone-50 dark:bg-white/5 border border-stone-300 dark:border-white/15 text-xs text-stone-900 dark:text-white placeholder-stone-400 dark:placeholder-stone-500 focus:outline-none focus:ring-2 focus:ring-[#EC5B13] transition-colors duration-200"
                     />
                   </div>
                 </div>
+
+                {errors.global && (
+                  <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-xs text-red-600 dark:text-red-300">
+                    {errors.global}
+                  </div>
+                )}
 
                 <button
                   type="submit"
@@ -915,7 +1038,7 @@ export default function PricingSection() {
                   <ArrowRight className="w-4 h-4" />
                 </button>
 
-                <p className="text-[10px] text-stone-400 text-center leading-relaxed">
+                <p className="text-[10px] text-stone-500 dark:text-stone-400 text-center leading-relaxed">
                   🔒 Pembayaran terverifikasi otomatis dengan Midtrans Snap (QRIS, GoPay, BCA/Mandiri/BRI Virtual Account, Kartu Kredit).
                 </p>
               </form>

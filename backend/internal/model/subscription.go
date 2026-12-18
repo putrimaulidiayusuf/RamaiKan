@@ -34,3 +34,29 @@ type Subscription struct {
 	Tenant *Tenant `gorm:"foreignKey:TenantID" json:"tenant,omitempty"`
 }
 
+// SubscriptionPayment tracks Midtrans Snap transactions for self-service subscription checkouts.
+// Kept separate from ticket `payments` (which has a strict FK to `orders`).
+type SubscriptionPayment struct {
+	ID             string     `gorm:"primaryKey;type:varchar(36)" json:"id"`
+	OrderID        string     `gorm:"column:order_id;type:varchar(64);uniqueIndex;not null" json:"orderId"`
+	SubscriptionID *string    `gorm:"column:subscription_id;type:varchar(36);index" json:"subscriptionId,omitempty"`
+	UserID         *string    `gorm:"column:user_id;type:varchar(36);index" json:"userId,omitempty"`
+	PlanCode       string     `gorm:"column:plan_code;type:varchar(100);not null" json:"planCode"`
+	PlanName       string     `gorm:"column:plan_name;type:varchar(150);not null" json:"planName"`
+	DurationMonths int        `gorm:"column:duration_months;not null;default:1" json:"durationMonths"`
+	CustomConfig   *string    `gorm:"column:custom_config;type:text" json:"customConfig,omitempty"`
+	CustomerName   string     `gorm:"column:customer_name;type:varchar(150)" json:"customerName"`
+	CustomerEmail  string     `gorm:"column:customer_email;type:varchar(150);index" json:"customerEmail"`
+	CustomerPhone  string     `gorm:"column:customer_phone;type:varchar(50)" json:"customerPhone"`
+	Organization   string     `gorm:"column:organization;type:varchar(150)" json:"organization"`
+	PaymentMethod  string     `gorm:"column:payment_method;type:varchar(50);not null" json:"paymentMethod"`
+	TransactionID  *string    `gorm:"column:transaction_id;type:varchar(100)" json:"transactionId,omitempty"`
+	Amount         float64    `gorm:"column:amount;type:decimal(15,2);not null" json:"amount"`
+	Status         string     `gorm:"column:status;type:varchar(20);default:'PENDING';not null" json:"status"`
+	SnapToken      *string    `gorm:"column:snap_token;type:varchar(255)" json:"snapToken,omitempty"`
+	RedirectURL    *string    `gorm:"column:redirect_url;type:varchar(500)" json:"redirectUrl,omitempty"`
+	PaidAt         *time.Time `gorm:"column:paid_at;type:datetime" json:"paidAt,omitempty"`
+	CreatedAt      time.Time  `gorm:"column:created_at;autoCreateTime" json:"createdAt"`
+	UpdatedAt      time.Time  `gorm:"column:updated_at;autoUpdateTime" json:"updatedAt"`
+}
+

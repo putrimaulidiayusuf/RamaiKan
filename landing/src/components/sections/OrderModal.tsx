@@ -101,7 +101,7 @@ export default function OrderModal({
           spread: 70,
           origin: { y: 0.6 },
         });
-      } catch (err) {
+      } catch {
         // ignore if confetti blocked
       }
 

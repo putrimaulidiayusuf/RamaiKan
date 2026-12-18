@@ -27,8 +27,10 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 	vendorRepo := repository.NewVendorRepository(db)
 	authSvc := service.NewAuthService(userRepo, cfg)
 	oauthSvc := service.NewOAuthService(userRepo, cfg, authSvc)
+	midtransProvider := service.NewMidtransProvider(cfg)
 	cashierRepo := repository.NewCashierRepository(db)
 	cashierSvc := service.NewCashierService(cashierRepo, userRepo, vendorRepo, authSvc, cfg)
+	cashierSvc.SetMidtransProvider(midtransProvider)
 	cashierHandler := handler.NewCashierHandler(cashierSvc)
 
 	// Health check
@@ -110,6 +112,7 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			cache, seatRepo, ticketCategoryRepo, eventScheduleRepo,
 			orderRepo, ticketRepo, paymentRepo, userRepo, cfg, walletSvc,
 		)
+		ticketingSvc.SetCashierService(cashierSvc)
 		ticketingHandler := handler.NewTicketingHandler(ticketingSvc)
 
 		// Gate Access Control — services & handler
@@ -175,6 +178,7 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		v1.POST("/subscription/calculate-custom", subscriptionHandler.CalculateCustomPrice)
 		v1.POST("/subscription/checkout", subscriptionHandler.CreateCheckout)
 		v1.GET("/subscription/checkout/:orderId", subscriptionHandler.GetCheckoutStatus)
+		v1.POST("/subscription/checkout/:orderId/sync", subscriptionHandler.SyncCheckoutStatus)
 
 		// Authenticated Visitor Routes (JWT required, any role)
 		authed := v1.Group("")
@@ -393,6 +397,7 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 			cashierGroup.GET("/booth/products", cashierHandler.GetBoothProducts)
 			cashierGroup.POST("/pos/orders", cashierHandler.CreatePosOrder)
 			cashierGroup.GET("/pos/orders/:id", cashierHandler.GetPosOrder)
+			cashierGroup.POST("/pos/orders/:id/sync", cashierHandler.SyncPosPayment)
 			cashierGroup.GET("/transactions", cashierHandler.GetCashierTransactions)
 			cashierGroup.GET("/stats", cashierHandler.GetCashierStats)
 		}
@@ -401,6 +406,7 @@ func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
 		posPublic := v1.Group("/pos")
 		{
 			posPublic.GET("/orders/:id", cashierHandler.GetPosOrder)
+			posPublic.POST("/pay/:orderId/sync", cashierHandler.SyncPosPayment)
 			posPublic.POST("/pay/:orderId/confirm", cashierHandler.ConfirmVisitorPayment)
 		}
 		// Super Admin Routes

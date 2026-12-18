@@ -243,7 +243,42 @@ func (h *SubscriptionHandler) GetCheckoutStatus(c *gin.Context) {
 		return
 	}
 
-	payment, sub, err := h.subscriptionSvc.GetSubscriptionStatus(orderID)
+	payment, sub, err := h.subscriptionSvc.SyncCheckoutStatus(orderID)
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{
+			"success": false,
+			"error": gin.H{
+				"code":    "ORDER_NOT_FOUND",
+				"message": "Data order subscription tidak ditemukan",
+			},
+		})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data": gin.H{
+			"payment":      payment,
+			"subscription": sub,
+		},
+	})
+}
+
+// POST /api/v1/subscription/checkout/:orderId/sync
+func (h *SubscriptionHandler) SyncCheckoutStatus(c *gin.Context) {
+	orderID := c.Param("orderId")
+	if orderID == "" {
+		c.JSON(http.StatusBadRequest, gin.H{
+			"success": false,
+			"error": gin.H{
+				"code":    "INVALID_ORDER_ID",
+				"message": "Order ID wajib disertakan",
+			},
+		})
+		return
+	}
+
+	payment, sub, err := h.subscriptionSvc.SyncCheckoutStatus(orderID)
 	if err != nil {
 		c.JSON(http.StatusNotFound, gin.H{
 			"success": false,

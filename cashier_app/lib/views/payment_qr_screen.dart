@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../core/ramainkan_theme.dart';
 import '../models/pos_order.dart';
 import '../services/pos_service.dart';
@@ -27,21 +28,91 @@ class _PaymentQrScreenState extends State<PaymentQrScreen>
   int _pollCount = 0;
   bool _cancelled = false;
   bool _isSimulating = false;
+  bool _isSyncing = false;
   late AnimationController _pulseController;
   late Animation<double> _pulseAnim;
+
+  String get _qrPayload {
+    if (_order.paymentUrl != null && _order.paymentUrl!.isNotEmpty) {
+      return _order.paymentUrl!;
+    }
+    if (_order.paymentQrPayload.isNotEmpty) {
+      return _order.paymentQrPayload;
+    }
+    return _order.paymentReference;
+  }
+
+  void _goToSuccess(PosOrder completedOrder) {
+    _pollTimer?.cancel();
+    if (!mounted) return;
+    Navigator.of(context).pushReplacement(
+      MaterialPageRoute(
+        builder: (_) => TransactionSuccessScreen(
+          order: completedOrder,
+          paymentMethod: completedOrder.displayPaymentMethod,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openMidtransPage() async {
+    final url = _order.paymentUrl;
+    if (url == null || url.isEmpty) return;
+    final uri = Uri.tryParse(url);
+    if (uri == null) return;
+    final launched = await launchUrl(uri, mode: LaunchMode.externalApplication);
+    if (!launched && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Tidak dapat membuka browser pembayaran Midtrans.'),
+          backgroundColor: Color(0xFFEF4444),
+        ),
+      );
+    }
+  }
+
+  Future<void> _syncMidtransStatus({bool manual = true}) async {
+    if (_isSyncing) return;
+    if (manual) setState(() => _isSyncing = true);
+    try {
+      final updated = _order.hasMidtrans
+          ? await _posService.syncPayment(_order.id)
+          : await _posService.getOrder(_order.id);
+      if (!mounted) return;
+      if (updated.isCompleted) {
+        _goToSuccess(updated);
+        return;
+      }
+      setState(() => _order = updated);
+      if (updated.isCancelled) {
+        _pollTimer?.cancel();
+      } else if (manual) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Pembayaran Midtrans masih menunggu (PENDING).'),
+          ),
+        );
+      }
+    } catch (e) {
+      if (manual && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Gagal mengecek status Midtrans: $e'),
+            backgroundColor: const Color(0xFFEF4444),
+          ),
+        );
+      }
+    } finally {
+      if (manual && mounted) setState(() => _isSyncing = false);
+    }
+  }
 
   Future<void> _simulatePayment() async {
     if (_isSimulating) return;
     setState(() => _isSimulating = true);
     try {
       final updated = await _posService.confirmPayment(_order.id);
-      _pollTimer?.cancel();
-      if (!mounted) return;
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(
-          builder: (_) => TransactionSuccessScreen(order: updated),
-        ),
-      );
+      _goToSuccess(updated);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -74,15 +145,12 @@ class _PaymentQrScreenState extends State<PaymentQrScreen>
       if (_cancelled) return;
       _pollCount++;
       try {
-        final updated = await _posService.getOrder(_order.id);
+        final updated = _order.hasMidtrans
+            ? await _posService.syncPayment(_order.id)
+            : await _posService.getOrder(_order.id);
         if (!mounted) return;
         if (updated.isCompleted) {
-          _pollTimer?.cancel();
-          Navigator.of(context).pushReplacement(
-            MaterialPageRoute(
-              builder: (_) => TransactionSuccessScreen(order: updated),
-            ),
-          );
+          _goToSuccess(updated);
         } else if (updated.isCancelled || _pollCount >= 60) {
           _pollTimer?.cancel();
           if (mounted) setState(() => _order = updated);
@@ -167,7 +235,7 @@ class _PaymentQrScreenState extends State<PaymentQrScreen>
               backgroundColor: RamaiKanTheme.card(isDark).withAlpha(isDark ? 160 : 190),
               elevation: 0,
               title: Text(
-                'Konfirmasi Pembayaran QR',
+                _order.hasMidtrans ? 'Pembayaran Midtrans' : 'Konfirmasi Pembayaran QR',
                 style: TextStyle(
                   color: textPrimary,
                   fontWeight: FontWeight.w900,
@@ -242,7 +310,7 @@ class _PaymentQrScreenState extends State<PaymentQrScreen>
                           borderRadius: BorderRadius.circular(20),
                         ),
                         child: QrImageView(
-                          data: _order.paymentQrPayload,
+                          data: _qrPayload,
                           version: QrVersions.auto,
                           size: 210,
                           backgroundColor: Colors.white,
@@ -252,7 +320,9 @@ class _PaymentQrScreenState extends State<PaymentQrScreen>
                   ),
                   const SizedBox(height: 18),
                   Text(
-                    'Tunjukkan Dynamic QR Code ini ke layar pengunjung',
+                    _order.hasMidtrans
+                        ? 'Scan QR dengan HP pembeli atau buka halaman Midtrans Snap di bawah'
+                        : 'Tunjukkan Dynamic QR Code ini ke layar pengunjung',
                     style: TextStyle(color: textSecondary, fontSize: 13, fontWeight: FontWeight.w600),
                     textAlign: TextAlign.center,
                   ),
@@ -378,18 +448,64 @@ class _PaymentQrScreenState extends State<PaymentQrScreen>
                         ),
                       ),
                       const SizedBox(width: 10),
-                      Text(
-                        'Menunggu konfirmasi pembayaran pembeli…',
-                        style: TextStyle(color: textMuted, fontSize: 12, fontWeight: FontWeight.w600),
+                      Flexible(
+                        child: Text(
+                          _order.hasMidtrans
+                              ? 'Menunggu pembayaran Midtrans selesai…'
+                              : 'Menunggu konfirmasi pembayaran pembeli…',
+                          style: TextStyle(color: textMuted, fontSize: 12, fontWeight: FontWeight.w600),
+                        ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 16),
-                  RamaiKanGradientButton(
-                    text: _isSimulating ? 'Memproses Simulasi…' : '⚡ Simulasi Bayar Midtrans (Demo QRIS)',
-                    icon: Icons.bolt_rounded,
-                    isLoading: _isSimulating,
-                    onPressed: _simulatePayment,
+                  if (_order.hasMidtrans) ...[
+                    const SizedBox(height: 16),
+                    RamaiKanGradientButton(
+                      text: 'Buka Halaman Bayar Midtrans',
+                      icon: Icons.open_in_new_rounded,
+                      onPressed: _openMidtransPage,
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 48,
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: coral,
+                          side: BorderSide(color: coral.withAlpha(140)),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                        ),
+                        onPressed: _isSyncing ? null : () => _syncMidtransStatus(manual: true),
+                        icon: _isSyncing
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.sync_rounded, size: 18),
+                        label: Text(
+                          _isSyncing ? 'Mengecek Status…' : 'Cek Status Midtrans Sekarang',
+                          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13),
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    height: 46,
+                    child: TextButton.icon(
+                      onPressed: _isSimulating ? null : _simulatePayment,
+                      icon: const Icon(Icons.bolt_rounded, size: 18, color: Color(0xFFF59E0B)),
+                      label: Text(
+                        _isSimulating ? 'Memproses Simulasi…' : '⚡ Simulasi Bayar Lunas (Demo)',
+                        style: TextStyle(
+                          color: textSecondary,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
                   ),
                 ],
 

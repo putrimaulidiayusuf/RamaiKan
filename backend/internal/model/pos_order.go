@@ -23,6 +23,9 @@ type PosOrder struct {
 	DiscountAmount   float64        `gorm:"column:discount_amount;type:decimal(15,2);default:0.00;not null" json:"discountAmount"`
 	TaxAmount        float64        `gorm:"column:tax_amount;type:decimal(15,2);default:0.00;not null" json:"taxAmount"`
 	TotalAmount      float64        `gorm:"column:total_amount;type:decimal(15,2);default:0.00;not null" json:"totalAmount"`
+	PaymentMethod    *string        `gorm:"column:payment_method;type:varchar(50)" json:"paymentMethod,omitempty"`
+	SnapToken        *string        `gorm:"column:snap_token;type:varchar(255)" json:"snapToken,omitempty"`
+	PaymentURL       *string        `gorm:"column:payment_url;type:text" json:"paymentUrl,omitempty"`
 	Notes            *string        `gorm:"type:text" json:"notes,omitempty"`
 	IdempotencyKey   *string        `gorm:"column:idempotency_key;type:varchar(100);index" json:"idempotencyKey,omitempty"`
 	ExpiresAt        time.Time      `gorm:"column:expires_at;type:datetime;not null" json:"expiresAt"`

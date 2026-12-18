@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
@@ -73,15 +74,18 @@ type CreatePosOrderItemRequest struct {
 
 type CreatePosOrderRequest struct {
 	Items          []CreatePosOrderItemRequest `json:"items" binding:"required,min=1"`
+	PaymentMethod  *string                     `json:"paymentMethod,omitempty"`
 	Notes          *string                     `json:"notes,omitempty"`
 	IdempotencyKey *string                     `json:"idempotencyKey,omitempty"`
 }
 
 type PosOrderResponse struct {
-	Order         *model.PosOrder `json:"order"`
-	QRPayload     string          `json:"qrPayload"`
-	PaymentRef    string          `json:"paymentReference"`
-	FormattedTotal string         `json:"formattedTotal"`
+	Order          *model.PosOrder `json:"order"`
+	QRPayload      string          `json:"qrPayload"`
+	PaymentRef     string          `json:"paymentReference"`
+	FormattedTotal string          `json:"formattedTotal"`
+	SnapToken      string          `json:"snapToken,omitempty"`
+	PaymentURL     string          `json:"paymentUrl,omitempty"`
 }
 
 type CashierStatsResponse struct {
@@ -120,6 +124,8 @@ type CashierService interface {
 	CreatePosOrder(cashierUserID string, req *CreatePosOrderRequest) (*PosOrderResponse, error)
 	GetPosOrder(orderID string) (*model.PosOrder, error)
 	ConfirmVisitorPayment(orderID string) (*model.PosOrder, error)
+	SyncPosPaymentStatus(orderID string) (*model.PosOrder, error)
+	HandleMidtransNotification(payload *MidtransNotificationPayload) (bool, error)
 	GetCashierTransactions(cashierUserID string, filterDate string) ([]model.PosOrder, error)
 	GetCashierStats(cashierUserID string) (*CashierStatsResponse, error)
 
@@ -127,6 +133,7 @@ type CashierService interface {
 	GetVendorSalesReport(vendorUserID string) (*VendorSalesReportResponse, error)
 	SetWalletRepository(repo repository.WalletRepository)
 	SetEntitlementService(entitlementSvc EntitlementService)
+	SetMidtransProvider(p PaymentProvider)
 }
 
 type cashierService struct {
@@ -137,6 +144,7 @@ type cashierService struct {
 	authSvc        AuthService
 	cfg            *config.Config
 	entitlementSvc EntitlementService
+	midtrans       PaymentProvider
 }
 
 func (s *cashierService) SetWalletRepository(repo repository.WalletRepository) {
@@ -145,6 +153,10 @@ func (s *cashierService) SetWalletRepository(repo repository.WalletRepository) {
 
 func (s *cashierService) SetEntitlementService(entitlementSvc EntitlementService) {
 	s.entitlementSvc = entitlementSvc
+}
+
+func (s *cashierService) SetMidtransProvider(p PaymentProvider) {
+	s.midtrans = p
 }
 
 func NewCashierService(
@@ -667,12 +679,20 @@ func (s *cashierService) CreatePosOrder(cashierUserID string, req *CreatePosOrde
 	// Enforce Idempotency if key is provided
 	if req.IdempotencyKey != nil && *req.IdempotencyKey != "" {
 		if existing, _ := s.cashierRepo.FindPosOrderByIdempotencyKey(*req.IdempotencyKey); existing != nil {
-			return &PosOrderResponse{
+			resp := &PosOrderResponse{
 				Order:          existing,
 				QRPayload:      existing.PaymentReference,
 				PaymentRef:     existing.PaymentReference,
 				FormattedTotal: fmt.Sprintf("Rp%s", formatRupiah(existing.TotalAmount)),
-			}, nil
+			}
+			if existing.SnapToken != nil {
+				resp.SnapToken = *existing.SnapToken
+			}
+			if existing.PaymentURL != nil && *existing.PaymentURL != "" {
+				resp.PaymentURL = *existing.PaymentURL
+				resp.QRPayload = *existing.PaymentURL
+			}
+			return resp, nil
 		}
 	}
 
@@ -716,6 +736,87 @@ func (s *cashierService) CreatePosOrder(cashierUserID string, req *CreatePosOrde
 	orderNumber := fmt.Sprintf("TXN-%s-%s", now.Format("060102"), strings.ToUpper(orderID[:6]))
 	paymentRef := fmt.Sprintf("RAMAI-POS-%s", strings.ToUpper(uuid.New().String()[:12]))
 
+	paymentMethod := "MIDTRANS"
+	if req.PaymentMethod != nil && strings.TrimSpace(*req.PaymentMethod) != "" {
+		paymentMethod = strings.ToUpper(strings.TrimSpace(*req.PaymentMethod))
+	}
+
+	var snapToken *string
+	var paymentURL *string
+	qrPayload := paymentRef
+
+	if paymentMethod == "MIDTRANS" && s.midtrans != nil {
+		grossAmount := int64(math.Round(totalAmount))
+		if grossAmount > 0 {
+			snapItems := make([]MidtransSnapItem, 0, len(orderItems))
+			var itemSum int64
+			for _, it := range orderItems {
+				unitPrice := int64(math.Round(it.Price))
+				itemName := it.Name
+				if len(itemName) > 50 {
+					itemName = itemName[:50]
+				}
+				snapItems = append(snapItems, MidtransSnapItem{
+					ID:       it.ProductID,
+					Price:    unitPrice,
+					Quantity: it.Quantity,
+					Name:     itemName,
+				})
+				itemSum += unitPrice * int64(it.Quantity)
+			}
+			// Midtrans rejects requests if sum(item_details) != gross_amount
+			if itemSum != grossAmount {
+				snapItems = []MidtransSnapItem{
+					{
+						ID:       orderNumber,
+						Price:    grossAmount,
+						Quantity: 1,
+						Name:     fmt.Sprintf("Pesanan POS %s", orderNumber),
+					},
+				}
+			}
+
+			custEmail := "pos@ramaikan.com"
+			custName := "Pelanggan Booth"
+			if cashier.Vendor != nil {
+				if cashier.Vendor.Email != nil && *cashier.Vendor.Email != "" {
+					custEmail = *cashier.Vendor.Email
+				}
+				if cashier.Vendor.Name != "" {
+					custName = "Pelanggan " + cashier.Vendor.Name
+				}
+			}
+
+			snapReq := &MidtransSnapRequest{
+				TransactionDetails: MidtransTransactionDetails{
+					OrderID:     paymentRef,
+					GrossAmount: grossAmount,
+				},
+				CustomerDetails: &MidtransCustomerDetails{
+					FirstName: custName,
+					Email:     custEmail,
+				},
+				ItemDetails: snapItems,
+			}
+
+			snapResp, snapErr := s.midtrans.CreateSnapTransaction(snapReq)
+			if snapErr != nil {
+				return nil, fmt.Errorf("gagal membuat transaksi Midtrans Snap: %w", snapErr)
+			}
+			if snapResp != nil {
+				if snapResp.Token != "" {
+					tok := snapResp.Token
+					snapToken = &tok
+				}
+				if snapResp.RedirectURL != "" {
+					url := snapResp.RedirectURL
+					paymentURL = &url
+					qrPayload = url
+				}
+			}
+		}
+	}
+
 	order := &model.PosOrder{
 		ID:               orderID,
 		OrderNumber:      orderNumber,
@@ -728,6 +829,9 @@ func (s *cashierService) CreatePosOrder(cashierUserID string, req *CreatePosOrde
 		DiscountAmount:   0.00,
 		TaxAmount:        0.00,
 		TotalAmount:      totalAmount,
+		PaymentMethod:    &paymentMethod,
+		SnapToken:        snapToken,
+		PaymentURL:       paymentURL,
 		Notes:            req.Notes,
 		IdempotencyKey:   req.IdempotencyKey,
 		ExpiresAt:        now.Add(15 * time.Minute),
@@ -744,12 +848,19 @@ func (s *cashierService) CreatePosOrder(cashierUserID string, req *CreatePosOrde
 	order.Booth = assign.Booth
 	order.Cashier = cashier
 
-	return &PosOrderResponse{
+	resp := &PosOrderResponse{
 		Order:          order,
-		QRPayload:      paymentRef,
+		QRPayload:      qrPayload,
 		PaymentRef:     paymentRef,
 		FormattedTotal: fmt.Sprintf("Rp%s", formatRupiah(totalAmount)),
-	}, nil
+	}
+	if snapToken != nil {
+		resp.SnapToken = *snapToken
+	}
+	if paymentURL != nil {
+		resp.PaymentURL = *paymentURL
+	}
+	return resp, nil
 }
 
 func (s *cashierService) GetPosOrder(orderID string) (*model.PosOrder, error) {
@@ -764,13 +875,7 @@ func (s *cashierService) GetPosOrder(orderID string) (*model.PosOrder, error) {
 	return order, nil
 }
 
-// Placeholder confirmation: transitions PENDING_CONFIRMATION to COMPLETED
-func (s *cashierService) ConfirmVisitorPayment(orderID string) (*model.PosOrder, error) {
-	order, err := s.GetPosOrder(orderID)
-	if err != nil {
-		return nil, err
-	}
-
+func (s *cashierService) settlePosOrder(order *model.PosOrder, paymentMethod string) (*model.PosOrder, error) {
 	if order.Status == model.PosOrderStatusCompleted {
 		return order, nil
 	}
@@ -785,23 +890,27 @@ func (s *cashierService) ConfirmVisitorPayment(orderID string) (*model.PosOrder,
 		return nil, errors.New("permintaan pembayaran telah kadaluarsa")
 	}
 
-	if err := s.cashierRepo.UpdatePosOrderStatus(order.ID, model.PosOrderStatusCompleted, &now); err != nil {
-		return nil, fmt.Errorf("gagal mengonfirmasi pembayaran: %w", err)
-	}
-
 	order.Status = model.PosOrderStatusCompleted
 	order.ConfirmedAt = &now
+	if paymentMethod != "" {
+		m := paymentMethod
+		order.PaymentMethod = &m
+	}
+
+	if err := s.cashierRepo.UpdatePosOrder(order); err != nil {
+		return nil, fmt.Errorf("gagal mengonfirmasi pembayaran: %w", err)
+	}
 
 	// 1. Record BoothTransaction for booth sales metrics
 	boothTxID := uuid.NewString()
 	boothTx := &model.BoothTransaction{
-		ID:                  boothTxID,
-		BoothID:             order.BoothID,
-		Amount:              order.TotalAmount,
-		Type:                model.BoothTxTypePurchase,
-		Status:              model.BoothTxStatusCompleted,
-		CreatedAt:           now,
-		UpdatedAt:           now,
+		ID:        boothTxID,
+		BoothID:   order.BoothID,
+		Amount:    order.TotalAmount,
+		Type:      model.BoothTxTypePurchase,
+		Status:    model.BoothTxStatusCompleted,
+		CreatedAt: now,
+		UpdatedAt: now,
 	}
 	_ = s.vendorRepo.CreateBoothTransaction(boothTx)
 
@@ -826,6 +935,86 @@ func (s *cashierService) ConfirmVisitorPayment(orderID string) (*model.PosOrder,
 	}
 
 	return order, nil
+}
+
+// ConfirmVisitorPayment transitions PENDING_CONFIRMATION to COMPLETED (used for Cash/EDC/Transfer or demo fallback).
+func (s *cashierService) ConfirmVisitorPayment(orderID string) (*model.PosOrder, error) {
+	order, err := s.GetPosOrder(orderID)
+	if err != nil {
+		return nil, err
+	}
+
+	method := ""
+	if order.PaymentMethod != nil {
+		method = *order.PaymentMethod
+	}
+	return s.settlePosOrder(order, method)
+}
+
+// SyncPosPaymentStatus polls Midtrans transaction status for a POS order and settles it if paid.
+func (s *cashierService) SyncPosPaymentStatus(orderID string) (*model.PosOrder, error) {
+	order, err := s.GetPosOrder(orderID)
+	if err != nil {
+		return nil, err
+	}
+
+	if order.Status == model.PosOrderStatusCompleted {
+		return order, nil
+	}
+
+	if s.midtrans != nil && order.Status == model.PosOrderStatusPendingConfirmation {
+		payload, err := s.midtrans.GetTransactionStatus(order.PaymentReference)
+		if err == nil && payload != nil {
+			internalStatus := s.midtrans.MapStatus(payload.TransactionStatus, payload.FraudStatus)
+			switch internalStatus {
+			case model.PaymentStatusSettled:
+				method := s.midtrans.MapPaymentMethod(payload.PaymentType)
+				return s.settlePosOrder(order, method)
+			case model.PaymentStatusExpired:
+				_ = s.cashierRepo.UpdatePosOrderStatus(order.ID, model.PosOrderStatusExpired, nil)
+				order.Status = model.PosOrderStatusExpired
+				return order, nil
+			case model.PaymentStatusFailed:
+				_ = s.cashierRepo.UpdatePosOrderStatus(order.ID, model.PosOrderStatusCancelled, nil)
+				order.Status = model.PosOrderStatusCancelled
+				return order, nil
+			}
+		}
+	}
+
+	return order, nil
+}
+
+// HandleMidtransNotification processes an incoming Midtrans webhook notification for a POS order.
+func (s *cashierService) HandleMidtransNotification(payload *MidtransNotificationPayload) (bool, error) {
+	if payload == nil || payload.OrderID == "" {
+		return false, nil
+	}
+
+	order, err := s.cashierRepo.FindPosOrderByPaymentReference(payload.OrderID)
+	if err != nil || order == nil {
+		return false, err
+	}
+
+	if s.midtrans == nil {
+		return true, nil
+	}
+
+	internalStatus := s.midtrans.MapStatus(payload.TransactionStatus, payload.FraudStatus)
+	switch internalStatus {
+	case model.PaymentStatusSettled:
+		method := s.midtrans.MapPaymentMethod(payload.PaymentType)
+		_, err := s.settlePosOrder(order, method)
+		return true, err
+	case model.PaymentStatusExpired:
+		_ = s.cashierRepo.UpdatePosOrderStatus(order.ID, model.PosOrderStatusExpired, nil)
+		return true, nil
+	case model.PaymentStatusFailed:
+		_ = s.cashierRepo.UpdatePosOrderStatus(order.ID, model.PosOrderStatusCancelled, nil)
+		return true, nil
+	default:
+		return true, nil
+	}
 }
 
 func (s *cashierService) GetCashierTransactions(cashierUserID string, filterDate string) ([]model.PosOrder, error) {

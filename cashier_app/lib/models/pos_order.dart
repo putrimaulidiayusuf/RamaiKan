@@ -33,6 +33,9 @@ class PosOrder {
   final double totalAmount;
   final String paymentReference;
   final String paymentQrPayload;
+  final String? paymentMethod;
+  final String? snapToken;
+  final String? paymentUrl;
   final List<PosOrderItem> items;
   final DateTime createdAt;
   final DateTime? expiresAt;
@@ -46,12 +49,20 @@ class PosOrder {
     required this.totalAmount,
     required this.paymentReference,
     required this.paymentQrPayload,
+    this.paymentMethod,
+    this.snapToken,
+    this.paymentUrl,
     required this.items,
     required this.createdAt,
     this.expiresAt,
   });
 
-  factory PosOrder.fromJson(Map<String, dynamic> json) {
+  factory PosOrder.fromJson(Map<String, dynamic> rawJson) {
+    final nestedOrder = rawJson['order'] is Map
+        ? Map<String, dynamic>.from(rawJson['order'] as Map)
+        : null;
+    final json = nestedOrder ?? rawJson;
+
     List<PosOrderItem> parsedItems = [];
     if (json['items'] is List) {
       parsedItems = (json['items'] as List)
@@ -71,6 +82,26 @@ class PosOrder {
       parsedExpires = DateTime.tryParse(val);
     }
 
+    final paymentUrl = (rawJson['paymentUrl'] ??
+            rawJson['payment_url'] ??
+            json['paymentUrl'] ??
+            json['payment_url'])
+        ?.toString();
+    final snapToken = (rawJson['snapToken'] ??
+            rawJson['snap_token'] ??
+            json['snapToken'] ??
+            json['snap_token'])
+        ?.toString();
+    final qrPayload = (rawJson['qrPayload'] ??
+            rawJson['qr_payload'] ??
+            json['paymentQrPayload'] ??
+            json['payment_qr_payload'] ??
+            paymentUrl ??
+            json['paymentReference'] ??
+            json['payment_reference'] ??
+            '')
+        .toString();
+
     return PosOrder(
       id: json['id']?.toString() ?? '',
       orderNumber: json['orderNumber']?.toString() ?? json['order_number']?.toString() ?? 'TXN-${DateTime.now().millisecondsSinceEpoch}',
@@ -78,14 +109,41 @@ class PosOrder {
       boothId: json['boothId']?.toString() ?? json['booth_id']?.toString() ?? '',
       status: json['status']?.toString() ?? 'COMPLETED',
       totalAmount: (json['totalAmount'] as num?)?.toDouble() ?? (json['total_amount'] as num?)?.toDouble() ?? 0.0,
-      paymentReference: json['paymentReference']?.toString() ?? json['payment_reference']?.toString() ?? '',
-      paymentQrPayload: json['paymentQrPayload']?.toString() ?? json['payment_qr_payload']?.toString() ?? '',
+      paymentReference: (rawJson['paymentReference'] ?? json['paymentReference'] ?? json['payment_reference'] ?? '').toString(),
+      paymentQrPayload: qrPayload,
+      paymentMethod: (json['paymentMethod'] ?? json['payment_method'])?.toString(),
+      snapToken: snapToken,
+      paymentUrl: paymentUrl,
       items: parsedItems,
       createdAt: parsedCreated,
       expiresAt: parsedExpires,
     );
   }
 
+  String get displayPaymentMethod {
+    switch ((paymentMethod ?? '').toUpperCase()) {
+      case 'CASH':
+        return 'Tunai (Cash)';
+      case 'EDC':
+        return 'Mesin EDC / Kartu';
+      case 'TRANSFER':
+        return 'Transfer Bank';
+      case 'QRIS':
+        return 'QRIS (Midtrans)';
+      case 'VIRTUAL_ACCOUNT':
+        return 'Virtual Account (Midtrans)';
+      case 'CREDIT_CARD':
+        return 'Kartu Kredit (Midtrans)';
+      case 'MIDTRANS':
+        return 'Midtrans Snap';
+      default:
+        return (paymentUrl != null && paymentUrl!.isNotEmpty)
+            ? 'Midtrans Snap'
+            : 'POS Booth';
+    }
+  }
+
+  bool get hasMidtrans => paymentUrl != null && paymentUrl!.isNotEmpty;
   bool get isPending => status == 'PENDING_CONFIRMATION';
   bool get isCompleted => status == 'COMPLETED';
   bool get isCancelled => status == 'CANCELLED' || status == 'EXPIRED';

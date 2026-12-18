@@ -175,29 +175,35 @@ export const AdminPromotionsTab = ({
           <p className="text-xs text-slate-500 mt-1">Belum ada Organizer yang mengajukan materi promosi saat ini.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
           {filtered.map((ev: any) => (
             <div
               key={ev.id}
-              className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm dark:border-[#381015] dark:bg-[#1a0a0d] flex flex-col justify-between group"
+              className="rounded-2xl border border-slate-200 bg-white overflow-hidden shadow-sm dark:border-[#381015] dark:bg-[#1a0a0d] flex flex-col justify-between group hover:shadow-md transition"
             >
               <div>
-                {/* Poster 3:4 */}
+                {/* Compact Banner Thumbnail (full 3:4 available in Detail Modal) */}
                 {ev.promotionBannerUrl ? (
-                  <div className="aspect-[3/4] w-full overflow-hidden bg-slate-100 dark:bg-[#200c10] relative">
+                  <div className="h-40 w-full overflow-hidden bg-slate-100 dark:bg-[#200c10] relative">
                     <img
                       src={ev.promotionBannerUrl}
                       alt={ev.title}
                       className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />
-                    <div className="absolute top-3 right-3">
+                    <div className="absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/60 to-transparent pointer-events-none" />
+                    <div className="absolute top-2.5 right-2.5">
                       {getStatusBadge(ev.promotionStatus)}
                     </div>
+                    {ev.category && (
+                      <span className="absolute bottom-2 left-2.5 rounded-full bg-black/55 backdrop-blur-xs px-2 py-0.5 text-[10px] font-bold text-white uppercase tracking-wider">
+                        {ev.category}
+                      </span>
+                    )}
                     {/* Hover overlay with view button */}
                     <div className="absolute inset-0 bg-black/0 group-hover:bg-black/30 transition-colors flex items-center justify-center">
                       <button
                         onClick={() => setPreviewEvent(ev)}
-                        className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5 rounded-xl bg-white dark:bg-[#200c10] px-4 py-2 text-xs font-bold text-[#2c1710] dark:text-[#decbaa] shadow-lg cursor-pointer"
+                        className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5 rounded-xl bg-white dark:bg-[#200c10] px-3.5 py-2 text-xs font-bold text-[#2c1710] dark:text-[#decbaa] shadow-lg cursor-pointer"
                       >
                         <Eye className="h-3.5 w-3.5" />
                         <span>Detail & Simulasi</span>
@@ -205,22 +211,25 @@ export const AdminPromotionsTab = ({
                     </div>
                   </div>
                 ) : (
-                  <div className="aspect-[3/4] w-full bg-slate-100 dark:bg-[#200c10] flex items-center justify-center">
+                  <div className="h-40 w-full bg-slate-100 dark:bg-[#200c10] flex items-center justify-center relative">
+                    <div className="absolute top-2.5 right-2.5">
+                      {getStatusBadge(ev.promotionStatus)}
+                    </div>
                     <div className="text-center">
-                      <ImageIcon className="mx-auto h-10 w-10 text-slate-300 mb-2" />
+                      <ImageIcon className="mx-auto h-8 w-8 text-slate-300 mb-1.5" />
                       <span className="text-xs text-slate-400">Tidak ada banner</span>
                     </div>
                   </div>
                 )}
 
                 {/* Info */}
-                <div className="p-5 space-y-2">
-                  <h4 className="font-black text-slate-900 dark:text-white text-base line-clamp-1">{ev.title}</h4>
-                  <p className="text-xs text-slate-500">
+                <div className="p-4 space-y-1.5">
+                  <h4 className="font-black text-slate-900 dark:text-white text-sm line-clamp-1">{ev.title}</h4>
+                  <p className="text-[11px] text-slate-500 line-clamp-1">
                     Organizer: <span className="font-semibold text-slate-700 dark:text-[#fff8eb]">{ev.organizer?.companyName || '-'}</span>
                   </p>
                   {ev.promotionDescription && (
-                    <p className="text-xs text-slate-600 dark:text-[#decbaa] line-clamp-2 italic">
+                    <p className="text-[11px] text-slate-600 dark:text-[#decbaa] line-clamp-2 italic leading-relaxed">
                       "{ev.promotionDescription}"
                     </p>
                   )}
@@ -228,7 +237,7 @@ export const AdminPromotionsTab = ({
               </div>
 
               {/* Actions */}
-              <div className="p-5 pt-0 flex gap-2">
+              <div className="p-4 pt-0 flex gap-2">
                 {ev.promotionStatus === 'REQUESTED' ? (
                   <>
                     <button

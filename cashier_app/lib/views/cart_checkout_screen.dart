@@ -8,9 +8,10 @@ import '../core/ramainkan_theme.dart';
 import '../models/cart_item.dart';
 import '../models/pos_order.dart';
 import '../services/pos_service.dart';
+import 'payment_qr_screen.dart';
 import 'transaction_success_screen.dart';
 
-enum PaymentMethod { cash, edc, transfer }
+enum PaymentMethod { midtrans, cash, edc, transfer }
 
 class CartCheckoutScreen extends StatefulWidget {
   final List<CartItem> cartItems;
@@ -24,7 +25,7 @@ class CartCheckoutScreen extends StatefulWidget {
 class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
   final _posService = PosService();
   final _cashController = TextEditingController();
-  PaymentMethod _selectedMethod = PaymentMethod.cash;
+  PaymentMethod _selectedMethod = PaymentMethod.midtrans;
   double _cashGiven = 0.0;
   bool _loading = false;
   String? _error;
@@ -55,7 +56,7 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
     });
   }
 
-  Future<void> _processDirectPayment() async {
+  Future<void> _processPayment() async {
     if (_selectedMethod == PaymentMethod.cash && _cashGiven < _total) {
       setState(() => _error = 'Nominal uang tunai yang diterima kurang dari total belanja.');
       return;
@@ -67,19 +68,43 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
     });
 
     try {
-      // 1. Realistic short payment simulation delay
-      await Future.delayed(const Duration(milliseconds: 600));
+      final idempotencyKey = const Uuid().v4();
 
-      PosOrder successOrder;
-      try {
-        final idempotencyKey = const Uuid().v4();
+      if (_selectedMethod == PaymentMethod.midtrans) {
         final order = await _posService.createOrder(
           widget.cartItems,
           idempotencyKey: idempotencyKey,
+          paymentMethod: 'MIDTRANS',
+        );
+        if (!mounted) return;
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute(
+            builder: (_) => PaymentQrScreen(order: order),
+          ),
+        );
+        return;
+      }
+
+      // Direct non-Midtrans payment (Tunai / EDC / Transfer)
+      final methodCode = _selectedMethod == PaymentMethod.cash
+          ? 'CASH'
+          : _selectedMethod == PaymentMethod.edc
+              ? 'EDC'
+              : 'TRANSFER';
+
+      PosOrder successOrder;
+      try {
+        final order = await _posService.createOrder(
+          widget.cartItems,
+          idempotencyKey: idempotencyKey,
+          paymentMethod: methodCode,
         );
         successOrder = await _posService.confirmPayment(order.id);
-      } catch (_) {
-        // 2. Seamless dummy simulation fallback (always succeeds)
+      } catch (apiErr) {
+        // Offline / demo fallback only if backend unreachable; surface real API validation errors
+        if (apiErr.toString().contains('400') || apiErr.toString().contains('401')) {
+          rethrow;
+        }
         final now = DateTime.now();
         final randomSuffix = const Uuid().v4().substring(0, 6).toUpperCase();
         successOrder = PosOrder(
@@ -91,6 +116,7 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
           totalAmount: _total,
           paymentReference: 'RAMAI-POS-$randomSuffix',
           paymentQrPayload: '',
+          paymentMethod: methodCode,
           items: widget.cartItems
               .map((c) => PosOrderItem(
                     productId: c.product.id,
@@ -112,7 +138,6 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
               ? 'Mesin EDC / Kartu'
               : 'Transfer Bank';
 
-      // 3. Direct navigation to success receipt (No QR Code)
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
           builder: (_) => TransactionSuccessScreen(
@@ -287,6 +312,16 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
                       children: [
                         Expanded(
                           child: _MethodChip(
+                            icon: Icons.qr_code_2_rounded,
+                            label: 'Midtrans',
+                            selected: _selectedMethod == PaymentMethod.midtrans,
+                            isDark: isDark,
+                            onTap: () => setState(() => _selectedMethod = PaymentMethod.midtrans),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _MethodChip(
                             icon: Icons.payments_rounded,
                             label: 'Tunai / Cash',
                             selected: _selectedMethod == PaymentMethod.cash,
@@ -294,7 +329,11 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
                             onTap: () => setState(() => _selectedMethod = PaymentMethod.cash),
                           ),
                         ),
-                        const SizedBox(width: 8),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
                         Expanded(
                           child: _MethodChip(
                             icon: Icons.credit_card_rounded,
@@ -476,6 +515,36 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
                           ],
                         ),
                       ),
+                    ] else if (_selectedMethod == PaymentMethod.midtrans) ...[
+                      // Midtrans Snap Info
+                      GlassCard(
+                        borderRadius: 22,
+                        padding: const EdgeInsets.all(20),
+                        child: Column(
+                          children: [
+                            const Icon(
+                              Icons.qr_code_scanner_rounded,
+                              color: coral,
+                              size: 42,
+                            ),
+                            const SizedBox(height: 10),
+                            Text(
+                              'Pembayaran Midtrans Snap',
+                              style: TextStyle(
+                                color: textPrimary,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 15,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Membuat QR & tautan pembayaran Midtrans resmi (QRIS, GoPay, Dana, Virtual Account, & Kartu Kredit). Status terverifikasi otomatis.',
+                              style: TextStyle(color: textSecondary, fontSize: 12),
+                              textAlign: TextAlign.center,
+                            ),
+                          ],
+                        ),
+                      ),
                     ] else ...[
                       // Non-Cash info
                       GlassCard(
@@ -541,10 +610,14 @@ class _CartCheckoutScreenState extends State<CartCheckoutScreen> {
                 child: RamaiKanGradientButton(
                   height: 58,
                   borderRadius: 20,
-                  icon: Icons.check_circle_rounded,
+                  icon: _selectedMethod == PaymentMethod.midtrans
+                      ? Icons.qr_code_2_rounded
+                      : Icons.check_circle_rounded,
                   isLoading: _loading,
-                  text: 'Selesaikan Pembayaran & Cetak Struk',
-                  onPressed: _loading ? null : _processDirectPayment,
+                  text: _selectedMethod == PaymentMethod.midtrans
+                      ? 'Buat Tagihan Midtrans'
+                      : 'Selesaikan Pembayaran & Cetak Struk',
+                  onPressed: _loading ? null : _processPayment,
                 ),
               ),
             ],

@@ -103,6 +103,7 @@ type TicketingService interface {
 	ProcessMidtransNotification(payload *MidtransNotificationPayload, rawBody []byte) error
 	SetPaymentProvider(p PaymentProvider)
 	SetSubscriptionService(svc SubscriptionService)
+	SetCashierService(svc CashierService)
 }
 
 type ticketingService struct {
@@ -117,6 +118,7 @@ type ticketingService struct {
 	cfg                *config.Config
 	walletSvc          WalletService
 	subscriptionSvc    SubscriptionService
+	cashierSvc         CashierService
 	midtransProvider   PaymentProvider
 	emailSvc           EmailService
 }
@@ -155,6 +157,10 @@ func (s *ticketingService) SetPaymentProvider(p PaymentProvider) {
 
 func (s *ticketingService) SetSubscriptionService(svc SubscriptionService) {
 	s.subscriptionSvc = svc
+}
+
+func (s *ticketingService) SetCashierService(svc CashierService) {
+	s.cashierSvc = svc
 }
 
 func (s *ticketingService) CreateHold(userID string, req *CreateHoldRequest) (*model.TicketHold, error) {
@@ -1289,12 +1295,23 @@ func (s *ticketingService) applyMidtransNotification(payload *MidtransNotificati
 		}
 	}
 
+	// 2.5 Check if this is a Subscription order (SUB-...) stored in subscription_payments
+	if strings.HasPrefix(payload.OrderID, "SUB-") && s.subscriptionSvc != nil {
+		return s.subscriptionSvc.HandleMidtransNotification(payload)
+	}
+
 	// 3. Find payment by order ID (or check for wallet top-up transaction)
 	payment, err := s.paymentRepo.FindByOrderID(payload.OrderID)
 	if err != nil {
 		return err
 	}
 	if payment == nil {
+		if strings.HasPrefix(payload.OrderID, "RAMAI-POS-") && s.cashierSvc != nil {
+			handled, posErr := s.cashierSvc.HandleMidtransNotification(payload)
+			if handled {
+				return posErr
+			}
+		}
 		if s.walletSvc != nil {
 			internalStatus := s.midtransProvider.MapStatus(payload.TransactionStatus, payload.FraudStatus)
 			var walletStatus string

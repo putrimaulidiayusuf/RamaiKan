@@ -4,7 +4,7 @@ import type { User } from './index';
 // Login Validation Schema
 export const loginSchema = z.object({
   email: z.string().min(1, 'Email wajib diisi').email('Format email tidak valid'),
-  password: z.string().min(8, 'Password minimal 8 karakter'),
+  password: z.string().min(1, 'Password wajib diisi'),
 });
 
 export type LoginFormData = z.infer<typeof loginSchema>;

@@ -1,21 +1,53 @@
+# OS & Editor
 .DS_Store
-
-.env
-.env.*
-
-node_modules
-
-dist
-build
-
-coverage
-
+**/.DS_Store
 .idea
 .vscode
+*.swp
+*.swo
 
+# Environment & Secrets (never commit real .env files; keep *.env.example templates)
+.env
+.env.*
+**/.env
+**/.env.*
+*.local
+!.env.example
+!**/.env.example
+
+# Keys, Certificates & Credentials
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.crt
+*.cer
+*serviceAccount*.json
+*credentials*.json
+google-services.json
+GoogleService-Info.plist
+
+# Dependencies & Build Outputs
+node_modules
+**/node_modules
+dist
+build
+coverage
+.next
+
+# Databases & Local Runtime Artifacts
+*.db
+*.sqlite
+*.sqlite3
+*.sql.gz
 *.log
+tmp/
 
+# Backend Binaries & User Uploads
 backend/server
+backend/ramaikan-server
 backend/uploads/
 backend/internal/service/uploads/
 scratch/

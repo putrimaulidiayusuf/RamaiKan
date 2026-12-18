@@ -364,7 +364,7 @@ To locally view the interactive Swagger/OpenAPI documentation:
 
 ### Option A: VS Code extension
 1. Install the "Swagger Viewer" or "OpenAPI Swagger Editor" extension.
-2. Open [openapi.yaml](file:///Users/putrimaulidiayusuf/Documents/CLASS_12/EventSphere/docs/api/openapi.yaml).
+2. Open [openapi.yaml](./openapi.yaml).
 3. Press `Alt + Shift + P` (or `Option + Shift + P` on macOS) to preview.
 
 ### Option B: Local Docker container
@@ -375,4 +375,4 @@ docker run -p 8080:8080 -e SWAGGER_JSON=/schema/openapi.yaml -v $(pwd)/docs/api:
 Navigate to [http://localhost:8080](http://localhost:8080) to explore the APIs.
 
 ### Option C: Online Editor
-Copy the content of [openapi.yaml](file:///Users/putrimaulidiayusuf/Documents/CLASS_12/EventSphere/docs/api/openapi.yaml) and paste it into the online [Swagger Editor](https://editor.swagger.io/).
+Copy the content of [openapi.yaml](./openapi.yaml) and paste it into the online [Swagger Editor](https://editor.swagger.io/).

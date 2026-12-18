@@ -1,11 +1,11 @@
 'use client';
 
 import React, { useState } from 'react';
-import { ECOSYSTEM_NODES, EcosystemNode } from '@/config/ecosystemData';
+import { ECOSYSTEM_NODES } from '@/config/ecosystemData';
 import { 
   Compass, Ticket, ScanLine, MapPin, 
   Wallet, Store, Smartphone, LayoutDashboard, 
-  CheckCircle2, ArrowRight, ShieldCheck, Zap 
+  CheckCircle2, Zap 
 } from 'lucide-react';
 
 const iconMap: { [key: string]: React.ComponentType<{ className?: string }> } = {

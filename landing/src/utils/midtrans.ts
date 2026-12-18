@@ -1,12 +1,14 @@
+export type MidtransSnapResult = Record<string, unknown>;
+
 declare global {
   interface Window {
     snap?: {
       pay: (
         token: string,
         options?: {
-          onSuccess?: (result: any) => void;
-          onPending?: (result: any) => void;
-          onError?: (result: any) => void;
+          onSuccess?: (result: MidtransSnapResult) => void;
+          onPending?: (result: MidtransSnapResult) => void;
+          onError?: (result: MidtransSnapResult) => void;
           onClose?: () => void;
         }
       ) => void;
@@ -49,9 +51,9 @@ export const loadMidtransSnapScript = (): Promise<boolean> => {
 };
 
 export interface SnapCallbacks {
-  onSuccess?: (result: any) => void;
-  onPending?: (result: any) => void;
-  onError?: (result: any) => void;
+  onSuccess?: (result: MidtransSnapResult) => void;
+  onPending?: (result: MidtransSnapResult) => void;
+  onError?: (result: MidtransSnapResult) => void;
   onClose?: () => void;
 }
 

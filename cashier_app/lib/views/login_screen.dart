@@ -261,7 +261,7 @@ class _LoginScreenState extends State<LoginScreen>
                             GestureDetector(
                               onTap: _openScanner,
                               child: Container(
-                                padding: const EdgeInsets.symmetric(vertical: 13),
+                                padding: const EdgeInsets.symmetric(vertical: 13, horizontal: 14),
                                 decoration: BoxDecoration(
                                   gradient: const LinearGradient(colors: [Color(0xFF1A3A20), Color(0xFF1A2E20)]),
                                   borderRadius: BorderRadius.circular(16),
@@ -272,12 +272,14 @@ class _LoginScreenState extends State<LoginScreen>
                                   children: [
                                     Icon(Icons.qr_code_scanner_rounded, color: Colors.greenAccent, size: 22),
                                     SizedBox(width: 10),
-                                    Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
-                                      children: [
-                                        Text('Scan Barcode / QR Kasir', style: TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.w800, fontSize: 13)),
-                                        Text('Dari Kartu Kasir (Web Vendor Dashboard)', style: TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.w400, fontSize: 10)),
-                                      ],
+                                    Flexible(
+                                      child: Column(
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text('Scan Barcode / QR Kasir', style: TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.w800, fontSize: 13)),
+                                          Text('Dari Kartu Kasir (Web Vendor Dashboard)', style: TextStyle(color: Colors.greenAccent, fontWeight: FontWeight.w400, fontSize: 10)),
+                                        ],
+                                      ),
                                     ),
                                   ],
                                 ),

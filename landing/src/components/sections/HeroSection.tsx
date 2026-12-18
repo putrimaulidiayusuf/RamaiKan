@@ -1,9 +1,8 @@
 'use client';
 
 import React from 'react';
-import { Sparkles, ArrowRight, ShieldCheck, Zap, Layers, Smartphone, ArrowDown } from 'lucide-react';
+import { Sparkles, ArrowRight, ArrowDown } from 'lucide-react';
 import FloatingTicket3D from '@/components/3d/FloatingTicket3D';
-import { CONTACT_CONFIG } from '@/config/contactConfig';
 
 interface HeroSectionProps {
   onOpenOrderModal: () => void;
